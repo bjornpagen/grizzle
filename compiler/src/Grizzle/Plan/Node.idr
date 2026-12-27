@@ -22,6 +22,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Refusal
+import Grizzle.Ice
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
@@ -622,17 +623,275 @@ liftScan _ FunctionScan = FunctionScan
 liftScan _ ViewScan = ViewScan
 liftScan _ (CteScan gr) = CteScan gr
 
+||| How an access's own seek keys (independent of `needs`) are dynamically pinned:
+||| - `NoPin`: no dynamic term binds any seek key of this access (bare constant filter, `WholeScan`, `IndexWalk`,
+|||   constant `OfConstants` array, `<>`, `OR`, or bare `now()`).
+||| - `DirectPin`: a write delta / rows parameter (`OfRows _`), statement parameter, runtime claim, or page anchor
+|||   binds a seek key of this access by equality or range (or a dynamic trigram needle).
+||| - `OuterPin rows`: an enclosing correlation row (at de Bruijn depth in `rows`) binds a seek key of this access;
+|||   pinned iff at least one referenced outer row is dynamically pinned.
+||| - `ProviderPin`: the enclosing lateral/tested region fence's providers (`provs`) bind a seek key of this access;
+|||   pinned iff every provider of that fence is dynamically pinned in its parent region.
+public export
+data AccessPin : Type where
+  NoPin : AccessPin
+  DirectPin : AccessPin
+  OuterPin : (outerRows : List Nat) -> AccessPin
+  ProviderPin : AccessPin
+  OuterOrProviderPin : (outerRows : List Nat) -> AccessPin
+
+export
+combineAccessPin : AccessPin -> AccessPin -> AccessPin
+combineAccessPin DirectPin _ = DirectPin
+combineAccessPin _ DirectPin = DirectPin
+combineAccessPin NoPin y = y
+combineAccessPin x NoPin = x
+combineAccessPin ProviderPin ProviderPin = ProviderPin
+combineAccessPin ProviderPin (OuterPin ys) = OuterOrProviderPin ys
+combineAccessPin ProviderPin (OuterOrProviderPin ys) = OuterOrProviderPin ys
+combineAccessPin (OuterPin xs) ProviderPin = OuterOrProviderPin xs
+combineAccessPin (OuterOrProviderPin xs) ProviderPin = OuterOrProviderPin xs
+combineAccessPin (OuterPin xs) (OuterPin ys) = OuterPin (nub (xs ++ ys))
+combineAccessPin (OuterPin xs) (OuterOrProviderPin ys) = OuterOrProviderPin (nub (xs ++ ys))
+combineAccessPin (OuterOrProviderPin xs) (OuterPin ys) = OuterOrProviderPin (nub (xs ++ ys))
+combineAccessPin (OuterOrProviderPin xs) (OuterOrProviderPin ys) = OuterOrProviderPin (nub (xs ++ ys))
+
+export
+fromDynPin : (Nat -> Lookup Nat) -> DynPin -> AccessPin
+fromDynPin _ NoDynPin = NoPin
+fromDynPin _ DirectDynPin = DirectPin
+fromDynPin mapRow (OuterDynPin rs) =
+  case filterMapLookup mapRow rs of
+    [] => NoPin
+    ms => OuterPin (nub ms)
+
+||| How an access, relation, probe, or subplan is bounded in a write judge:
+||| - `PinUnpinned`: scans unboundedly (not dynamically pinned and not O(1) constant-bounded).
+||| - `PinConst`: O(1) constant-bounded (constant VALUES, key seek by constants, or key seek driven solely by `PinConst` rows).
+||| - `PinDyn`: bounded by a dynamic term (delta/rows parameter, statement parameter, claim, page anchor, or seek driven by a `PinDyn` row).
+public export
+data PinLevel = PinUnpinned | PinConst | PinDyn
+
+export
+Eq PinLevel where
+  PinUnpinned == PinUnpinned = True
+  PinUnpinned == PinConst = False
+  PinUnpinned == PinDyn = False
+  PinConst == PinUnpinned = False
+  PinConst == PinConst = True
+  PinConst == PinDyn = False
+  PinDyn == PinUnpinned = False
+  PinDyn == PinConst = False
+  PinDyn == PinDyn = True
+
+||| Whether a `PinLevel` satisfies the write-judge pin invariant (`PinConst` or `PinDyn`) or scans unboundedly (`PinUnpinned`).
+public export
+data PinStatus = IsUnpinned | IsPinned
+
+export
+pinStatus : PinLevel -> PinStatus
+pinStatus PinUnpinned = IsUnpinned
+pinStatus PinConst = IsPinned
+pinStatus PinDyn = IsPinned
+
+||| Whether a scan reads its source whole (`WholeScan`, `IndexWalk`, whole import) or probes a key/prefix/range/trigram.
+public export
+data ScanCoverage = ScansWhole | ScansBounded
+
+export
+maxPinLevel : PinLevel -> PinLevel -> PinLevel
+maxPinLevel PinDyn _ = PinDyn
+maxPinLevel _ PinDyn = PinDyn
+maxPinLevel PinConst _ = PinConst
+maxPinLevel _ PinConst = PinConst
+maxPinLevel PinUnpinned PinUnpinned = PinUnpinned
+
+export
+minPinLevel : PinLevel -> PinLevel -> PinLevel
+minPinLevel PinUnpinned _ = PinUnpinned
+minPinLevel _ PinUnpinned = PinUnpinned
+minPinLevel PinConst _ = PinConst
+minPinLevel _ PinConst = PinConst
+minPinLevel PinDyn PinDyn = PinDyn
+
+export
+shiftOuterLevel : Nat -> PinLevel -> (Nat -> PinLevel) -> Nat -> PinLevel
+shiftOuterLevel depth provHere outerLvl d = case compare d depth of
+  EQ => provHere
+  GT => outerLvl (minus d (S depth))
+  LT => PinUnpinned
+
+||| The ONE ambient pin-level environment shared by the planner (`Plan.Rel`, `Plan.Enumerate`), the plan checker
+||| (`Plan.Node.checkPlanEntryIn`), and the refusal oracle (`Plan.Node.regionPinOracle`):
+||| - `outerLevel`: `PinLevel` of each enclosing outer correlation row (0 = innermost live correlation row).
+||| - `provLevel`: `PinLevel` of an enclosing region-body lateral fence's provider(s) (`PinUnpinned` outside one).
+||| - `cteLevel`: `PinLevel` of each hoisted `MkSharedLet` CTE in scope (`Missing` if not a hoisted CTE).
+public export
+record PinEnv where
+  constructor MkPinEnv
+  outerLevel : Nat -> PinLevel
+  provLevel  : PinLevel
+  cteLevel   : PlanName -> Lookup PinLevel
+
+export
+topPinEnv : PinEnv
+topPinEnv = MkPinEnv (const PinUnpinned) PinUnpinned (const Missing)
+
+export
+withProvLevel : PinLevel -> PinEnv -> PinEnv
+withProvLevel lv env = { provLevel := lv } env
+
+export
+withOuterRow : Nat -> PinLevel -> PinEnv -> PinEnv
+withOuterRow depth provHere env =
+  MkPinEnv (shiftOuterLevel depth provHere env.outerLevel) PinUnpinned env.cteLevel
+
+export
+withCteLevel : PlanName -> PinLevel -> PinEnv -> PinEnv
+withCteLevel nm lv env =
+  { cteLevel := \k => if k == nm then Found lv else env.cteLevel k } env
+
+||| Resolve an `AccessPin` against enclosing outer-row levels (`outerLevel`) and a lateral fence's provider level (`provLevel`).
+export
+resolveAccessPin : (outerLevel : Nat -> PinLevel) -> (provLevel : PinLevel) -> AccessPin -> PinLevel
+resolveAccessPin _ _ NoPin = PinUnpinned
+resolveAccessPin _ _ DirectPin = PinDyn
+resolveAccessPin _ provLevel ProviderPin = provLevel
+resolveAccessPin outerLevel _ (OuterPin rows) = foldl (\acc, r => maxPinLevel acc (outerLevel r)) PinUnpinned rows
+resolveAccessPin outerLevel provLevel (OuterOrProviderPin rows) =
+  maxPinLevel provLevel (foldl (\acc, r => maxPinLevel acc (outerLevel r)) PinUnpinned rows)
+
+||| Combined `PinLevel` of a non-empty set of provider relations `needs`:
+||| - `PinUnpinned` if `needs` is empty or any needed relation is `PinUnpinned`;
+||| - `PinDyn` if every needed relation is bounded and at least one is `PinDyn`;
+||| - `PinConst` if every needed relation is `PinConst`.
+export
+needsPinLevel : {n : Nat} -> (Fin n -> PinLevel) -> RelSet n -> PinLevel
+needsPinLevel relLevel needs = case members needs of
+  [] => PinUnpinned
+  (m :: ms) => go (relLevel m) ms
+  where
+    go : PinLevel -> List (Fin n) -> PinLevel
+    go PinUnpinned _ = PinUnpinned
+    go acc [] = acc
+    go acc (x :: xs) = case relLevel x of
+      PinUnpinned => PinUnpinned
+      PinConst => go acc xs
+      PinDyn => go PinDyn xs
+
+||| The ONE unified pin decision for a seek/probe's own binding (`pin` and `visits`):
+||| - `ScansWhole` is always `PinUnpinned`.
+||| - `DirectPin` or a `PinDyn` outer/provider pin yields `PinDyn`.
+||| - A `PinConst` outer/provider pin OR `NoPin` yields `PinConst` iff `isConstantBound visits` (O(1) key seek or constant rows), else `PinUnpinned`.
+||| - An unsatisfied `OuterPin`/`ProviderPin` (`PinUnpinned`) yields `PinUnpinned` even if `visits` is constant per probe (probing once per unpinned outer row is O(n)).
+export
+standalonePinLevel : (outerLevel : Nat -> PinLevel) -> (provLevel : PinLevel)
+                  -> ScanCoverage -> (visits : CardBound) -> (pin : AccessPin) -> PinLevel
+standalonePinLevel _ _ ScansWhole _ _ = PinUnpinned
+standalonePinLevel outerLevel provLevel ScansBounded visits pin =
+  case pin of
+    NoPin => if isConstantBound visits then PinConst else PinUnpinned
+    _ => case resolveAccessPin outerLevel provLevel pin of
+      PinDyn => PinDyn
+      PinConst => if isConstantBound visits then PinConst else PinUnpinned
+      PinUnpinned => PinUnpinned
+
+||| Summary of which relations in an unfenced join region are structurally unpinned under `accessPinLevel`
+||| (before `Plan.Enumerate.partitionFences` fences or selects a join order), independent of `IndexPlan` so
+||| Round-2 index pruning (`SeekLifter`) preserves it in O(1).
+public export
+record RegionPinOracle where
+  constructor MkRegionPinOracle
+  unfencedUnpinned : PinEnv -> List (QualName, WholeCheckReason)
+
+export
+emptyPinOracle : RegionPinOracle
+emptyPinOracle = MkRegionPinOracle (const [])
+
+||| Whether wide-region fencing (`Plan.Enumerate`) uses default self-grounded clustering (non-judge reads) or
+||| dynamic-pin-seeded clustering carrying the ONE ambient `PinEnv` shared with the checker (delta-bearing writes
+||| and write judges, preventing whole-table materializations).
+public export
+data FenceSeeding = DefaultSeeding | PinSeeding PinEnv
+
+||| Whether a parameterized probe's `needs` binds at least one equality key column (`NeedsEquality`) or supplies only an
+||| order-range bound (`NeedsRangeOnly`, whose scan width is unbounded without an equality pin of its own).
+public export
+data NeedsPinKind = NeedsEquality | NeedsRangeOnly
+
+export
+Eq NeedsPinKind where
+  NeedsEquality == NeedsEquality = True
+  NeedsEquality == NeedsRangeOnly = False
+  NeedsRangeOnly == NeedsEquality = False
+  NeedsRangeOnly == NeedsRangeOnly = True
+
 ||| One planned way to read a relation of source `source`. `needs` are the region's relations whose columns the scan's
-||| bound columns read (a parameterized probe: it stands only on the inner side of a nested loop below them); `visits`
-||| bounds the rows one probe reads from the index or heap before any residual predicate (Analysis.Bounds, given the
-||| seek's bound columns only); `order` is the order it delivers.
+||| bound columns read (a parameterized probe: it stands only on the inner side of a nested loop below them); `needsKind`
+||| distinguishes equality-bound probes (`NeedsEquality`) from range-only probes (`NeedsRangeOnly`); `visits` bounds the
+||| rows one probe reads from the index or heap before any residual predicate (Analysis.Bounds, given the seek's bound
+||| columns only); `order` is the order it delivers; `pin` records whether a dynamic term binds this access's own seek
+||| keys on its own.
 public export
 record Access {0 r : Roster} {0 fv : Nat} {0 s : CheckedSchema} (0 ip : IndexPlan s) (n : Nat) (0 source : RelSource {r} fv) where
   constructor MkAccess
   scan : ScanFor {r} ip source
   needs : RelSet n
+  needsKind : NeedsPinKind
   visits : CardBound
   order : List (SortKey n)
+  pin : AccessPin
+
+||| Whether an import read scans its relation whole (no key or derived prefix seek).
+export
+isWholeImportRead : ImportRead rel -> Bool
+isWholeImportRead (WholeImport _) = True
+isWholeImportRead (DerivedImport _ _) = True
+isWholeImportRead _ = False
+
+||| Whether a scan reads its source whole without seek keys (`ScansWhole`: sequential scan, full index walk, or whole
+||| import scan) or probes via key/prefix/range/trigram (`ScansBounded`).
+export
+scanCoverageFor : (src : RelSource {r} fv) -> ScanFor {r} ip src -> ScanCoverage
+scanCoverageFor _ (WholeScan _) = ScansWhole
+scanCoverageFor _ (IndexScan ts) = if ts.shape == IndexWalk then ScansWhole else ScansBounded
+scanCoverageFor (ImportView _ _ _ rd) ViewScan = if isWholeImportRead rd then ScansWhole else ScansBounded
+scanCoverageFor _ _ = ScansBounded
+
+||| THE ONE UNIFIED PIN DECISION shared by the planner (`Plan.Rel`, `Plan.Enumerate`), the plan checker
+||| (`checkPlanEntryIn`), and the refusal classifier (`regionPinOracle` / `Plan.Catalogue.checkJudgePin`):
+||| - Hoisted `CteRel` resolves from `env.cteLevel` when present.
+||| - Whole scans (`WholeScan`, `IndexWalk`, whole imports) are always `PinUnpinned`.
+||| - When `needs = noRels`, delegates to `standalonePinLevel`.
+||| - When `needs /= noRels`, combines `needsPinLevel relLevel a.needs` with `a.needsKind` and the access's own dynamic pin (`a.pin`):
+|||   - `PinUnpinned` => `PinUnpinned` (probing once per unpinned outer row is O(n) even for a key seek);
+|||   - `PinDyn` with `NeedsEquality` => `PinDyn` (driven by at least one equality-joined `PinDyn` relation and zero `PinUnpinned` relations);
+|||   - `PinDyn` with `NeedsRangeOnly` => delegates to `standalonePinLevel` (a range-only join without an equality pin does not bound scan width);
+|||   - `PinConst` => delegates to `standalonePinLevel` on `(a.visits, a.pin)`, so an access's own dynamic key
+|||     (`DirectPin` / `PinDyn` outer/provider) yields `PinDyn` even alongside `PinConst` needed relations, while a
+|||     constant-only key seek (`isConstantBound a.visits`) yields `PinConst` and an unbounded constant seek stays `PinUnpinned`.
+export
+accessPinLevel : {n : Nat} -> PinEnv -> (relLevel : Fin n -> PinLevel)
+              -> (src : RelSource {r} fv) -> Access {r} ip n src -> PinLevel
+accessPinLevel env relLevel src a =
+  case src of
+    CteRel _ cte _ => case env.cteLevel cte of
+      Found lv => lv
+      Missing => evalAccess
+    _ => evalAccess
+  where
+    evalAccess : PinLevel
+    evalAccess = case scanCoverageFor src a.scan of
+      ScansWhole => PinUnpinned
+      ScansBounded =>
+        if isNone a.needs
+          then standalonePinLevel env.outerLevel env.provLevel ScansBounded a.visits a.pin
+          else case needsPinLevel relLevel a.needs of
+            PinUnpinned => PinUnpinned
+            PinDyn => case a.needsKind of
+              NeedsEquality => PinDyn
+              NeedsRangeOnly => standalonePinLevel env.outerLevel env.provLevel ScansBounded a.visits a.pin
+            PinConst => standalonePinLevel env.outerLevel env.provLevel ScansBounded a.visits a.pin
 
 ||| The class of one probe of an access: its work is the rows it visits, whatever its output. A fenced scan's class is
 ||| its fence plan's, which the caller passes.
@@ -673,6 +932,20 @@ isGinAccess : Access {r} ip n source -> Bool
 isGinAccess a = case a.scan of
   IndexScan ts => case ts.index.indexKind of
     GinIndexKind _ _ => True
+    _ => False
+  WholeScan _ => False
+  ValuesScan => False
+  FencedScan => False
+  ViewScan => False
+  FunctionScan => False
+  CteScan _ => False
+
+||| Whether the access scans a `pg_trgm` trigram GIN index.
+export
+isTrigramAccess : Access {r} ip n source -> Bool
+isTrigramAccess a = case a.scan of
+  IndexScan ts => case ts.index.indexKind of
+    GinIndexKind GinTrigram _ => True
     _ => False
   WholeScan _ => False
   ValuesScan => False
@@ -921,6 +1194,8 @@ record SeekProbe {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   table : QualIdent
   seek : TableSeek ip relation
   pred : (PredRef r)
+  visits : CardBound
+  pin : AccessPin
 
 ||| An existence test over one imported relation that reads none of its region's relations, its key seek (or declared
 ||| whole scan) bound by parameters and constants alone: a constant predicate PostgreSQL runs once, as an InitPlan under
@@ -936,6 +1211,8 @@ record ImportProbe (0 r : Roster) where
   view : QualIdent
   read : ImportRead relation
   pred : (PredRef r)
+  visits : CardBound
+  pin : AccessPin
 
 ||| An existence test reading none of its region's relations: over one local relation by its key seek (SeekProbe), over
 ||| one imported relation through its barrier view (ImportProbe), or over an inner side of several relations, nested
@@ -1952,6 +2229,7 @@ record ConstRow {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   rowConstants : List (ConstPred r)
   rowProbes : List (ConstProbe {r} ip)
   rowLimit : RowLimit r
+  rowPin : AccessPin
 
 ||| What a union's kind of rows asks of each arm's: a set for a union of disjoint sets, nothing for a deduplicated
 ||| union or a bag.
@@ -2000,7 +2278,8 @@ mutual
     fence : Fence {r} ip fv
     chosen : ChosenBody {r} fence.body
 
-  ||| One planned problem with output heading h: its top region's plan, its SQL, and its fences' plans.
+  ||| One planned problem with output heading h: its top region's plan, its SQL, its fences' plans, and the unfenced
+  ||| region's pin oracle (computed before fencing/join selection via `accessPinLevel`).
   public export
   record ProblemPlan {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (Heading r)) where
     constructor MkProblemPlan
@@ -2013,6 +2292,7 @@ mutual
     0 distinct : RowsDistinct {r} query top.region.rowsKind
     sql : RegionSql {r} ip
     fences : Tele (FencePlan {r} ip) fenceCount
+    pinOracle : RegionPinOracle
 
   ||| One arm of a union, planned under its own plan name, with its rows as the union's kind asks of them (ArmFits): a
   ||| join problem, a rule reading no relation (one row, which is a set), or a grouped aggregation (distinct by its
@@ -2100,8 +2380,8 @@ fenceOutput f = case f.body of
   RegionBody region _ => region.output
   StatementBody {h} _ _ => h
 
-||| A statement's join problems: its fences, a telescope (fence i reading only fences before it), and the top region,
-||| reading any of them.
+||| A statement's join problems: its fences, a telescope (fence i reading only fences before it), the top region,
+||| reading any of them, and the unfenced region's pin oracle (captured before fencing via `accessPinLevel`).
 public export
 record Problem {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   constructor MkProblem
@@ -2110,6 +2390,7 @@ record Problem {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   top : JoinRegion {r} ip fenceCount width
   0 topFits : LeNat width Grizzle.Plan.Node.joinProblemCap
   fences : Tele (Fence {r} ip) fenceCount
+  pinOracle : RegionPinOracle
 
 ||| One planned part of a statement: a join problem of some output heading (a grouped statement's inner problem has its
 ||| own heading, not the statement's), or a rule reading no relation.
@@ -2189,8 +2470,8 @@ mutual
   armProblems (GroupedArm nm p _ _ _ _) = withFences (ArmNamed nm) p
 
   withFences : ArmName -> ProblemPlan {r} ip h -> List (ArmName, PlanPart {r} ip)
-  withFences a (MkProblemPlan top heads distinct sql fences) =
-    statementProblems fences ++ [(a, ProblemPart (MkProblemPlan top heads distinct sql fences))]
+  withFences a pp@(MkProblemPlan _ _ _ _ fences _) =
+    statementProblems fences ++ [(a, ProblemPart pp)]
 
   statementProblems : Tele (FencePlan {r} ip) k -> List (ArmName, PlanPart {r} ip)
   statementProblems Lin = []
@@ -2209,6 +2490,439 @@ topRowsKind (OneProblem p) = p.top.region.rowsKind
 topRowsKind (UnionArms rk _ _ _) = armRowsKind rk
 topRowsKind (OneRow _) = BagRows
 topRowsKind (Grouped _ _ _ _) = DedupedRows
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Unified judge pin invariant (planner, checker, and refusal classifier share the ONE `PinEnv`, `accessPinLevel`,
+-- `standalonePinLevel`, `regionPinLevelsWith`, `fenceLevelOf`, and `extendSharedPinEnv`, so they cannot drift).
+
+||| One unpinned whole-table scan detected inside a planned statement: its enclosing block kind, scanned relation,
+||| and why the scan is unpinned (`UnpinnedScan` vs `UnprovenTrigramNeedle`).
+public export
+record UnpinnedBlock where
+  constructor MkUnpinnedBlock
+  block : JudgeBlockKind
+  relation : QualName
+  reason : WholeCheckReason
+
+||| Complete pin-check outcome of a planned statement under `accessPinLevel`:
+||| - `pinLevel`: overall bound level of the statement (`PinUnpinned`, `PinConst`, or `PinDyn`).
+||| - `accessPin`: dynamic `AccessPin` propagated onto hoisted CTEs / closed statement bodies.
+||| - `actualUnpinned`: unpinned base-table/import blocks in the chosen plan.
+||| - `structuralUnpinned`: base-table/import relations unreachable by any bounded/pinned access chain in the
+|||   unfenced problem(s) (computed via the exact same `accessPinLevel` and `PinEnv`, deciding `GZ0409` vs ICE).
+public export
+record JudgePinReport where
+  constructor MkJudgePinReport
+  pinLevel : PinLevel
+  accessPin : AccessPin
+  actualUnpinned : List UnpinnedBlock
+  structuralUnpinned : List (QualName, WholeCheckReason)
+
+isNoPin : AccessPin -> Bool
+isNoPin NoPin = True
+isNoPin DirectPin = False
+isNoPin (OuterPin _) = False
+isNoPin ProviderPin = False
+isNoPin (OuterOrProviderPin _) = False
+
+scanUnpinnedReason : ScanFor {r} ip src -> AccessPin -> WholeCheckReason
+scanUnpinnedReason (IndexScan ts) pin = case ts.index.indexKind of
+  GinIndexKind GinTrigram _ => if isNoPin pin then UnprovenTrigramNeedle else UnpinnedScan
+  _ => UnpinnedScan
+scanUnpinnedReason _ _ = UnpinnedScan
+
+accessesUnpinnedReason : List (Access {r} ip n src) -> WholeCheckReason
+accessesUnpinnedReason accs =
+  if any (\a => isTrigramAccess a && isNoPin a.pin) accs
+    then UnprovenTrigramNeedle
+    else UnpinnedScan
+
+mergeUnf : List (QualName, WholeCheckReason) -> List (QualName, WholeCheckReason) -> List (QualName, WholeCheckReason)
+mergeUnf xs ys = foldl add xs ys
+  where
+    preferReason : WholeCheckReason -> WholeCheckReason -> WholeCheckReason
+    preferReason UnprovenTrigramNeedle _ = UnprovenTrigramNeedle
+    preferReason _ UnprovenTrigramNeedle = UnprovenTrigramNeedle
+    preferReason UnpinnedScan UnpinnedScan = UnpinnedScan
+
+    add : List (QualName, WholeCheckReason) -> (QualName, WholeCheckReason) -> List (QualName, WholeCheckReason)
+    add [] p = [p]
+    add ((q, r) :: rest) (q', r') =
+      if q == q' then (q, preferReason r r') :: rest else (q, r) :: add rest (q', r')
+
+lookupCtePin : PlanName -> List (PlanName, AccessPin) -> Lookup AccessPin
+lookupCtePin _ [] = Missing
+lookupCtePin nm ((k, p) :: rest) = if nm == k then Found p else lookupCtePin nm rest
+
+||| Check constant existence probes using the exact same `standalonePinLevel` rule as `accessPinLevel`.
+export
+checkConstProbes : PinEnv -> JudgeBlockKind -> List (ConstProbe {r} ip) -> List UnpinnedBlock
+checkConstProbes _ _ [] = []
+checkConstProbes env here (BySeek sp :: ps) =
+  let cov = if sp.seek.shape == IndexWalk then ScansWhole else ScansBounded
+      lvl = standalonePinLevel env.outerLevel env.provLevel cov sp.visits sp.pin
+      rsn = case sp.seek.index.indexKind of
+              GinIndexKind GinTrigram _ => if isNoPin sp.pin then UnprovenTrigramNeedle else UnpinnedScan
+              _ => UnpinnedScan
+      bad = case pinStatus lvl of
+              IsPinned => []
+              IsUnpinned => [MkUnpinnedBlock here sp.relation rsn] in
+  bad ++ checkConstProbes env here ps
+checkConstProbes env here (ByImport ip' :: ps) =
+  let cov = if isWholeImportRead ip'.read then ScansWhole else ScansBounded
+      lvl = standalonePinLevel env.outerLevel env.provLevel cov ip'.visits ip'.pin
+      bad = case pinStatus lvl of
+              IsPinned => []
+              IsUnpinned => [MkUnpinnedBlock here ip'.relation UnpinnedScan] in
+  bad ++ checkConstProbes env here ps
+checkConstProbes env here (ByShared _ _ :: ps) =
+  checkConstProbes env here ps
+
+||| Fixpoint of the highest `PinLevel` achievable by each relation in `c` using `accessPinLevel` and `fenceLevel`,
+||| starting from `seedLevel`: shared by `Plan.Enumerate` (planner), `fenceLevelOf`, and `regionPinOracle` (refusal oracle).
+export
+regionPinLevelsWith : {n, fv : Nat}
+                   -> PinEnv
+                   -> (seedLevel : Fin n -> PinLevel)
+                   -> (fenceLevel : Fin fv -> PinLevel -> PinLevel)
+                   -> JoinRegion {r} ip fv n -> RelSet n -> Vect n PinLevel
+regionPinLevelsWith {n} env seedLevel fenceLevel rg c =
+  go (setSize c + setSize c) (map seedLevel (Data.Vect.allFins n))
+  where
+    relAccLevel : (Fin n -> PinLevel) -> RegionRel {r} ip fv n -> PinLevel
+    relAccLevel cur rr = case rr.source of
+      FencedRel sig f =>
+        foldl (\acc, a =>
+          let lv = if isLateral sig.kind
+                     then fenceLevel f (needsPinLevel cur a.needs)
+                     else fenceLevel f PinUnpinned in
+          maxPinLevel acc lv) PinUnpinned (neToList rr.accesses)
+      _ => foldl (\acc, a => maxPinLevel acc (accessPinLevel env cur rr.source a))
+                 PinUnpinned (neToList rr.accesses)
+
+    step : Vect n PinLevel -> Vect n PinLevel
+    step cur =
+      let curF = \j => index j cur in
+      map (\i => if member i c
+                   then maxPinLevel (curF i) (relAccLevel curF (index i rg.rels))
+                   else curF i) (Data.Vect.allFins n)
+
+    go : Nat -> Vect n PinLevel -> Vect n PinLevel
+    go Z cur = cur
+    go (S f) cur =
+      let next = step cur in
+      if next == cur then cur else go f next
+
+checkRegionPlan : {fv, n : Nat}
+               -> PinEnv -> List (PlanName, AccessPin)
+               -> (Fin fv -> PinLevel -> JudgePinReport)
+               -> JudgeBlockKind -> RegionPlan {r} ip fv n -> JudgePinReport
+checkRegionPlan env ctePins fCheck here rp =
+  let rg = rp.region
+      (lOut, pinTop, badPlan, stmtUnf) = walk (const PinUnpinned) rp.plan
+      badProbes = checkConstProbes env here rg.probes
+      allBad = badPlan ++ badProbes
+      outLvl = if not (isNil allBad)
+                 then PinUnpinned
+                 else let outs = outputRels rp.plan in
+                      if isNone outs then PinConst else needsPinLevel lOut outs in
+  MkJudgePinReport outLvl pinTop allBad stmtUnf
+  where
+    setLvl : Fin n -> PinLevel -> (Fin n -> PinLevel) -> (Fin n -> PinLevel)
+    setLvl r lv f j = if j == r then maxPinLevel lv (f j) else f j
+
+    mergeLvls : (Fin n -> PinLevel) -> (Fin n -> PinLevel) -> (Fin n -> PinLevel)
+    mergeLvls f g j = maxPinLevel (f j) (g j)
+
+    restrictLvls : RelSet n -> (Fin n -> PinLevel) -> (Fin n -> PinLevel)
+    restrictLvls s f j = if member j s then f j else PinUnpinned
+
+    dynOwnPin : PinLevel -> AccessPin -> AccessPin
+    dynOwnPin PinDyn p = case resolveAccessPin env.outerLevel env.provLevel p of
+      PinDyn => p
+      PinConst => NoPin
+      PinUnpinned => NoPin
+    dynOwnPin PinConst _ = NoPin
+    dynOwnPin PinUnpinned _ = NoPin
+
+    walk : (Fin n -> PinLevel) -> JoinPlan {r} rp.region -> (Fin n -> PinLevel, AccessPin, List UnpinnedBlock, List (QualName, WholeCheckReason))
+    walk availLvl (Scan rel k) =
+      let MkRelAccess rr a = accessOf rp.region rel k in
+      case rr.source of
+        FencedRel sig f =>
+          if isLateral sig.kind
+            then
+              let provHere = needsPinLevel availLvl a.needs
+                  rep = fCheck f provHere
+                  relLv = if isNil rep.actualUnpinned then rep.pinLevel else PinUnpinned
+                  fPin = case pinStatus provHere of { IsPinned => NoPin; IsUnpinned => rep.accessPin } in
+              (setLvl rel relLv (const PinUnpinned), fPin, rep.actualUnpinned, rep.structuralUnpinned)
+            else
+              let rep = fCheck f PinUnpinned
+                  relLv = if isNil rep.actualUnpinned then rep.pinLevel else PinUnpinned in
+              (setLvl rel relLv (const PinUnpinned), rep.accessPin, rep.actualUnpinned, rep.structuralUnpinned)
+        CteRel _ cte _ =>
+          let lv = accessPinLevel env availLvl rr.source a
+              cPin = case lookupCtePin cte ctePins of
+                       Found p => p
+                       Missing => a.pin in
+          (setLvl rel lv (const PinUnpinned), cPin, [], [])
+        TableRel _ relName _ =>
+          let lv = accessPinLevel env availLvl rr.source a
+              resPin = dynOwnPin lv a.pin
+              bad = case pinStatus lv of
+                      IsPinned => []
+                      IsUnpinned => [MkUnpinnedBlock here relName (scanUnpinnedReason a.scan a.pin)] in
+          (setLvl rel lv (const PinUnpinned), resPin, bad, [])
+        ImportView _ relName _ _ =>
+          let lv = accessPinLevel env availLvl rr.source a
+              resPin = dynOwnPin lv a.pin
+              bad = case pinStatus lv of
+                      IsPinned => []
+                      IsUnpinned => [MkUnpinnedBlock here relName UnpinnedScan] in
+          (setLvl rel lv (const PinUnpinned), resPin, bad, [])
+        ArrayRows _ _ =>
+          let lv = accessPinLevel env availLvl rr.source a
+              resPin = dynOwnPin lv a.pin in
+          (setLvl rel lv (const PinUnpinned), resPin, [], [])
+        BuiltinRows _ _ =>
+          let lv = accessPinLevel env availLvl rr.source a
+              resPin = dynOwnPin lv a.pin in
+          (setLvl rel lv (const PinUnpinned), resPin, [], [])
+    walk availLvl (Join m sh _ o i) =
+      let (lO, pinO, badO, unfO) = walk availLvl o
+          availInner = if orB (m == NestedLoopPlain) (m == NestedLoopMemoize)
+                         then mergeLvls availLvl (restrictLvls (outputRels o) lO)
+                         else availLvl
+          (lI, pinI, badI, unfI) = walk availInner i
+          lOut = case sh of
+                   ShapeInner => mergeLvls lO lI
+                   ShapeSemiUniqueOuter => lI
+                   _ => lO
+          pinOut = case sh of
+                     ShapeInner => combineAccessPin pinO pinI
+                     ShapeSemiUniqueOuter => pinI
+                     _ => pinO in
+      (lOut, pinOut, badO ++ badI, mergeUnf unfO unfI)
+
+shiftAccessPin : Nat -> AccessPin -> AccessPin
+shiftAccessPin _ NoPin = NoPin
+shiftAccessPin _ DirectPin = DirectPin
+shiftAccessPin _ ProviderPin = NoPin
+shiftAccessPin depth (OuterPin rows) = shiftOuterRows depth rows
+  where
+    shiftOuterRows : Nat -> List Nat -> AccessPin
+    shiftOuterRows dp rs =
+      case mapMaybe (\d => case compare d dp of { GT => Just (minus d (S dp)); _ => Nothing }) rs of
+        [] => NoPin
+        xs => OuterPin (nub xs)
+shiftAccessPin depth (OuterOrProviderPin rows) =
+  case mapMaybe (\d => case compare d depth of { GT => Just (minus d (S depth)); _ => Nothing }) rows of
+    [] => NoPin
+    xs => OuterPin (nub xs)
+
+bothAccessPin : AccessPin -> AccessPin -> AccessPin
+bothAccessPin NoPin _ = NoPin
+bothAccessPin _ NoPin = NoPin
+bothAccessPin DirectPin y = y
+bothAccessPin x DirectPin = x
+bothAccessPin ProviderPin ProviderPin = ProviderPin
+bothAccessPin ProviderPin (OuterOrProviderPin _) = ProviderPin
+bothAccessPin (OuterOrProviderPin _) ProviderPin = ProviderPin
+bothAccessPin ProviderPin (OuterPin _) = NoPin
+bothAccessPin (OuterPin _) ProviderPin = NoPin
+bothAccessPin (OuterPin xs) (OuterPin ys) =
+  case filter (\x => elem x ys) xs of
+    [] => NoPin
+    zs => OuterPin zs
+bothAccessPin (OuterPin xs) (OuterOrProviderPin ys) =
+  case filter (\x => elem x ys) xs of
+    [] => NoPin
+    zs => OuterPin zs
+bothAccessPin (OuterOrProviderPin xs) (OuterPin ys) =
+  case filter (\x => elem x ys) xs of
+    [] => NoPin
+    zs => OuterPin zs
+bothAccessPin (OuterOrProviderPin xs) (OuterOrProviderPin ys) =
+  case filter (\x => elem x ys) xs of
+    [] => ProviderPin
+    zs => OuterOrProviderPin zs
+
+mutual
+  checkOneFence : {fv : Nat} -> PinEnv -> List (PlanName, AccessPin)
+               -> (Fin fv -> PinLevel -> JudgePinReport)
+               -> FencePlan {r} ip fv -> PinLevel -> JudgePinReport
+  checkOneFence env ctePins earlier (MkFencePlan (MkFence kind nm (RegionBody _ _) _) (ChosenRegion rp)) provHere =
+    let bk = if isLateral kind then JudgeLateralSubquery nm.planNumber else JudgeMaterializedCte nm.planNumber
+        innerEnv = if isLateral kind then withProvLevel provHere env else withProvLevel PinUnpinned env in
+    checkRegionPlan innerEnv ctePins earlier bk rp
+  checkOneFence env ctePins _ (MkFencePlan (MkFence kind nm (StatementBody NoRow entry) _) _) _ =
+    let bk = if isLateral kind then JudgeLateralSubquery nm.planNumber else JudgeMaterializedCte nm.planNumber in
+    checkPlanEntryIn (withProvLevel PinUnpinned env) ctePins bk entry
+  checkOneFence env ctePins _ (MkFencePlan (MkFence kind nm (StatementBody (RowAt depth _) entry) _) _) provHere =
+    let bk = if isLateral kind then JudgeLateralSubquery nm.planNumber else JudgeMaterializedCte nm.planNumber
+        rep = checkPlanEntryIn (withOuterRow depth provHere env) ctePins bk entry in
+    MkJudgePinReport rep.pinLevel (shiftAccessPin depth rep.accessPin) rep.actualUnpinned rep.structuralUnpinned
+
+  fenceChecks : {fv : Nat} -> PinEnv -> List (PlanName, AccessPin) -> Tele (FencePlan {r} ip) fv
+             -> (Fin fv -> PinLevel -> JudgePinReport)
+  fenceChecks _ _ Lin = \f, _ => absurd f
+  fenceChecks {fv = S k} env ctePins (fs :< fp) =
+    let earlier = fenceChecks env ctePins fs
+        matRes = case fp.fence.kind of
+                   MaterializedCte => Just (checkOneFence env ctePins earlier fp PinUnpinned)
+                   _ => Nothing in
+    \f, provHere => case peel f of
+      Earlier e => earlier e provHere
+      LastOne => case matRes of
+        Just res => res
+        Nothing => checkOneFence env ctePins earlier fp provHere
+
+  checkProblem : PinEnv -> List (PlanName, AccessPin) -> JudgeBlockKind -> ProblemPlan {r} ip h -> JudgePinReport
+  checkProblem env ctePins here (MkProblemPlan top _ _ _ fences oracle) =
+    let topEnv = withProvLevel PinUnpinned env
+        fCheck = fenceChecks topEnv ctePins fences
+        rep = checkRegionPlan topEnv ctePins fCheck here top
+        ownUnf = oracle.unfencedUnpinned topEnv in
+    MkJudgePinReport rep.pinLevel rep.accessPin rep.actualUnpinned (mergeUnf ownUnf rep.structuralUnpinned)
+
+  checkConstRow : PinEnv -> JudgeBlockKind -> ConstRow {r} ip -> JudgePinReport
+  checkConstRow env here row =
+    let rowEnv = withProvLevel PinUnpinned env
+        bad = checkConstProbes rowEnv here row.rowProbes
+        lvl = if not (isNil bad)
+                then PinUnpinned
+                else case resolveAccessPin rowEnv.outerLevel PinUnpinned row.rowPin of
+                  PinDyn => PinDyn
+                  PinConst => PinConst
+                  PinUnpinned => PinConst in
+    MkJudgePinReport lvl row.rowPin bad (map (\b => (b.relation, b.reason)) bad)
+
+  checkArm : PinEnv -> List (PlanName, AccessPin) -> JudgeBlockKind -> ArmPlan {r} ip h rk -> JudgePinReport
+  checkArm env ctePins here (ProblemArm _ pp _) = checkProblem env ctePins here pp
+  checkArm env _ here (RowArm _ row _) = checkConstRow env here row
+  checkArm env ctePins here (GroupedArm _ pp _ _ _ _) = checkProblem env ctePins here pp
+
+  checkArms : PinEnv -> List (PlanName, AccessPin) -> JudgeBlockKind -> List (ArmPlan {r} ip h rk) -> JudgePinReport
+  checkArms _ _ _ [] = MkJudgePinReport PinDyn DirectPin [] []
+  checkArms env ctePins here (a :: as) =
+    let ra = checkArm env ctePins here a
+        rs = checkArms env ctePins here as in
+    MkJudgePinReport (minPinLevel ra.pinLevel rs.pinLevel) (bothAccessPin ra.accessPin rs.accessPin)
+                     (ra.actualUnpinned ++ rs.actualUnpinned) (mergeUnf ra.structuralUnpinned rs.structuralUnpinned)
+
+  checkNode : PinEnv -> List (PlanName, AccessPin) -> JudgeBlockKind -> PlanNode {r} ip h -> JudgePinReport
+  checkNode env ctePins here (OneProblem pp) = checkProblem env ctePins here pp
+  checkNode env ctePins here (UnionArms _ (a ::: []) _ _) = checkArm env ctePins here a
+  checkNode env ctePins here (UnionArms _ (a ::: (b :: bs)) _ _) =
+    let ra = checkArm env ctePins here a
+        rs = checkArms env ctePins here (b :: bs) in
+    MkJudgePinReport (minPinLevel ra.pinLevel rs.pinLevel) (bothAccessPin ra.accessPin rs.accessPin)
+                     (ra.actualUnpinned ++ rs.actualUnpinned) (mergeUnf ra.structuralUnpinned rs.structuralUnpinned)
+  checkNode env _ here (OneRow row) = checkConstRow env here row
+  checkNode env ctePins here (Grouped pp _ _ _) = checkProblem env ctePins here pp
+
+  ||| Advance `(PinEnv, ctePins)` across a statement's hoisted `SharedTest` CTEs: shared by BOTH `checkPlanEntryIn`
+  ||| (checker) and `Plan.Rel.hoistLet` (planner), so CTE pin levels are built by one function in one way.
+  export
+  extendSharedPinEnv : PinEnv -> List (PlanName, AccessPin) -> List (SharedTest {r} ip)
+                    -> (PinEnv, List (PlanName, AccessPin), List UnpinnedBlock, List (QualName, WholeCheckReason))
+  extendSharedPinEnv env ctePins [] = (env, ctePins, [], [])
+  extendSharedPinEnv env ctePins (MkShared nm _ body _ :: ts) =
+    let rep = checkPlanEntryIn env ctePins (JudgeSharedTestCte nm.planNumber) body
+        (env', pins', badRest, unfRest) = extendSharedPinEnv env ctePins ts in
+    (env', pins', rep.actualUnpinned ++ badRest, mergeUnf rep.structuralUnpinned unfRest)
+  extendSharedPinEnv env ctePins (MkSharedLet nm body :: ts) =
+    let rep = checkPlanEntryIn env ctePins (JudgeMaterializedCte nm.planNumber) body
+        lvlHere = if isNil rep.actualUnpinned then rep.pinLevel else PinUnpinned
+        pinHere = if isNil rep.actualUnpinned then rep.accessPin else NoPin
+        (env', pins', badRest, unfRest) = extendSharedPinEnv (withCteLevel nm lvlHere env) ((nm, pinHere) :: ctePins) ts in
+    (env', pins', rep.actualUnpinned ++ badRest, mergeUnf rep.structuralUnpinned unfRest)
+
+  ||| Check a planned entry under an explicit `PinEnv` (shared by `judgePinReport`, `fenceLevelOf`, and `Plan.Rel`).
+  export
+  checkPlanEntryIn : PinEnv -> List (PlanName, AccessPin) -> JudgeBlockKind -> PlanEntry {r} ip h -> JudgePinReport
+  checkPlanEntryIn env ctePins here (MkPlanEntry node shared) =
+    let (env', pins', sharedBad, sharedUnf) = extendSharedPinEnv env ctePins shared
+        nRep = checkNode env' pins' here node in
+    MkJudgePinReport nRep.pinLevel nRep.accessPin (sharedBad ++ nRep.actualUnpinned) (mergeUnf sharedUnf nRep.structuralUnpinned)
+
+||| Resolve the `PinLevel` of every fence in `laid : Tele (Fence ip) fv` under `env : PinEnv`, shared by
+||| `Plan.Enumerate` (planner) and `regionPinOracle` (refusal oracle) so fenced CTEs, laterals, and nested regions
+||| receive the exact same levels in both.
+export
+fenceLevelOf : {fv : Nat} -> PinEnv -> Tele (Fence {r} ip) fv -> Fin fv -> PinLevel -> PinLevel
+fenceLevelOf _ Lin f _ = absurd f
+fenceLevelOf {fv = S k} env (fs :< fp) f provHere =
+  let earlier = fenceLevelOf env fs
+      matRes = case fp.kind of
+                 MaterializedCte => Just (evalOne env earlier fp PinUnpinned)
+                 _ => Nothing in
+  case peel f of
+    Earlier e => earlier e provHere
+    LastOne => case matRes of
+      Just lv => lv
+      Nothing => evalOne env earlier fp provHere
+  where
+    regionOutLevel : {w : Nat} -> PinEnv -> (Fin k -> PinLevel -> PinLevel) -> JoinRegion {r} ip k w -> PinLevel
+    regionOutLevel {w} rEnv earl rg =
+      let levels = regionPinLevelsWith rEnv (const PinUnpinned) earl rg (allRels w)
+          hasBadRel = any (\i => case (index i rg.rels).source of
+                        TableRel _ _ _ => case pinStatus (index i levels) of { IsPinned => False; IsUnpinned => True }
+                        ImportView _ _ _ _ => case pinStatus (index i levels) of { IsPinned => False; IsUnpinned => True }
+                        _ => False) (everyRel w)
+          hasBadProbe = not (isNil (checkConstProbes rEnv JudgeTopBlock rg.probes)) in
+      if hasBadRel || hasBadProbe then PinUnpinned
+      else
+        let hidden = foldl (\acc, e => case e.kind of
+                             JoinInner => acc
+                             JoinSemi => union acc e.right
+                             JoinAnti => union acc e.right) noRels rg.edges
+            outs = without (allRels w) hidden in
+        if isNone outs then PinConst else needsPinLevel (\j => index j levels) outs
+
+    evalOne : PinEnv -> (Fin k -> PinLevel -> PinLevel) -> Fence {r} ip k -> PinLevel -> PinLevel
+    evalOne e0 earl (MkFence kind nm (RegionBody rg _) _) pHere =
+      let innerEnv = if isLateral kind then withProvLevel pHere e0 else withProvLevel PinUnpinned e0 in
+      regionOutLevel innerEnv earl rg
+    evalOne e0 _ (MkFence _ nm (StatementBody NoRow entry) _) _ =
+      let rep = checkPlanEntryIn (withProvLevel PinUnpinned e0) [] (JudgeMaterializedCte nm.planNumber) entry in
+      if isNil rep.actualUnpinned then rep.pinLevel else PinUnpinned
+    evalOne e0 _ (MkFence _ nm (StatementBody (RowAt depth _) entry) _) pHere =
+      let rep = checkPlanEntryIn (withOuterRow depth pHere e0) [] (JudgeLateralSubquery nm.planNumber) entry in
+      if isNil rep.actualUnpinned then rep.pinLevel else PinUnpinned
+
+||| Capture the unfenced join region's structural pin reachability under `accessPinLevel` and `fenceLevelOf` before
+||| `partitionFences` fences or `selectPlan` picks a join order.
+export
+regionPinOracle : {n, fv : Nat} -> JoinRegion {r} ip fv n -> Tele (Fence {r} ip) fv -> RegionPinOracle
+regionPinOracle {n} rg laid = MkRegionPinOracle $ \env =>
+  let fenceLvl = fenceLevelOf env laid
+      levels = regionPinLevelsWith env (const PinUnpinned) fenceLvl rg (allRels n)
+      unpRels = concatMap (\i =>
+                  let rr = index i rg.rels in
+                  case rr.source of
+                    TableRel _ q _ => case pinStatus (index i levels) of
+                      IsPinned => []
+                      IsUnpinned => [(q, accessesUnpinnedReason (neToList rr.accesses))]
+                    ImportView _ q _ _ => case pinStatus (index i levels) of
+                      IsPinned => []
+                      IsUnpinned => [(q, UnpinnedScan)]
+                    _ => []) (everyRel n)
+      unpProbes = map (\b => (b.relation, b.reason)) (checkConstProbes env JudgeTopBlock rg.probes) in
+  mergeUnf unpRels unpProbes
+
+||| Complete unified pin report for a closed planned write statement (using the ONE `PinEnv` and `accessPinLevel`
+||| decision for both the chosen plan's `actualUnpinned` and the unfenced problem's `structuralUnpinned`).
+export
+judgePinReport : PlanEntry {r} ip h -> JudgePinReport
+judgePinReport entry = checkPlanEntryIn topPinEnv [] JudgeTopBlock entry
+
+||| Every unpinned whole-table scan anywhere inside a planned write judge (top-level region, materialized CTE,
+||| lateral/tested fence, closed LIMIT 1 shared test not proved constant-bounded, or constant existence probe).
+export
+unpinnedJudgeBlocks : PlanEntry {r} ip h -> List UnpinnedBlock
+unpinnedJudgeBlocks entry = (judgePinReport entry).actualUnpinned
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Re-indexing a planned statement (`PlanEntry`) from one `IndexPlan` to a pruned subsequence `IndexPlan` when every
@@ -2250,8 +2964,8 @@ liftScanFor _ ViewScan = Found ViewScan
 liftScanFor _ (CteScan gr) = Found (CteScan gr)
 
 liftAccess : SeekLifter ip1 ip2 -> Access {r} ip1 n src -> Lookup (Access {r} ip2 n src)
-liftAccess l (MkAccess sc needs visits ord) =
-  mapLookup (\sc' => MkAccess sc' needs visits ord) (liftScanFor l sc)
+liftAccess l (MkAccess sc needs nk visits ord pin) =
+  mapLookup (\sc' => MkAccess sc' needs nk visits ord pin) (liftScanFor l sc)
 
 liftAccessList : SeekLifter ip1 ip2 -> List (Access {r} ip1 n src)
               -> (ys : List (Access {r} ip2 n src) ** (Nat -> Lookup (Fin (length ys))))
@@ -2287,8 +3001,8 @@ liftRelsVect l (rr :: rest) = case liftRegionRel l rr of
     Found (rest' ** fs) => Found (rr' :: rest' ** \i => case i of { FZ => f0; FS j => fs j })
 
 liftConstProbe : SeekLifter ip1 ip2 -> ConstProbe {r} ip1 -> Lookup (ConstProbe {r} ip2)
-liftConstProbe l (BySeek (MkSeekProbe pr occ rel tbl sk pd)) =
-  mapLookup (\sk' => BySeek (MkSeekProbe pr occ rel tbl sk' pd)) (l.liftTableSeek sk)
+liftConstProbe l (BySeek (MkSeekProbe pr occ rel tbl sk pd vis pin)) =
+  mapLookup (\sk' => BySeek (MkSeekProbe pr occ rel tbl sk' pd vis pin)) (l.liftTableSeek sk)
 liftConstProbe _ (ByImport ip') = Found (ByImport ip')
 liftConstProbe _ (ByShared pr nm) = Found (ByShared pr nm)
 
@@ -2301,9 +3015,9 @@ liftRegionSql : SeekLifter ip1 ip2 -> RegionSql {r} ip1 -> Lookup (RegionSql {r}
 liftRegionSql l (MkRegionSql sel ms) = mapLookup (MkRegionSql sel) (traverseLookupList (liftMarkSql l) ms)
 
 liftConstRow : SeekLifter ip1 ip2 -> ConstRow {r} ip1 -> Lookup (ConstRow {r} ip2)
-liftConstRow l (MkConstRow sql cs ps lim) = case liftRegionSql l sql of
+liftConstRow l (MkConstRow sql cs ps lim rpin) = case liftRegionSql l sql of
   Missing => Missing
-  Found sql' => mapLookup (\ps' => MkConstRow sql' cs ps' lim) (traverseLookupList (liftConstProbe l) ps)
+  Found sql' => mapLookup (\ps' => MkConstRow sql' cs ps' lim rpin) (traverseLookupList (liftConstProbe l) ps)
 
 record LiftedJoinRegion {0 r : Roster} {0 s : CheckedSchema} {0 ip1, ip2 : IndexPlan s} {fv, n : Nat} (0 rg : JoinRegion {r} ip1 fv n) where
   constructor MkLiftedJoinRegion
@@ -2378,7 +3092,7 @@ mutual
     Found fs' => mapLookup (fs' :<) (liftFencePlan l fp)
 
   liftProblemPlan : SeekLifter ip1 ip2 -> (pp : ProblemPlan {r} ip1 h) -> Lookup (LiftedProblemPlan {ip2} pp)
-  liftProblemPlan l (MkProblemPlan {fenceCount} {width} {query} top heads distinct sql fences) =
+  liftProblemPlan l (MkProblemPlan {fenceCount} {width} {query} top heads distinct sql fences oracle) =
     case liftRegionPlan l top of
       Missing => Missing
       Found (MkLiftedRegionPlan top' outEq rkEq) => case liftRegionSql l sql of
@@ -2386,7 +3100,7 @@ mutual
         Found sql' => case liftFences l fences of
           Missing => Missing
           Found fences' =>
-            Found (MkLiftedProblemPlan (MkProblemPlan top' (trans outEq heads) (replace {p = RowsDistinct {r} query} (sym rkEq) distinct) sql' fences') rkEq)
+            Found (MkLiftedProblemPlan (MkProblemPlan top' (trans outEq heads) (replace {p = RowsDistinct {r} query} (sym rkEq) distinct) sql' fences' oracle) rkEq)
 
   liftArmPlan : SeekLifter ip1 ip2 -> ArmPlan {r} ip1 h rk -> Lookup (ArmPlan {r} ip2 h rk)
   liftArmPlan l (ProblemArm nm pp fits) = case liftProblemPlan l pp of

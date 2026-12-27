@@ -103,6 +103,350 @@ unreachedAtoms deps q =
       _ => Prelude.Nil
     _ => Prelude.Nil
 
+||| Whether an outer `Let` or `DJoin` correlation row carries a dynamic pin (`RowDyn`), is constant-keyed (`RowConst`),
+||| or is unpinned (`RowUnpinned`) — mirroring `Plan.Node.PinLevel`.
+public export
+data RowPinStatus = RowUnpinned | RowConst | RowDyn
+
+||| Whether a relation expression carries at least one dynamic pin (`RelHasDynPin`) or is constant-only (`RelNoDynPin`).
+public export
+data DynPinState = RelHasDynPin | RelNoDynPin
+
+||| Result of analyzing unpinned base tables inside a logical `Rel` during `GroupPush` optimization.
+public export
+record UnpinnedSummary where
+  constructor MkUnpinnedSummary
+  unpinnedTables : List QualName
+  dynPin : DynPinState
+
+||| Whether `correlateJoin` / `correlateDirect` is running as general unbound/unpinned correlation or as the
+||| delta-union correlation pass over `FacetUnion` arms joined only to `AtomRows`/`AtomValues`.
+data CorrelationKind = GeneralCorrelation | DeltaUnionCorrelation
+
+||| Whether a `GroupPush` step rewrote the subterm (`RewroteRel`) or kept the original (`KeptOriginal`).
+data PushChange = KeptOriginal | RewroteRel
+
+changeFlag : PushChange -> Bool
+changeFlag KeptOriginal = False
+changeFlag RewroteRel = True
+
+pushChangeOf : Bool -> PushChange
+pushChangeOf False = KeptOriginal
+pushChangeOf True = RewroteRel
+
+||| Whether `pushGroupBindings` runs for a non-judge read (`ReadPush`, preserving `main`'s delta-union correlation
+||| while requiring strict unbound-scan improvement for general lateral correlation so constant-filtered bounds are
+||| never evaluated once per outer table row) or for a delta-bearing write / write judge (`DeltaPush`, pushing and
+||| correlating constant-filtered bounds as well).
+public export
+data PushMode = ReadPush | DeltaPush
+
+combineDynState : DynPinState -> DynPinState -> DynPinState
+combineDynState RelHasDynPin RelHasDynPin = RelHasDynPin
+combineDynState _ _ = RelNoDynPin
+
+eitherDynState : DynPinState -> DynPinState -> DynPinState
+eitherDynState RelHasDynPin _ = RelHasDynPin
+eitherDynState _ RelHasDynPin = RelHasDynPin
+eitherDynState RelNoDynPin RelNoDynPin = RelNoDynPin
+
+rowPinOfSummary : UnpinnedSummary -> RowPinStatus
+rowPinOfSummary s = case (s.unpinnedTables, s.dynPin) of
+  ([], RelHasDynPin) => RowDyn
+  ([], RelNoDynPin) => RowConst
+  (_ :: _, _) => RowUnpinned
+
+-- Whether outer correlation row `k` is pinned: newly introduced `DJoin` frames carry their left-side pin status in
+-- `cp`, while pre-existing correlation rows from the caller's `cenv` are pinned.
+isCenvRowPinned : List RowPinStatus -> Nat -> RowPinStatus
+isCenvRowPinned [] _ = RowDyn
+isCenvRowPinned (p :: _) Z = p
+isCenvRowPinned (_ :: ps) (S k) = isCenvRowPinned ps k
+
+-- Whether an expression over `cenv` carries a dynamic pin (parameter, claim, or `RowDyn` outer correlation row),
+-- as opposed to a bare literal constant, constant-keyed outer row, or transaction timestamp (`now()`).
+mutual
+  exprHasDynPin : List RowPinStatus -> Expr {r} cenv tp -> DynPinState
+  exprHasDynPin cp (ECol rw _) = case isCenvRowPinned cp (rowPos rw) of
+    RowDyn => RelHasDynPin
+    RowConst => RelNoDynPin
+    RowUnpinned => RelNoDynPin
+  exprHasDynPin _ (EParam _ _) = RelHasDynPin
+  exprHasDynPin _ (EClaim _) = RelHasDynPin
+  exprHasDynPin _ ETransactionTime = RelNoDynPin
+  exprHasDynPin _ (ELit _ _) = RelNoDynPin
+  exprHasDynPin cp (EStamp _ _ as) = argsHasDynPin cp as
+  exprHasDynPin cp (EApply _ as) = argsHasDynPin cp as
+  exprHasDynPin cp (ECall _ _ as) = namedHasDynPin cp as
+  exprHasDynPin cp (EAnd x y ys) = eitherDynState (exprHasDynPin cp x) (eitherDynState (exprHasDynPin cp y) (listHasDynPin cp ys))
+  exprHasDynPin cp (EOr x y ys) = eitherDynState (exprHasDynPin cp x) (eitherDynState (exprHasDynPin cp y) (listHasDynPin cp ys))
+  exprHasDynPin cp (ENot x) = exprHasDynPin cp x
+  exprHasDynPin cp (ECond c a b) = eitherDynState (exprHasDynPin cp c) (eitherDynState (exprHasDynPin cp a) (exprHasDynPin cp b))
+  exprHasDynPin cp (EIn x _ _) = exprHasDynPin cp x
+  exprHasDynPin cp (ESumTag _ x) = exprHasDynPin cp x
+  exprHasDynPin cp (ESumField x _ _ _) = exprHasDynPin cp x
+  exprHasDynPin cp (ESumMake _ _ as) = namedHasDynPin cp as
+  exprHasDynPin cp (ECases x a as) = eitherDynState (exprHasDynPin cp x) (eitherDynState (armHasDynPin cp a) (armsHasDynPin cp as))
+
+  argsHasDynPin : List RowPinStatus -> Args {r} cenv ts -> DynPinState
+  argsHasDynPin _ ArgNil = RelNoDynPin
+  argsHasDynPin cp (ArgCons x xs) = eitherDynState (exprHasDynPin cp x) (argsHasDynPin cp xs)
+
+  namedHasDynPin : List RowPinStatus -> NamedArgs {r} cenv -> DynPinState
+  namedHasDynPin _ NamedNil = RelNoDynPin
+  namedHasDynPin cp (NamedCons _ _ x xs) = eitherDynState (exprHasDynPin cp x) (namedHasDynPin cp xs)
+
+  listHasDynPin : List RowPinStatus -> List (Expr {r} cenv tp) -> DynPinState
+  listHasDynPin _ [] = RelNoDynPin
+  listHasDynPin cp (x :: xs) = eitherDynState (exprHasDynPin cp x) (listHasDynPin cp xs)
+
+  armHasDynPin : List RowPinStatus -> CaseArm {r} cenv tp -> DynPinState
+  armHasDynPin cp (MkCaseArm _ x) = exprHasDynPin cp x
+
+  armsHasDynPin : List RowPinStatus -> List (CaseArm {r} cenv tp) -> DynPinState
+  armsHasDynPin _ [] = RelNoDynPin
+  armsHasDynPin cp (a :: as) = eitherDynState (armHasDynPin cp a) (armsHasDynPin cp as)
+
+projHasDynPin : List RowPinStatus -> Proj {r} cenv fs -> DynPinState
+projHasDynPin _ ProjNil = RelNoDynPin
+projHasDynPin cp (ProjCons e rest) = eitherDynState (exprHasDynPin cp e) (projHasDynPin cp rest)
+
+-- Find base tables (`AtomRel`) in `q` that are neither constant-key-bound (O(1)) nor reachable via equality/range
+-- join chains from a dynamic pin (`AtomRows`, a dynamically-pinned `AtomLet`, `EParam`, `EClaim`, or a dynamically-
+-- pinned outer correlation row in `cenv` — never `<>`, `OR`, or bare `now()`), paired with whether `q` itself carries
+-- a dynamic pin (as opposed to being constant-only).
+mutual
+  unpinnedTablesIn : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r}
+                  -> List RowPinStatus -> List RowPinStatus -> Rel {r} renv cenv h -> UnpinnedSummary
+  unpinnedTablesIn lp cp (Join _ atoms sel proj _ _) = joinUnpinned lp cp atoms sel proj
+  unpinnedTablesIn lp cp (GroupBy _ input _ _) = unpinnedTablesIn lp cp input
+  unpinnedTablesIn lp cp (OrderLimit input _ _) = unpinnedTablesIn lp cp input
+  unpinnedTablesIn lp cp (FacetUnion a b rest _) =
+    let sa = unpinnedTablesIn lp cp a
+        sb = unpinnedTablesIn lp cp b
+        sr = unpinnedArms lp cp rest in
+    MkUnpinnedSummary (sa.unpinnedTables ++ sb.unpinnedTables ++ sr.unpinnedTables)
+                      (combineDynState sa.dynPin (combineDynState sb.dynPin sr.dynPin))
+  unpinnedTablesIn lp cp (Fix base arm _) =
+    let sb = unpinnedTablesIn lp cp base
+        sa = unpinnedTablesIn (rowPinOfSummary sb :: lp) cp arm in
+    MkUnpinnedSummary (sb.unpinnedTables ++ sa.unpinnedTables) (combineDynState sb.dynPin sa.dynPin)
+  unpinnedTablesIn lp cp (Let bound body _) =
+    let sb = unpinnedTablesIn lp cp bound
+        sy = unpinnedTablesIn (rowPinOfSummary sb :: lp) cp body in
+    MkUnpinnedSummary (sb.unpinnedTables ++ sy.unpinnedTables) sy.dynPin
+  unpinnedTablesIn lp cp (DJoin k left right _ _) =
+    let sl = unpinnedTablesIn lp cp left
+        sr = unpinnedTablesIn lp (rowPinOfSummary sl :: cp) right
+        outDyn = case k of
+          DInner => eitherDynState sl.dynPin sr.dynPin
+          DSemi => sl.dynPin
+          DAnti => sl.dynPin
+          DMark => sl.dynPin in
+    MkUnpinnedSummary (sl.unpinnedTables ++ sr.unpinnedTables) outDyn
+
+  unpinnedArms : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r}
+              -> List RowPinStatus -> List RowPinStatus -> List (Rel {r} renv cenv h) -> UnpinnedSummary
+  unpinnedArms _ _ [] = MkUnpinnedSummary Prelude.Nil RelHasDynPin
+  unpinnedArms lp cp (a :: as) =
+    let sa = unpinnedTablesIn lp cp a
+        ss = unpinnedArms lp cp as in
+    MkUnpinnedSummary (sa.unpinnedTables ++ ss.unpinnedTables) (combineDynState sa.dynPin ss.dynPin)
+
+  joinUnpinned : {0 r : Roster} -> {0 renv, cenv, out : List (Heading r)} -> {0 fs : List (Attribute r)}
+              -> List RowPinStatus -> List RowPinStatus -> Atoms {r} renv cenv out -> List (Expr {r} out TyBool)
+              -> Proj {r} out fs -> UnpinnedSummary
+  joinUnpinned lp cp atoms sel proj =
+    let n = atomsCount atoms
+        th = atomsThin atoms
+        flat = concatMap conjuncts sel
+        fixedCols = concatMap (fixedSlots n th cp) flat
+        dynRows = concatMap (dynPinnedRows n th cp) flat
+        edges = concatMap (rowEdges n) flat
+        eqPairs = concatMap (eqColPairs n) flat
+        builtinDeps = collectBuiltinDeps 0 atoms
+        baseSeedRows = collectSeedRows 0 lp atoms
+        seeds = baseSeedRows ++ dynRows
+        pinned = closeRows n seeds edges builtinDeps
+        constKeyed = closeConstKeyed n lp fixedCols eqPairs atoms
+        unp = collectUnpinnedTables 0 pinned constKeyed atoms
+        isDyn = case atoms of
+                  AtomsNil => projHasDynPin cp proj
+                  _ => if isNil seeds then RelNoDynPin else RelHasDynPin in
+    MkUnpinnedSummary unp isDyn
+    where
+      soleSlot : {0 ts : List (ScalarTy r)} -> Nat -> Args {r} out ts -> Lookup (Nat, Nat)
+      soleSlot n (ArgCons (ECol rw cl) ArgNil) = if rowPos rw < n then Found (rowPos rw, colPos cl) else Missing
+      soleSlot _ _ = Missing
+
+      slotRow : Nat -> Expr {r} out tp -> Lookup (Nat, Nat)
+      slotRow n (ECol rw cl) = if rowPos rw < n then Found (rowPos rw, colPos cl) else Missing
+      slotRow n (EApply (FnAtBase _ _ _) as) = soleSlot n as
+      slotRow n (EApply (FnAsRefinement _ _) as) = soleSlot n as
+      slotRow _ _ = Missing
+
+      -- Whether every outer `cenv` row referenced by `e` is pinned (`RowConst` or `RowDyn`, never `RowUnpinned`).
+      cenvAllBound : List RowPinStatus -> Expr {r} cenv tp -> Bool
+      cenvAllBound cp0 e =
+        let m = exprMask e in
+        go 0 cp0 m
+        where
+          go : Nat -> List RowPinStatus -> ThinMask -> Bool
+          go _ [] _ = True
+          go idx (st :: rest) m =
+            let ok = if maskHas m idx
+                       then case st of
+                         RowUnpinned => False
+                         RowConst => True
+                         RowDyn => True
+                       else True in
+            if ok then go (S idx) rest m else False
+
+      fixedSlotsArgs : Nat -> Thin {r} cenv out -> List RowPinStatus -> Args {r} out ts -> List (Nat, Nat)
+      fixedSlotsArgs n th cp0 (ArgCons a (ArgCons b ArgNil)) =
+        (case (slotRow n a, strengthenExpr (Thinned th) b) of
+           (Found sl, Strong b') => if cenvAllBound cp0 b' then [sl] else Prelude.Nil
+           _ => Prelude.Nil)
+        ++ (case (slotRow n b, strengthenExpr (Thinned th) a) of
+              (Found sl, Strong a') => if cenvAllBound cp0 a' then [sl] else Prelude.Nil
+              _ => Prelude.Nil)
+      fixedSlotsArgs _ _ _ _ = Prelude.Nil
+
+      fixedSlots : Nat -> Thin {r} cenv out -> List RowPinStatus -> Expr {r} out TyBool -> List (Nat, Nat)
+      fixedSlots n th cp0 (EApply (FnCompare CmpEq _) as) = fixedSlotsArgs n th cp0 as
+      fixedSlots _ _ _ _ = Prelude.Nil
+
+      dynPinnedArgs : Nat -> Thin {r} cenv out -> List RowPinStatus -> Args {r} out ts -> List Nat
+      dynPinnedArgs n th cp0 (ArgCons a (ArgCons b ArgNil)) =
+        (case (slotRow n a, strengthenExpr (Thinned th) b) of
+           (Found (rw, _), Strong b') => case exprHasDynPin cp0 b' of { RelHasDynPin => [rw]; RelNoDynPin => Prelude.Nil }
+           _ => Prelude.Nil)
+        ++ (case (slotRow n b, strengthenExpr (Thinned th) a) of
+              (Found (rw, _), Strong a') => case exprHasDynPin cp0 a' of { RelHasDynPin => [rw]; RelNoDynPin => Prelude.Nil }
+              _ => Prelude.Nil)
+      dynPinnedArgs _ _ _ _ = Prelude.Nil
+
+      dynTrigramArgs : {0 ts : List (ScalarTy r)} -> Nat -> Thin {r} cenv out -> List RowPinStatus -> Args {r} out ts -> List Nat
+      dynTrigramArgs n th cp0 (ArgCons subj (ArgCons needle ArgNil)) =
+        case trigramNeedlePin needle of
+          TrigramNeedlePinned => case (slotRow n subj, strengthenExpr (Thinned th) needle) of
+            (Found (rw, _), Strong needle') => case exprHasDynPin cp0 needle' of { RelHasDynPin => [rw]; RelNoDynPin => Prelude.Nil }
+            _ => Prelude.Nil
+          TrigramNeedleUnproven => Prelude.Nil
+      dynTrigramArgs _ _ _ _ = Prelude.Nil
+
+      dynPinnedRows : Nat -> Thin {r} cenv out -> List RowPinStatus -> Expr {r} out TyBool -> List Nat
+      dynPinnedRows n th cp0 (EApply (FnCompare CmpEq _) as) = dynPinnedArgs n th cp0 as
+      dynPinnedRows n th cp0 (EApply (FnText Contains) as) = dynTrigramArgs n th cp0 as
+      dynPinnedRows _ _ _ _ = Prelude.Nil
+
+      rowEdges : Nat -> Expr {r} out TyBool -> List (Nat, Nat)
+      rowEdges n c = case equalityRead c of
+        EqualityOf a b => case (slotRow n a, slotRow n b) of
+          (Found (r1, _), Found (r2, _)) => if r1 /= r2 then [(r1, r2), (r2, r1)] else Prelude.Nil
+          _ => Prelude.Nil
+        NotAnEquality => Prelude.Nil
+
+      eqColPairs : Nat -> Expr {r} out TyBool -> List ((Nat, Nat), (Nat, Nat))
+      eqColPairs n c = case equalityRead c of
+        EqualityOf a b => case (slotRow n a, slotRow n b) of
+          (Found s1, Found s2) => if fst s1 /= fst s2 then [(s1, s2), (s2, s1)] else Prelude.Nil
+          _ => Prelude.Nil
+        NotAnEquality => Prelude.Nil
+
+      keyBoundAt : Nat -> List (Nat, Nat) -> NonEmpty (NonEmpty Nat) -> Bool
+      keyBoundAt pos fcs ks =
+        any (\k => all (\c => any (\(rw, cl) => rw == pos && cl == c) fcs) (neToList k)) (neToList ks)
+
+      collectSeedRows : Nat -> List RowPinStatus -> Atoms {r} renv cenv mid -> List Nat
+      collectSeedRows _ _ AtomsNil = Prelude.Nil
+      collectSeedRows pos lp0 (AtomsSnoc rest a) =
+        let more = collectSeedRows (S pos) lp0 rest in
+        case a of
+          AtomRows _ _ => pos :: more
+          AtomLet _ ix => case indexList (letPos ix) lp0 of
+            Found RowDyn => pos :: more
+            _ => more
+          _ => more
+      collectSeedRows pos lp0 (AtomsBuiltin rest _ _) = collectSeedRows (S pos) lp0 rest
+
+      constValRows : Nat -> List RowPinStatus -> Atoms {r} renv cenv mid -> List Nat
+      constValRows _ _ AtomsNil = Prelude.Nil
+      constValRows pos lp0 (AtomsSnoc rest (AtomValues _ _)) = pos :: constValRows (S pos) lp0 rest
+      constValRows pos lp0 (AtomsSnoc rest (AtomLet _ ix)) =
+        let more = constValRows (S pos) lp0 rest in
+        case indexList (letPos ix) lp0 of
+          Found RowConst => pos :: more
+          _ => more
+      constValRows pos lp0 (AtomsSnoc rest _) = constValRows (S pos) lp0 rest
+      constValRows pos lp0 (AtomsBuiltin rest _ _) = constValRows (S pos) lp0 rest
+
+      closeConstKeyed : Nat -> List RowPinStatus -> List (Nat, Nat) -> List ((Nat, Nat), (Nat, Nat)) -> Atoms {r} renv cenv out -> List Nat
+      closeConstKeyed n lp0 fcs eqs ats = go n (constValRows 0 lp0 ats)
+        where
+          boundNow : List Nat -> List (Nat, Nat)
+          boundNow cur = fcs ++ concatMap (\((r1, c1), (r2, _)) => if elem r2 cur then [(r1, c1)] else Prelude.Nil) eqs
+
+          step : List Nat -> Nat -> Atoms {r} renv cenv mid -> List Nat
+          step _ _ AtomsNil = Prelude.Nil
+          step cur pos (AtomsSnoc rest (AtomRel ref)) =
+            let more = step cur (S pos) rest in
+            if elem pos cur then more
+            else if keyBoundAt pos (boundNow cur) (relRefKeys ref) then pos :: more else more
+          step cur pos (AtomsSnoc rest _) = step cur (S pos) rest
+          step cur pos (AtomsBuiltin rest _ _) = step cur (S pos) rest
+
+          go : Nat -> List Nat -> List Nat
+          go Z cur = cur
+          go (S f) cur = case step cur 0 ats of
+            [] => cur
+            added => go f (added ++ cur)
+
+      collectBuiltinDeps : Nat -> Atoms {r} renv cenv mid -> List (Nat, Nat)
+      collectBuiltinDeps _ AtomsNil = Prelude.Nil
+      collectBuiltinDeps pos (AtomsSnoc rest _) = collectBuiltinDeps (S pos) rest
+      collectBuiltinDeps pos (AtomsBuiltin rest b _) =
+        let deps = map (\j => (pos, S pos + j)) (filter (maskHas (builtinMask b)) (natsBelow (atomsCount rest))) in
+        deps ++ collectBuiltinDeps (S pos) rest
+        where
+          natsBelow : Nat -> List Nat
+          natsBelow Z = Prelude.Nil
+          natsBelow (S k) = k :: natsBelow k
+
+      closeRows : Nat -> List Nat -> List (Nat, Nat) -> List (Nat, Nat) -> List Nat
+      closeRows Z cur _ _ = cur
+      closeRows (S f) cur es bdeps =
+        let fromE = concatMap (\(a, b) => if elem a cur && not (elem b cur) then [b] else Prelude.Nil) es
+            fromB = concatMap (\(bPos, dep) => if elem dep cur && not (elem bPos cur) then [bPos] else Prelude.Nil) bdeps
+            added = fromE ++ fromB in
+        case added of
+          [] => cur
+          _ => closeRows f (added ++ cur) es bdeps
+
+      collectUnpinnedTables : Nat -> List Nat -> List Nat -> Atoms {r} renv cenv mid -> List QualName
+      collectUnpinnedTables _ _ _ AtomsNil = Prelude.Nil
+      collectUnpinnedTables pos pinned ckeyed (AtomsSnoc rest (AtomRel ref)) =
+        let more = collectUnpinnedTables (S pos) pinned ckeyed rest in
+        if elem pos pinned || elem pos ckeyed then more else relRefName ref :: more
+      collectUnpinnedTables pos pinned ckeyed (AtomsSnoc rest _) = collectUnpinnedTables (S pos) pinned ckeyed rest
+      collectUnpinnedTables pos pinned ckeyed (AtomsBuiltin rest _ _) = collectUnpinnedTables (S pos) pinned ckeyed rest
+
+unpinnedTableCountIn : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r}
+                    -> List RowPinStatus -> List RowPinStatus -> Rel {r} renv cenv h -> Nat
+unpinnedTableCountIn lp cp q = length (unpinnedTablesIn lp cp q).unpinnedTables
+
+relIsDynPinnedIn : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r}
+                -> List RowPinStatus -> List RowPinStatus -> Rel {r} renv cenv h -> RowPinStatus
+relIsDynPinnedIn lp cp q = rowPinOfSummary (unpinnedTablesIn lp cp q)
+
+-- Lexicographic scan-quality score `(unboundTableCount, unpinnedTableCount)`: strictly reducing either unbound scans
+-- or (with unbound unchanged) unpinned base-table scans guarantees termination and never weakens `GZ0307`.
+hasUnpinnedOrUnbound : (Nat, Nat) -> Bool
+hasUnpinnedOrUnbound (u, p) = u > 0 || p > 0
+
+improvedScore : (Nat, Nat) -> (Nat, Nat) -> Bool
+improvedScore (u1, p1) (u0, p0) = u1 < u0 || (u1 == u0 && p1 < p0)
+
 --------------------------------------------------------------------------------------------------------------------
 -- GroupBy predicate soundness & substitution
 
@@ -1031,22 +1375,36 @@ withResidual _ bound' [] = bound'
 withResidual {bOther} {cenv} l bound' rem =
   mkLet bound' (mkJoin l (AtomsSnoc AtomsNil (AtomLet l (MkLetIx Z Refl))) rem (identityProj {ctx = bOther :: cenv} l) BagHead)
 
+improvedFor : PushMode -> CorrelationKind -> (Nat, Nat) -> (Nat, Nat) -> Bool
+improvedFor DeltaPush DeltaUnionCorrelation s2 s0 = fst s2 <= fst s0
+improvedFor DeltaPush GeneralCorrelation s2 s0 = improvedScore s2 s0
+improvedFor ReadPush DeltaUnionCorrelation s2 s0 = fst s2 <= fst s0
+improvedFor ReadPush GeneralCorrelation s2 s0 = fst s2 < fst s0
+
+improvedSink : PushMode -> (Nat, Nat) -> (Nat, Nat) -> Bool
+improvedSink DeltaPush sCand sOrig = improvedScore sCand sOrig
+improvedSink ReadPush sCand sOrig = fst sCand < fst sOrig
+
+step2Needed : PushMode -> (Nat, Nat) -> Bool
+step2Needed DeltaPush s = hasUnpinnedOrUnbound s
+step2Needed ReadPush s = fst s > 0
+
 mutual
   -- Correlate `bound` into a single `Join` (which reads `AtomLet 0` once alongside other atoms) producing a `DJoin DInner`
-  -- of the exact same heading `hd` (as a `BagHead` chain), or `Missing` if correlating does not strictly reduce unbound
-  -- table scans.
+  -- of the exact same heading `hd` (as a `BagHead` chain), or `Missing` if correlating does not satisfy `improvedFor`.
   correlateJoin : {0 r : Roster} -> {0 renv, cenv, out : List (Heading r)} -> {0 l : Heading r} -> {hd : Heading r}
-               -> Nat -> Dependencies -> List RaiseGrade -> Bool -> Rel {r} renv cenv l -> Nat
+               -> PushMode -> Nat -> Dependencies -> List RaiseGrade -> List RowPinStatus -> List RowPinStatus -> CorrelationKind -> Rel {r} renv cenv l -> (Nat, Nat)
                -> Atoms {r} (l :: renv) cenv out -> List (Expr {r} out TyBool) -> Proj {r} out (attributes hd)
                -> Lookup (Rel {r} renv cenv hd)
-  correlateJoin Z _ _ _ _ _ _ _ _ = Missing
-  correlateJoin (S fuel) deps env deltaUnion bound uBound atoms sel proj =
+  correlateJoin _ Z _ _ _ _ _ _ _ _ _ _ = Missing
+  correlateJoin mode (S fuel) deps env lp cp corrKind bound sBound atoms sel proj =
     case extractLet0 atoms of
       Missing => Missing
       Found (MkExtracted otherOut otherAtoms toWithL) => case otherAtoms of
         AtomsNil => Missing
         _ =>
-          if deltaUnion && not (atomsAreDeltaOnly otherAtoms)
+          let isDeltaUnion = case corrKind of { DeltaUnionCorrelation => True; GeneralCorrelation => False } in
+          if isDeltaUnion && not (atomsAreDeltaOnly otherAtoms)
             then Missing
             else
               let subL = toSubst toWithL
@@ -1060,79 +1418,83 @@ mutual
                       nOther = atomsCount otherAtoms in
                   -- If some (but not all) other atoms are unreached without `bound` (e.g. a table keyed strictly on an
                   -- aggregate output of `bound`), split `otherAtoms` into `pre` (reached) -> `bound'` -> `post` (unreached).
-                  if not deltaUnion && nOther > 1
+                  if not isDeltaUnion && nOther > 1
                     then
                       let unreached = unreachedAtoms deps left0 in
                       if not (null unreached) && length unreached < nOther
-                        then correlateSplit fuel deps env bound uBound otherAtoms otherSel letSel projWithL unreached
-                        else correlateDirect fuel deps env deltaUnion bound uBound bOther left0 (toSubst fromBOther) letSel projWithL
-                    else correlateDirect fuel deps env deltaUnion bound uBound bOther left0 (toSubst fromBOther) letSel projWithL
+                        then correlateSplit mode fuel deps env lp cp bound sBound otherAtoms otherSel letSel projWithL unreached
+                        else correlateDirect mode fuel deps env lp cp corrKind bound sBound bOther left0 (toSubst fromBOther) letSel projWithL
+                    else correlateDirect mode fuel deps env lp cp corrKind bound sBound bOther left0 (toSubst fromBOther) letSel projWithL
 
   -- Phase 1 (top-down): push guaranteed fixed (`cenv`/param/literal/claim) predicates from outer `Let` bodies down into
-  -- their unbound `bound` relations BEFORE any lateral correlation splits a `Join` into `DJoin DInner` steps. This
-  -- ensures a nested stack of `Let`s inside a `GroupBy` (e.g. `RanOutDuration`'s `presentedSpans`/`clockRunOuts`/
-  -- `lastPresences`/`partStarts` beside `TestSession`) all receive the outer correlation keys together in one `Join`.
+  -- their unbound or unpinned `bound` relations BEFORE any lateral correlation splits a `Join` into `DJoin DInner` steps.
+  -- This ensures a nested stack of `Let`s inside a `GroupBy` or `NOT EXISTS` all receive outer correlation keys together.
   pushTopDown : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r}
-             -> Nat -> Dependencies -> Rel {r} renv cenv h -> (Bool, Rel {r} renv cenv h)
-  pushTopDown Z _ q = (False, q)
-  pushTopDown (S fuel) _ q@(Join _ _ _ _ _ _) = (False, q)
-  pushTopDown (S fuel) deps q@(GroupBy hd input g _) =
-    let (ch, input') = pushTopDown fuel deps input in
+             -> Nat -> Dependencies -> List RowPinStatus -> List RowPinStatus -> Rel {r} renv cenv h -> (Bool, Rel {r} renv cenv h)
+  pushTopDown Z _ _ _ q = (False, q)
+  pushTopDown (S fuel) _ _ _ q@(Join _ _ _ _ _ _) = (False, q)
+  pushTopDown (S fuel) deps lp cp q@(GroupBy hd input g _) =
+    let (ch, input') = pushTopDown fuel deps lp cp input in
     if ch then (True, mkGroupBy hd input' g) else (False, q)
-  pushTopDown (S fuel) deps q@(OrderLimit input spec _) =
-    let (ch, input') = pushTopDown fuel deps input in
+  pushTopDown (S fuel) deps lp cp q@(OrderLimit input spec _) =
+    let (ch, input') = pushTopDown fuel deps lp cp input in
     if ch then (True, mkOrderLimit input' spec) else (False, q)
-  pushTopDown (S fuel) deps q@(FacetUnion a b rest _) =
-    let (ca, a') = pushTopDown fuel deps a
-        (cb, b') = pushTopDown fuel deps b
-        (cr, rest') = pushTopDownArms fuel deps rest in
+  pushTopDown (S fuel) deps lp cp q@(FacetUnion a b rest _) =
+    let (ca, a') = pushTopDown fuel deps lp cp a
+        (cb, b') = pushTopDown fuel deps lp cp b
+        (cr, rest') = pushTopDownArms fuel deps lp cp rest in
     if ca || cb || cr then (True, mkFacetUnion a' b' rest') else (False, q)
-  pushTopDown (S fuel) deps q@(Fix base arm _) =
-    let (cb, base') = pushTopDown fuel deps base
-        (ca, arm') = pushTopDown fuel deps arm in
+  pushTopDown (S fuel) deps lp cp q@(Fix base arm _) =
+    let (cb, base') = pushTopDown fuel deps lp cp base
+        bp = relIsDynPinnedIn lp cp base'
+        (ca, arm') = pushTopDown fuel deps (bp :: lp) cp arm in
     if cb || ca then (True, mkFix base' arm') else (False, q)
-  pushTopDown (S fuel) deps q@(DJoin k left right out _) =
-    let (cl, left') = pushTopDown fuel deps left
-        (cr, right') = pushTopDown fuel deps right in
+  pushTopDown (S fuel) deps lp cp q@(DJoin k left right out _) =
+    let (cl, left') = pushTopDown fuel deps lp cp left
+        leftPinned = relIsDynPinnedIn lp cp left'
+        (cr, right') = pushTopDown fuel deps lp (leftPinned :: cp) right in
     if cl || cr then (True, mkDJoin k left' right' out) else (False, q)
-  pushTopDown (S fuel) deps q@(Let bound body _) =
+  pushTopDown (S fuel) deps lp cp q@(Let bound body _) =
     let (ch1, bound1) = case headingOfRel bound of
           MkHeadingOf l => case letPredsFor 0 l body of
             Uses ps@(_ :: _) =>
-              let u0 = unboundTableCount deps bound in
-              if u0 == 0 then (False, bound)
+              let s0 = (unboundTableCount deps bound, unpinnedTableCountIn lp cp bound) in
+              if not (hasUnpinnedOrUnbound s0) then (False, bound)
               else
                 let (bPushed, _) = pushPreds ps bound
-                    (_, bDown) = pushTopDown fuel deps bPushed in
-                if unboundTableCount deps bDown < u0 then (True, bDown) else (False, bound)
+                    (_, bDown) = pushTopDown fuel deps lp cp bPushed
+                    s1 = (unboundTableCount deps bDown, unpinnedTableCountIn lp cp bDown) in
+                if improvedScore s1 s0 then (True, bDown) else (False, bound)
             _ => (False, bound)
-        (cb, bound2) = if ch1 then (True, bound1) else pushTopDown fuel deps bound1
-        (cy, body2) = pushTopDown fuel deps body in
+        (cb, bound2) = if ch1 then (True, bound1) else pushTopDown fuel deps lp cp bound1
+        bp = relIsDynPinnedIn lp cp bound2
+        (cy, body2) = pushTopDown fuel deps (bp :: lp) cp body in
     if ch1 || cb || cy then (True, mkLet bound2 body2) else (False, q)
 
   pushTopDownArms : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r}
-                 -> Nat -> Dependencies -> List (Rel {r} renv cenv h) -> (Bool, List (Rel {r} renv cenv h))
-  pushTopDownArms _ _ [] = (False, Prelude.Nil)
-  pushTopDownArms fuel deps (a :: as) =
-    let (ca, a') = pushTopDown fuel deps a
-        (cas, as') = pushTopDownArms fuel deps as in
+                 -> Nat -> Dependencies -> List RowPinStatus -> List RowPinStatus -> List (Rel {r} renv cenv h) -> (Bool, List (Rel {r} renv cenv h))
+  pushTopDownArms _ _ _ _ [] = (False, Prelude.Nil)
+  pushTopDownArms fuel deps lp cp (a :: as) =
+    let (ca, a') = pushTopDown fuel deps lp cp a
+        (cas, as') = pushTopDownArms fuel deps lp cp as in
     (ca || cas, a' :: as')
 
   -- Direct single-step correlation: `DJoin DInner left0 right' (InnerOut hd pOut)`.
   correlateDirect : {0 r : Roster} -> {0 renv, cenv, otherOut : List (Heading r)} -> {0 l : Heading r} -> {hd : Heading r}
-                 -> Nat -> Dependencies -> List RaiseGrade -> Bool -> Rel {r} renv cenv l -> Nat
+                 -> PushMode -> Nat -> Dependencies -> List RaiseGrade -> List RowPinStatus -> List RowPinStatus -> CorrelationKind -> Rel {r} renv cenv l -> (Nat, Nat)
                  -> (bOther : Heading r) -> Rel {r} renv cenv bOther -> Subst {r} otherOut (bOther :: cenv)
                  -> List (Expr {r} (l :: otherOut) TyBool) -> Proj {r} (l :: otherOut) (attributes hd)
                  -> Lookup (Rel {r} renv cenv hd)
-  correlateDirect fuel deps env deltaUnion bound uBound bOther left0 fromBOther letSel projWithL =
+  correlateDirect mode fuel deps env lp cp corrKind bound sBound bOther left0 fromBOther letSel projWithL =
     let letSelOverB = map (substExpr (SubstKeep fromBOther)) letSel
         boundLifted = thinRel (Drop ThinId) bound
+        leftPinned = relIsDynPinnedIn lp cp left0
+        cp' = leftPinned :: cp
         (bound1, remOverB) = pushPreds letSelOverB boundLifted
-        (_, bound1d) = pushTopDown fuel deps bound1
-        (_, bound2) = sweepRel fuel deps env bound1d
-        u2 = unboundTableCount deps bound2
-        improved = if deltaUnion then u2 <= uBound else u2 < uBound in
-    if maskHas (relMask bound2) 0 && improved
+        (_, bound1d) = pushTopDown fuel deps lp cp' bound1
+        (_, bound2) = sweepRel mode fuel deps env lp cp' bound1d
+        s2 = (unboundTableCount deps bound2, unpinnedTableCountIn lp cp' bound2) in
+    if maskHas (relMask bound2) 0 && improvedFor mode corrKind s2 sBound
       then case headingOfRel bound2 of
         MkHeadingOf l =>
           let right' = withResidual l bound2 remOverB
@@ -1143,11 +1505,11 @@ mutual
   -- Two-step correlation when `post` atoms depend on `bound`'s output:
   -- `DJoin DInner (DJoin DInner preJoin bound') postJoin (InnerOut hd (identityProj hd))`.
   correlateSplit : {0 r : Roster} -> {0 renv, cenv, otherOut : List (Heading r)} -> {0 l : Heading r} -> {hd : Heading r}
-                -> Nat -> Dependencies -> List RaiseGrade -> Rel {r} renv cenv l -> Nat
+                -> PushMode -> Nat -> Dependencies -> List RaiseGrade -> List RowPinStatus -> List RowPinStatus -> Rel {r} renv cenv l -> (Nat, Nat)
                 -> Atoms {r} renv cenv otherOut -> List (Expr {r} otherOut TyBool)
                 -> List (Expr {r} (l :: otherOut) TyBool) -> Proj {r} (l :: otherOut) (attributes hd)
                 -> List Nat -> Lookup (Rel {r} renv cenv hd)
-  correlateSplit {cenv} {hd} fuel deps env bound uBound otherAtoms otherSel letSel projWithL unreached =
+  correlateSplit {cenv} {hd} mode fuel deps env lp cp bound sBound otherAtoms otherSel letSel projWithL unreached =
     case splitAtomsBy (\i => elem i unreached) otherAtoms of
       Missing => Missing
       Found (MkSplitAtoms preOut preAtoms postOut postAtoms toSplit) =>
@@ -1166,12 +1528,15 @@ mutual
             case (headingOfRel bound, bindingOfAtoms preAtoms) of
               (MkHeadingOf l, Found (MkBindingOfAtoms bPre pbPre fromBPre)) =>
                 let preJoin = mkJoin bPre preAtoms preSel pbPre BagHead
+                    prePinned = relIsDynPinnedIn lp cp preJoin
+                    cp' = prePinned :: cp
                     forBoundOverB = map (substExpr (SubstKeep (toSubst fromBPre))) forBound
                     boundLifted = thinRel (Drop ThinId) bound
                     (bound1, remBound) = pushPreds forBoundOverB boundLifted
-                    (_, bound1d) = pushTopDown fuel deps bound1
-                    (_, bound2) = sweepRel fuel deps env bound1d in
-                if maskHas (relMask bound2) 0 && unboundTableCount deps bound2 < uBound
+                    (_, bound1d) = pushTopDown fuel deps lp cp' bound1
+                    (_, bound2) = sweepRel mode fuel deps env lp cp' bound1d
+                    s2 = (unboundTableCount deps bound2, unpinnedTableCountIn lp cp' bound2) in
+                if maskHas (relMask bound2) 0 && improvedFor mode GeneralCorrelation s2 sBound
                   then
                     let right1 = withResidual l bound2 remBound in
                     case combinedB {cenv} l bPre of
@@ -1207,135 +1572,142 @@ mutual
 
   -- Replace the base `Join` of a tested/stepped chain reading `AtomLet 0` with a correlated `DJoin DInner`.
   correlateInChain : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, h : Heading r}
-                  -> Nat -> Dependencies -> List RaiseGrade -> Bool -> Rel {r} renv cenv l -> Nat -> Rel {r} (l :: renv) cenv h
+                  -> PushMode -> Nat -> Dependencies -> List RaiseGrade -> List RowPinStatus -> List RowPinStatus -> CorrelationKind -> Rel {r} renv cenv l -> (Nat, Nat) -> Rel {r} (l :: renv) cenv h
                   -> Lookup (Rel {r} renv cenv h)
-  correlateInChain Z _ _ _ _ _ _ = Missing
-  correlateInChain (S fuel) deps env deltaUnion bound uBound (Join hd atoms sel proj BagHead _) =
-    correlateJoin (S fuel) deps env deltaUnion bound uBound atoms sel proj
-  correlateInChain (S fuel) deps env deltaUnion bound uBound (Join hd atoms sel proj SetHead _) =
-    case correlateJoin (S fuel) deps env deltaUnion bound uBound atoms sel proj of
+  correlateInChain _ Z _ _ _ _ _ _ _ _ = Missing
+  correlateInChain mode (S fuel) deps env lp cp corrKind bound sBound (Join hd atoms sel proj BagHead _) =
+    correlateJoin mode (S fuel) deps env lp cp corrKind bound sBound atoms sel proj
+  correlateInChain mode (S fuel) deps env lp cp corrKind bound sBound (Join hd atoms sel proj SetHead _) =
+    case correlateJoin mode (S fuel) deps env lp cp corrKind bound sBound atoms sel proj of
       Found dj => Found (mkLet dj (mkJoin hd (AtomsSnoc AtomsNil (AtomLet hd (MkLetIx Z Refl))) Prelude.Nil (identityProj {ctx = cenv} hd) SetHead))
       Missing => Missing
-  correlateInChain (S fuel) deps env deltaUnion bound uBound (DJoin DSemi left right SemiOut _) =
+  correlateInChain mode (S fuel) deps env lp cp corrKind bound sBound (DJoin DSemi left right SemiOut _) =
     case dropLet right of
       Dropped right' => mapLookup (\left' => liftLeftLets DSemi left' right' SemiOut)
-                          (correlateInChain fuel deps env deltaUnion bound uBound left)
+                          (correlateInChain mode fuel deps env lp cp corrKind bound sBound left)
       ReadsLet => Missing
-  correlateInChain (S fuel) deps env deltaUnion bound uBound (DJoin DAnti left right AntiOut _) =
+  correlateInChain mode (S fuel) deps env lp cp corrKind bound sBound (DJoin DAnti left right AntiOut _) =
     case dropLet right of
       Dropped right' => mapLookup (\left' => liftLeftLets DAnti left' right' AntiOut)
-                          (correlateInChain fuel deps env deltaUnion bound uBound left)
+                          (correlateInChain mode fuel deps env lp cp corrKind bound sBound left)
       ReadsLet => Missing
-  correlateInChain (S fuel) deps env deltaUnion bound uBound (DJoin DMark left right out _) =
+  correlateInChain mode (S fuel) deps env lp cp corrKind bound sBound (DJoin DMark left right out _) =
     case dropLet right of
       Dropped right' => mapLookup (\left' => liftLeftLets DMark left' right' out)
-                          (correlateInChain fuel deps env deltaUnion bound uBound left)
+                          (correlateInChain mode fuel deps env lp cp corrKind bound sBound left)
       ReadsLet => Missing
-  correlateInChain (S fuel) deps env deltaUnion bound uBound (DJoin DInner left right out _) =
+  correlateInChain mode (S fuel) deps env lp cp corrKind bound sBound (DJoin DInner left right out _) =
     case dropLet right of
       Dropped right' => mapLookup (\left' => liftLeftLets DInner left' right' out)
-                          (correlateInChain fuel deps env deltaUnion bound uBound left)
+                          (correlateInChain mode fuel deps env lp cp corrKind bound sBound left)
       ReadsLet => Missing
-  correlateInChain _ _ _ _ _ _ _ = Missing
+  correlateInChain _ _ _ _ _ _ _ _ _ _ = Missing
 
-  -- Correlate an unbound `Let bound body` into its single reading `Join` (directly, under a tested `Let` chain, under a
-  -- `GroupBy`, under an `OrderLimit`, or commuting past an independent inner `Let`).
+  -- Correlate an unbound/unpinned `Let bound body` into its single reading `Join` (directly, under a tested `Let` chain,
+  -- under a `GroupBy`, under an `OrderLimit`, or commuting past an independent inner `Let`).
   correlateInBody : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, h : Heading r}
-                 -> Nat -> Dependencies -> List RaiseGrade -> Bool -> Rel {r} renv cenv l -> Nat -> Rel {r} (l :: renv) cenv h
+                 -> PushMode -> Nat -> Dependencies -> List RaiseGrade -> List RowPinStatus -> List RowPinStatus -> CorrelationKind -> Rel {r} renv cenv l -> (Nat, Nat) -> Rel {r} (l :: renv) cenv h
                  -> Lookup (Rel {r} renv cenv h)
-  correlateInBody Z _ _ _ _ _ _ = Missing
-  correlateInBody (S fuel) deps env deltaUnion bound uBound (Join hd atoms sel proj BagHead _) =
-    correlateJoin (S fuel) deps env deltaUnion bound uBound atoms sel proj
-  correlateInBody (S fuel) deps env deltaUnion bound uBound (Join hd atoms sel proj SetHead _) =
-    case correlateJoin (S fuel) deps env deltaUnion bound uBound atoms sel proj of
+  correlateInBody _ Z _ _ _ _ _ _ _ _ = Missing
+  correlateInBody mode (S fuel) deps env lp cp corrKind bound sBound (Join hd atoms sel proj BagHead _) =
+    correlateJoin mode (S fuel) deps env lp cp corrKind bound sBound atoms sel proj
+  correlateInBody mode (S fuel) deps env lp cp corrKind bound sBound (Join hd atoms sel proj SetHead _) =
+    case correlateJoin mode (S fuel) deps env lp cp corrKind bound sBound atoms sel proj of
       Found dj => Found (mkLet dj (mkJoin hd (AtomsSnoc AtomsNil (AtomLet hd (MkLetIx Z Refl))) Prelude.Nil (identityProj {ctx = cenv} hd) SetHead))
       Missing => Missing
-  correlateInBody (S fuel) deps env deltaUnion bound uBound dj@(DJoin _ _ _ _ _) =
-    correlateInChain (S fuel) deps env deltaUnion bound uBound dj
-  correlateInBody (S fuel) deps env deltaUnion bound uBound (Let chain body2 _) =
+  correlateInBody mode (S fuel) deps env lp cp corrKind bound sBound dj@(DJoin _ _ _ _ _) =
+    correlateInChain mode (S fuel) deps env lp cp corrKind bound sBound dj
+  correlateInBody mode (S fuel) deps env lp cp corrKind bound sBound (Let chain body2 _) =
     -- Case 1: `AtomLet 0` is read only inside `chain` (not in `body2`, which reads `chain` at let 0 and outer at let 1).
     let case2 = case dropLet chain of
           Dropped chain' =>
-            let gChain = relGradeIn env chain' in
-            mapLookup (mkLet chain') (correlateInBody fuel deps (gChain :: env) deltaUnion (thinLets (Drop ThinId) bound) uBound (swapTopLets body2))
+            let gChain = relGradeIn env chain'
+                cPinned = relIsDynPinnedIn lp cp chain' in
+            mapLookup (mkLet chain') (correlateInBody mode fuel deps (gChain :: env) (cPinned :: lp) cp corrKind (thinLets (Drop ThinId) bound) sBound (swapTopLets body2))
           ReadsLet => Missing in
     case dropOuterLet body2 of
-      Dropped body2' => case correlateInChain (S fuel) deps env deltaUnion bound uBound chain of
+      Dropped body2' => case correlateInChain mode (S fuel) deps env lp cp corrKind bound sBound chain of
         Found chain' => Found (mkLet chain' body2')
         Missing => case2
       ReadsLet => case2
-  correlateInBody (S fuel) deps env deltaUnion bound uBound (GroupBy hd input g _) =
-    mapLookup (\i' => mkGroupBy hd i' g) (correlateInChain (S fuel) deps env deltaUnion bound uBound input)
-  correlateInBody (S fuel) deps env deltaUnion bound uBound (OrderLimit input spec _) =
-    mapLookup (\i' => mkOrderLimit i' spec) (correlateInBody fuel deps env deltaUnion bound uBound input)
-  correlateInBody _ _ _ _ _ _ _ = Missing
+  correlateInBody mode (S fuel) deps env lp cp corrKind bound sBound (GroupBy hd input g _) =
+    mapLookup (\i' => mkGroupBy hd i' g) (correlateInChain mode (S fuel) deps env lp cp corrKind bound sBound input)
+  correlateInBody mode (S fuel) deps env lp cp corrKind bound sBound (OrderLimit input spec _) =
+    mapLookup (\i' => mkOrderLimit i' spec) (correlateInBody mode fuel deps env lp cp corrKind bound sBound input)
+  correlateInBody _ _ _ _ _ _ _ _ _ _ = Missing
 
-  -- Sink an unbound total `Let bound body` into the subterm(s) of `body` that actually read `AtomLet 0` (such as the
-  -- correlated right side of a `DJoin`, an inner `Let` bound/body, or arms of a `FacetUnion`) so `bound` enters the
-  -- correlation scope binding its keys. Accepted only when total unbound table scans strictly decrease.
+  -- Sink an unbound/unpinned total `Let bound body` into the subterm(s) of `body` that actually read `AtomLet 0` (such
+  -- as the correlated right side of a `DJoin`, an inner `Let` bound/body, or arms of a `FacetUnion`) so `bound` enters
+  -- the correlation scope binding its keys. Accepted only when `improvedSink` holds.
   sinkUnboundLet : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, h : Heading r}
-                -> Nat -> Dependencies -> List RaiseGrade -> Rel {r} renv cenv l -> Rel {r} (l :: renv) cenv h
+                -> PushMode -> Nat -> Dependencies -> List RaiseGrade -> List RowPinStatus -> List RowPinStatus -> Rel {r} renv cenv l -> Rel {r} (l :: renv) cenv h
                 -> Lookup (Rel {r} renv cenv h)
-  sinkUnboundLet Z _ _ _ _ = Missing
-  sinkUnboundLet (S fuel) deps env bound body =
+  sinkUnboundLet _ Z _ _ _ _ _ _ = Missing
+  sinkUnboundLet mode (S fuel) deps env lp cp bound body =
     case body of
       DJoin k left right out _ => case dropLet left of
         Dropped left' =>
-          let (_, right0) = pushTopDown fuel deps (mkLet (thinRel (Drop ThinId) bound) right)
-              (_, right') = sweepRel fuel deps env right0
+          let leftPinned = relIsDynPinnedIn lp cp left'
+              cp' = leftPinned :: cp
+              (_, right0) = pushTopDown fuel deps lp cp' (mkLet (thinRel (Drop ThinId) bound) right)
+              (_, right') = sweepRel mode fuel deps env lp cp' right0
               cand = mkDJoin k left' right' out in
           accept cand
         ReadsLet => case dropLet right of
           Dropped right' =>
-            let (_, left0) = pushTopDown fuel deps (mkLet bound left)
-                (_, left') = sweepRel fuel deps env left0
+            let (_, left0) = pushTopDown fuel deps lp cp (mkLet bound left)
+                (_, left') = sweepRel mode fuel deps env lp cp left0
                 cand = liftLeftLets k left' right' out in
             accept cand
           ReadsLet => Missing
       Let b2 y2 _ => case dropOuterLet y2 of
         Dropped y2' =>
-          let (_, b20) = pushTopDown fuel deps (mkLet bound b2)
-              (_, b2') = sweepRel fuel deps env b20
+          let (_, b20) = pushTopDown fuel deps lp cp (mkLet bound b2)
+              (_, b2') = sweepRel mode fuel deps env lp cp b20
               cand = mkLet b2' y2' in
           accept cand
         ReadsLet => case dropLet b2 of
           Dropped b2' =>
             let gB2 = relGradeIn env b2'
-                (_, y20) = pushTopDown fuel deps (mkLet (thinLets (Drop ThinId) bound) (swapTopLets y2))
-                (_, y2') = sweepRel fuel deps (gB2 :: env) y20
+                b2Pinned = relIsDynPinnedIn lp cp b2'
+                (_, y20) = pushTopDown fuel deps (b2Pinned :: lp) cp (mkLet (thinLets (Drop ThinId) bound) (swapTopLets y2))
+                (_, y2') = sweepRel mode fuel deps (gB2 :: env) (b2Pinned :: lp) cp y20
                 cand = mkLet b2' y2' in
             accept cand
           ReadsLet => Missing
       FacetUnion a b rest _ =>
-        let a' = sinkArm fuel deps env bound a
-            b' = sinkArm fuel deps env bound b
-            rest' = sinkArms fuel deps env bound rest
+        let a' = sinkArm mode fuel deps env lp cp bound a
+            b' = sinkArm mode fuel deps env lp cp bound b
+            rest' = sinkArms mode fuel deps env lp cp bound rest
             cand = mkFacetUnion a' b' rest' in
         accept cand
       _ => Missing
     where
       accept : Rel {r} renv cenv h -> Lookup (Rel {r} renv cenv h)
       accept cand =
-        if unboundTableCount deps cand < unboundTableCount deps (mkLet bound body)
+        let orig = mkLet bound body
+            sOrig = (unboundTableCount deps orig, unpinnedTableCountIn lp cp orig)
+            sCand = (unboundTableCount deps cand, unpinnedTableCountIn lp cp cand) in
+        if improvedSink mode sCand sOrig
           then Found cand
           else Missing
 
   sinkArm : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, h : Heading r}
-         -> Nat -> Dependencies -> List RaiseGrade -> Rel {r} renv cenv l -> Rel {r} (l :: renv) cenv h
+         -> PushMode -> Nat -> Dependencies -> List RaiseGrade -> List RowPinStatus -> List RowPinStatus -> Rel {r} renv cenv l -> Rel {r} (l :: renv) cenv h
          -> Rel {r} renv cenv h
-  sinkArm fuel deps env bound arm = case dropLet arm of
+  sinkArm mode fuel deps env lp cp bound arm = case dropLet arm of
     Dropped arm' => arm'
     ReadsLet =>
-      let (_, arm0) = pushTopDown fuel deps (mkLet bound arm) in
-      snd (sweepRel fuel deps env arm0)
+      let (_, arm0) = pushTopDown fuel deps lp cp (mkLet bound arm) in
+      snd (sweepRel mode fuel deps env lp cp arm0)
 
   sinkArms : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, h : Heading r}
-          -> Nat -> Dependencies -> List RaiseGrade -> Rel {r} renv cenv l -> List (Rel {r} (l :: renv) cenv h)
+          -> PushMode -> Nat -> Dependencies -> List RaiseGrade -> List RowPinStatus -> List RowPinStatus -> Rel {r} renv cenv l -> List (Rel {r} (l :: renv) cenv h)
           -> List (Rel {r} renv cenv h)
-  sinkArms _ _ _ _ [] = Prelude.Nil
-  sinkArms fuel deps env bound (x :: xs) = sinkArm fuel deps env bound x :: sinkArms fuel deps env bound xs
+  sinkArms _ _ _ _ _ _ _ [] = Prelude.Nil
+  sinkArms mode fuel deps env lp cp bound (x :: xs) = sinkArm mode fuel deps env lp cp bound x :: sinkArms mode fuel deps env lp cp bound xs
 
-  -- Sink a total `Let bound body` (even when `u0 == 0`) through a `DJoin` chain into the correlated right side of a
+  -- Sink a total `Let bound body` (even when `u0 == 0 && p0 == 0`) through a `DJoin` chain into the correlated right side of a
   -- `DJoin DInner` (`LATERAL`) when `bound` is read ONLY inside that lateral body AND gains a correlation predicate
   -- referencing the lateral row (`maskHas (relMask boundPushed) 0`). This pulls helper CTEs like `ScoredItem` inside
   -- a lateralized `FacetUnion` (`ItemTrait`) so every arm—including nested antijoin CTEs—runs as a point lookup.
@@ -1364,128 +1736,280 @@ mutual
     ReadsLet => Missing
   sinkIntoLateral _ _ _ = Missing
 
-  -- Bottom-up pass pushing predicates into unbound `Let`s and correlating join-bound unbound `Let`s.
+  -- Exact bag-preserving semijoin inversion for a dynamic-pinned delta (`AtomRows` or pinned `AtomLet`) in `DeltaPush`:
+  -- When `DJoin DSemi left (Join _ [deltaAtom] selR _ _) SemiOut` has an unpinned base table in `left`,
+  -- `selR` is `Total`, and every crossing conjunct of `selR` is an equality `hr.col_i = e_i(left)`, project
+  -- `dRel = SELECT DISTINCT <equated cols of hr> FROM deltaAtom WHERE localSelR` (`SetHead`) and join
+  -- `dRel` into `left`'s base `Join` on those exact equalities.
+  -- Soundness: `SetHead` collapses equal tuples under PostgreSQL B-tree `=`, so every row of `left` matches 0 rows
+  -- of `dRel` iff the semijoin dropped it and exactly 1 row of `dRel` iff the semijoin kept it (exact bag bijection).
+  invertDeltaSemijoin : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 b, rh : Heading r}
+                     -> Dependencies -> List RowPinStatus -> List RowPinStatus
+                     -> Rel {r} renv cenv b -> Rel {r} renv (b :: cenv) rh
+                     -> Lookup (Rel {r} renv cenv b)
+  invertDeltaSemijoin deps lp cp left right@(Join _ (AtomsSnoc AtomsNil atomR) selR _ _ _) =
+    if not (all (\e => isTotalGrade (exprGrade e)) selR) then Missing
+    else if unpinnedTableCountIn lp cp left == 0 then Missing
+    else case atomR of
+      AtomRows src hr => invertWith hr (AtomRows src hr) selR
+      AtomLet hr ix => case indexList (letPos ix) lp of
+        Found RowDyn => invertWith hr (AtomLet hr ix) selR
+        _ => Missing
+      _ => Missing
+    where
+      nubNats : List Nat -> List Nat
+      nubNats [] = []
+      nubNats (x :: xs) = if elem x xs then nubNats xs else x :: nubNats xs
+
+      traverseLookup : (a -> Lookup t) -> List a -> Lookup (List t)
+      traverseLookup _ [] = Found []
+      traverseLookup f (x :: xs) = case (f x, traverseLookup f xs) of
+        (Found y, Found ys) => Found (y :: ys)
+        _ => Missing
+
+      rPlainCol : {0 hr0 : Heading r} -> {0 tp : ScalarTy r} -> Expr {r} (hr0 :: b :: cenv) tp -> Lookup Nat
+      rPlainCol (ECol (MkRowIx Z Refl) col) = Found (colPos col)
+      rPlainCol _ = Missing
+
+      classifyEqArgs : (hr0 : Heading r) -> (ts : List (ScalarTy r)) -> Args {r} (hr0 :: b :: cenv) ts
+                    -> Lookup (Nat, AnyExpr {r} (b :: cenv))
+      classifyEqArgs _ [ta, tb] (ArgCons lhs (ArgCons rhs ArgNil)) =
+        case (rPlainCol lhs, strengthenExpr (Thinned (Drop ThinId)) rhs) of
+          (Found p, Strong rhs') => Found (p, MkAnyExpr tb rhs')
+          _ => case (rPlainCol rhs, strengthenExpr (Thinned (Drop ThinId)) lhs) of
+            (Found p, Strong lhs') => Found (p, MkAnyExpr ta lhs')
+            _ => Missing
+      classifyEqArgs _ _ _ = Missing
+
+      classifyOne : (hr0 : Heading r) -> Expr {r} (hr0 :: b :: cenv) TyBool
+                 -> Lookup (Either (Expr {r} (hr0 :: cenv) TyBool) (Nat, AnyExpr {r} (b :: cenv)))
+      classifyOne hr0 c =
+        case strengthenExpr (Thinned (Keep (Drop ThinId))) c of
+          Strong cLocal => Found (Left cLocal)
+          ReadsDropped => case c of
+            EApply f@(FnCompare CmpEq _) as =>
+              mapLookup Right (classifyEqArgs hr0 (paramList (scalarSig f)) as)
+            _ => Missing
+
+      classifyAll : (hr0 : Heading r) -> List (Expr {r} (hr0 :: b :: cenv) TyBool)
+                 -> Lookup (List (Expr {r} (hr0 :: cenv) TyBool), List (Nat, AnyExpr {r} (b :: cenv)))
+      classifyAll _ [] = Found ([], [])
+      classifyAll hr0 (c :: cs) = case (classifyOne hr0 c, classifyAll hr0 cs) of
+        (Found (Left loc), Found (ls, es)) => Found (loc :: ls, es)
+        (Found (Right eq), Found (ls, es)) => Found (ls, eq :: es)
+        _ => Missing
+
+      buildProjD : (hr0 : Heading r) -> (fs : List (Attribute r)) -> Lookup (Proj {r} (hr0 :: cenv) fs)
+      buildProjD _ [] = Found ProjNil
+      buildProjD hr0 (MkAttribute nm tp :: rest) = case lookupColNamed hr0 nm of
+        ColFound tp' col => case decEq tp tp' of
+          Yes Refl => mapLookup (ProjCons (ECol (MkRowIx Z Refl) col)) (buildProjD hr0 rest)
+          No _ => Missing
+        ColMissing => Missing
+
+      buildJoinEq : (hr0 : Heading r) -> (hdD : Heading r) -> (Nat, AnyExpr {r} (b :: cenv)) -> Lookup (Expr {r} (hdD :: b :: cenv) TyBool)
+      buildJoinEq hr0 hdD (p, MkAnyExpr rhsTp bExpr) = case indexList p (attributes hr0) of
+        Missing => Missing
+        Found (MkAttribute nm _) => case lookupColNamed hdD nm of
+          ColFound dTp dCol =>
+            compareMet CmpEq (MkAnyExpr dTp (ECol (MkRowIx Z Refl) dCol))
+                             (MkAnyExpr rhsTp (thinExpr (Drop ThinId) bExpr))
+          ColMissing => Missing
+
+      injectIntoBase : (bh, hdD : Heading r) -> List (Expr {r} (hdD :: bh :: cenv) TyBool)
+                    -> Rel {r} (hdD :: renv) cenv bh -> Lookup (Rel {r} (hdD :: renv) cenv bh)
+      injectIntoBase bh hdD joinPreds (Join _ atomsL selL projL sob _) =
+        let atomsL' = AtomsSnoc atomsL (AtomLet hdD (MkLetIx Z Refl))
+            selL' = map (thinExpr (Drop ThinId)) selL
+            projL' = thinProj (Drop ThinId) projL
+            bSub = throughHead atomsL projL
+            joinInL = map (substExpr (SubstKeep bSub)) joinPreds in
+        Found (mkJoin bh atomsL' (selL' ++ joinInL) projL' sob)
+      injectIntoBase bh hdD joinPreds (DJoin DSemi l0 r0 SemiOut _) =
+        mapLookup (\l1 => mkDJoin DSemi l1 r0 SemiOut) (injectIntoBase bh hdD joinPreds l0)
+      injectIntoBase bh hdD joinPreds (DJoin DAnti l0 r0 AntiOut _) =
+        mapLookup (\l1 => mkDJoin DAnti l1 r0 AntiOut) (injectIntoBase bh hdD joinPreds l0)
+      injectIntoBase _ _ _ _ = Missing
+
+      invertWith : (hr : Heading r) -> Atom {r} renv cenv hr -> List (Expr {r} (hr :: b :: cenv) TyBool) -> Lookup (Rel {r} renv cenv b)
+      invertWith hr dAtom sel = case classifyAll hr (concatMap conjuncts sel) of
+        Missing => Missing
+        Found (_, []) => Missing
+        Found (localSelR, eqPairs@(_ :: _)) =>
+          let colPositions = nubNats (map fst eqPairs) in
+          case traverseLookup (\p => indexList p (attributes hr)) colPositions of
+            Missing => Missing
+            Found dAttrs => case mkHeading dAttrs of
+              AttributeTwice _ => Missing
+              HeadingOk hdD _ =>
+                case buildProjD hr (attributes hdD) of
+                  Missing => Missing
+                  Found projD =>
+                    let dRel : Rel {r} renv cenv hdD = mkJoin hdD (AtomsSnoc AtomsNil dAtom) localSelR projD SetHead in
+                    case traverseLookup (buildJoinEq hr hdD) eqPairs of
+                      Missing => Missing
+                      Found joinPreds => case headingOfRel left of
+                        MkHeadingOf bh =>
+                          case injectIntoBase bh hdD joinPreds (thinLets (Drop ThinId) left) of
+                            Missing => Missing
+                            Found leftWithD =>
+                              let cand = mkLet dRel leftWithD
+                                  orig = mkDJoin DSemi left right SemiOut
+                                  s0 = (unboundTableCount deps orig, unpinnedTableCountIn lp cp orig)
+                                  s1 = (unboundTableCount deps cand, unpinnedTableCountIn lp cp cand) in
+                              if improvedScore s1 s0 then Found cand else Missing
+  invertDeltaSemijoin _ _ _ _ _ = Missing
+
+  -- Bottom-up pass pushing predicates into unbound/unpinned `Let`s and correlating join-bound unbound/unpinned `Let`s.
   sweepRel : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r}
-          -> Nat -> Dependencies -> List RaiseGrade -> Rel {r} renv cenv h -> (Bool, Rel {r} renv cenv h)
-  sweepRel Z _ _ q = (False, q)
-  sweepRel (S fuel) deps env q@(Join _ _ _ _ _ _) = (False, q)
-  sweepRel (S fuel) deps env q@(GroupBy hd input g _) =
-    let (ch, input') = sweepRel fuel deps env input in
+          -> PushMode -> Nat -> Dependencies -> List RaiseGrade -> List RowPinStatus -> List RowPinStatus -> Rel {r} renv cenv h -> (Bool, Rel {r} renv cenv h)
+  sweepRel _ Z _ _ _ _ q = (False, q)
+  sweepRel _ (S fuel) _ _ _ _ q@(Join _ _ _ _ _ _) = (False, q)
+  sweepRel mode (S fuel) deps env lp cp q@(GroupBy hd input g _) =
+    let (ch, input') = sweepRel mode fuel deps env lp cp input in
     if ch then (True, mkGroupBy hd input' g) else (False, q)
-  sweepRel (S fuel) deps env q@(OrderLimit input spec _) =
-    let (ch, input') = sweepRel fuel deps env input in
+  sweepRel mode (S fuel) deps env lp cp q@(OrderLimit input spec _) =
+    let (ch, input') = sweepRel mode fuel deps env lp cp input in
     if ch then (True, mkOrderLimit input' spec) else (False, q)
-  sweepRel (S fuel) deps env q@(FacetUnion a b rest _) =
-    let (ca, a') = sweepRel fuel deps env a
-        (cb, b') = sweepRel fuel deps env b
-        (cr, rest') = sweepArms fuel deps env rest in
+  sweepRel mode (S fuel) deps env lp cp q@(FacetUnion a b rest _) =
+    let (ca, a') = sweepRel mode fuel deps env lp cp a
+        (cb, b') = sweepRel mode fuel deps env lp cp b
+        (cr, rest') = sweepArms mode fuel deps env lp cp rest in
     if ca || cb || cr then (True, mkFacetUnion a' b' rest') else (False, q)
-  sweepRel (S fuel) deps env q@(Fix base arm _) =
-    let (cb, base') = sweepRel fuel deps env base
-        (ca, arm') = sweepRel fuel deps (MayRaise :: env) arm in
+  sweepRel mode (S fuel) deps env lp cp q@(Fix base arm _) =
+    let (cb, base') = sweepRel mode fuel deps env lp cp base
+        bp = relIsDynPinnedIn lp cp base'
+        (ca, arm') = sweepRel mode fuel deps (MayRaise :: env) (bp :: lp) cp arm in
     if cb || ca then (True, mkFix base' arm') else (False, q)
-  sweepRel (S fuel) deps env q@(DJoin k left right out _) =
-    let (cl, left') = sweepRel fuel deps env left
-        (cr, right') = sweepRel fuel deps env right in
+  sweepRel mode (S fuel) deps env lp cp q@(DJoin k left right out _) =
+    let (cl, left') = sweepRel mode fuel deps env lp cp left
+        leftPinned = relIsDynPinnedIn lp cp left'
+        (cr, right') = sweepRel mode fuel deps env lp (leftPinned :: cp) right in
     case left' of
       Let _ _ _ => (True, liftLeftLets k left' right' out)
-      _ => if cl || cr then (True, mkDJoin k left' right' out) else (False, q)
-  sweepRel (S fuel) deps env q@(Let bound body _) =
-    let (cb, bound0) = sweepRel fuel deps env bound
+      _ => case (mode, out) of
+        (DeltaPush, SemiOut) =>
+          case invertDeltaSemijoin deps lp cp left' right' of
+            Found inverted => (True, inverted)
+            Missing => if cl || cr then (True, mkDJoin DSemi left' right' SemiOut) else (False, q)
+        _ => if cl || cr then (True, mkDJoin k left' right' out) else (False, q)
+  sweepRel mode (S fuel) deps env lp cp q@(Let bound body _) =
+    let (cb, bound0) = sweepRel mode fuel deps env lp cp bound
         gBound = relGradeIn env bound0
-        (cy, body0) = sweepRel fuel deps (gBound :: env) body
+        sum0 = unpinnedTablesIn lp cp bound0
+        p0 = length sum0.unpinnedTables
+        (cy, body0) = sweepRel mode fuel deps (gBound :: env) (rowPinOfSummary sum0 :: lp) cp body
         rebuilt = if cb || cy then mkLet bound0 body0 else q
-        u0 = unboundTableCount deps bound0 in
-    if u0 == 0
-      then
-        -- Even when every arm of a `FacetUnion` has a low-selectivity index (`u0 == 0`), joining it against a caller or
-        -- write-delta array (`AtomRows`/`AtomValues`) outside the union materializes the whole union across the database;
-        -- correlating it into a lateral `DJoin DInner` pushes the delta join keys into every arm (e.g. `ItemTrait`).
-        -- Likewise, sink a total helper `Let` (e.g. `ScoredItem`) inside a lateral `DJoin DInner` when it is read only
-        -- inside the lateral body and gains a correlation predicate on the lateral row.
-        if isTotalGrade gBound
-          then if isFacetUnionLike bound0
-            then case correlateInBody fuel deps env True bound0 0 body0 of
+        u0 = unboundTableCount deps bound0
+        s0 = (u0, p0)
+        -- Delta-union correlation (for FacetUnion-like bounds with `u == 0` joined only to rows/literal arrays:
+        -- accepts `u2 <= u0` in both `DeltaPush` and `ReadPush`, preserving `main`'s per-arm union seek so reads
+        -- never materialize a whole union against a parent/parameter array) and lateral sinking (for total helper
+        -- `Let`s read only inside an existing lateral `DJoin DInner`).
+        deltaUnionOrSink : PushChange -> Rel {r} renv cenv l -> (Nat, Nat) -> Rel {r} (l :: renv) cenv h -> Rel {r} renv cenv h -> (Bool, Rel {r} renv cenv h)
+        deltaUnionOrSink ch b sB y fb =
+          if isFacetUnionLike b
+            then case correlateInBody mode fuel deps env lp cp DeltaUnionCorrelation b sB y of
               Found correlated => (True, correlated)
-              Missing => case sinkIntoLateral fuel bound0 body0 of
+              Missing => case sinkIntoLateral fuel b y of
                 Found sunk => (True, sunk)
-                Missing => (cb || cy, rebuilt)
-            else case sinkIntoLateral fuel bound0 body0 of
+                Missing => (changeFlag ch, fb)
+            else case sinkIntoLateral fuel b y of
               Found sunk => (True, sunk)
-              Missing => (cb || cy, rebuilt)
+              Missing => (changeFlag ch, fb) in
+    if not (hasUnpinnedOrUnbound s0)
+      then
+        if isTotalGrade gBound
+          then deltaUnionOrSink (pushChangeOf (cb || cy)) bound0 (0, 0) body0 rebuilt
           else (cb || cy, rebuilt)
       else
         -- Step 1: push guaranteed fixed (`cenv`/param/literal/claim) predicates from `body0` into `bound0`.
-        let (ch1, bound1, u1) = case headingOfRel bound0 of
+        let (ch1, bound1, s1) = case headingOfRel bound0 of
               MkHeadingOf l => case letPredsFor 0 l body0 of
                 Uses ps@(_ :: _) =>
                   let (bPushed, _) = pushPreds ps bound0
-                      (_, bSwept) = sweepRel fuel deps env bPushed
-                      uNew = unboundTableCount deps bSwept in
-                  if uNew < u0 then (True, bSwept, uNew) else (False, bound0, u0)
-                _ => (False, bound0, u0)
+                      (_, bSwept) = sweepRel mode fuel deps env lp cp bPushed
+                      sNew = (unboundTableCount deps bSwept, unpinnedTableCountIn lp cp bSwept) in
+                  if improvedScore sNew s0 then (True, bSwept, sNew) else (False, bound0, s0)
+                _ => (False, bound0, s0)
             gBound1 = if ch1 then relGradeIn env bound1 else gBound
             rebuilt1 = if ch1 then mkLet bound1 body0 else rebuilt in
-        -- Step 2: if `bound1` still has unbound table scans and is total, correlate it with sibling atoms in `body0`,
-        -- or sink it into the subterm(s) of `body0` that read it (e.g. a correlated `DJoin` right side or union arm).
-        if u1 > 0 && isTotalGrade gBound1
-          then case correlateInBody fuel deps env False bound1 u1 body0 of
+        -- Step 2: if `step2Needed mode s1` and `bound1` is total, correlate it with sibling atoms in `body0`, or sink
+        -- it into the subterm(s) of `body0` that read it; if `u1 == 0`, still fall through to `deltaUnionOrSink`.
+        if step2Needed mode s1 && isTotalGrade gBound1
+          then case correlateInBody mode fuel deps env lp cp GeneralCorrelation bound1 s1 body0 of
             Found correlated => (True, correlated)
-            Missing => case sinkUnboundLet fuel deps env bound1 body0 of
+            Missing => case sinkUnboundLet mode fuel deps env lp cp bound1 body0 of
               Found sunk => (True, sunk)
-              Missing => (cb || cy || ch1, rebuilt1)
-          else (cb || cy || ch1, rebuilt1)
+              Missing =>
+                if fst s1 == 0
+                  then deltaUnionOrSink (pushChangeOf (cb || cy || ch1)) bound1 s1 body0 rebuilt1
+                  else (cb || cy || ch1, rebuilt1)
+          else if fst s1 == 0 && isTotalGrade gBound1
+            then deltaUnionOrSink (pushChangeOf (cb || cy || ch1)) bound1 s1 body0 rebuilt1
+            else (cb || cy || ch1, rebuilt1)
 
   sweepArms : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r}
-           -> Nat -> Dependencies -> List RaiseGrade -> List (Rel {r} renv cenv h) -> (Bool, List (Rel {r} renv cenv h))
-  sweepArms _ _ _ [] = (False, Prelude.Nil)
-  sweepArms fuel deps env (a :: as) =
-    let (ca, a') = sweepRel fuel deps env a
-        (cas, as') = sweepArms fuel deps env as in
+           -> PushMode -> Nat -> Dependencies -> List RaiseGrade -> List RowPinStatus -> List RowPinStatus -> List (Rel {r} renv cenv h) -> (Bool, List (Rel {r} renv cenv h))
+  sweepArms _ _ _ _ _ _ [] = (False, Prelude.Nil)
+  sweepArms mode fuel deps env lp cp (a :: as) =
+    let (ca, a') = sweepRel mode fuel deps env lp cp a
+        (cas, as') = sweepArms mode fuel deps env lp cp as in
     (ca || cas, a' :: as')
 
--- Count nodes to bound the recursive sweep depth generously and detect whether the term contains any `Let`:
--- `pushTopDown` and `sweepRel` are pure identities on terms with no `Let`.
+-- Count nodes to bound the recursive sweep depth generously and detect whether the term has any `Let` (or, under
+-- `DeltaPush`, a `DJoin DSemi` eligible for delta-semijoin inversion): otherwise `pushTopDown` and `sweepRel` are pure
+-- identities.
 mutual
-  termInfo : Rel {r} renv cenv h -> (Nat, Bool)
-  termInfo (Join _ _ _ _ _ _) = (1, False)
-  termInfo (GroupBy _ i _ _) = let (d, hl) = termInfo i in (S d, hl)
-  termInfo (OrderLimit i _ _) = let (d, hl) = termInfo i in (S d, hl)
-  termInfo (FacetUnion a b rest _) =
-    let (da, ha) = termInfo a
-        (db, hb) = termInfo b
-        (dr, hr) = armsInfo rest in
+  termInfo : PushMode -> Rel {r} renv cenv h -> (Nat, Bool)
+  termInfo _ (Join _ _ _ _ _ _) = (1, False)
+  termInfo mode (GroupBy _ i _ _) = let (d, hw) = termInfo mode i in (S d, hw)
+  termInfo mode (OrderLimit i _ _) = let (d, hw) = termInfo mode i in (S d, hw)
+  termInfo mode (FacetUnion a b rest _) =
+    let (da, ha) = termInfo mode a
+        (db, hb) = termInfo mode b
+        (dr, hr) = armsInfo mode rest in
     (S (da + db + dr), ha || hb || hr)
-  termInfo (Fix b a _) =
-    let (db, hb) = termInfo b
-        (da, ha) = termInfo a in
+  termInfo mode (Fix b a _) =
+    let (db, hb) = termInfo mode b
+        (da, ha) = termInfo mode a in
     (S (db + da), hb || ha)
-  termInfo (Let b y _) =
-    let (db, _) = termInfo b
-        (dy, _) = termInfo y in
+  termInfo mode (Let b y _) =
+    let (db, _) = termInfo mode b
+        (dy, _) = termInfo mode y in
     (S (db + dy), True)
-  termInfo (DJoin _ l r _ _) =
-    let (dl, hl) = termInfo l
-        (dr, hr) = termInfo r in
-    (S (dl + dr), hl || hr)
+  termInfo mode (DJoin k l r _ _) =
+    let (dl, hl) = termInfo mode l
+        (dr, hr) = termInfo mode r
+        semiDelta = case (mode, k) of
+          (DeltaPush, DSemi) => True
+          _ => False in
+    (S (dl + dr), semiDelta || hl || hr)
 
-  armsInfo : List (Rel {r} renv cenv h) -> (Nat, Bool)
-  armsInfo [] = (0, False)
-  armsInfo (x :: xs) =
-    let (dx, hx) = termInfo x
-        (dxs, hxs) = armsInfo xs in
+  armsInfo : PushMode -> List (Rel {r} renv cenv h) -> (Nat, Bool)
+  armsInfo _ [] = (0, False)
+  armsInfo mode (x :: xs) =
+    let (dx, hx) = termInfo mode x
+        (dxs, hxs) = armsInfo mode xs in
     (dx + dxs, hx || hxs)
 
 ||| Push outer grouping-key bindings through `GroupBy`/`Let`/`FacetUnion` and correlate join-bound unbound `Let`s into
-||| lateral `DJoin DInner` steps so every inner table scan receives its bound key prefix.
+||| lateral `DJoin DInner` steps under `mode` (`ReadPush` for non-judge reads; `DeltaPush` for delta-bearing writes and
+||| write judges).
+export
+pushGroupBindingsIn : {0 r : Roster} -> {0 cenv : List (Heading r)} -> {0 h : Heading r}
+                   -> PushMode -> Dependencies -> Rel {r} [] cenv h -> PushResult {r} [] cenv h
+pushGroupBindingsIn mode deps q =
+  let (d, hasWork) = termInfo mode q in
+  if not hasWork then Unchanged
+  else
+    let depth = S d
+        (ch1, q1) = pushTopDown depth deps Prelude.Nil Prelude.Nil q
+        (ch2, q2) = sweepRel mode depth deps Prelude.Nil Prelude.Nil Prelude.Nil q1 in
+    if ch1 || ch2 then Pushed q2 else Unchanged
+
+||| Delta-mode convenience entry point (`pushGroupBindingsIn DeltaPush`).
 export
 pushGroupBindings : {0 r : Roster} -> {0 cenv : List (Heading r)} -> {0 h : Heading r}
                  -> Dependencies -> Rel {r} [] cenv h -> PushResult {r} [] cenv h
-pushGroupBindings deps q =
-  let (d, hasLet) = termInfo q in
-  if not hasLet then Unchanged
-  else
-    let depth = S d
-        (ch1, q1) = pushTopDown depth deps q
-        (ch2, q2) = sweepRel depth deps Prelude.Nil q1 in
-    if ch1 || ch2 then Pushed q2 else Unchanged
+pushGroupBindings = pushGroupBindingsIn DeltaPush

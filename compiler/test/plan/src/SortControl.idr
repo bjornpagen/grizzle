@@ -38,7 +38,7 @@ Column = spell (Alias 0)
 public export
 Delta : {0 s : CheckedSchema} -> RegionRel {r} (NoIndexes {s}) 0 1
 Delta = MkRegionRel (ArrayRows (MkOccId 0) (MkRowsSpell OfConstants (\_, a, _ => Done (FromCte a a)))) (MkHeading [] Refl) []
-          (MkNonEmpty (MkAccess ValuesScan noRels (atMost 1) []) [])
+          (MkNonEmpty (MkAccess ValuesScan noRels NeedsEquality (atMost 1) [] NoPin) [])
 
 ||| The region over the delta, wanting `want`.
 public export

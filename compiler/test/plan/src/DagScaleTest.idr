@@ -730,7 +730,7 @@ fencedLetScopeChecks pg =
                   Internal _ => [label ++ ": namesOf ICE"]
                   Done names =>
                     let sizes = MkAtomSizes (const (Unknown UnreadableView)) (const NoRowBound) (const BaseRows)
-                        inp = MkPlanInputs (Val cs) origin noScans ds seeks sizes cat (nameAt names) 0 WholeResult emptyMap [] 0 [] KeepDeclaredRows in
+                        inp = MkPlanInputs (Val cs) origin noScans ds seeks sizes cat (nameAt names) 0 WholeResult emptyMap [] 0 [] KeepDeclaredRows DefaultSeeding in
                     case planRel inp q of
                       Left why => [label ++ ": planRel failed: " ++ showPlanRefusal why]
                       Right (MkPlannedRel entry _) => case projectPlan stSpell AsPlanned entry of

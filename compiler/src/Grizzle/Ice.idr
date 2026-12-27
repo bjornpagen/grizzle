@@ -229,6 +229,33 @@ data IceMistyped : Type where
   ||| A function read as rows where it returns a scalar, or back.
   ReturnKindDiffers : Subject -> IceMistyped
 
+||| Which planned block inside a write judge contained an unpinned base-table scan.
+public export
+data JudgeBlockKind : Type where
+  JudgeTopBlock : JudgeBlockKind
+  JudgeMaterializedCte : (planNumber : Bits32) -> JudgeBlockKind
+  JudgeLateralSubquery : (planNumber : Bits32) -> JudgeBlockKind
+  JudgeSharedTestCte : (planNumber : Bits32) -> JudgeBlockKind
+
+export
+Eq JudgeBlockKind where
+  JudgeTopBlock == JudgeTopBlock = True
+  JudgeTopBlock == JudgeMaterializedCte _ = False
+  JudgeTopBlock == JudgeLateralSubquery _ = False
+  JudgeTopBlock == JudgeSharedTestCte _ = False
+  JudgeMaterializedCte _ == JudgeTopBlock = False
+  JudgeMaterializedCte a == JudgeMaterializedCte b = a == b
+  JudgeMaterializedCte _ == JudgeLateralSubquery _ = False
+  JudgeMaterializedCte _ == JudgeSharedTestCte _ = False
+  JudgeLateralSubquery _ == JudgeTopBlock = False
+  JudgeLateralSubquery _ == JudgeMaterializedCte _ = False
+  JudgeLateralSubquery a == JudgeLateralSubquery b = a == b
+  JudgeLateralSubquery _ == JudgeSharedTestCte _ = False
+  JudgeSharedTestCte _ == JudgeTopBlock = False
+  JudgeSharedTestCte _ == JudgeMaterializedCte _ = False
+  JudgeSharedTestCte _ == JudgeLateralSubquery _ = False
+  JudgeSharedTestCte a == JudgeSharedTestCte b = a == b
+
 ||| What an independent verifier rejected of what a pass built.
 public export
 data IceVerdict : Type where
@@ -281,6 +308,9 @@ data IceVerdict : Type where
   KeyFromMixedSources : IceVerdict
   ||| An implication search path its replay refuses.
   ImplicationReplayRefused : IceVerdict
+  ||| A write judge's emitted statement scans a base table unpinned in `block`: PostgreSQL would scan it whole
+  ||| (`O(table)`) on every write.
+  UnpinnedJudgeMaterialization : JudgeBlockKind -> IceVerdict
 
 ||| What a total pass's fuel or measure counted when it ran out.
 public export
@@ -610,6 +640,14 @@ verdictDoc RowLocksUnordered = "the lock plan takes exposed row locks out of ran
 verdictDoc LockPlanMalformed = "the lock plan holds a lock twice, past its programs, or under a snapshot read"
 verdictDoc KeyFromMixedSources = "one lock key reads two inputs or two reads"
 verdictDoc ImplicationReplayRefused = "an implication search path its replay refuses"
+verdictDoc (UnpinnedJudgeMaterialization JudgeTopBlock) =
+  "a write judge scans an unpinned base table in its top-level block"
+verdictDoc (UnpinnedJudgeMaterialization (JudgeMaterializedCte n)) =
+  "a write judge materializes an unpinned base-table CTE " <+> Quote (QName ("q__" ++ show n))
+verdictDoc (UnpinnedJudgeMaterialization (JudgeLateralSubquery n)) =
+  "a write judge scans an unpinned base table in lateral subquery " <+> Quote (QName ("q__" ++ show n))
+verdictDoc (UnpinnedJudgeMaterialization (JudgeSharedTestCte n)) =
+  "a write judge materializes an unpinned shared-test CTE " <+> Quote (QName ("q__" ++ show n))
 
 fuelDoc : IceFuel -> Doc
 fuelDoc FuelLockPoints = "the lock points to move"

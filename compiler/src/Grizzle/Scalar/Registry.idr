@@ -79,10 +79,19 @@ data RangeOp = Lower | Upper | Width | PointIn | Allen | Make
 public export
 data TimeOp = Wall | Epoch Resolution | EpochDay | DateOfEpochDay | PlusMillis | UtcHour
 
-||| The values a refinement admits, as its declaration states them: an integer interval [low, high] its check bounds
-||| over an integral base, or its base's every value.
+||| Whether every character of a refined text value is proven ASCII alphanumeric (`[0-9A-Za-z]`), or whether
+||| non-alphanumeric characters may occur.
 public export
-data RefinedValues = ValuesWithin Integer Integer | ValuesOfBase
+data TextAlnumKind = AllAlnumText | GeneralText
+
+||| The values a refinement admits, as its declaration states them: an integer interval [low, high] its check bounds
+||| over an integral base, proven contiguous ASCII alphanumeric (`[0-9A-Za-z]`) run bounds `(kind, pref, suff, best)`
+||| from patterns over a text base, or its base's every value.
+public export
+data RefinedValues
+  = ValuesWithin Integer Integer
+  | TextAlnumBound TextAlnumKind Integer Integer Integer
+  | ValuesOfBase
 
 ||| How an HMAC's key or message reaches its bytes: a bytea and a sha256 as themselves, a text as its UTF-8.
 public export

@@ -1303,6 +1303,19 @@ refusalDoc (InclusionDependencyTypes from to a) =
   "the inclusion dependency from " <+> qual from <+> " to " <+> qual to <+> " pairs " <+> quoted a <+> " with an attribute of another type; give both one type"
 refusalDoc (ConstraintCheckNotIncremental c program) =
   declDoc program <+> " cannot check " <+> qual c <+> " incrementally: its violation query has no delta in this program; restate the constraint"
+refusalDoc (ConstraintCheckReadsWhole target program rel reason) =
+  let what = case target of
+               WholeConstraint c => qual c
+               WholeRelationKey r => "the key of " <+> qual r in
+  case reason of
+    UnpinnedScan =>
+      declDoc program <+> " cannot check " <+> what <+> " without scanning " <+> qual rel
+        <+> " whole: the check binds no key or delta-pinned seek of " <+> qual rel
+        <+> "; restate the constraint so every table it reads is reached from the written rows, or maintain the aggregate"
+    UnprovenTrigramNeedle =>
+      declDoc program <+> " cannot check " <+> what <+> " without scanning the trigram index of " <+> qual rel
+        <+> " whole: the contains needle is not proven to hold 3 consecutive ASCII alphanumeric characters ([0-9A-Za-z]); "
+        <+> "refine the needle with a pattern proving 3 consecutive alphanumeric characters (such as [a-zA-Z0-9]{3}) or bind a key of " <+> qual rel
 refusalDoc (PositionRefused r a rule) = "the position " <+> quoted a <+> " of " <+> qual r <+> " " <+> positionRuleDoc rule
 refusalDoc (ComputedNotRowLocal r a reads) =
   "the computed attribute " <+> quoted a <+> " of " <+> qual r <+> " reads " <+> foreignReadDoc reads

@@ -44,7 +44,7 @@ Out = MkHeading [] Refl
 public export
 Delta : {0 s : CheckedSchema} -> RegionRel {r} (NoIndexes {s}) 0 1
 Delta = MkRegionRel (ArrayRows (MkOccId 0) (MkRowsSpell OfConstants (\_, a, _ => Done (FromCte a a)))) (MkHeading [] Refl) []
-          (MkNonEmpty (MkAccess ValuesScan noRels (atMost 1) []) [])
+          (MkNonEmpty (MkAccess ValuesScan noRels NeedsEquality (atMost 1) [] NoPin) [])
 
 ||| A region of `n` relations, its output Out, no edge, predicate or wanted order.
 public export
@@ -60,13 +60,13 @@ NoAtom = MkSomeRel [] [] (MkHeading [] Refl) (mkJoin (MkHeading [] Refl) AtomsNi
 
 ||| A region of one relation is a join problem.
 oneRelation : {0 s : CheckedSchema} -> Either PlanRefusal (Prepared {r} (NoIndexes {s}) Out)
-oneRelation = finishRegion {q = NoAtom} (Over [Delta]) (MkRegionSql [] []) (MkPlanName 0) RowsMayRepeat Lin
+oneRelation = finishRegion {q = NoAtom} DefaultSeeding (Over [Delta]) (MkRegionSql [] []) (MkPlanName 0) RowsMayRepeat Lin
 
 ||| A rule of no atom is an arm of its own kind, a row (Plan.Select's RowBody), never a problem.
 rowArm : {0 s : CheckedSchema} -> ArmInput {r} (NoIndexes {s}) Out
-rowArm = MkArmInput (MkPlanName 0) (RowBody (MkConstRow (MkRegionSql [] []) [] [] AllRows))
+rowArm = MkArmInput (MkPlanName 0) (RowBody (MkConstRow (MkRegionSql [] []) [] [] AllRows NoPin))
 
 -- bug B23 (control oneRelation): a rule of no atom made a join problem of no relation, which the enumerator has no plan of, so the planner's internal error reached the author ("the planner failed a read")
 failing "Mismatch between: 0 and S ?w."
   noRelation : {0 s : CheckedSchema} -> Either PlanRefusal (Prepared {r} (NoIndexes {s}) Out)
-  noRelation = finishRegion {q = NoAtom} (Over {n = 0} Data.Vect.Nil) (MkRegionSql [] []) (MkPlanName 0) RowsMayRepeat Lin
+  noRelation = finishRegion {q = NoAtom} DefaultSeeding (Over {n = 0} Data.Vect.Nil) (MkRegionSql [] []) (MkPlanName 0) RowsMayRepeat Lin

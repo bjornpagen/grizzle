@@ -1398,6 +1398,28 @@ data CardinalityFault : Type where
   ||| The read's equalities contradict each other: it answers no row.
   NoRowEver : CardinalityFault
 
+||| What constraint or derived-relation key check triggered `ConstraintCheckReadsWhole` (`GZ0409`).
+public export
+data WholeCheckTarget : Type where
+  WholeConstraint : QualName -> WholeCheckTarget
+  WholeRelationKey : QualName -> WholeCheckTarget
+
+||| Why a write judge's scan of a table could not be delta-pinned (`GZ0409`).
+public export
+data WholeCheckReason : Type where
+  ||| The table is reached by no key or delta-pinned index seek.
+  UnpinnedScan : WholeCheckReason
+  ||| The table is queried by a trigram `Contains` whose needle is not proven to contain at least 3 consecutive
+  ||| ASCII alphanumeric characters (`[0-9A-Za-z]`), so `pg_trgm` may extract zero trigrams and scan the whole GIN index.
+  UnprovenTrigramNeedle : WholeCheckReason
+
+export
+Eq WholeCheckReason where
+  UnpinnedScan == UnpinnedScan = True
+  UnpinnedScan == UnprovenTrigramNeedle = False
+  UnprovenTrigramNeedle == UnpinnedScan = False
+  UnprovenTrigramNeedle == UnprovenTrigramNeedle = True
+
 public export
 data RefusalKind : Type where
   -- GZ00xx: the engine's own limits
@@ -1611,6 +1633,9 @@ data RefusalKind : Type where
   InclusionDependencyArity : (from : Nat) -> (to : Nat) -> RefusalKind
   ||| A constraint whose violation query has no incremental form in the program (a recursion that loses rows).
   ConstraintCheckNotIncremental : (constraint : QualName) -> (program : DeclPath) -> RefusalKind
+  ||| A constraint or derived-key check whose check in `program` scans `relation` whole without a key or delta-pinned
+  ||| seek (e.g. an ungrouped aggregate, uncorrelated existence test over a constant-filtered table, or unproven trigram needle).
+  ConstraintCheckReadsWhole : (target : WholeCheckTarget) -> (program : DeclPath) -> (relation : QualName) -> (reason : WholeCheckReason) -> RefusalKind
   ||| A tuple constraint's predicate reading what its own row does not hold.
   TupleNotRowLocal : (constraint : QualName) -> (reads : ForeignRead RowScope) -> RefusalKind
   ||| A mutable relation's key that does not lead with its lock group's key.
@@ -1864,6 +1889,7 @@ data RefusalTag : Type where
   TagErasureRefused : RefusalTag
   TagInclusionDependencyArity : RefusalTag
   TagConstraintCheckNotIncremental : RefusalTag
+  TagConstraintCheckReadsWhole : RefusalTag
   TagTupleNotRowLocal : RefusalTag
   TagTwoMembersOneKey : RefusalTag
   TagExpectedConflictRefused : RefusalTag
@@ -2026,6 +2052,7 @@ tagCode TagMutableUnderWriteOnceGroup = MkBelow32 405 Refl
 tagCode TagErasureRefused = MkBelow32 408 Refl
 tagCode TagInclusionDependencyArity = MkBelow32 404 Refl
 tagCode TagConstraintCheckNotIncremental = MkBelow32 406 Refl
+tagCode TagConstraintCheckReadsWhole = MkBelow32 409 Refl
 tagCode TagTupleNotRowLocal = MkBelow32 407 Refl
 tagCode TagTwoMembersOneKey = MkBelow32 601 Refl
 tagCode TagExpectedConflictRefused = MkBelow32 603 Refl
@@ -2195,6 +2222,7 @@ codeOwner 405 = OwnedBy TagMutableUnderWriteOnceGroup
 codeOwner 406 = OwnedBy TagConstraintCheckNotIncremental
 codeOwner 407 = OwnedBy TagTupleNotRowLocal
 codeOwner 408 = OwnedBy TagErasureRefused
+codeOwner 409 = OwnedBy TagConstraintCheckReadsWhole
 codeOwner 501 = OwnedBy TagBoundQueryRefused
 codeOwner 502 = OwnedBy TagPositionedUnbounded
 codeOwner 601 = OwnedBy TagTwoMembersOneKey
@@ -2356,6 +2384,7 @@ codesDistinct TagMutableUnderWriteOnceGroup = Refl
 codesDistinct TagErasureRefused = Refl
 codesDistinct TagInclusionDependencyArity = Refl
 codesDistinct TagConstraintCheckNotIncremental = Refl
+codesDistinct TagConstraintCheckReadsWhole = Refl
 codesDistinct TagTupleNotRowLocal = Refl
 codesDistinct TagTwoMembersOneKey = Refl
 codesDistinct TagExpectedConflictRefused = Refl
@@ -2522,6 +2551,7 @@ outsideCliBand TagMutableUnderWriteOnceGroup = Refl
 outsideCliBand TagErasureRefused = Refl
 outsideCliBand TagInclusionDependencyArity = Refl
 outsideCliBand TagConstraintCheckNotIncremental = Refl
+outsideCliBand TagConstraintCheckReadsWhole = Refl
 outsideCliBand TagTupleNotRowLocal = Refl
 outsideCliBand TagTwoMembersOneKey = Refl
 outsideCliBand TagExpectedConflictRefused = Refl
@@ -2686,6 +2716,7 @@ refusalTag (MutableUnderWriteOnceGroup _ _) = TagMutableUnderWriteOnceGroup
 refusalTag (ErasureRefused _) = TagErasureRefused
 refusalTag (InclusionDependencyArity _ _) = TagInclusionDependencyArity
 refusalTag (ConstraintCheckNotIncremental _ _) = TagConstraintCheckNotIncremental
+refusalTag (ConstraintCheckReadsWhole _ _ _ _) = TagConstraintCheckReadsWhole
 refusalTag (TupleNotRowLocal _ _) = TagTupleNotRowLocal
 refusalTag (TwoMembersOneKey _) = TagTwoMembersOneKey
 refusalTag (ExpectedConflictRefused _ _) = TagExpectedConflictRefused

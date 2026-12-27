@@ -421,8 +421,8 @@ export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
 		kills: [
 			{
 				file: "compiler/src/Grizzle/Plan/Enumerate.idr",
-				original: "partitionFences {r} firstName r0 laid = case probedImports r0 of\n",
-				replacement: "partitionFences {r} firstName r0 laid = case the (List (Fin n)) [] of\n",
+				original: "  case probedImports r0 of\n",
+				replacement: "  case the (List (Fin n)) [] of\n",
 				why: "The import is joined as a plain subquery: PostgreSQL reads the publisher's relation whole and joins it after."
 			}
 		]

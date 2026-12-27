@@ -791,7 +791,7 @@ mutual
   armsHasParent (a :: as) = armHasParent a && armsHasParent as
 
   problemHasParent : ProblemPlan {r} ip h -> Bool
-  problemHasParent (MkProblemPlan top _ _ _ fences) = isFound (regionParent {ar = 0} fences top)
+  problemHasParent (MkProblemPlan top _ _ _ fences _) = isFound (regionParent {ar = 0} fences top)
 
   ||| The parent-row ordinal expression in `rp` (either `g_o.__ordinal` directly from `RowsOfParent` in `scopeOf
   ||| rp.plan`, or `q_k.__ordinal` through the first non-tested fence in `scopeOf rp.plan` carrying it), paired with the
@@ -939,10 +939,10 @@ mutual
     maxNameB32 (maxNameB32 nm.planNumber (maxProbeOcc rp.region.probes)) (maxPlanFences fs)
 
   maxPlanArm : ArmPlan {r} ip h rk -> Bits32
-  maxPlanArm (ProblemArm nm (MkProblemPlan top _ _ _ fences) _) =
+  maxPlanArm (ProblemArm nm (MkProblemPlan top _ _ _ fences _) _) =
     maxNameB32 nm.planNumber (maxNameB32 (maxProbeOcc top.region.probes) (maxPlanFences fences))
   maxPlanArm (RowArm nm row _) = maxNameB32 nm.planNumber (maxProbeOcc row.rowProbes)
-  maxPlanArm (GroupedArm nm (MkProblemPlan top _ _ _ fences) _ _ _ _) =
+  maxPlanArm (GroupedArm nm (MkProblemPlan top _ _ _ fences _) _ _ _ _) =
     maxNameB32 nm.planNumber (maxNameB32 (maxProbeOcc top.region.probes) (maxPlanFences fences))
 
   maxPlanArms : List (ArmPlan {r} ip h rk) -> Bits32
@@ -950,9 +950,9 @@ mutual
   maxPlanArms (a :: as) = maxNameB32 (maxPlanArm a) (maxPlanArms as)
 
   maxPlanNode : PlanNode {r} ip h -> Bits32
-  maxPlanNode (OneProblem (MkProblemPlan top _ _ _ fences)) = maxNameB32 (maxProbeOcc top.region.probes) (maxPlanFences fences)
+  maxPlanNode (OneProblem (MkProblemPlan top _ _ _ fences _)) = maxNameB32 (maxProbeOcc top.region.probes) (maxPlanFences fences)
   maxPlanNode (OneRow row) = maxProbeOcc row.rowProbes
-  maxPlanNode (Grouped (MkProblemPlan top _ _ _ fences) _ _ _) = maxNameB32 (maxProbeOcc top.region.probes) (maxPlanFences fences)
+  maxPlanNode (Grouped (MkProblemPlan top _ _ _ fences _) _ _ _) = maxNameB32 (maxProbeOcc top.region.probes) (maxPlanFences fences)
   maxPlanNode (UnionArms _ (a0 ::: as) _ _) = maxNameB32 (maxPlanArm a0) (maxPlanArms as)
 
 wrapNameOf : PlanEntry {r} ip h -> PlanName
@@ -1153,14 +1153,14 @@ mutual
   ||| A planned problem's CTEs, top scope, FROM item, WHERE conjuncts and spelled select items: the parts shared by a
   ||| standalone problem statement and a grouped statement over its inner problem.
   problemParts : {0 ar : Nat} -> (StatementSpelling r) ar -> ProblemPlan {r} ip h -> Out (ProblemParts {r} ip ar)
-  problemParts st (MkProblemPlan top _ _ sql fences) = problemPartsOver st top sql fences noRels
+  problemParts st (MkProblemPlan top _ _ sql fences _) = problemPartsOver st top sql fences noRels
 
   ||| A nested child's planned problem parts alongside its parent-row ordinal expression (`g_o.__ordinal` directly or
   ||| `q_k.__ordinal` through a fence carrying it), or `ParentRowsBelowTop` when no FROM scope or non-tested fence holds
   ||| parent rows.
   problemPartsUnderParents : {0 ar : Nat} -> (StatementSpelling r) ar -> ProblemPlan {r} ip h
                           -> Out (ProblemParts {r} ip ar, SqlExpr ar NotNull)
-  problemPartsUnderParents st (MkProblemPlan top _ _ sql fences) = case regionParent fences top of
+  problemPartsUnderParents st (MkProblemPlan top _ _ sql fences _) = case regionParent fences top of
     Missing => Left ParentRowsBelowTop
     Found (ord, carry) => map (\parts => (parts, ord)) (problemPartsOver st top sql fences carry)
 
@@ -1173,7 +1173,7 @@ mutual
     case partsAndLead mode of
       Left why => Left why
       Right (parts, lead) => case pp of
-        MkProblemPlan top _ _ _ _ =>
+        MkProblemPlan top _ _ _ _ _ =>
           case ( traverseOut (\k => map (\x => MkOrderItem x k.dir) (sortExpr top.region (scopeOf top.plan) k.term)) top.region.want
                , limitOf parts.partScope top.region.limit ) of
             (Left why, _) => Left why
@@ -1783,7 +1783,7 @@ mutual
   armsImportOccs (a :: as) = armImportOccs a ++ armsImportOccs as
 
   problemImportOccs : ProblemPlan {r} ip h -> List (OccId, SqlIdent)
-  problemImportOccs (MkProblemPlan top _ _ sql fences) =
+  problemImportOccs (MkProblemPlan top _ _ sql fences _) =
     cteImportOccs fences ++ marksImportOccs sql.marks ++ regionImportOccs fences top
 
   cteImportOccs : {fv : Nat} -> Tele (FencePlan {r} ip) fv -> List (OccId, SqlIdent)
@@ -2013,7 +2013,7 @@ mutual
     Earlier e => fenceAtAdvice ipf c t e
 
   problemPlanAdvice : (OccId -> SqlIdent -> PlanOf) -> PlanOf -> PlanCounters -> ProblemPlan {r} ip h -> Out (List AdviceItem, PlanCounters)
-  problemPlanAdvice ipf topPlanOf c (MkProblemPlan top _ _ sql fences) =
+  problemPlanAdvice ipf topPlanOf c (MkProblemPlan top _ _ sql fences _) =
     case cteFencesAdvice ipf c fences of
       Left why => Left why
       Right (cteStmt, beforeTop, c1) =>

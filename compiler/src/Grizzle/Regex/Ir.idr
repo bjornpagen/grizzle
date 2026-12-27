@@ -191,6 +191,12 @@ public export
 wordSet : CharSet
 wordSet = MkCharSet [MkInterval 0x30 0x39, MkInterval 0x41 0x5A, MkInterval 0x5F 0x5F, MkInterval 0x61 0x7A]
 
+||| ASCII alphanumeric code points `[0-9A-Za-z]`: guaranteed `ISWORDCHR` in PostgreSQL `pg_trgm`
+||| under every locale (`C`, `POSIX`, `C.UTF-8`, ICU), never matching `_`, whitespace, or punctuation.
+public export
+alnumSet : CharSet
+alnumSet = MkCharSet [MkInterval 0x30 0x39, MkInterval 0x41 0x5A, MkInterval 0x61 0x7A]
+
 ||| ECMAScript's `.` under `u` without `s`: every code point but the line terminators U+000A, U+000D, U+2028, U+2029.
 public export
 dotSet : CharSet
@@ -556,6 +562,117 @@ maxUtf8Bytes : Regex -> MaxBytes
 maxUtf8Bytes r = case textBytes r of
   NoText => AtMostBytes 0
   TextBytesOf _ m => m
+
+||| Whether every code point matched by a regex fragment is guaranteed ASCII alphanumeric (`[0-9A-Za-z]`),
+||| or whether some match may contain a non-alphanumeric character that breaks a trigram word run.
+public export
+data AlnumSpan = AllAlnum | MayBreakAlnum
+
+||| Exact lower-bound summary of guaranteed contiguous ASCII alphanumeric (`[0-9A-Za-z]`) runs across every
+||| string matched by a pattern:
+||| - `NoAlnumMatch`: the empty language (`Never` or an impossible repeat bound).
+||| - `AlnumRun span pref suff best`: every match opens with at least `pref` consecutive `[0-9A-Za-z]` characters,
+|||   closes with at least `suff` consecutive `[0-9A-Za-z]` characters, contains a contiguous run of at least `best`
+|||   `[0-9A-Za-z]` characters, and consists exclusively of `[0-9A-Za-z]` when `span = AllAlnum`.
+public export
+data AlnumRunSummary : Type where
+  NoAlnumMatch : AlnumRunSummary
+  AlnumRun : AlnumSpan -> (pref : Integer) -> (suff : Integer) -> (best : Integer) -> AlnumRunSummary
+
+public export
+epsAlnumSummary : AlnumRunSummary
+epsAlnumSummary = AlnumRun AllAlnum 0 0 0
+
+public export
+catAlnumSummary : AlnumRunSummary -> AlnumRunSummary -> AlnumRunSummary
+catAlnumSummary NoAlnumMatch _ = NoAlnumMatch
+catAlnumSummary _ NoAlnumMatch = NoAlnumMatch
+catAlnumSummary (AlnumRun aSpan aP aS aB) (AlnumRun bSpan bP bS bB) =
+  let span = case (aSpan, bSpan) of
+               (AllAlnum, AllAlnum) => AllAlnum
+               (AllAlnum, MayBreakAlnum) => MayBreakAlnum
+               (MayBreakAlnum, AllAlnum) => MayBreakAlnum
+               (MayBreakAlnum, MayBreakAlnum) => MayBreakAlnum
+      pref = case aSpan of
+               AllAlnum => aP + bP
+               MayBreakAlnum => aP
+      suff = case bSpan of
+               AllAlnum => aS + bS
+               MayBreakAlnum => bS
+      best = max (max aB bB) (aS + bP) in
+  AlnumRun span pref suff best
+
+public export
+altAlnumSummary : AlnumRunSummary -> AlnumRunSummary -> AlnumRunSummary
+altAlnumSummary NoAlnumMatch b = b
+altAlnumSummary a NoAlnumMatch = a
+altAlnumSummary (AlnumRun aSpan aP aS aB) (AlnumRun bSpan bP bS bB) =
+  let span = case (aSpan, bSpan) of
+               (AllAlnum, AllAlnum) => AllAlnum
+               (AllAlnum, MayBreakAlnum) => MayBreakAlnum
+               (MayBreakAlnum, AllAlnum) => MayBreakAlnum
+               (MayBreakAlnum, MayBreakAlnum) => MayBreakAlnum in
+  AlnumRun span (min aP bP) (min aS bS) (min aB bB)
+
+public export
+repeatAlnumSummary : AlnumRunSummary -> Count -> RepeatMax -> AlnumRunSummary
+repeatAlnumSummary s m hi =
+  let impossibleRange = case hi of
+        UpTo n => n < m
+        NoLimit => False in
+  if impossibleRange then NoAlnumMatch
+  else
+    let extraAllowed = case hi of
+          UpTo n => n > m
+          NoLimit => True
+        tailPart =
+          if not extraAllowed then epsAlnumSummary
+          else case s of
+            NoAlnumMatch => epsAlnumSummary
+            AlnumRun AllAlnum _ _ _ => epsAlnumSummary
+            AlnumRun MayBreakAlnum _ _ _ => AlnumRun MayBreakAlnum 0 0 0
+        mandatory =
+          if m == 0 then epsAlnumSummary
+          else if m == 1 then s
+          else case s of
+            NoAlnumMatch => NoAlnumMatch
+            AlnumRun AllAlnum p _ _ =>
+              let tot = cast m * p in AlnumRun AllAlnum tot tot tot
+            AlnumRun MayBreakAlnum p sf b =>
+              AlnumRun MayBreakAlnum p sf (max b (sf + p)) in
+    catAlnumSummary mandatory tailPart
+
+mutual
+  ||| Guaranteed contiguous ASCII alphanumeric (`[0-9A-Za-z]`) run summary for every string matching `r`.
+  public export
+  alnumSummary : Regex -> AlnumRunSummary
+  alnumSummary Never = NoAlnumMatch
+  alnumSummary Eps = epsAlnumSummary
+  alnumSummary (Chars s) =
+    if csIsEmpty s then NoAlnumMatch
+    else if csWithin s alnumSet then AlnumRun AllAlnum 1 1 1
+    else AlnumRun MayBreakAlnum 0 0 0
+  alnumSummary Bol = epsAlnumSummary
+  alnumSummary Eol = epsAlnumSummary
+  alnumSummary (Seq xs) = alnumSeq xs
+  alnumSummary (Alt xs) = alnumAlt xs
+  alnumSummary (Repeat r m hi) = repeatAlnumSummary (alnumSummary r) m hi
+
+  alnumSeq : List Regex -> AlnumRunSummary
+  alnumSeq [] = epsAlnumSummary
+  alnumSeq (x :: xs) = catAlnumSummary (alnumSummary x) (alnumSeq xs)
+
+  alnumAlt : List Regex -> AlnumRunSummary
+  alnumAlt [] = NoAlnumMatch
+  alnumAlt (x :: xs) = altAlnumSummary (alnumSummary x) (alnumAlt xs)
+
+||| Minimum length of a contiguous ASCII alphanumeric (`[0-9A-Za-z]`) run guaranteed to appear in every text
+||| matching `r`.
+public export
+minRegexAlnumRun : Regex -> Integer
+minRegexAlnumRun r = case alnumSummary r of
+  NoAlnumMatch => 0
+  AlnumRun _ _ _ best => best
 
 ||| Proof that every text of the pattern's language is at most n UTF-8 bytes. Decided only by decideWithin.
 export

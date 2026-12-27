@@ -206,6 +206,7 @@ record SharedLetRef where
   cteName : PlanName
   growth : Growth
   carriesParent : Bool
+  pin : AccessPin
 
 ||| A let's body planned as its own statement: a region reading a correlated/uncorrelated side lays it as a statement fence.
 public export
@@ -214,11 +215,22 @@ record LetBody {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   {bodyHeading : Heading r}
   entry : PlanEntry {r} ip bodyHeading
 
+||| A correlated lateral set's body planned as its own statement: carries its initial `PinDyn` plan alongside a
+||| `planAt` closure so `lateralFences` can re-plan under the exact `PinLevel` (`PinConst` / `PinUnpinned`) of its
+||| providers using the ONE `PinEnv` shared with the checker.
+public export
+record CorrelatedBody {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
+  constructor MkCorrelatedBody
+  {bodyHeading : Heading r}
+  firstEntry : PlanEntry {r} ip bodyHeading
+  plannedProv : PinLevel
+  planAt : PinLevel -> Bits32 -> Either PlanRefusal (PlanEntry {r} ip bodyHeading, Bits32)
+
 ||| A correlated existence test planned as its own existence-shaped statement (UNION ALL, no order), laid as a
 ||| TestedOffsetZero StatementBody fence with sparse binding columns at correlation depth `depth`. `hoisted` are the
 ||| closed SharedTests lifted out of its body to the outermost statement's WITH; `planAt` re-plans its body at any
-||| fresh `firstFree` when the test stands in a second or later disjunctive/anchor arm, reusing `hoisted` CTE names so
-||| every arm's OccId/PlanName is unique and no SharedTest CTE is duplicated.
+||| provider `PinLevel` and fresh `firstFree` when the test stands in a second or later disjunctive/anchor arm or
+||| under a provider whose actual `PinLevel` differs from `plannedProv`.
 public export
 record FencedTest {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   constructor MkFencedTest
@@ -229,7 +241,8 @@ record FencedTest {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) wher
   0 firstShaped : ExistenceShaped firstEntry.node
   hoisted : List (SharedTest {r} ip)
   hoistedRegions : List (Nat, SharedTest {r} ip)
-  planAt : Bits32 -> Either PlanRefusal (e : PlanEntry {r} ip bodyHeading ** (ExistenceShaped e.node, Bits32))
+  plannedProv : PinLevel
+  planAt : PinLevel -> Bits32 -> Either PlanRefusal (e : PlanEntry {r} ip bodyHeading ** (ExistenceShaped e.node, Bits32))
 
 ||| A side a binding reads that its own region does not lay, planned as a statement of its own where it is a subterm (planRel's
 ||| closedSides): a closed test's side (one of the statement's shared tests, which a region probes by name and never
@@ -238,7 +251,7 @@ record FencedTest {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) wher
 public export
 data BindingSide : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
   TestedSide : (globalReg : Nat) -> SharedTest {r} ip -> BindingSide {r} ip
-  CorrelatedSide : LetBody {r} ip -> BindingSide {r} ip
+  CorrelatedSide : CorrelatedBody {r} ip -> BindingSide {r} ip
   UncorrelatedSide : LetBody {r} ip -> BindingSide {r} ip
   FencedTestSide : FencedTest {r} ip -> BindingSide {r} ip
 
@@ -319,6 +332,8 @@ record PlanInputs {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) wher
   ||| Whether the term's output rows keep declared deduplication (`KeepDeclaredRows`) or may drop `SELECT DISTINCT`
   ||| because only existence of any row is tested (`ExistenceBagRows`).
   multiplicity : RowMultiplicity
+  ||| Wide-region fence seeding mode: `DefaultSeeding` for non-judge reads, `PinSeeding` for writes and write judges.
+  seeding : FenceSeeding
 
 ||| A planned term: its entry and the next occurrence and plan name number free in the statement.
 public export
@@ -534,13 +549,17 @@ record DraftCol where
 ||| A key of the region's wanted order: a column of one of its relations with its output label, or an output column by its label.
 data DraftKey = DraftColumn DraftCol SqlIdent | DraftOutput SqlIdent
 
-||| A planned access, the relations its probes read and the order it delivers by position.
+||| A planned access, the relations its probes read, whether those providers bind an equality key (`NeedsEquality`) or
+||| only an order range (`NeedsRangeOnly`), the order it delivers by position, and whether its own seek keys are bound
+||| by a dynamic pin.
 record DraftAccess {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 fv : Nat) (0 source : RelSource {r} fv) where
   constructor MkDraftAccess
   scan : ScanFor {r} ip source
   needs : List Nat
+  needsKind : NeedsPinKind
   visits : CardBound
   order : List (DraftCol, SortDir)
+  pin : AccessPin
 
 record DraftRel {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 fv : Nat) where
   constructor MkDraftRel
@@ -548,6 +567,91 @@ record DraftRel {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 fv 
   heading : (Heading r)
   columns : List (OccId, SqlIdent)
   accesses : NonEmpty (DraftAccess {r} ip fv source)
+
+mapSeedingEnv : (PinEnv -> PinEnv) -> FenceSeeding -> FenceSeeding
+mapSeedingEnv _ DefaultSeeding = DefaultSeeding
+mapSeedingEnv f (PinSeeding env) = PinSeeding (f env)
+
+liftDraftSource : (Fin a -> Fin b) -> RelSource {r} a -> RelSource {r} b
+liftDraftSource _ (TableRel o q t) = TableRel o q t
+liftDraftSource _ (ArrayRows o s) = ArrayRows o s
+liftDraftSource _ (BuiltinRows o c) = BuiltinRows o c
+liftDraftSource g (FencedRel sig f) = FencedRel sig (g f)
+liftDraftSource _ (ImportView o q v rd) = ImportView o q v rd
+liftDraftSource _ (CteRel o nm p) = CteRel o nm p
+
+liftDraftScan : (g : Fin a -> Fin b) -> {0 src : RelSource {r} a} -> ScanFor {r} ip src -> ScanFor {r} ip (liftDraftSource g src)
+liftDraftScan _ (IndexScan s) = IndexScan s
+liftDraftScan _ (WholeScan d) = WholeScan d
+liftDraftScan _ ValuesScan = ValuesScan
+liftDraftScan _ FunctionScan = FunctionScan
+liftDraftScan _ FencedScan = FencedScan
+liftDraftScan _ ViewScan = ViewScan
+liftDraftScan _ (CteScan gr) = CteScan gr
+
+liftDraftAccess : (g : Fin a -> Fin b) -> {0 src : RelSource {r} a} -> DraftAccess {r} ip a src -> DraftAccess {r} ip b (liftDraftSource g src)
+liftDraftAccess g (MkDraftAccess sc ns nk vis ord pn) = MkDraftAccess (liftDraftScan g sc) ns nk vis ord pn
+
+liftDraftRel : (Fin a -> Fin b) -> DraftRel {r} ip a -> DraftRel {r} ip b
+liftDraftRel g (MkDraftRel src hd cols accs) = MkDraftRel (liftDraftSource g src) hd cols (neMap (liftDraftAccess g) accs)
+
+needsPinLevelNat : (Nat -> PinLevel) -> List Nat -> PinLevel
+needsPinLevelNat _ [] = PinUnpinned
+needsPinLevelNat f (x :: xs) = go (f x) xs
+  where
+    go : PinLevel -> List Nat -> PinLevel
+    go PinUnpinned _ = PinUnpinned
+    go acc [] = acc
+    go acc (y :: ys) = case f y of
+      PinUnpinned => PinUnpinned
+      PinConst => go acc ys
+      PinDyn => go PinDyn ys
+
+-- Compute the `PinLevel` of every draft relation in `drs` using the ONE `Plan.Node.accessPinLevel` and
+-- `Plan.Node.fenceLevelOf` fixpoint (shared identically with `Plan.Enumerate` and `Plan.Node.checkRegionPlan`).
+draftPinLevels : {fv : Nat} -> PinEnv -> Tele (Fence {r} ip) fv -> List (DraftRel {r} ip fv) -> Nat -> PinLevel
+draftPinLevels env laid drs =
+  let m = length drs
+      levels = go m (m + m) (replicate m PinUnpinned) in
+  \i => case indexList i levels of
+          Found lv => lv
+          Missing => PinUnpinned
+  where
+    fenceLvl : Fin fv -> PinLevel -> PinLevel
+    fenceLvl = fenceLevelOf env laid
+
+    toRelSet : (m : Nat) -> List Nat -> RelSet m
+    toRelSet m ns = fromMembers (mapMaybe (\k => natToFin k m) ns)
+
+    relLevelFn : (m : Nat) -> List PinLevel -> Fin m -> PinLevel
+    relLevelFn _ cur j = case indexList (finToNat j) cur of
+      Found lv => lv
+      Missing => PinUnpinned
+
+    draftAccLevel : (m : Nat) -> (Fin m -> PinLevel) -> DraftRel {r} ip fv -> PinLevel
+    draftAccLevel m cur dr = case dr.source of
+      FencedRel sig f =>
+        foldl (\acc, a =>
+          let lv = if isLateral sig.kind
+                     then fenceLvl f (needsPinLevel cur (toRelSet m a.needs))
+                     else fenceLvl f PinUnpinned in
+          maxPinLevel acc lv) PinUnpinned (neToList dr.accesses)
+      _ =>
+        foldl (\acc, a =>
+          let accNode : Access {r} ip m dr.source = MkAccess a.scan (toRelSet m a.needs) a.needsKind a.visits [] a.pin in
+          maxPinLevel acc (accessPinLevel env cur dr.source accNode))
+          PinUnpinned (neToList dr.accesses)
+
+    step : (m : Nat) -> List PinLevel -> List PinLevel
+    step m cur =
+      let curF = relLevelFn m cur in
+      zipWith (\lv, dr => maxPinLevel lv (draftAccLevel m curF dr)) cur drs
+
+    go : (m : Nat) -> Nat -> List PinLevel -> List PinLevel
+    go _ Z cur = cur
+    go m (S f) cur =
+      let next = step m cur in
+      if next == cur then cur else go m f next
 
 ||| Where an edge joins: anywhere in its region, or only among the relations of one existence test (its own and its
 ||| nested tests'), which PostgreSQL runs once for each row of the relations the test reads beside them. A key of an edge
@@ -683,7 +787,7 @@ atWidth {r} {fv} ds es testedEdges fixed ls ks =
                 (side e.left) (side e.right) (equi e) |]
 
     access : DraftAccess {r} ip fv source -> Either PlanRefusal (Access {r} ip (length ds) source)
-    access a = [| (\ns, os => MkAccess a.scan ns a.visits os) (set a.needs) (traverseE key a.order) |]
+    access a = [| (\ns, os => MkAccess a.scan ns a.needsKind a.visits os a.pin) (set a.needs) (traverseE key a.order) |]
 
     rel : DraftRel {r} ip fv -> Either PlanRefusal (RegionRel {r} ip fv (length ds))
     rel d = case d.accesses of
@@ -817,11 +921,128 @@ lookupProbes idx reg atom = case lookupMap reg idx of
   Missing => []
   Found inner => lookupOr [] (lookupMap atom inner)
 
+||| Dynamic-pin lookup per column of a scanned table atom: equality seek keys and GIN needles/queries (trigram needles
+||| require a proven 3-alnum run; bare order ranges never pin an unbounded scan).
+record SeekColPins where
+  constructor MkSeekColPins
+  eqPin : Bits32 -> AccessPin
+  ginPin : GinKind -> Bits32 -> AccessPin
+
+noSeekPins : SeekColPins
+noSeekPins = MkSeekColPins (const NoPin) (\_, _ => NoPin)
+
+factsSeekPins : List Bool -> Facts {r} q at -> AtomAt {r} q at -> SeekColPins
+factsSeekPins rm f ai =
+  MkSeekColPins (\c => fromDynPin (effectiveRow rm) (dynFixedColPin f ai c))
+                (\gk, c => fromDynPin (effectiveRow rm) (dynGinColPin f ai c gk))
+
+-- Dynamic pin carried by an expression reading no atom below `n` (`EParam`, `EClaim`, or outer `ECol` mapped through
+-- `rm` — never bare constants or `ETransactionTime`/`now()`).
+mutual
+  exprDynPin : List Bool -> Nat -> Expr {r} ctx tp -> AccessPin
+  exprDynPin rm n (ECol rw _) =
+    if rowPos rw < n then NoPin
+    else case effectiveRow rm (minus (rowPos rw) n) of
+      Found j => OuterPin [j]
+      Missing => NoPin
+  exprDynPin _ _ (EParam _ _) = DirectPin
+  exprDynPin _ _ (EClaim _) = DirectPin
+  exprDynPin _ _ ETransactionTime = NoPin
+  exprDynPin _ _ (ELit _ _) = NoPin
+  exprDynPin rm n (EStamp _ _ as) = argsDynPin rm n as
+  exprDynPin rm n (EApply _ as) = argsDynPin rm n as
+  exprDynPin rm n (ECall _ _ as) = namedDynPin rm n as
+  exprDynPin rm n (EAnd x y ys) = combineAccessPin (exprDynPin rm n x) (combineAccessPin (exprDynPin rm n y) (listDynPin rm n ys))
+  exprDynPin rm n (EOr x y ys) = combineAccessPin (exprDynPin rm n x) (combineAccessPin (exprDynPin rm n y) (listDynPin rm n ys))
+  exprDynPin rm n (ENot x) = exprDynPin rm n x
+  exprDynPin rm n (ECond c a b) = combineAccessPin (exprDynPin rm n c) (combineAccessPin (exprDynPin rm n a) (exprDynPin rm n b))
+  exprDynPin rm n (EIn x _ _) = exprDynPin rm n x
+  exprDynPin rm n (ESumTag _ x) = exprDynPin rm n x
+  exprDynPin rm n (ESumField x _ _ _) = exprDynPin rm n x
+  exprDynPin rm n (ESumMake _ _ as) = namedDynPin rm n as
+  exprDynPin rm n (ECases x a as) = combineAccessPin (exprDynPin rm n x) (combineAccessPin (armDynPin rm n a) (armsDynPin rm n as))
+
+  argsDynPin : List Bool -> Nat -> Args {r} ctx ts -> AccessPin
+  argsDynPin _ _ ArgNil = NoPin
+  argsDynPin rm n (ArgCons x xs) = combineAccessPin (exprDynPin rm n x) (argsDynPin rm n xs)
+
+  namedDynPin : List Bool -> Nat -> NamedArgs {r} ctx -> AccessPin
+  namedDynPin _ _ NamedNil = NoPin
+  namedDynPin rm n (NamedCons _ _ x xs) = combineAccessPin (exprDynPin rm n x) (namedDynPin rm n xs)
+
+  listDynPin : List Bool -> Nat -> List (Expr {r} ctx tp) -> AccessPin
+  listDynPin _ _ [] = NoPin
+  listDynPin rm n (x :: xs) = combineAccessPin (exprDynPin rm n x) (listDynPin rm n xs)
+
+  armDynPin : List Bool -> Nat -> CaseArm {r} ctx tp -> AccessPin
+  armDynPin rm n (MkCaseArm _ x) = exprDynPin rm n x
+
+  armsDynPin : List Bool -> Nat -> List (CaseArm {r} ctx tp) -> AccessPin
+  armsDynPin _ _ [] = NoPin
+  armsDynPin rm n (a :: as) = combineAccessPin (armDynPin rm n a) (armsDynPin rm n as)
+
+projDynPin : List Bool -> Nat -> Proj {r} ctx fs -> AccessPin
+projDynPin _ _ ProjNil = NoPin
+projDynPin rm n (ProjCons e rest) = combineAccessPin (exprDynPin rm n e) (projDynPin rm n rest)
+
+builtinDynPin : List Bool -> Nat -> Builtin {r} ctx f -> AccessPin
+builtinDynPin rm n (BRest a b) = combineAccessPin (exprDynPin rm n a) (exprDynPin rm n b)
+builtinDynPin rm n (BSplit a _) = exprDynPin rm n a
+builtinDynPin rm n (BSplitLast a _) = exprDynPin rm n a
+builtinDynPin rm n (BTokens a) = exprDynPin rm n a
+builtinDynPin rm n (BSeries a b) = combineAccessPin (exprDynPin rm n a) (exprDynPin rm n b)
+builtinDynPin rm n (BSumArm _ c _ _) = exprDynPin rm n c
+
+-- Extract dynamic seek-key pins on row `targetRow` (inside a context with `depth` local rows) from top-level
+-- conjuncts `cs` (equality, proven 3-alnum `Contains`, or dynamic `WebsearchMatches`/`PlainMatches` — never bare
+-- ranges, `<>`, `OR`, or bare `now()`).
+conjSeekPins : List Bool -> Nat -> Nat -> List (Expr {r} ctx TyBool) -> SeekColPins
+conjSeekPins rm depth targetRow cs =
+  let eqPs = concatMap eqOne cs
+      tgPs = concatMap tgOne cs
+      srPs = concatMap srOne cs in
+  MkSeekColPins (lookupPin eqPs) (\gk => case gk of { GinTrigram => lookupPin tgPs; GinSearch => lookupPin srPs })
+  where
+    ownCol : {0 tp : ScalarTy r} -> Expr {r} ctx tp -> Lookup Bits32
+    ownCol (ECol rw cl) = if rowPos rw == targetRow then Found (cast (colPos cl)) else Missing
+    ownCol (EApply (FnAtBase _ _ _) (ArgCons x ArgNil)) = ownCol x
+    ownCol (EApply (FnAsRefinement _ _) (ArgCons x ArgNil)) = ownCol x
+    ownCol _ = Missing
+
+    sidePin : {0 tpA, tpB : ScalarTy r} -> Expr {r} ctx tpA -> Expr {r} ctx tpB -> List (Bits32, AccessPin)
+    sidePin x y =
+      if maskReadsBelow depth (exprMask y) then []
+      else case ownCol x of
+        Found c => case exprDynPin rm depth y of
+          NoPin => []
+          p => [(c, p)]
+        Missing => []
+
+    eqOne : Expr {r} ctx TyBool -> List (Bits32, AccessPin)
+    eqOne (EApply (FnCompare CmpEq _) (ArgCons a (ArgCons b ArgNil))) = sidePin a b ++ sidePin b a
+    eqOne _ = []
+
+    tgOne : Expr {r} ctx TyBool -> List (Bits32, AccessPin)
+    tgOne (EApply (FnText Contains) (ArgCons a (ArgCons needle ArgNil))) =
+      case trigramNeedlePin needle of
+        TrigramNeedlePinned => sidePin a needle
+        TrigramNeedleUnproven => []
+    tgOne _ = []
+
+    srOne : Expr {r} ctx TyBool -> List (Bits32, AccessPin)
+    srOne (EApply (FnSearch WebsearchMatches _) (ArgCons a (ArgCons query ArgNil))) = sidePin a query
+    srOne (EApply (FnSearch PlainMatches _) (ArgCons a (ArgCons query ArgNil))) = sidePin a query
+    srOne _ = []
+
+    lookupPin : List (Bits32, AccessPin) -> Bits32 -> AccessPin
+    lookupPin ps col = foldl (\acc, (c, p) => if c == col then combineAccessPin acc p else acc) NoPin ps
+
 tableAccessesWith :
   ProbeIndex {s} ip -> PlanInputs {r} {s} ip -> (region : Nat) -> (atom : Nat) -> (visitsOf : List Bits32 -> CardBound) -> (outer : List Nat) -> (atomRel : Nat -> Nat) -> Nat
-  -> (rel : QualName) -> (occ : OccId) -> (filteredBeyond : List Bits32 -> Bool) -> (anchor : List Bits32) -> (dir : SortDir)
+  -> (rel : QualName) -> (occ : OccId) -> (filteredBeyond : List Bits32 -> Bool) -> (anchor : List Bits32) -> (dir : SortDir) -> SeekColPins
+  -> (ProbeOuter -> List Bits32 -> NeedsPinKind)
   -> Either PlanRefusal (List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl)))
-tableAccessesWith {r} {fv} pidx inp region atom visitsOf outerRels atomRel i rel occ filteredBeyond anchor dir =
+tableAccessesWith {r} {fv} pidx inp region atom visitsOf outerRels atomRel i rel occ filteredBeyond anchor dir seekPins needsKindOf =
   goProbes emptyMap (lookupProbes pidx region (toB32 atom))
   where
     -- Memoize `visitsOf eqs` across multiple probes on the same atom sharing identical equality columns.
@@ -884,10 +1105,31 @@ tableAccessesWith {r} {fv} pidx inp region atom visitsOf outerRels atomRel i rel
                         IndexOnly _ => IndexEntries
                         VisitsHeap => HeapRows
                       TargetRow => HeapRows
+            -- Whether this access's own seek keys are bound by a dynamic equality or proven 3-alnum trigram pin
+            -- (parameter, claim, page anchor, or outer correlation row — never bare ranges, constants, `<>`, `OR`, or
+            -- bare `now()`). Kept even when `needs` is non-empty so `accessPinLevel` combines an access's own dynamic
+            -- keys with its needed relations' level.
+            eqKeyCols : List Bits32
+            eqKeyCols = map columnAt (take (eqPrefix sk) (neToList (seekIndex sk).indexCols))
+            seekPin : AccessPin
+            seekPin =
+              if shape == IndexWalk then NoPin
+              else if fromAnchor then DirectPin
+              else case d.seekKind of
+                GinSeek gk _ =>
+                  foldl (\acc, c => combineAccessPin acc (seekPins.ginPin gk (columnAt c))) NoPin d.eqCols
+                BtreeSeek =>
+                  foldl (\acc, c => combineAccessPin acc (seekPins.eqPin c)) NoPin eqKeyCols
+            nKind : NeedsPinKind
+            nKind = if isNil needs then NeedsEquality
+                    else case d.seekKind of
+                      GinSeek _ _ => NeedsEquality
+                      BtreeSeek => needsKindOf p.outer eqKeyCols
             walks : List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl))
             walks = map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex sk) (seekMember sk) (MkSeekProof d sk Refl rs) onRel ident scanDir shape reads))
-                                 needs vis
-                                 (map (\c => (colRef c, columnDir c)) tailCols))
+                                 needs nKind vis
+                                 (map (\c => (colRef c, columnDir c)) tailCols)
+                                 seekPin)
                         (restrictionsOf cs inp.scans d)
          in case shape == IndexWalk of
               -- a declared whole read: its sequential scan, delivering no order, first, and the walk of its index,
@@ -896,7 +1138,7 @@ tableAccessesWith {r} {fv} pidx inp region atom visitsOf outerRels atomRel i rel
               -- a plan walks the index only where its order is the statement's, and every tie (an arm ordering
               -- nothing, an order no index serves) falls to the scan, the earlier access (PlanKey's tie-break)
               True => Right (case scanDecision inp.scans rel of
-                Declared declared => MkDraftAccess (WholeScan declared) needs vis [] :: walks
+                Declared declared => MkDraftAccess (WholeScan declared) needs NeedsEquality vis [] NoPin :: walks
                 -- undeclared, a walk is planned only in its demand's order: a read reaching its first rows alone
                 -- (Analysis.Closure's ReadsFirst, the one walk Analysis.Index asks an order of with no seek column),
                 -- which reads its limit's rows of the index, never the relation whole
@@ -914,7 +1156,8 @@ tableAccesses :
   PlanInputs {r} ip -> (region : Nat) -> (atom : Nat) -> (visitsOf : List Bits32 -> CardBound) -> (outer : List Nat) -> (atomRel : Nat -> Nat) -> Nat
   -> (rel : QualName) -> (occ : OccId) -> (filteredBeyond : List Bits32 -> Bool) -> (anchor : List Bits32) -> (dir : SortDir)
   -> Either PlanRefusal (List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl)))
-tableAccesses inp = tableAccessesWith (buildProbeIndex inp.demands inp.seeks) inp
+tableAccesses inp reg at vis out ar i rel occ fb anc dir =
+  tableAccessesWith (buildProbeIndex inp.demands inp.seeks) inp reg at vis out ar i rel occ fb anc dir noSeekPins (\_, _ => NeedsEquality)
 
 ||| A column a statement names that the catalogue may not hold (a relation parameter's, an output's): spelled by
 ||| Grizzle.Name's one rule for a column, the rule the catalogue spells its own attributes by (Logical.Build.baseRender),
@@ -1136,8 +1379,11 @@ existenceSelect _ xs = xs
 arraysRel : CatalogRender r -> OccId -> (h : Heading r) -> RowsOrigin
          -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (RowsBound a)) -> CardBound -> DraftRel {r} ip fv
 arraysRel cat occ h src arraysOf visits =
+  let rPin = case src of
+               OfRows _ => DirectPin
+               OfConstants => NoPin in
   MkDraftRel (ArrayRows occ (MkRowsSpell src (\st, al, cs => andThen (arraysOf st) (\arrays => arraysItem cat src h arrays al cs))))
-             h (map (\a => (occ, columnIdent a.attributeName)) h.attributes) (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) [])
+             h (map (\a => (occ, columnIdent a.attributeName)) h.attributes) (MkNonEmpty (MkDraftAccess ValuesScan [] NeedsEquality visits [] rPin) [])
 
 ||| Whether an existence test keeps the rows its inner side holds a row for or the rows it holds none for: a semijoin
 ||| or an antijoin, never an inner join.
@@ -1484,23 +1730,75 @@ closedProbe closed (k, g) = case closedAt g closed of
   _ => Left (FormNotPlanned ExistenceOverOtherTerm)
 
 
-||| A region's correlated sets laid after its let fences: each its body (PlanInputs.closed, planRel's chainSides, by the
-||| region its rows start at in tested's numbering) a lateral statement fence, named on from `next` after them, its correlation row its reader
-||| region's terms (`row`, spelled where it is read), exposing the body's heading under the set's occurrence. A set no
-||| body is given for is a form not planned.
-lateralFences : PlanInputs {r} ip -> (next : PlanName) -> (Nat -> OccId) -> LetFences {r} ip -> List (Nat, Nat, List (Spell r))
-             -> Either PlanRefusal (LetFences {r} ip)
-lateralFences _ _ _ acc [] = Right acc
-lateralFences inp next occOf (MkLetFences {count} fs by) ((i, reg, row) :: rest) = case closedAt reg inp.closed of
-  Found (CorrelatedSide body) =>
-    let fence = MkFence LateralOffsetZero (MkPlanName (next.planNumber + toB32 count)) (StatementBody (RowAt 0 (zip (natsBelow (length row)) row)) body.entry)
-                  (map (\a => (occOf i, columnIdent a.attributeName)) body.bodyHeading.attributes)
-     in lateralFences inp next occOf (MkLetFences (fs :< fence) ((i, last) :: map (map weaken) by)) rest
-  Found (UncorrelatedSide body) =>
-    let fence = MkFence MaterializedCte (MkPlanName (next.planNumber + toB32 count)) (StatementBody NoRow body.entry)
-                  (map (\a => (occOf i, columnIdent a.attributeName)) body.bodyHeading.attributes)
-     in lateralFences inp next occOf (MkLetFences (fs :< fence) ((i, last) :: map (map weaken) by)) rest
-  _ => Left (FormNotPlanned DependentJoinPlanned)
+||| Whether laying a region's lateral statement fences re-planned any lateral body under a non-`PinDyn` provider level.
+data LatReplan = NoLatReplan | ReplannedLat
+
+||| Result of laying a region's correlated/uncorrelated lateral statement fences incrementally: the laid fence
+||| telescope, all base + lateral draft relations at `lf.count`, the next free plan number, and whether any
+||| correlated lateral re-planned under a non-`PinDyn` provider level.
+record LatLaid {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
+  constructor MkLatLaid
+  lf : LetFences {r} ip
+  drafts : List (DraftRel {r} ip lf.count)
+  nextFree : Bits32
+  replanned : LatReplan
+
+||| One lateral read to lay after the base atoms: its relation index, provider atom needs, statement region,
+||| output heading, correlation row spells, and per-probe visit bound.
+record LatItem (0 r : Roster) where
+  constructor MkLatItem
+  relIx : Nat
+  needs : List Nat
+  reg : Nat
+  heading : Heading r
+  row : List (Spell r)
+  visits : CardBound
+
+||| A region's correlated sets laid incrementally after its base atoms: computes each lateral's exact provider
+||| `PinLevel` from the already-built base + earlier lateral draft relations via the ONE `draftPinLevels` /
+||| `accessPinLevel` fixpoint, re-planning under `withOuterRow 0 provHere` whenever `provHere /= cb.plannedProv`.
+lateralFences : PlanInputs {r} ip -> (next : PlanName) -> (Nat -> OccId)
+             -> (acc : LetFences {r} ip) -> List (DraftRel {r} ip acc.count) -> Bits32 -> LatReplan -> List (LatItem r)
+             -> Either PlanRefusal (LatLaid {r} ip)
+lateralFences _ _ _ acc prev curFree replanned [] = Right (MkLatLaid acc prev curFree replanned)
+lateralFences inp next occOf (MkLetFences {count} fs by) prev curFree replanned (item :: rest) =
+  let exposes = map (\a => (occOf item.relIx, columnIdent a.attributeName)) item.heading.attributes
+      freshStart = case replanned of { NoLatReplan => True; ReplannedLat => False } in
+  case closedAt item.reg inp.closed of
+    Found (CorrelatedSide cb) =>
+      let provHere = case inp.seeding of
+            DefaultSeeding => PinDyn
+            PinSeeding env => needsPinLevelNat (draftPinLevels env fs prev) item.needs
+          useFirst = case inp.seeding of
+            DefaultSeeding => freshStart
+            PinSeeding _ => andB freshStart (provHere == cb.plannedProv)
+          chosen : Either PlanRefusal (PlanEntry {r} ip cb.bodyHeading, PlanName, Bits32, LatReplan)
+          chosen =
+            if useFirst
+              then Right (cb.firstEntry, MkPlanName (next.planNumber + toB32 count), next.planNumber + toB32 (S count), NoLatReplan)
+              else map (\(e', af) => (e', MkPlanName af, af + 1, ReplannedLat)) (cb.planAt provHere curFree) in
+      case chosen of
+        Left why => Left why
+        Right (entryUse, fnm, nextFree', replanned') =>
+          let fence = MkFence LateralOffsetZero fnm (StatementBody (RowAt 0 (zip (natsBelow (length item.row)) item.row)) entryUse) exposes
+              latDraft = MkDraftRel (FencedRel (sigOf fence) last) item.heading fence.exposes
+                           (MkNonEmpty (MkDraftAccess FencedScan item.needs NeedsEquality item.visits [] NoPin) [])
+              prev' = map (liftDraftRel weaken) prev ++ [latDraft] in
+          lateralFences inp next occOf (MkLetFences (fs :< fence) ((item.relIx, last) :: map (map weaken) by)) prev' nextFree' replanned' rest
+    Found (UncorrelatedSide body) =>
+      let fnm = if freshStart then MkPlanName (next.planNumber + toB32 count) else MkPlanName curFree
+          nextFree' = fnm.planNumber + 1
+          fence = MkFence MaterializedCte fnm (StatementBody NoRow body.entry) exposes
+          fPin = case inp.seeding of
+                   DefaultSeeding => NoPin
+                   PinSeeding env =>
+                     let earlierPins = map (\lr => (lr.cteName, lr.pin)) inp.lets in
+                     (checkPlanEntryIn (withProvLevel PinUnpinned env) earlierPins (JudgeMaterializedCte fnm.planNumber) body.entry).accessPin
+          latDraft = MkDraftRel (FencedRel (sigOf fence) last) item.heading fence.exposes
+                       (MkNonEmpty (MkDraftAccess FencedScan [] NeedsEquality item.visits [] fPin) [])
+          prev' = map (liftDraftRel weaken) prev ++ [latDraft] in
+      lateralFences inp next occOf (MkLetFences (fs :< fence) ((item.relIx, last) :: map (map weaken) by)) prev' nextFree' replanned rest
+    _ => Left (FormNotPlanned DependentJoinPlanned)
 
 ||| A projection's terms as Spells of a region of `k` rows before them (Plan.Rel.termSpell, each term over those rows).
 projSpells : List Bool -> (CatalogRender r) -> Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> Proj {r} ctx fs -> List (Spell r)
@@ -1520,29 +1818,30 @@ data FencedSpecs : {0 r : Roster} -> List (Heading r) -> Type where
   WithFenced : {0 b : Heading r} -> Proj {r} out (attributes b) -> List (TestKind, Nat) -> (usedRegs : List Nat) -> FencedSpecs {r} out
 
 ||| The fences and draft relations built for a region's correlated fenced existence tests, laid after `letFences` and
-||| `lateralFences` in the region's fence telescope so all indices share one `count`.
-record LaidFences {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
+||| `lateralFences` in the region's fence telescope so all indices share one `count`, carrying `liftFrom` to weaken
+||| earlier `DraftRel`s from `start` into `lf.count`.
+record LaidFences {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (start : Nat) where
   constructor MkLaidFences
   lf : LetFences {r} ip
+  liftFrom : Fin start -> Fin lf.count
   fencedRels : List (DraftRel {r} ip lf.count)
   fencedEdges : List (JoinType, List Nat)
   finishNext : PlanName
 
 ||| Lay correlated fenced existence tests (TestedOffsetZero StatementBody fences) after `letFences` and `lateralFences`.
-||| When `fTests` is empty, `finishNext` stays `next` (preserving existing fence/arm names identically); otherwise each
-||| test lays one TestedOffsetZero fence (using `firstEntry` for the first arm referencing `reg`, `planAt` for subsequent
-||| references) and advances `finishNext` strictly past all replanned and fenced names.
-fencedTestFences : List Bool -> PlanInputs {r} ip -> (next : PlanName) -> Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent)
-                -> LetFences {r} ip -> FencedSpecs {r} out -> Either PlanRefusal (LaidFences {r} ip)
-fencedTestFences _ _ next _ _ _ lf NoFenced = Right (MkLaidFences lf [] [] next)
-fencedTestFences _ _ next _ _ _ lf (WithFenced _ [] _) = Right (MkLaidFences lf [] [] next)
-fencedTestFences {r} rm inp next n occOf earlier lf (WithFenced bindProj fTests@(_ :: _) usedRegs) =
+||| Re-plans any fenced test whose sparse provider `needs` resolve to a `PinLevel` differing from `ft.plannedProv`
+||| (or when the test is reused in a second arm), using the ONE `regLvl` from `draftPinLevels`.
+fencedTestFences : List Bool -> PlanInputs {r} ip -> (regLvl : Nat -> PinLevel) -> (next : PlanName) -> (startFree : Bits32)
+                -> Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent)
+                -> (lf : LetFences {r} ip) -> FencedSpecs {r} out -> Either PlanRefusal (LaidFences {r} ip lf.count)
+fencedTestFences _ _ _ next _ _ _ _ lf NoFenced = Right (MkLaidFences lf id [] [] next)
+fencedTestFences _ _ _ next _ _ _ _ lf (WithFenced _ [] _) = Right (MkLaidFences lf id [] [] next)
+fencedTestFences {r} rm inp regLvl next startFree n occOf earlier lf (WithFenced bindProj fTests@(_ :: _) usedRegs) =
   if n == 0 then Left (FormNotPlanned ExistenceOverOtherTerm)
   else
     let allSpells = projSpells rm inp.catalogue n occOf earlier bindProj
         allAtoms = projAtomReads n bindProj
-        startFree = next.planNumber + toB32 lf.count
-     in go allSpells allAtoms startFree usedRegs lf [] [] fTests
+     in go allSpells allAtoms startFree usedRegs lf id [] [] fTests
   where
     sparseRowOf : List (Spell r) -> List Nat -> Either PlanRefusal (List (Nat, Spell r))
     sparseRowOf _ [] = Right []
@@ -1551,21 +1850,28 @@ fencedTestFences {r} rm inp next n occOf earlier lf (WithFenced bindProj fTests@
       Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation)))
 
     go : List (Spell r) -> List (List Nat) -> Bits32 -> List Nat -> (acc : LetFences {r} ip)
+      -> (Fin lf.count -> Fin acc.count)
       -> List (FenceSig, Fin acc.count, Heading r, List Nat) -> List (JoinType, List Nat) -> List (TestKind, Nat)
-      -> Either PlanRefusal (LaidFences {r} ip)
-    go _ _ curFree _ acc pending es [] =
-      let drs = map (\(sig, f, hh, needs) => MkDraftRel (FencedRel sig f) hh [] (MkNonEmpty (MkDraftAccess FencedScan needs (atMost 1) []) [])) pending in
-      Right (MkLaidFences acc drs es (MkPlanName curFree))
-    go sps ats curFree seen (MkLetFences {count} fs by) pending es ((tk, reg) :: rest) = case closedAt reg inp.closed of
+      -> Either PlanRefusal (LaidFences {r} ip lf.count)
+    go _ _ curFree _ acc lft pending es [] =
+      let drs = map (\(sig, f, hh, needs) => MkDraftRel (FencedRel sig f) hh [] (MkNonEmpty (MkDraftAccess FencedScan needs NeedsEquality (atMost 1) [] NoPin) [])) pending in
+      Right (MkLaidFences acc lft drs es (MkPlanName curFree))
+    go sps ats curFree seen (MkLetFences {count} fs by) lft pending es ((tk, reg) :: rest) = case closedAt reg inp.closed of
       Found (FencedTestSide ft) => case sparseRowOf sps ft.cols of
         Left why => Left why
         Right sparse =>
           let needs0 : List Nat = Data.List.nub (concatMap (\p => case indexList p ats of { Found xs => xs; Missing => [] }) ft.cols)
               needs = case needs0 of { [] => [0]; xs => xs }
+              provHere = case inp.seeding of
+                DefaultSeeding => PinDyn
+                PinSeeding _ => needsPinLevelNat regLvl needs
+              useFirst = case inp.seeding of
+                DefaultSeeding => not (elem reg seen)
+                PinSeeding _ => andB (not (elem reg seen)) (provHere == ft.plannedProv)
               chosen : Either PlanRefusal (PlanEntry {r} ip ft.bodyHeading, PlanName, Bits32)
-              chosen = if not (elem reg seen)
+              chosen = if useFirst
                          then Right (ft.firstEntry, MkPlanName curFree, curFree + 1)
-                         else case ft.planAt curFree of
+                         else case ft.planAt provHere curFree of
                            Left why => Left why
                            Right (entry' ** (_, afterPlan)) => Right (entry', MkPlanName afterPlan, afterPlan + 1)
            in case chosen of
@@ -1574,7 +1880,7 @@ fencedTestFences {r} rm inp next n occOf earlier lf (WithFenced bindProj fTests@
                   let fence = MkFence TestedOffsetZero fnm (StatementBody (RowAt ft.depth sparse) entryUse) []
                       jt = case tk of { MustExist => JoinSemi; MustNotExist => JoinAnti }
                       pending' = map (\(sig, f, hh, ns) => (sig, weaken f, hh, ns)) pending ++ [(sigOf fence, last, ft.bodyHeading, needs)]
-                   in go sps ats nextFree' (reg :: seen) (MkLetFences (fs :< fence) (map (map weaken) by))
+                   in go sps ats nextFree' (reg :: seen) (MkLetFences (fs :< fence) (map (map weaken) by)) (weaken . lft)
                         pending' (es ++ [(jt, needs)]) rest
       _ => Left (FormNotPlanned ExistenceOverOtherTerm)
 
@@ -1772,6 +2078,54 @@ addTests {r} pidx rm inp lf base sizes n occOf columnsOf predBase relBase tests 
           EqualityOf a b => side a b ++ side b a
           NotAnEquality => []
 
+    -- Transitive equality closure over `rawCs` for inner atom `j` (at stack position `me = own0 + j`):
+    -- returns `(outerCols, innerCols)` where `outerCols` are columns of `me` transitively equated to any outer atom
+    -- (`< own0`) and `innerCols` are `(bn, col)` pairs where column `col` of `me` is transitively equated to inner
+    -- atom `own0 + bn`. Bare order ranges (`<`, `<=`, `>`, `>=`) and literals never seed either set.
+    eqColsAgainst : {0 ctx' : List (Heading r)} -> Stack -> Nat -> Nat -> List (Expr {r} ctx' TyBool)
+                 -> (List Bits32, List (Nat, Bits32))
+    eqColsAgainst st' own0 j rawCs =
+      let cs = concatMap conjuncts rawCs
+          me = own0 + j
+          slotOf : {0 ty : ScalarTy r} -> Expr {r} ctx' ty -> Lookup (Nat, Bits32)
+          slotOf (ECol rw cl) =
+            let rr = rowPos rw in
+            if rr < st'.depth then Found (minus st'.depth (S rr), cast (colPos cl)) else Missing
+          slotOf (EApply (FnAtBase _ _ _) (ArgCons x ArgNil)) = slotOf x
+          slotOf (EApply (FnAsRefinement _ _) (ArgCons x ArgNil)) = slotOf x
+          slotOf _ = Missing
+          edges : List ((Nat, Bits32), (Nat, Bits32))
+          edges = concatMap (\c => case equalityRead c of
+                    EqualityOf a b => case (slotOf a, slotOf b) of
+                      (Found s1, Found s2) => if s1 /= s2 then [(s1, s2), (s2, s1)] else []
+                      _ => []
+                    NotAnEquality => []) cs
+          close : Nat -> List (Nat, Bits32) -> List (Nat, Bits32)
+          close Z cur = cur
+          close (S f) cur =
+            let added : List (Nat, Bits32) = concatMap (\(s1, s2) => if elem s1 cur && not (elem s2 cur) then [s2] else Prelude.Nil) edges in
+            case added of
+              [] => cur
+              _ => close f (added ++ cur)
+          sideSeeds : {0 ty : ScalarTy r} -> Expr {r} ctx' ty -> Expr {r} ctx' ty -> List (Nat, (Nat, Bits32))
+          sideSeeds x y = case slotOf x of
+            Found sl => map (\p => (p, sl)) (atomsReadBy st'.depth (exprMask y))
+            Missing => []
+          allSeeds : List (Nat, (Nat, Bits32))
+          allSeeds = concatMap (\c => case equalityRead c of
+                       EqualityOf a b => sideSeeds a b ++ sideSeeds b a
+                       NotAnEquality => []) cs
+          fuel = S (length edges)
+          outerClosed = close fuel (map snd (filter (\(p, _) => p < own0) allSeeds))
+          outerCols = mapMaybe (\(p, c) => if p == me then Just c else Nothing) outerClosed
+          innerAtoms = nub (mapMaybe (\(p, _) => if p >= own0 && p /= me then Just (minus p own0) else Nothing) allSeeds)
+          innerFor : Nat -> List (Nat, Bits32)
+          innerFor bn =
+            let target = own0 + bn
+                closed = close fuel (map snd (filter (\(p, _) => p == target) allSeeds)) in
+            mapMaybe (\(p, c) => if p == me then Just (bn, c) else Nothing) closed
+       in (outerCols, concatMap innerFor innerAtoms)
+
     -- A conjunct over two or more of the test's atoms (positions from `own0`) and nothing else, as an inner edge among
     -- them: its last atom on the right, the others on the left, an equality of two of their columns its key.
     innerEdge : Stack -> Nat -> Expr {r} ctx TyBool -> List (DraftEdge {r})
@@ -1855,23 +2209,36 @@ addTests {r} pidx rm inp lf base sizes n occOf columnsOf predBase relBase tests 
                               let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
                                                  else Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)) in
                               mapOutcome conj (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue (mappedStmt rm st0)) (S st.depth) occ' own)) t.conj)) in
+                let cPins = conjSeekPins rm (S st.depth) 0 t.conj
+                    bCols = boundOfRow0 t.conj in
                 case lookupMap rel inp.imports of
                   Found impTarget =>
-                    map (\impRead => ({ probes := [ByImport (MkImportProbe (probedBy t.kind) occ rel impTarget.view impRead (MkPredRef nx.pred (Condition spell)))] } noTests, nx'))
-                        (importReadFor inp.scans rel nx.occ impTarget (boundOfRow0 t.conj))
+                    case sized (sz.seekRows 0) of
+                      Left why => Left why
+                      Right visits =>
+                        let impVis = visits bCols
+                            impPin = case impTarget.plan of
+                                       SeeksKey _ (c :: _) => if elem c bCols then cPins.eqPin c else NoPin
+                                       SeeksKey _ [] => NoPin
+                                       SeeksDerived _ prefixes =>
+                                         case last' (filter (\p => all (\c => elem c bCols) p.columns) prefixes) of
+                                           Just p => foldl (\acc, c => combineAccessPin acc (cPins.eqPin c)) NoPin p.columns
+                                           Nothing => NoPin in
+                        map (\impRead => ({ probes := [ByImport (MkImportProbe (probedBy t.kind) occ rel impTarget.view impRead (MkPredRef nx.pred (Condition spell)) impVis (if isWholeImportRead impRead then NoPin else impPin))] } noTests, nx'))
+                            (importReadFor inp.scans rel nx.occ impTarget bCols)
                   Missing =>
                     case sized (sz.seekRows 0) of
                       Left why => Left why
-                      Right visits => case tableAccessesWith {fv = 0} {tbl = catTable inp.catalogue rel} pidx inp (base + t.region) 0 visits [] id nx.rel rel occ filtered [] SortAsc of
+                      Right visits => case tableAccessesWith {fv = 0} {tbl = catTable inp.catalogue rel} pidx inp (base + t.region) 0 visits [] id nx.rel rel occ filtered [] SortAsc cPins (\_, _ => NeedsEquality) of
                         Left why => Left why
                         Right [] => Left (SeekNotPlanned nx.occ)
-                        Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
-                          Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred (Condition spell)))] } noTests, nx')
+                        Right (MkDraftAccess (IndexScan seek) _ _ vis _ pin :: _) =>
+                          Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred (Condition spell)) vis pin)] } noTests, nx')
                         -- a declared whole read offers its sequential scan first and its index walk after it: a constant
                         -- probe (one EXISTS, run once, its order unused) seeks by the walk
-                        Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
-                          Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred (Condition spell)))] } noTests, nx')
-                        Right (MkDraftAccess (WholeScan _) _ _ _ :: _) => Left (SeekNotPlanned nx.occ)
+                        Right (MkDraftAccess (WholeScan _) _ _ _ _ _ :: MkDraftAccess (IndexScan seek) _ _ vis _ pin :: _) =>
+                          Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred (Condition spell)) vis pin)] } noTests, nx')
+                        Right (MkDraftAccess (WholeScan _) _ _ _ _ _ :: _) => Left (SeekNotPlanned nx.occ)
               InnerRows param h => constRows h (OfRows param) (\st0 => st0.stmtRowsParam (rowsKey param) h)
               -- a values list's rows reading none of the region's: its constants, run once alike
               InnerValues h rows => constRows h OfConstants (\_ => valuesArrays inp.catalogue h rows)
@@ -1883,39 +2250,52 @@ addTests {r} pidx rm inp lf base sizes n occOf columnsOf predBase relBase tests 
           ownRel : Stack -> RegionSize -> List Nat -> (Nat -> List Bits32 -> Bool) -> (Nat, SomeRead r) -> Either PlanRefusal (DraftRel {r} ip lf.count)
           ownRel st' sz left filtered (j, MkSomeRead (InnerTable rel h)) =
             let occ = occOf (nx.occ + j)
-                cols = map (\a => catAttribute inp.catalogue a.attributeName) h.attributes in
+                cols = map (\a => catAttribute inp.catalogue a.attributeName) h.attributes
+                myRow = minus st'.depth (S (st.depth + j))
+                jPins = conjSeekPins rm st'.depth myRow t.conj in
             case lookupMap rel inp.imports of
               Found impTarget =>
                 case sized (sz.seekRows j) of
                   Left why => Left why
                   Right visits =>
                     let bindings = boundOfInner st' st.depth j t.conj
-                        draft : List Nat -> List Bits32 -> ImportRead rel -> Either PlanRefusal (DraftRel {r} ip lf.count)
-                        draft needs boundCs rd = Right (MkDraftRel (ImportView occ rel impTarget.view rd) h (map (\c => (occ, c)) cols)
-                                                         (MkNonEmpty (MkDraftAccess ViewScan needs (visits boundCs) []) [])) in
+                        draft : List Nat -> List Bits32 -> AccessPin -> ImportRead rel -> Either PlanRefusal (DraftRel {r} ip lf.count)
+                        draft needs boundCs ownPin rd = Right (MkDraftRel (ImportView occ rel impTarget.view rd) h (map (\c => (occ, c)) cols)
+                                                         (MkNonEmpty (MkDraftAccess ViewScan needs NeedsEquality (visits boundCs) [] ownPin) [])) in
                     case impTarget.plan of
                       SeeksKey ix keyCols => case keyCols of
                         c :: _ => case filter (\(col, _) => col == c) bindings of
-                          ((_, extra) :: _) => draft (nub (left ++ extra)) (map fst bindings) (KeyedImport ix)
+                          ((_, extra) :: _) =>
+                            let bcs = map fst bindings
+                                pref = takeWhile (\col => elem col bcs) keyCols
+                                pin = foldl (\acc, col => combineAccessPin acc (jPins.eqPin col)) NoPin pref in
+                            draft (nub (left ++ extra)) bcs pin (KeyedImport ix)
                           [] => case scanDecision inp.scans rel of
-                            Declared declared => draft left [] (WholeImport declared)
+                            Declared declared => draft left [] NoPin (WholeImport declared)
                             Undeclared => Left (SeekNotPlanned (nx.occ + j))
                         [] => case scanDecision inp.scans rel of
-                          Declared declared => draft left [] (WholeImport declared)
+                          Declared declared => draft left [] NoPin (WholeImport declared)
                           Undeclared => Left (SeekNotPlanned (nx.occ + j))
                       SeeksDerived wholeAdvice prefixes =>
                         let boundCols = map fst bindings in
                         case last' (filter (\p => all (\c => elem c boundCols) p.columns) prefixes) of
                           Just p =>
-                            let extra = concatMap snd (filter (\(col, _) => elem col p.columns) bindings) in
-                            draft (nub (left ++ extra)) p.columns (KeyedDerivedImport p.advice)
+                            let extra = concatMap snd (filter (\(col, _) => elem col p.columns) bindings)
+                                pin = foldl (\acc, col => combineAccessPin acc (jPins.eqPin col)) NoPin p.columns in
+                            draft (nub (left ++ extra)) p.columns pin (KeyedDerivedImport p.advice)
                           Nothing => case scanDecision inp.scans rel of
-                            Declared declared => draft left [] (DerivedImport wholeAdvice declared)
+                            Declared declared => draft left [] NoPin (DerivedImport wholeAdvice declared)
                             Undeclared => Left (SeekNotPlanned (nx.occ + j))
               Missing =>
+                let (outerEqCols, innerEqCols) = eqColsAgainst st' st.depth j t.conj
+                    nKindOf : ProbeOuter -> List Bits32 -> NeedsPinKind
+                    nKindOf BoundAlone eqs = if any (\c => elem c outerEqCols) eqs then NeedsEquality else NeedsRangeOnly
+                    nKindOf (BoundByAtom b) eqs =
+                      let bn = toNat b in
+                      if any (\c => elem (bn, c) innerEqCols) eqs then NeedsEquality else NeedsRangeOnly in
                 case sized (sz.seekRows j) of
                   Left why => Left why
-                  Right visits => case tableAccessesWith pidx inp (base + t.region) j visits left (nx.rel +) (nx.rel + j) rel occ (filtered j) [] SortAsc of
+                  Right visits => case tableAccessesWith pidx inp (base + t.region) j visits left (nx.rel +) (nx.rel + j) rel occ (filtered j) [] SortAsc jPins nKindOf of
                     Left why => Left why
                     Right [] => Left (SeekNotPlanned (nx.occ + j))
                     Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h (map (\c => (occ, c)) cols) (MkNonEmpty a as))
@@ -1932,7 +2312,7 @@ addTests {r} pidx rm inp lf base sizes n occOf columnsOf predBase relBase tests 
               let occ = occOf (nx.occ + j) in
               Right (MkDraftRel (CteRel occ lr.cteName lr.carriesParent) h
                        (map (\a => (occ, columnIdent a.attributeName)) h.attributes)
-                       (MkNonEmpty (MkDraftAccess (CteScan lr.growth) [] visits []) []))
+                       (MkNonEmpty (MkDraftAccess (CteScan lr.growth) [] NeedsEquality visits [] lr.pin) []))
             (Missing, _) => Left (FormNotPlanned LetBindingRows)
             (_, Left why) => Left why
 
@@ -1989,10 +2369,10 @@ record Prepared {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (
 ||| spelled there. A region of no relation is no problem (the enumerator has no plan of it): a rule of no atom is
 ||| planned as OneRow instead.
 export
-finishRegion : {w, fv : Nat} -> (region : JoinRegion {r} ip fv (S w)) -> RegionSql {r} ip -> PlanName -> (0 d : RowsDistinct {r} q region.rowsKind)
+finishRegion : {w, fv : Nat} -> FenceSeeding -> (region : JoinRegion {r} ip fv (S w)) -> RegionSql {r} ip -> PlanName -> (0 d : RowsDistinct {r} q region.rowsKind)
             -> Tele (Fence {r} ip) fv -> Either PlanRefusal (Prepared {r} ip region.output)
-finishRegion region sqlParts next d laid =
-  case partitionFences next region laid of
+finishRegion seeding region sqlParts next d laid =
+  case partitionFences seeding next region laid of
     FenceRefused why => Left (FenceUnbuilt why)
     Fenced p kind out =>
       Right (MkPrepared (MkArmInput (MkPlanName (next.planNumber + toB32 p.fenceCount))
@@ -2046,10 +2426,10 @@ markPrintOf pidx inp base sizes n i occ (MkRawTest _ [h] (InnerLast (InnerTable 
           Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
           Found visits =>
             let tbl = catTable inp.catalogue rel in
-            case tableAccessesWith {fv = 0} {tbl = tbl} pidx inp (base + reg) 0 visits [] id 0 rel occ (filtersSeek (S n) n 1 conj 0) [] SortAsc of
+            case tableAccessesWith {fv = 0} {tbl = tbl} pidx inp (base + reg) 0 visits [] id 0 rel occ (filtersSeek (S n) n 1 conj 0) [] SortAsc noSeekPins (\_, _ => NeedsEquality) of
               Left why => Left why
-              Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (Seeks (MkSeekMark {own = h} occ rel tbl names seek conj))
-              Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (Seeks (MkSeekMark {own = h} occ rel tbl names seek conj))
+              Right (MkDraftAccess (IndexScan seek) _ _ _ _ _ :: _) => Right (Seeks (MkSeekMark {own = h} occ rel tbl names seek conj))
+              Right (MkDraftAccess (WholeScan _) _ _ _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ _ _ :: _) => Right (Seeks (MkSeekMark {own = h} occ rel tbl names seek conj))
               Right _ => Left (SeekNotPlanned i)
 markPrintOf _ _ _ _ _ _ _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
 
@@ -2101,74 +2481,90 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
               classified = zip (natsBelow (length conjs)) conjs
               locals = concatMap (localOf n) classified
               crossing = concatMap (\(_, c) => case atomsReadBy n (exprMask c) of { (_ :: _ :: _) => [(c, atomsReadBy n (exprMask c))]; _ => [] }) classified
-              -- each correlated set's correlation row: its terms over the rows before it
-              lateralReaders = concatMap (\ir => case ir of
-                                 (i, LateralRead k _ p reg _) =>
-                                   [(i, reg, projSpells rm inp.catalogue k occOf (zip (natsBelow k) (map (namesOf inp.catalogue) (take k reads))) p)]
-                                 _ => []) (zip (natsBelow n) reads)
+              -- build all base-atom draft relations first (no lateral fence dependency), then lay laterals
+              -- incrementally using `draftPinLevels` so each lateral sees the exact `PinLevel` of its providers
+              baseMemberReads = map (\ra => (fst ra, AtomMember {q} {at} (snd ra))) (atomReadsAt atoms (atomsAt atoms))
+              latsList = latReads (length baseMemberReads) lats
               allEarlier = zip (natsBelow n) (map (namesOf inp.catalogue) reads)
-           in case lateralFences inp next occOf (MkLetFences Lin []) lateralReaders
-                    >>= (\lf1 => fencedTestFences rm inp next n occOf allEarlier lf1 fencedSpecs) of
-             Left why => Left why
-             Right (MkLaidFences lf fencedRels fencedEdgeSpecs finishNext) =>
-               case traverseE (\(i, (rd, count)) => map (\dr => (dr, countOf count dr)) (relOf facts lf n reads locals crossing occOf (i, rd)))
-                                          (zip (natsBelow n) memberReads) of
-                Left why => Left why
-                Right counted =>
-                  let rels = map fst counted in
-                  let columnsOf = zipWith (\i, rr => (i, map snd rr.columns)) (natsBelow (length rels)) rels
-                      spellOf = termSpell rm inp.catalogue n occOf columnsOf
-                      edges = concatMap (edgeOf n rels spellOf) classified
-                      constants = constantsOf n spellOf classified
-                      predLocals = map (\l => (MkPredRef (fst l) (Condition (spellOf (fst (snd l)))), snd (snd l))) locals in
-                  case wantOf rels of
-                    Left why => Left why
-                    Right want =>
-                       case (addTests pidx rm inp lf base sizes n occOf columnsOf (length conjs) (length rels) tests, traverseE (closedProbe inp.closed) closedTests) of
-                        (Left why, _) => Left why
-                        (_, Left why) => Left why
-                        (Right (added0, took), Right shut) => let added = { probes $= (++ shut) } added0
-                                                                  usedMarks = projMask mp.proj in
-                          case traverseE (\(j, m) => map (MkPair j) (case m of { MarkSeeks t => markPrintOf pidx inp base sizes n (markBase + j) (occOf (markBase + j)) t; MarkClosed g => case closedAt g inp.closed of { Found (TestedSide _ t) => Right (OfShared (sharedCteName t)); _ => Left (FormNotPlanned ExistenceOverOtherTerm) } })) (filter (\(j, _) => maskHas usedMarks j) (zip (natsBelow (length mp.marks)) mp.marks)) >>= (\prints => selectList rm inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
-                         Left why => Left why
-                         Right (select, marked) =>
-                            let sqlParts = MkRegionSql (existenceSelect inp.multiplicity select) marked
-                                baseFenced = length counted + length added.rels
-                                allMembers = counted ++ map (\dr => (dr, BySeeks (seeksOf dr.accesses))) added.rels
-                                             ++ map (\dr => (dr, ByVisits (atMost 1))) fencedRels
-                                allEdges = edges ++ added.edges
-                                allTestedEdges = zipWith (\(jt, provs), j => (jt, provs, baseFenced + j)) fencedEdgeSpecs (natsBelow (length fencedEdgeSpecs))
-                                allConstants = constants ++ added.constants
-                             in case map (predLocals ++) (anchorLocal took.pred occOf columnsOf) of
-                              Left why => Left why
-                              Right ls => case allMembers of
-                               -- a row: its probes and marks each a key seek or a shared test, read by name, no fence
-                               [] => Right (MkPrepared (MkArmInput finishNext (RowBody (MkConstRow sqlParts allConstants added.probes limit))))
-                               (d :: ds) => case boundCols allMembers >>= (\bound => regionAtWidth d ds allEdges allTestedEdges (bound ++ added.fixed) ls want) of
-                                Left why => Left why
-                                Right (_ ** pl) => case (inp.multiplicity, limit, sob) of
-                                  -- inside an existence test (no LIMIT), SetHead deduplication does not affect whether
-                                  -- a row exists (BagTheory semijoinSupport/antijoinSupport); dropping it avoids
-                                  -- trapping SELECT DISTINCT inside an OFFSET 0 barrier.
-                                  (ExistenceBagRows, AllRows, _) =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
-                                      sqlParts finishNext RowsMayRepeat lf.fences
-                                  (_, _, BagHead) =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
-                                      sqlParts finishNext RowsMayRepeat lf.fences
-                                  (_, _, SetHead) =>
-                                    -- the region's own head (the closure's) when no test reads it through a binding
-                                    case headTermsOf mp of
-                                     Missing =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
-                                          sqlParts finishNext RowsDeduped lf.fences
-                                     Found terms => case uniqueOutput facts terms of
-                                      NotUnique _ =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
-                                          sqlParts finishNext RowsDeduped lf.fences
-                                      IsUnique u =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit SetRows)
-                                          sqlParts finishNext (RowsAreDistinct (MkDistinctProof _ _ _ u)) lf.fences
+           in case (traverseE (\(i, (rd, _)) => relOf facts (MkLetFences Lin []) n reads locals crossing occOf (i, rd))
+                              (zip (natsBelow (length baseMemberReads)) baseMemberReads), lateralVisits) of
+             (Left why, _) => Left why
+             (_, Left why) => Left why
+             (Right atomDrafts, Right latVis) =>
+               let lateralItems = mapMaybe (\((i, rd), vis) => case rd of
+                                    LateralRead k _ p reg rh =>
+                                      Just (MkLatItem i (atomsReadBy k (projMask p)) reg rh
+                                             (projSpells rm inp.catalogue k occOf (zip (natsBelow k) (map (namesOf inp.catalogue) (take k reads))) p)
+                                             vis)
+                                    _ => Nothing) (zip (zip (map (length baseMemberReads +) (natsBelow (length latsList))) latsList) latVis) in
+               case lateralFences inp next occOf (MkLetFences Lin []) atomDrafts next.planNumber NoLatReplan lateralItems of
+                 Left why => Left why
+                 Right (MkLatLaid lf1 rels nextAfterLat latReplanned) =>
+                   let counted = zipWith (\dr, (_, count) => (dr, countOf count dr)) rels memberReads
+                       columnsOf = zipWith (\i, rr => (i, map snd rr.columns)) (natsBelow (length rels)) rels
+                       spellOf = termSpell rm inp.catalogue n occOf columnsOf
+                       edges = concatMap (edgeOf n rels spellOf) classified
+                       constants = constantsOf n spellOf classified
+                       predLocals = map (\l => (MkPredRef (fst l) (Condition (spellOf (fst (snd l)))), snd (snd l))) locals in
+                   case wantOf rels of
+                     Left why => Left why
+                     Right want =>
+                       case (addTests pidx rm inp lf1 base sizes n occOf columnsOf (length conjs) (length rels) tests, traverseE (closedProbe inp.closed) closedTests) of
+                         (Left why, _) => Left why
+                         (_, Left why) => Left why
+                         (Right (added0, took), Right shut) =>
+                           let added = { probes $= (++ shut) } added0
+                               regLvl = case inp.seeding of
+                                 DefaultSeeding => const PinDyn
+                                 PinSeeding env => draftPinLevels env lf1.fences (rels ++ added.rels)
+                               nextForFenced = case latReplanned of { ReplannedLat => MkPlanName nextAfterLat; NoLatReplan => next }
+                               startFreeFenced = case latReplanned of { ReplannedLat => nextAfterLat; NoLatReplan => next.planNumber + toB32 lf1.count } in
+                           case fencedTestFences rm inp regLvl nextForFenced startFreeFenced n occOf allEarlier lf1 fencedSpecs of
+                             Left why => Left why
+                             Right (MkLaidFences lf liftFrom fencedRels fencedEdgeSpecs finishNext) =>
+                               let usedMarks = projMask mp.proj in
+                               case traverseE (\(j, m) => map (MkPair j) (case m of { MarkSeeks t => markPrintOf pidx inp base sizes n (markBase + j) (occOf (markBase + j)) t; MarkClosed g => case closedAt g inp.closed of { Found (TestedSide _ t) => Right (OfShared (sharedCteName t)); _ => Left (FormNotPlanned ExistenceOverOtherTerm) } })) (filter (\(j, _) => maskHas usedMarks j) (zip (natsBelow (length mp.marks)) mp.marks)) >>= (\prints => selectList rm inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
+                                 Left why => Left why
+                                 Right (select, marked) =>
+                                   let sqlParts = MkRegionSql (existenceSelect inp.multiplicity select) marked
+                                       counted2 = map (\(dr, cnt) => (liftDraftRel liftFrom dr, cnt)) counted
+                                       addedRels2 = map (liftDraftRel liftFrom) added.rels
+                                       baseFenced = length counted2 + length addedRels2
+                                       allMembers = counted2 ++ map (\dr => (dr, BySeeks (seeksOf dr.accesses))) addedRels2
+                                                    ++ map (\dr => (dr, ByVisits (atMost 1))) fencedRels
+                                       allEdges = edges ++ added.edges
+                                       allTestedEdges = zipWith (\(jt, provs), j => (jt, provs, baseFenced + j)) fencedEdgeSpecs (natsBelow (length fencedEdgeSpecs))
+                                       allConstants = constants ++ added.constants
+                                    in case map (predLocals ++) (anchorLocal took.pred occOf columnsOf) of
+                                     Left why => Left why
+                                     Right ls => case allMembers of
+                                      -- a row: its probes and marks each a key seek or a shared test, read by name, no fence
+                                      [] => Right (MkPrepared (MkArmInput finishNext (RowBody (MkConstRow sqlParts allConstants added.probes limit (projDynPin rm (length mp.mctx + n) mp.proj)))))
+                                      (d :: ds) => case boundCols allMembers >>= (\bound => regionAtWidth d ds allEdges allTestedEdges (bound ++ added.fixed) ls want) of
+                                       Left why => Left why
+                                       Right (_ ** pl) => case (inp.multiplicity, limit, sob) of
+                                         -- inside an existence test (no LIMIT), SetHead deduplication does not affect whether
+                                         -- a row exists (BagTheory semijoinSupport/antijoinSupport); dropping it avoids
+                                         -- trapping SELECT DISTINCT inside an OFFSET 0 barrier.
+                                         (ExistenceBagRows, AllRows, _) =>
+                                               finishRegion {q} inp.seeding (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
+                                             sqlParts finishNext RowsMayRepeat lf.fences
+                                         (_, _, BagHead) =>
+                                               finishRegion {q} inp.seeding (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
+                                             sqlParts finishNext RowsMayRepeat lf.fences
+                                         (_, _, SetHead) =>
+                                           -- the region's own head (the closure's) when no test reads it through a binding
+                                           case headTermsOf mp of
+                                            Missing =>
+                                               finishRegion {q} inp.seeding (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
+                                                 sqlParts finishNext RowsDeduped lf.fences
+                                            Found terms => case uniqueOutput facts terms of
+                                             NotUnique _ =>
+                                               finishRegion {q} inp.seeding (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
+                                                 sqlParts finishNext RowsDeduped lf.fences
+                                             IsUnique u =>
+                                               finishRegion {q} inp.seeding (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit SetRows)
+                                                 sqlParts finishNext (RowsAreDistinct (MkDistinctProof _ _ _ u)) lf.fences
   where
     -- the columns of the region's atoms the closure fixes: a constant, a parameter, a claim or an outer row's column
     -- holds their class (Analysis.Closure's bound classes). Each atom's relation states a column for each of the
@@ -2515,9 +2911,12 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
               fixed = (case atomAt f i of
                         Found ai => fixedColumns f [] ai
                         Missing => [])
+              impPins = case atomAt f i of
+                          Found ai => factsSeekPins rm f ai
+                          Missing => noSeekPins
               cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
-              draft : ImportRead rel -> Either PlanRefusal (DraftRel {r} ip fv)
-              draft rd = Right (MkDraftRel (ImportView occ rel t.view rd) h cols (MkNonEmpty (MkDraftAccess ViewScan [] visits []) []))
+              draft : AccessPin -> ImportRead rel -> Either PlanRefusal (DraftRel {r} ip fv)
+              draft pin rd = Right (MkDraftRel (ImportView occ rel t.view rd) h cols (MkNonEmpty (MkDraftAccess ViewScan [] NeedsEquality visits [] pin) []))
               -- each other atom whose row binds what `bound` needs of the import, with the columns it fixes: a probe of
               -- the barrier view per row of that atom, which Plan.Enumerate lays as a lateral fence of the import alone
               -- (PostgreSQL pushes no join qual into the security_barrier view's subquery, allpaths.c set_subquery_pathlist)
@@ -2526,36 +2925,45 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
                 Found ai => filter (\(_, cs) => bound cs)
                               (map (\o => (toNat (atomPosition o), fixedColumns f (atomProbeClasses f o) ai)) (filter (/= ai) (atomsOf f)))
                 Missing => []
-              probed : ImportRead rel -> List (Nat, List Bits32) -> Either PlanRefusal (DraftRel {r} ip fv)
-              probed rd ((b, cs) :: more) =
+              probed : ImportRead rel -> List Bits32 -> List (Nat, List Bits32) -> Either PlanRefusal (DraftRel {r} ip fv)
+              probed rd keyCols ((b, cs) :: more) =
                 let perProbe = \fx => case atomAt f i of
                                         Found ai => seekVisits inp.sizes f ai fx
                                         Missing => visits
-                    acc = \(x, fx) => MkDraftAccess ViewScan [x] (perProbe fx) [] in
+                    ownPin = \fx =>
+                      let boundPrefix = takeWhile (\col => elem col fx) keyCols in
+                      foldl (\acc, col => combineAccessPin acc (impPins.eqPin col)) NoPin boundPrefix
+                    acc = \(x, fx) => MkDraftAccess ViewScan [x] NeedsEquality (perProbe fx) [] (ownPin fx) in
                 Right (MkDraftRel (ImportView occ rel t.view rd) h cols (MkNonEmpty (acc (b, cs)) (map acc more)))
-              probed _ [] = Left (SeekNotPlanned i) in
+              probed _ _ [] = Left (SeekNotPlanned i) in
           -- a read binding a prefix of the import's key seeks the publisher's key index: by its own bound columns, or per
           -- row of an atom binding it (a lateral probe); any other scans the relation whole, written only under the
           -- program's declared scan of it (Analysis.Index refused every undeclared one already)
           case t.plan of
             SeeksKey ix keyCols => case keyCols of
-              c :: _ => if elem c fixed then draft (KeyedImport ix) else case byAtoms (elem c) of
-                bs@(_ :: _) => probed (KeyedImport ix) bs
+              c :: _ => if elem c fixed
+                          then let boundPrefix = takeWhile (\col => elem col fixed) keyCols
+                                   pin = foldl (\acc, col => combineAccessPin acc (impPins.eqPin col)) NoPin boundPrefix in
+                               draft pin (KeyedImport ix)
+                          else case byAtoms (elem c) of
+                bs@(_ :: _) => probed (KeyedImport ix) keyCols bs
                 [] => case scanDecision inp.scans rel of
-                  Declared declared => draft (WholeImport declared)
+                  Declared declared => draft NoPin (WholeImport declared)
                   Undeclared => Left (SeekNotPlanned i)
               [] => case scanDecision inp.scans rel of
-                Declared declared => draft (WholeImport declared)
+                Declared declared => draft NoPin (WholeImport declared)
                 Undeclared => Left (SeekNotPlanned i)
             -- a derived publication bound at a prefix of its key is read as its publisher planned the longest prefix
             -- bound (alone, or per row of the atom binding the longest one); one bound at none is read whole, as its
             -- publisher planned that
             SeeksDerived wholeAdvice prefixes => case last' (filter (\p => all (\c => elem c fixed) p.columns) prefixes) of
-              Just p => draft (KeyedDerivedImport p.advice)
+              Just p =>
+                let pin = foldl (\acc, col => combineAccessPin acc (impPins.eqPin col)) NoPin p.columns in
+                draft pin (KeyedDerivedImport p.advice)
               Nothing => case last' (filter (\p => not (isNil (byAtoms (\cs => all (\c => elem c cs) p.columns)))) prefixes) of
-                Just p => probed (KeyedDerivedImport p.advice) (byAtoms (\cs => all (\c => elem c cs) p.columns))
+                Just p => probed (KeyedDerivedImport p.advice) p.columns (byAtoms (\cs => all (\c => elem c cs) p.columns))
                 Nothing => case scanDecision inp.scans rel of
-                  Declared declared => draft (DerivedImport wholeAdvice declared)
+                  Declared declared => draft NoPin (DerivedImport wholeAdvice declared)
                   Undeclared => Left (SeekNotPlanned i)
         Missing =>
           -- a non-equality conjunct of this atom alone, or of it and another atom (a join predicate filtering its rows
@@ -2565,7 +2973,13 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
                                           (any (\(c, as) => andB (elem i as) (beyond cs c)) crossing)
               cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
            in case (case atomAt f i of
-                      Found ai => tableAccessesWith pidx inp base i (seekVisits inp.sizes f ai) [] id i rel occ filteredBeyond (anchorCols i) (atomDir i)
+                      Found ai =>
+                        let aloneEq = fixedColumns f [] ai
+                            nKindOf : ProbeOuter -> List Bits32 -> NeedsPinKind
+                            nKindOf BoundAlone _ = NeedsEquality
+                            nKindOf (BoundByAtom _) eqs =
+                              if any (\c => not (elem c aloneEq)) eqs then NeedsEquality else NeedsRangeOnly in
+                        tableAccessesWith pidx inp base i (seekVisits inp.sizes f ai) [] id i rel occ filteredBeyond (anchorCols i) (atomDir i) (factsSeekPins rm f ai) nKindOf
                       Missing => Right []) of
                 Left why => Left why
                 Right [] => Left (SeekNotPlanned i)
@@ -2584,11 +2998,13 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
       let occ = occOf i
           h = builtinHeading (fnOfBuiltin b)
           earlier = zip (natsBelow k) (map (namesOf inp.catalogue) (take k reads))
+          needs = atomsReadBy k (builtinMask b)
+          bPin = builtinDynPin rm k b
           visits = case builtinRows b of
                      AtMostOneRow => atMost 1
                      RowsOfItsArguments => MkCardBound 1 [] exponentOne
        in Right (MkDraftRel (BuiltinRows occ (callOf rm inp.catalogue k occOf earlier b)) h (map (\a => (occ, columnIdent a.attributeName)) h.attributes)
-                   (MkNonEmpty (MkDraftAccess FunctionScan (atomsReadBy k (builtinMask b)) visits []) []))
+                   (MkNonEmpty (MkDraftAccess FunctionScan needs NeedsEquality visits [] bPin) []))
     -- a hoisted let's rows: scan its shared CTE under a statement-unique occurrence alias
     relOf f _ _ _ _ _ occOf (i, LetRead pos h) = case indexList pos inp.lets of
       Found lr =>
@@ -2596,7 +3012,7 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
             visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
          in Right (MkDraftRel (CteRel occ lr.cteName lr.carriesParent) h
                      (map (\a => (occ, columnIdent a.attributeName)) h.attributes)
-                     (MkNonEmpty (MkDraftAccess (CteScan lr.growth) [] visits []) []))
+                     (MkNonEmpty (MkDraftAccess (CteScan lr.growth) [] NeedsEquality visits [] lr.pin) []))
       Missing => Left (FormNotPlanned LetBindingRows)
     -- a correlated set: the lateral statement fence its body is laid as (lateralFences), re-run under each row of the
     -- atoms its correlation row reads (`needs`), at most its term's rows each time (termBound)
@@ -2609,8 +3025,13 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
           let t = teleAt lf.fences f
               sig = sigOf t.item
               needs = if isLateral sig.kind then atomsReadBy k (projMask p) else []
+              fPin = case (isLateral sig.kind, t.item.body, inp.seeding) of
+                       (False, StatementBody NoRow entry, PinSeeding env) =>
+                         let earlierPins = map (\lr => (lr.cteName, lr.pin)) inp.lets in
+                         (checkPlanEntryIn (withProvLevel PinUnpinned env) earlierPins (JudgeMaterializedCte t.item.name.planNumber) entry).accessPin
+                       _ => NoPin
            in Right (MkDraftRel (FencedRel sig f) rh t.item.exposes
-                       (MkNonEmpty (MkDraftAccess FencedScan needs visits []) []))
+                       (MkNonEmpty (MkDraftAccess FencedScan needs NeedsEquality visits [] fPin) []))
     relOf _ _ _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
 
 
@@ -3701,9 +4122,9 @@ prepareLiveArms pidx rm inp (a :: as) = case prepareUnionArm pidx rm (armInputs 
 
 selectSingleProblem : PlanMemo -> RowMultiplicity -> (hd : Heading r) -> (p : Problem {r} ip) -> (0 out : p.top.output = hd)
                    -> RegionSql {r} ip -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (PlanEntry {r} ip hd, PlanMemo)
-selectSingleProblem memo KeepDeclaredRows hd (MkProblem (MkJoinRegion outH rOf rels edges locals consts probes want lim BagRows) fits fs) out sql _ =
+selectSingleProblem memo KeepDeclaredRows hd (MkProblem (MkJoinRegion outH rOf rels edges locals consts probes want lim BagRows) fits fs oracle) out sql _ =
   map (\(e, m) => (replace {p = PlanEntry ip} out e, m))
-      (selectPlanMemo memo (MkProblem (MkJoinRegion outH rOf rels edges locals consts probes want lim DedupedRows) fits fs) sql (RowsDeduped {q = q}))
+      (selectPlanMemo memo (MkProblem (MkJoinRegion outH rOf rels edges locals consts probes want lim DedupedRows) fits fs oracle) sql (RowsDeduped {q = q}))
 selectSingleProblem memo _ hd p out sql d =
   map (\(e, m) => (replace {p = PlanEntry ip} out e, m)) (selectPlanMemo memo p sql d)
 
@@ -3887,10 +4308,20 @@ hoistLet inp bound set = case headingOfRel bound of
         gr = (statementCost set.entry).growth
         cp = entryHasParent set.entry
         ctes = set.entry.shared ++ [MkSharedLet nm {bodyHeading = l'} (MkPlanEntry set.entry.node [])]
-        ref = MkSharedLetRef nm gr cp
+        (seeding', lp) = case inp.seeding of
+          DefaultSeeding => (DefaultSeeding, NoPin)
+          PinSeeding env =>
+            let earlierPins = map (\lr => (lr.cteName, lr.pin)) inp.lets
+                (env', pins', _, _) = extendSharedPinEnv env earlierPins ctes
+                pHere = case find (\x => fst x == nm) pins' of
+                          Just (_, p) => p
+                          Nothing => NoPin in
+            (PinSeeding env', pHere)
+        ref = MkSharedLetRef nm gr cp lp
         inp' = { firstFree := set.nextFree + 1
                , lets $= (ref ::)
-               , regionBase $= (+ regionCount bound) } inp
+               , regionBase $= (+ regionCount bound)
+               , seeding := seeding' } inp
      in (ctes, inp')
 
 -- Column positions of correlation row `depth` that a term reads anywhere inside it (sparse, deduplicated): used to
@@ -4069,13 +4500,21 @@ mutual
     Left why => Left why
     Right (sides, next, free', c1) => case headingOfRel rg of
       MkHeadingOf hh =>
-        let uncorr = not (maskHas (relMask rg) 0)
-            sideCtor : LetBody {r} ip -> BindingSide {r} ip
-            sideCtor = if uncorr then UncorrelatedSide else CorrelatedSide
-            innerRm : List Bool
-            innerRm = if uncorr then False :: rm else True :: rm in
-        map (\(pr, c2) => (sides ++ [(next, sideCtor (MkLetBody {bodyHeading = hh} pr.entry))], next + regionCount rg, pr.nextFree, { planMemo := c2.planMemo } c1))
-            (planRelWith (MkSharedCache [] [] [] [] c1.planMemo c1.probeIdx) innerRm ({ firstFree := free', regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := KeepDeclaredRows } inp) rg)
+        let uncorr = not (maskHas (relMask rg) 0) in
+        if uncorr
+          then
+            map (\(pr, c2) => (sides ++ [(next, UncorrelatedSide (MkLetBody {bodyHeading = hh} pr.entry))], next + regionCount rg, pr.nextFree, { planMemo := c2.planMemo } c1))
+                (planRelWith (MkSharedCache [] [] [] [] c1.planMemo c1.probeIdx) (False :: rm) ({ firstFree := free', regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := KeepDeclaredRows } inp) rg)
+          else
+            let planAtProv : PinLevel -> Bits32 -> PlanMemo -> Either PlanRefusal (PlannedRel {r} ip hh, SharedCache {r} ip)
+                planAtProv prov f memo =
+                  planRelWith (MkSharedCache [] [] [] [] memo c1.probeIdx) (True :: rm)
+                    ({ firstFree := f, regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := KeepDeclaredRows, seeding := mapSeedingEnv (withOuterRow 0 prov) inp.seeding } inp) rg in
+            case planAtProv PinDyn free' c1.planMemo of
+              Left why => Left why
+              Right (pr, c2) =>
+                let cb = MkCorrelatedBody {bodyHeading = hh} pr.entry PinDyn (\prov, f => map (\(pr2, _) => (pr2.entry, pr2.nextFree)) (planAtProv prov f c2.planMemo)) in
+                Right (sides ++ [(next, CorrelatedSide cb)], next + regionCount rg, pr.nextFree, { planMemo := c2.planMemo } c1)
   -- a mark's inner side, numbered as planPeeled's markTests number it (after the chain, in its order): only closed sides
   chainSides pre rm inp free start (DJoin DMark l rg (MarkOut _ _) _) = sideUnder pre rm False inp free start l rg
   chainSides pre _ _ free start q = Right ([], start + regionCount q, free, pre)
@@ -4143,7 +4582,8 @@ mutual
                                ++ (if isGlobal then [] else map (\(_, t) => (sharedCteName t).planNumber) pre.localByRegion)
                   innerPre = if isGlobal then MkSharedCache pre.byRegion pre.byTerm [] [] pre.planMemo pre.probeIdx else pre
                   innerRm : List Bool
-                  innerRm = if isGlobal then [] else replicate skip False ++ rm in
+                  innerRm = if isGlobal then [] else replicate skip False ++ rm
+                  subSeeding = if isGlobal then mapSeedingEnv (const topPinEnv) inp.seeding else inp.seeding in
               map (\(pr, prC) => case forExistence pr.entry of
                     (MkPlanEntry node shs ** tested) =>
                       let ownShared = filter (\t => not (elem (sharedCteName t).planNumber outerNames)) shs
@@ -4156,7 +4596,7 @@ mutual
                                           ((key, sh) :: pre.localByRegion)
                                           (if cacheable then ((rm, rKey), sh) :: pre.localByTerm else pre.localByTerm) prC.planMemo pre.probeIdx in
                       (sides ++ [(next, TestedSide key sh)], next + regionCount rg, pr.nextFree + 2, pre'))
-                (planRelWith innerPre innerRm ({ firstFree := free, regionBase := key, page := WholeResult, closed := [], multiplicity := ExistenceBagRows } inp) rg)
+                (planRelWith innerPre innerRm ({ firstFree := free, regionBase := key, page := WholeResult, closed := [], multiplicity := ExistenceBagRows, seeding := subSeeding } inp) rg)
 
   ||| A correlated non-inlineable existence test planned as its own existence-shaped statement (UNION ALL, no order) at
   ||| inner region `next`, correlation depth `depth` (0 for sideUnder, 1 for armBelow under a 0-col chain row): truly closed
@@ -4166,13 +4606,16 @@ mutual
                  -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Nat, Bits32, SharedCache {r} {s} ip)
   fencedStatement pre rm inp free sides next depth rg = case headingOfRel rg of
     MkHeadingOf hh =>
-      let inp1 = { firstFree := free, regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := ExistenceBagRows } inp
+      let inpBase = { firstFree := free, regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := ExistenceBagRows } inp
           innerRm = replicate (S depth) True ++ rm
           innerPre = MkSharedCache pre.byRegion pre.byTerm [] [] pre.planMemo pre.probeIdx
           isGlobalCte : List Bits32 -> SharedTest {r} ip -> Bool
           isGlobalCte _ (MkSharedLet _ _) = False
-          isGlobalCte gns (MkShared nm _ _ _) = elem nm.planNumber gns in
-      case planRelWith innerPre innerRm inp1 rg of
+          isGlobalCte gns (MkShared nm _ _ _) = elem nm.planNumber gns
+          runAt : PinLevel -> Bits32 -> SharedCache {r} {s} ip -> Either PlanRefusal (PlannedRel {r} ip hh, SharedCache {r} {s} ip)
+          runAt prov f sc =
+            planRelWith sc innerRm ({ firstFree := f, seeding := mapSeedingEnv (withOuterRow depth prov) inp.seeding } inpBase) rg in
+      case runAt PinDyn free innerPre of
         Left why => Left why
         Right (pr, pre') => case forExistence pr.entry of
           (MkPlanEntry node shared ** shaped) =>
@@ -4180,15 +4623,15 @@ mutual
                 globalHoisted = filter (isGlobalCte globalNums) shared
                 localKept = filter (not . isGlobalCte globalNums) shared
                 afterPre = MkSharedCache pre'.byRegion pre'.byTerm pre.localByRegion pre.localByTerm pre'.planMemo pre.probeIdx
-                replan : Bits32 -> Either PlanRefusal (e : PlanEntry {r} ip hh ** (ExistenceShaped e.node, Bits32))
-                replan f = case planRelWith (MkSharedCache pre'.byRegion pre'.byTerm [] [] pre'.planMemo pre.probeIdx) innerRm ({ firstFree := f } inp1) rg of
+                replan : PinLevel -> Bits32 -> Either PlanRefusal (e : PlanEntry {r} ip hh ** (ExistenceShaped e.node, Bits32))
+                replan prov f = case runAt prov f (MkSharedCache pre'.byRegion pre'.byTerm [] [] pre'.planMemo pre.probeIdx) of
                   Left why => Left why
                   Right (pr2, pre2') => case forExistence pr2.entry of
                     (MkPlanEntry node2 sh2 ** shaped2) =>
                       let globalNums2 = map (\(_, t) => (sharedCteName t).planNumber) pre2'.byRegion
                           localKept2 = filter (not . isGlobalCte globalNums2) sh2 in
                       Right (MkPlanEntry node2 localKept2 ** (shaped2, pr2.nextFree))
-                ft = MkFencedTest depth (outerColsRead depth rg) (MkPlanEntry node localKept) shaped globalHoisted pre'.byRegion replan
+                ft = MkFencedTest depth (outerColsRead depth rg) (MkPlanEntry node localKept) shaped globalHoisted pre'.byRegion PinDyn replan
              in Right (sides ++ [(next, FencedTestSide ft)], next + regionCount rg, pr.nextFree, afterPre)
 
   ||| One arm of a 0-column disjunction union: a completely closed multi-test chain becomes a SharedTest CTE matching

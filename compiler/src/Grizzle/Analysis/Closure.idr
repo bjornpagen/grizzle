@@ -270,6 +270,56 @@ public export
 noClosureEnv : ClosureEnv r
 noClosureEnv = MkClosureEnv emptyMap []
 
+||| How a fixed term or equivalence class is dynamically bound for one evaluation of a region:
+||| - `NoDynPin`: only constants (or `now()` / opaque expressions) bind it — never a dynamic pin.
+||| - `DirectDynPin`: a statement parameter (`FParam`) or runtime claim (`FClaim`) binds it.
+||| - `OuterDynPin rows`: only enclosing outer correlation rows (`FOuter`) bind it (pinned iff one of `rows` is pinned).
+public export
+data DynPin : Type where
+  NoDynPin : DynPin
+  DirectDynPin : DynPin
+  OuterDynPin : List Nat -> DynPin
+
+export
+combineDynPin : DynPin -> DynPin -> DynPin
+combineDynPin DirectDynPin _ = DirectDynPin
+combineDynPin _ DirectDynPin = DirectDynPin
+combineDynPin NoDynPin y = y
+combineDynPin x NoDynPin = x
+combineDynPin (OuterDynPin xs) (OuterDynPin ys) = OuterDynPin (nub (xs ++ ys))
+
+allDynPin : DynPin -> DynPin -> DynPin
+allDynPin NoDynPin _ = NoDynPin
+allDynPin _ NoDynPin = NoDynPin
+allDynPin DirectDynPin y = y
+allDynPin x DirectDynPin = x
+allDynPin (OuterDynPin xs) (OuterDynPin ys) =
+  case filter (\x => elem x ys) xs of
+    [] => NoDynPin
+    zs => OuterDynPin zs
+
+mutual
+  viewDynPin : ViewTerm r -> DynPin
+  viewDynPin (ViewParam _ _) = DirectDynPin
+  viewDynPin (ViewClaim _) = DirectDynPin
+  viewDynPin (ViewOuter row _) = OuterDynPin [row]
+  viewDynPin (ViewConst _ _ _) = NoDynPin
+  viewDynPin (ViewSlot _ _) = NoDynPin
+  viewDynPin (ViewOpaque _) = NoDynPin
+  viewDynPin (ViewApp _ _ _ as) = viewsDynPin as
+  viewDynPin (ViewSumTag _ x) = viewDynPin x
+  viewDynPin (ViewSumField x _ _ _) = viewDynPin x
+
+  viewsDynPin : List (ViewTerm r) -> DynPin
+  viewsDynPin [] = NoDynPin
+  viewsDynPin (v :: vs) = combineDynPin (viewDynPin v) (viewsDynPin vs)
+
+fixedDynPin : Fixed r -> DynPin
+fixedDynPin (FConst _) = NoDynPin
+fixedDynPin (FParam _ _) = DirectDynPin
+fixedDynPin (FClaim _ _) = DirectDynPin
+fixedDynPin (FOuter row _) = OuterDynPin [cast row]
+fixedDynPin (FApply v) = viewDynPin v
 ||| A match region: its atoms, the equalities its selection states, every other term its consumers ask about (its
 ||| output and order terms), and the operands of each order comparison its selection states (`<`, `<=`, `>`, `>=`:
 ||| a range one operand's value bounds the other's), all interned so their classes exist; a comparison merges nothing.
@@ -305,9 +355,9 @@ record Region (0 r : Roster) where
   ||| and `IN`s on one term), used to fire partial unique keys whose selection is implied by the region.
   inSets : List ((Term r), NonEmpty (Constant r))
   ||| Each GIN-indexable conjunct (`Contains`, `WebsearchMatches`, `PlainMatches`, or pure disjunction thereof) on
-  ||| columns of one atom whose query/needle terms are fixed for the region: `(atomPos, distinct (colPos, GinKind))`
+  ||| columns of one atom whose query/needle terms are fixed for the region: `(atomPos, distinct (colPos, GinKind), dynamic pin)`
   ||| served by GIN indexes (Analysis.Index).
-  gins : List (Bits32, NonEmpty (Bits32, GinKind))
+  gins : List (Bits32, NonEmpty (Bits32, GinKind), DynPin)
 
 ||| What binds a class for one evaluation of the region: a fixed term, or nothing. A class holding several fixed terms
 ||| takes the first of a constant, a parameter, a claim and an outer column (`fixedRank`); any of them fixes the class
@@ -574,6 +624,8 @@ record RegionFacts (0 r : Roster) where
   closed : DisjointSet
   nodeCount : Bits32
   bounds : TotalMap Bits32 (Fixed r)
+  ||| Dynamic-pin summary per class root (preserving parameter/claim/outer bindings even when `FConst` wins `fixedRank`).
+  dynBounds : TotalMap Bits32 DynPin
   ||| Cached `mapKeys bounds` (each bound class root, once).
   boundKeys : List Bits32
   ||| Cached `mapValues (const ()) bounds` so `available` and `initKnown` never rebuild the bound-class map.
@@ -623,6 +675,24 @@ classBounds root nodes = go nodes emptyMap
               if k == k' then go rest acc else BoundsClash k' k
             (FConst (Canonical _ _), Found (FConst (Syntactic _ _))) => go rest (insertMap rt new acc)
             (_, Found old) => go rest (if fixedRank new > fixedRank old then insertMap rt new acc else acc)
+    go (_ :: rest) acc = go rest acc
+
+||| Dynamic-pin map per equivalence class root from every `TFixed` node in the region (`FParam`, `FClaim`, `FOuter`, or
+||| `FApply` mentioning one — never `FConst`, never `now()`/`TOpaque`, never under `OR`, never `<>`).
+classDynBounds : (Bits32 -> Bits32) -> List (Bits32, (Term r)) -> TotalMap Bits32 DynPin
+classDynBounds root nodes = go nodes emptyMap
+  where
+    go : List (Bits32, (Term r)) -> TotalMap Bits32 DynPin -> TotalMap Bits32 DynPin
+    go [] acc = acc
+    go ((n, TFixed fx) :: rest) acc =
+      case fixedDynPin fx of
+        NoDynPin => go rest acc
+        dp =>
+          let rt = root n
+              merged = case lookupMap rt acc of
+                         Missing => dp
+                         Found prev => combineDynPin prev dp
+           in go rest (insertMap rt merged acc)
     go (_ :: rest) acc = go rest acc
 
 ||| The determination rules: an atom's every column by any of its keys, and by no dependency when the atom reads a
@@ -984,7 +1054,8 @@ closeInternedWith env reg infos heads pairs ranges it =
               colRoots = foldl (\m, info => insertMap info.atomPos (map (\c => root (info.offset + c)) (range32 0 info.infoArity)) m) emptyMap infos
               rRoots = map (\(x, y) => (root x, root y)) ranges
               bSet = mapValues (const ()) pc.pcBounds
-           in ClosedFacts (MkRegionFacts reg it.nodeOf infos colRoots heads ranges rRoots pc.pcCc.forest it.nextNode pc.pcBounds (mapKeys pc.pcBounds) bSet apps byIx aRules pRules on pc.pcClassIn pc.pcTermIn pc.pcClassLit pc.pcTermLit pc.pcFired)
+              dynBs = classDynBounds root nodes
+           in ClosedFacts (MkRegionFacts reg it.nodeOf infos colRoots heads ranges rRoots pc.pcCc.forest it.nextNode pc.pcBounds dynBs (mapKeys pc.pcBounds) bSet apps byIx aRules pRules on pc.pcClassIn pc.pcTermIn pc.pcClassLit pc.pcTermLit pc.pcFired)
   where
     partitionRules : List (Nat, Rule) -> (TotalMap Bits32 (List (Nat, Rule)), List (Nat, Rule))
     partitionRules = go emptyMap []
@@ -1441,31 +1512,119 @@ distinctGinCols = go []
     go acc [] = reverse acc
     go acc (x :: xs) = if elem x acc then go acc xs else go (x :: acc) xs
 
-pairGin : GinKind -> Atoms {r} renv cenv out -> Args {r} out ts -> Lookup (Bits32, Bits32, GinKind)
+||| Minimum contiguous ASCII alphanumeric (`[0-9A-Za-z]`) run required for PostgreSQL `pg_trgm`'s `gin_trgm_ops`
+||| to extract at least one trigram from `LIKE '%needle%'` under every locale rather than scanning the entire GIN index.
+public export
+minTrigramAlnumRun : Integer
+minTrigramAlnumRun = 3
+
+||| Whether a trigram `Contains` needle is proven to contain a contiguous run of at least 3 ASCII alphanumeric
+||| characters (`[0-9A-Za-z]`).
+public export
+data TrigramNeedlePin = TrigramNeedlePinned | TrigramNeedleUnproven
+
+isAsciiAlnum : Char -> Bool
+isAsciiAlnum c =
+  (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+
+data PrefixRun = InAlnumPrefix | PastAlnumPrefix
+
+strAlnumBound : String -> (TextAlnumKind, Integer, Integer, Integer)
+strAlnumBound s = go AllAlnumText 0 0 0 InAlnumPrefix (unpack s)
+  where
+    go : TextAlnumKind -> Integer -> Integer -> Integer -> PrefixRun -> List Char -> (TextAlnumKind, Integer, Integer, Integer)
+    go k pref cur best _ [] = (k, pref, cur, best)
+    go k pref cur best st (c :: cs) =
+      if isAsciiAlnum c
+        then
+          let cur' = cur + 1
+              pref' = case st of
+                InAlnumPrefix => pref + 1
+                PastAlnumPrefix => pref in
+          go k pref' cur' (max best cur') st cs
+        else go GeneralText pref 0 best PastAlnumPrefix cs
+
+catTextAlnum : (TextAlnumKind, Integer, Integer, Integer) -> (TextAlnumKind, Integer, Integer, Integer)
+            -> (TextAlnumKind, Integer, Integer, Integer)
+catTextAlnum (ak, ap, as_, ab) (bk, bp, bs, bb) =
+  let k = case (ak, bk) of
+            (AllAlnumText, AllAlnumText) => AllAlnumText
+            (AllAlnumText, GeneralText) => GeneralText
+            (GeneralText, AllAlnumText) => GeneralText
+            (GeneralText, GeneralText) => GeneralText
+      pref = case ak of
+               AllAlnumText => ap + bp
+               GeneralText => ap
+      suff = case bk of
+               AllAlnumText => as_ + bs
+               GeneralText => bs
+      best = max (max ab bb) (as_ + bp) in
+  (k, pref, suff, best)
+
+mutual
+  ||| Proven lower bound `(kind, pref, suff, best)` on contiguous ASCII alphanumeric (`[0-9A-Za-z]`) runs
+  ||| inside a text expression, combining:
+  ||| - string literals (`ELit TyText (LitText s)`),
+  ||| - text-refinement pattern bounds (`FnAtBase _ TyText (TextAlnumBound k p sf b)`), and
+  ||| - concatenation (`FnText Concat`).
+  ||| Bare `char_length` checks are never counted because `"!!!"` has length 3 yet extracts zero trigrams.
+  export
+  exprAlnumBound : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 tp : ScalarTy r} -> Expr {r} ctx tp -> (TextAlnumKind, Integer, Integer, Integer)
+  exprAlnumBound (ELit TyText (LitText s)) = strAlnumBound s
+  exprAlnumBound (EApply (FnAtBase _ TyText (TextAlnumBound k p sf b)) _) = (k, p, sf, b)
+  exprAlnumBound (EApply (FnText Concat) as) = concatAlnumBound as
+  exprAlnumBound _ = (GeneralText, 0, 0, 0)
+
+  concatAlnumBound : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 ts : List (ScalarTy r)} -> Args {r} ctx ts -> (TextAlnumKind, Integer, Integer, Integer)
+  concatAlnumBound (ArgCons a (ArgCons b ArgNil)) = catTextAlnum (exprAlnumBound a) (exprAlnumBound b)
+  concatAlnumBound _ = (GeneralText, 0, 0, 0)
+
+||| Whether a trigram `Contains` needle is proven to contain a contiguous run of at least 3 ASCII alphanumeric
+||| characters (`[0-9A-Za-z]`), so `gin_trgm_ops` extracts at least one trigram and avoids scanning the whole GIN index.
+export
+trigramNeedlePin : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 tp : ScalarTy r} -> Expr {r} ctx tp -> TrigramNeedlePin
+trigramNeedlePin needle =
+  let (_, _, _, best) = exprAlnumBound needle in
+  if best >= minTrigramAlnumRun then TrigramNeedlePinned else TrigramNeedleUnproven
+
+pairGin : GinKind -> Atoms {r} renv cenv out -> Args {r} out ts -> Lookup (Bits32, Bits32, GinKind, DynPin)
 pairGin gk atoms (ArgCons subj (ArgCons needle ArgNil)) =
   case (termOfExpr atoms subj, termOfExpr atoms needle) of
-    (TSlot (MkSlot a c _), TFixed _) => Found (a, c, gk)
+    (TSlot (MkSlot a c _), TFixed fx) =>
+      let dp = case gk of
+                 GinTrigram => case trigramNeedlePin needle of
+                   TrigramNeedlePinned => fixedDynPin fx
+                   TrigramNeedleUnproven => NoDynPin
+                 GinSearch => fixedDynPin fx in
+      Found (a, c, gk, dp)
     _ => Missing
 pairGin _ _ _ = Missing
 
-ginSlot : Atoms {r} renv cenv out -> Expr {r} out TyBool -> Lookup (Bits32, Bits32, GinKind)
+ginSlot : Atoms {r} renv cenv out -> Expr {r} out TyBool -> Lookup (Bits32, Bits32, GinKind, DynPin)
 ginSlot atoms (EApply (FnText Contains) args) = pairGin GinTrigram atoms args
 ginSlot atoms (EApply (FnSearch WebsearchMatches _) args) = pairGin GinSearch atoms args
 ginSlot atoms (EApply (FnSearch PlainMatches _) args) = pairGin GinSearch atoms args
 ginSlot _ _ = Missing
 
 ||| Each GIN-indexable conjunct (`Contains`, `WebsearchMatches`, `PlainMatches`, or disjunction thereof on one atom)
-||| whose query/needle terms are fixed for the region: `(atomPos, distinct (colPos, GinKind))`.
-ginsOf : Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> List (Bits32, NonEmpty (Bits32, GinKind))
-ginsOf _ [] = []
-ginsOf atoms (c :: cs) = case gatherLookup (ginSlot atoms) (disjunctsOf c) of
-  Found ((a, col, gk) :: rest) =>
-    if all (\(a', _, _) => a' == a) rest
-      then case distinctGinCols ((col, gk) :: map (\(_, c', k') => (c', k')) rest) of
-             (g0 :: more) => (a, MkNonEmpty g0 more) :: ginsOf atoms cs
-             [] => ginsOf atoms cs
-      else ginsOf atoms cs
-  _ => ginsOf atoms cs
+||| whose query/needle terms are fixed for the region: `(atomPos, distinct (colPos, GinKind), dynamic pin across every
+||| disjunct — for `Contains`, held only when every disjunct's needle is dynamic and proven to contain at least 3
+||| consecutive ASCII alphanumeric characters)`.
+ginsOf : Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> List (Bits32, NonEmpty (Bits32, GinKind), DynPin)
+ginsOf atoms allCs = go allCs
+  where
+    go : List (Expr {r} out TyBool) -> List (Bits32, NonEmpty (Bits32, GinKind), DynPin)
+    go [] = []
+    go (c :: cs) = case gatherLookup (ginSlot atoms) (disjunctsOf c) of
+      Found ((a, col, gk, dp0) :: rest) =>
+        if all (\(a', _, _, _) => a' == a) rest
+          then
+            let dp = foldl (\acc, (_, _, _, d) => allDynPin acc d) dp0 rest in
+            case distinctGinCols ((col, gk) :: map (\(_, c', k', _) => (c', k')) rest) of
+              (g0 :: more) => (a, MkNonEmpty g0 more, dp) :: go cs
+              [] => go cs
+          else go cs
+      _ => go cs
 
 ||| The terms a region's head states, in attribute order.
 headTermsOf : Atoms {r} renv cenv out -> Proj out fs -> List (Term r)
@@ -2258,7 +2417,31 @@ ginGroups : Facts {r} q at -> AtomAt {r} q at -> List (NonEmpty (Bits32, GinKind
 ginGroups (MkFacts f _ _) a =
   case f.region.gins of
     [] => []
-    ts => concatMap (\(atPos, cols) => if atPos == atomPosition a then [cols] else []) ts
+    ts => concatMap (\(atPos, cols, _) => if atPos == atomPosition a then [cols] else []) ts
+
+||| Dynamic pin of column `col` of atom `a` via equality in the closure (parameter, claim, or outer correlation row;
+||| never bare constants, `<>`, `OR`, or `now()`).
+export
+dynFixedColPin : Facts {r} q at -> AtomAt {r} q at -> Bits32 -> DynPin
+dynFixedColPin (MkFacts f _ _) a col =
+  case indexList (cast col) (entriesAt (atomPosition a) f.atomColRoots) of
+    Found rt => lookupOr NoDynPin (lookupMap rt f.dynBounds)
+    Missing => NoDynPin
+
+||| Dynamic pin of GIN predicates of kind `gk` covering column `col` of atom `a` (holds only when every disjunct of the
+||| predicate uses a dynamic needle/query — for `GinTrigram`, also proven to contain 3 consecutive ASCII alphanumerics).
+export
+dynGinColPin : Facts {r} q at -> AtomAt {r} q at -> Bits32 -> GinKind -> DynPin
+dynGinColPin (MkFacts f _ _) a col gk =
+  foldl (\acc, (atPos, cols, dp) =>
+    if atPos == atomPosition a && elem (col, gk) (neToList cols) then combineDynPin acc dp else acc)
+    NoDynPin f.region.gins
+
+||| Dynamic pin of trigram `Contains` predicates covering column `col` of atom `a` (holds only when every disjunct of
+||| the `Contains` predicate uses a dynamic needle proven to contain 3 consecutive ASCII alphanumerics).
+export
+dynTrigramColPin : Facts {r} q at -> AtomAt {r} q at -> Bits32 -> DynPin
+dynTrigramColPin f a col = dynGinColPin f a col GinTrigram
 
 ||| The literal bounds of atom `a`'s columns, by position: each comparison the region states of one of its columns with a
 ||| literal, then each column whose class a constant binds, as `= c`. What a seek of `a` knows of its rows before it

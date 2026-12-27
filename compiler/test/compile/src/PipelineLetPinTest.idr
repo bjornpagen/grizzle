@@ -1,23 +1,29 @@
 ||| End-to-end compiler pipeline tests for post-Opt materialized `Let` raising-bound pin enforcement
 ||| (`Access.Terms.TermJudged` = `AsEmitted`, `Plan.Catalogue` refusal-vs-ICE construction):
 |||
-||| 1. Hole read schema (`HoleRead`): `Doc(grp, owner, id, seq, body)` keyed `(grp, owner, id, seq)`, policy
-|||    `owner = Sess.user`, unparameterized aggregating `qDiv` bounded by constant `grp = 1` projecting
-|||    `max(100 / body)`, read once via `qDiv.bind({})` with reader pin `owner = Sess.user`:
-|||    - `GroupPush` sees 0 unbound scans and leaves `qDiv` unpinned as a `MATERIALIZED` CTE.
+||| 1. Parameter-bounded hole read (`HoleReadParam`): `Doc(grp, owner, id, seq, body)` keyed `(grp, owner, id, seq)`,
+|||    policy `owner = Sess.user`, aggregating `qDiv(k)` dynamically pinned by parameter `grp = k` projecting
+|||    `max(100 / body)`, read once via `qDiv.bind({ k })` with reader pin `owner = Sess.user`:
+|||    - `GroupPush` sees 0 unbound and 0 unpinned base-table scans and leaves `qDiv` unpinned as a `MATERIALIZED` CTE.
 |||    - `Pipeline.answer` (`ReqGenerate`) returns `AnswerRefused` (never `AnswerIce`, never `AnswerGenerated`)
 |||      with code `GZ0701` at `readDiv`'s exact site, `ReadOutsideView Doc (MissingConditions InRaisingBound _)`,
 |||      naming `Doc` and stating that the bound must state the pin itself.
-||| 2. Hole write schema (`HoleWrite`): update program `writeDiv` inserting into `Audit` from the same unpinned
-|||    raising `qDiv.bind({})` with `owner = Sess.user` outside:
-|||    - `Pipeline.answer` (`ReqGenerate`) returns `AnswerRefused` (never `AnswerIce`, never `AnswerGenerated`)
-|||      with code `GZ0701` at `writeDiv`'s exact site, naming `Doc` and that the bound must state the pin itself.
-||| 3. Metis shape (`MetisPin`): unbound `.bind({})` aggregating let `docScore` projecting `max(100 / body)` over
-|||    `Doc(owner, id, seq, body)` (policy `owner = Sess.user`), read through nested child `scores` of `readSession`:
-|||    - `GroupPush` pushes the parent correlation's `owner` pin into `docScore`'s `MATERIALIZED` CTE.
-|||    - `Pipeline.answer` (`ReqGenerate`) returns `AnswerGenerated` (0 refusals, 0 ICE).
-|||    - Structural `SelectStmt` AST inspection over `planCatalogue` (root + nested children, never substring search)
-|||      proves at least one CTE scans `"Doc"` and EVERY CTE scanning `"Doc"` pins `"owner"` inside its own WHERE.
+||| 2. Parameter-bounded hole write (`HoleWriteParam`): update program `writeDiv` inserting into `Audit` from the same
+|||    parameter-bounded raising `qDiv.bind({ k })` with `owner = Sess.user` outside -> refused `GZ0701` (`InRaisingBound`).
+||| 3. Constant-bounded read (`HoleReadConst` — original `grp = 1` shape restored beside `grp = k`):
+|||    - `GroupPush` sees `grp = 1` is not dynamically pinned (`unpinnedTableCountIn = 1`) and pushes the read's total
+|||      grouping-key filters `id = $i` and `owner = Sess.user` into `qDiv`'s `MATERIALIZED` CTE.
+|||    - `Pipeline.answer` returns `AnswerGenerated`, and AST inspection proves `>= 1` CTE scans `"Doc"` and EVERY CTE
+|||      scanning `"Doc"` pins BOTH `"owner"` and `"id"` inside its own `WHERE`.
+||| 4. Constant-bounded write (`HoleWriteConst` — original `grp = 1` write shape restored beside `grp = k`):
+|||    - `GroupPush` pushes `id = $i` and `owner = Sess.user` into `qDiv`'s `MATERIALIZED` CTE inside `writeDiv`'s
+|||      split read. `Pipeline.answer` returns `AnswerGenerated`, and AST inspection over `writeSplitReads` proves
+|||      `>= 1` CTE scans `"Doc"` and EVERY CTE scanning `"Doc"` pins BOTH `"owner"` and `"id"` inside its own `WHERE`.
+||| 5. No-policy constant-bounded read/write (`NoPolicyConst`): on a table with no row policy (`PolicyAll`), `GroupPush`
+|||    likewise pushes the caller's total `id = $i` filter into `qDiv`'s `MATERIALIZED` CTE (`grp = 1`, `max(100 / body)`),
+|||    eliminating spurious `22012` from unrelated rows outside the query's selection.
+||| 6. Metis shape (`MetisPin`): unbound `.bind({})` aggregating let `docScore` projecting `max(100 / body)` over
+|||    `Doc(owner, id, seq, body)` (policy `owner = Sess.user`), read through nested child `scores` of `readSession`.
 module PipelineLetPinTest
 
 import Data.List
@@ -52,14 +58,17 @@ import Grizzle.Check.Schema
 import Grizzle.Schema.Env
 import Grizzle.Check.Installation
 import Grizzle.Watch.Tables
+import Grizzle.Access.Views
 import Grizzle.Access.Endpoint
 import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Robust
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Storage
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Plan.Dml
+import Grizzle.Plan.Statement
 import Grizzle.Plan.Catalogue
 import Grizzle.Compile.Cli
 import Grizzle.Compile.Answer
@@ -124,8 +133,8 @@ docWithGrpRel = MkRelation (nm "Doc")
       , MkBaseAttribute (nm "body") int8Ty WritingCaller ]))
 
 covering
-qDivBounded : QueryDesc
-qDivBounded = MkQuery (nm "qDiv") Many []
+qDivConstBounded : QueryDesc
+qDivConstBounded = MkQuery (nm "qDiv") Many []
   (RelRules (MkNonEmpty
     (MkRule
       [ MkAtom (SourceRelation (nm "Doc")) [MkBinding (nm "grp") (intLit 1)] ]
@@ -139,12 +148,162 @@ qDivBounded = MkQuery (nm "qDiv") Many []
   [] [] PremiseNone
 
 covering
-holeReadSchema : (SemanticDesc, EmitMap)
-holeReadSchema =
+holeReadConstSchema : (SemanticDesc, EmitMap)
+holeReadConstSchema =
   let readDiv = MkQuery (nm "readDiv") Many [MkParam (nm "i") (ParamScalar int8Ty)]
         (RelRules (MkNonEmpty
           (MkRule
             [ MkAtom (SourceQuery (nm "qDiv") [] [])
+                [ MkBinding (nm "id") (ExprParam (nm "i"))
+                , MkBinding (nm "owner") (ExprClaim (nm "Sess") (nm "user")) ] ]
+            []
+            (MkNonEmpty
+              (MkProjected (nm "id") (HeadTerm (ExprParam (nm "i"))))
+              [ MkProjected (nm "x") (HeadTerm (ExprAttribute (safeNat 0) (nm "x"))) ]))
+          []))
+        [] [] PremiseNone
+      modPath = pp "hole-read-const.schema.ts"
+      desc = oneLayer (MkSchema
+        (nm "HoleReadConst") noNames [userIdRef] [] [] [docWithGrpRel] [] [] [] [sessClaims]
+        [ownerPolicy (nm "reader") (nm "Doc")]
+        [qDivConstBounded, readDiv] [] []
+        [MkPrincipal (nm "reader") [nm "Sess"] [nm "readDiv"] [] [] [] [] [] []]
+        [MkLoginRole (nm "app") (MkNonEmpty (nm "reader") []) pos4 pos1000]
+        [] [] [] [] [])
+      exports = [ MkExport DeclQuery Refl (nm "readDiv") modPath (nm "readDiv")
+                , MkExport DeclLoginRole Refl (nm "app") modPath (nm "app") ]
+   in (desc, MkEmitMap exports)
+
+covering
+holeReadConstDiffPolicySchema : (SemanticDesc, EmitMap)
+holeReadConstDiffPolicySchema =
+  let teamSess = MkClaims (nm "Sess")
+        (MkNonEmpty (MkAttribute (nm "user") userIdTy) [MkAttribute (nm "team") int8Ty])
+        ClaimsProduct
+        (SourceToken AtPayload)
+      teamPolicy = MkPolicy (nm "teamReader") (nm "Doc")
+        (PolicyWhere (ExprCompare CompareEq (ExprField (nm "grp")) (ExprClaim (nm "Sess") (nm "team"))))
+      readDiv = MkQuery (nm "readDiv") Many [MkParam (nm "i") (ParamScalar int8Ty)]
+        (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceQuery (nm "qDiv") [] [])
+                [ MkBinding (nm "id") (ExprParam (nm "i"))
+                , MkBinding (nm "owner") (ExprClaim (nm "Sess") (nm "user")) ] ]
+            []
+            (MkNonEmpty
+              (MkProjected (nm "id") (HeadTerm (ExprParam (nm "i"))))
+              [ MkProjected (nm "x") (HeadTerm (ExprAttribute (safeNat 0) (nm "x"))) ]))
+          []))
+        [] [] PremiseNone
+      modPath = pp "hole-read-const-diff-pol.schema.ts"
+      desc = oneLayer (MkSchema
+        (nm "HoleReadConstDiffPolicy") noNames [userIdRef] [] [] [docWithGrpRel] [] [] [] [teamSess]
+        [teamPolicy]
+        [qDivConstBounded, readDiv] [] []
+        [MkPrincipal (nm "teamReader") [nm "Sess"] [nm "readDiv"] [] [] [] [] [] []]
+        [MkLoginRole (nm "app") (MkNonEmpty (nm "teamReader") []) pos4 pos1000]
+        [] [] [] [] [])
+      exports = [ MkExport DeclQuery Refl (nm "readDiv") modPath (nm "readDiv")
+                , MkExport DeclLoginRole Refl (nm "app") modPath (nm "app") ]
+   in (desc, MkEmitMap exports)
+
+covering
+holeWriteConstSchema : (SemanticDesc, EmitMap)
+holeWriteConstSchema =
+  let auditRel = MkRelation (nm "Audit")
+        (DefinitionBase
+          (MkNonEmpty (nm "owner") [nm "id"])
+          (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "owner") userIdTy WritingCaller)
+            [ MkBaseAttribute (nm "id") int8Ty WritingCaller
+            , MkBaseAttribute (nm "score") int8Ty WritingCaller ]))
+      insertRule = MkRule
+        [ MkAtom (SourceQuery (nm "qDiv") [] [])
+            [ MkBinding (nm "id") (ExprParam (nm "i"))
+            , MkBinding (nm "owner") (ExprClaim (nm "Sess") (nm "user")) ] ]
+        []
+        (MkNonEmpty
+          (MkProjected (nm "owner") (HeadTerm (ExprClaim (nm "Sess") (nm "user"))))
+          [ MkProjected (nm "id") (HeadTerm (ExprParam (nm "i")))
+          , MkProjected (nm "score") (HeadTerm (ExprAttribute (safeNat 0) (nm "x"))) ])
+      writeDiv = oneStratumProgram (nm "writeDiv") ModeCall [MkParam (nm "i") (ParamScalar int8Ty)]
+        (MkNonEmpty (oneBranch ChangeInsert (nm "Audit") (TuplesExpr (RelRules (MkNonEmpty insertRule []))) []) [])
+        [] [] []
+      modPath = pp "hole-write-const.schema.ts"
+      desc = oneLayer (MkSchema
+        (nm "HoleWriteConst") noNames [userIdRef] [] [] [docWithGrpRel, auditRel] [] [] [] [sessClaims]
+        [ownerPolicy (nm "writer") (nm "Doc"), ownerPolicy (nm "writer") (nm "Audit")]
+        [qDivConstBounded] [] [writeDiv]
+        [MkPrincipal (nm "writer") [nm "Sess"] [] [nm "writeDiv"] [] [] [] [] []]
+        [MkLoginRole (nm "app") (MkNonEmpty (nm "writer") []) pos4 pos1000]
+        [] [] [] [] [])
+      exports = [ MkExport DeclUpdateProgram Refl (nm "writeDiv") modPath (nm "writeDiv")
+                , MkExport DeclLoginRole Refl (nm "app") modPath (nm "app") ]
+   in (desc, MkEmitMap exports)
+
+covering
+noPolicyConstSchema : (SemanticDesc, EmitMap)
+noPolicyConstSchema =
+  let auditRel = MkRelation (nm "Audit")
+        (DefinitionBase
+          (MkNonEmpty (nm "id") [])
+          (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") int8Ty WritingCaller)
+            [ MkBaseAttribute (nm "score") int8Ty WritingCaller ]))
+      readDiv = MkQuery (nm "readDiv") Many [MkParam (nm "i") (ParamScalar int8Ty)]
+        (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceQuery (nm "qDiv") [] []) [MkBinding (nm "id") (ExprParam (nm "i"))] ]
+            []
+            (MkNonEmpty
+              (MkProjected (nm "id") (HeadTerm (ExprParam (nm "i"))))
+              [ MkProjected (nm "x") (HeadTerm (ExprAttribute (safeNat 0) (nm "x"))) ]))
+          []))
+        [] [] PremiseNone
+      insertRule = MkRule
+        [ MkAtom (SourceQuery (nm "qDiv") [] []) [MkBinding (nm "id") (ExprParam (nm "i"))] ]
+        []
+        (MkNonEmpty
+          (MkProjected (nm "id") (HeadTerm (ExprParam (nm "i"))))
+          [ MkProjected (nm "score") (HeadTerm (ExprAttribute (safeNat 0) (nm "x"))) ])
+      writeDiv = oneStratumProgram (nm "writeDiv") ModeCall [MkParam (nm "i") (ParamScalar int8Ty)]
+        (MkNonEmpty (oneBranch ChangeInsert (nm "Audit") (TuplesExpr (RelRules (MkNonEmpty insertRule []))) []) [])
+        [] [] []
+      modPath = pp "no-policy-const.schema.ts"
+      desc = oneLayer (MkSchema
+        (nm "NoPolicyConst") noNames [userIdRef] [] [] [docWithGrpRel, auditRel] [] [] [] []
+        [MkPolicy (nm "user") (nm "Doc") PolicyAll, MkPolicy (nm "user") (nm "Audit") PolicyAll]
+        [qDivConstBounded, readDiv] [] [writeDiv]
+        [MkPrincipal (nm "user") [] [nm "readDiv"] [nm "writeDiv"] [] [] [] [] []]
+        [MkLoginRole (nm "app") (MkNonEmpty (nm "user") []) pos4 pos1000]
+        [] [] [] [] [])
+      exports = [ MkExport DeclQuery Refl (nm "readDiv") modPath (nm "readDiv")
+                , MkExport DeclUpdateProgram Refl (nm "writeDiv") modPath (nm "writeDiv")
+                , MkExport DeclLoginRole Refl (nm "app") modPath (nm "app") ]
+   in (desc, MkEmitMap exports)
+
+covering
+qDivBounded : QueryDesc
+qDivBounded = MkQuery (nm "qDiv") Many [MkParam (nm "k") (ParamScalar int8Ty)]
+  (RelRules (MkNonEmpty
+    (MkRule
+      [ MkAtom (SourceRelation (nm "Doc")) [MkBinding (nm "grp") (ExprParam (nm "k"))] ]
+      []
+      (MkNonEmpty
+        (MkProjected (nm "id") (HeadTerm (ExprAttribute (safeNat 0) (nm "id"))))
+        [ MkProjected (nm "owner") (HeadTerm (ExprAttribute (safeNat 0) (nm "owner")))
+        , MkProjected (nm "x") (HeadAggregate AggregateMax
+            (ExprCompute FnDiv [intLit 100, ExprAttribute (safeNat 0) (nm "body")])) ]))
+    []))
+  [] [] PremiseNone
+
+covering
+holeReadSchema : (SemanticDesc, EmitMap)
+holeReadSchema =
+  let readDiv = MkQuery (nm "readDiv") Many [MkParam (nm "k") (ParamScalar int8Ty), MkParam (nm "i") (ParamScalar int8Ty)]
+        (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceQuery (nm "qDiv") [MkArgument (nm "k") (ExprParam (nm "k"))] [])
                 [ MkBinding (nm "id") (ExprParam (nm "i"))
                 , MkBinding (nm "owner") (ExprClaim (nm "Sess") (nm "user")) ] ]
             []
@@ -176,7 +335,7 @@ holeWriteSchema =
             [ MkBaseAttribute (nm "id") int8Ty WritingCaller
             , MkBaseAttribute (nm "score") int8Ty WritingCaller ]))
       insertRule = MkRule
-        [ MkAtom (SourceQuery (nm "qDiv") [] [])
+        [ MkAtom (SourceQuery (nm "qDiv") [MkArgument (nm "k") (ExprParam (nm "k"))] [])
             [ MkBinding (nm "id") (ExprParam (nm "i"))
             , MkBinding (nm "owner") (ExprClaim (nm "Sess") (nm "user")) ] ]
         []
@@ -184,7 +343,7 @@ holeWriteSchema =
           (MkProjected (nm "owner") (HeadTerm (ExprClaim (nm "Sess") (nm "user"))))
           [ MkProjected (nm "id") (HeadTerm (ExprParam (nm "i")))
           , MkProjected (nm "score") (HeadTerm (ExprAttribute (safeNat 0) (nm "x"))) ])
-      writeDiv = oneStratumProgram (nm "writeDiv") ModeCall [MkParam (nm "i") (ParamScalar int8Ty)]
+      writeDiv = oneStratumProgram (nm "writeDiv") ModeCall [MkParam (nm "k") (ParamScalar int8Ty), MkParam (nm "i") (ParamScalar int8Ty)]
         (MkNonEmpty (oneBranch ChangeInsert (nm "Audit") (TuplesExpr (RelRules (MkNonEmpty insertRule []))) []) [])
         [] [] []
       modPath = pp "hole-write.schema.ts"
@@ -201,67 +360,84 @@ holeWriteSchema =
 
 covering
 metisShapeSchema : (SemanticDesc, EmitMap)
-metisShapeSchema =
-  let sessionRel = MkRelation (nm "Session")
-        (DefinitionBase
-          (MkNonEmpty (nm "owner") [nm "id"])
-          (WriteInsertOnly ClockOwnRows)
-          (MkNonEmpty (MkBaseAttribute (nm "owner") userIdTy WritingCaller)
-            [ MkBaseAttribute (nm "id") int8Ty WritingCaller ]))
-      docRel = MkRelation (nm "Doc")
-        (DefinitionBase
-          (MkNonEmpty (nm "owner") [nm "id", nm "seq"])
-          (WriteInsertOnly ClockOwnRows)
-          (MkNonEmpty (MkBaseAttribute (nm "owner") userIdTy WritingCaller)
-            [ MkBaseAttribute (nm "id") int8Ty WritingCaller
-            , MkBaseAttribute (nm "seq") int8Ty WritingCaller
-            , MkBaseAttribute (nm "body") int8Ty WritingCaller ]))
-      docScore = MkQuery (nm "docScore") Many []
-        (RelRules (MkNonEmpty
-          (MkRule
-            [ MkAtom (SourceRelation (nm "Doc")) [] ]
-            []
-            (MkNonEmpty
-              (MkProjected (nm "id") (HeadTerm (ExprAttribute (safeNat 0) (nm "id"))))
-              [ MkProjected (nm "owner") (HeadTerm (ExprAttribute (safeNat 0) (nm "owner")))
-              , MkProjected (nm "x") (HeadAggregate AggregateMax
-                  (ExprCompute FnDiv [intLit 100, ExprAttribute (safeNat 0) (nm "body")])) ]))
+metisShapeSchema = (desc, MkEmitMap exports)
+  where
+    sessionRel : RelationDesc
+    sessionRel = MkRelation (nm "Session")
+      (DefinitionBase
+        (MkNonEmpty (nm "owner") [nm "id"])
+        (WriteInsertOnly ClockOwnRows)
+        (MkNonEmpty (MkBaseAttribute (nm "owner") userIdTy WritingCaller)
+          [ MkBaseAttribute (nm "id") int8Ty WritingCaller ]))
+
+    docRel : RelationDesc
+    docRel = MkRelation (nm "Doc")
+      (DefinitionBase
+        (MkNonEmpty (nm "owner") [nm "id", nm "seq"])
+        (WriteInsertOnly ClockOwnRows)
+        (MkNonEmpty (MkBaseAttribute (nm "owner") userIdTy WritingCaller)
+          [ MkBaseAttribute (nm "id") int8Ty WritingCaller
+          , MkBaseAttribute (nm "seq") int8Ty WritingCaller
+          , MkBaseAttribute (nm "body") int8Ty WritingCaller ]))
+
+    docScore : QueryDesc
+    docScore = MkQuery (nm "docScore") Many []
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation (nm "Doc")) [] ]
+          []
+          (MkNonEmpty
+            (MkProjected (nm "id") (HeadTerm (ExprAttribute (safeNat 0) (nm "id"))))
+            [ MkProjected (nm "owner") (HeadTerm (ExprAttribute (safeNat 0) (nm "owner")))
+            , MkProjected (nm "x") (HeadAggregate AggregateMax
+                (ExprCompute FnDiv [intLit 100, ExprAttribute (safeNat 0) (nm "body")])) ]))
+        []))
+      [] [] PremiseNone
+
+    parentBody : RelationExprDesc
+    parentBody = RelRules (MkNonEmpty
+      (MkRule
+        [ MkAtom (SourceRelation (nm "Session"))
+            [ MkBinding (nm "owner") (ExprClaim (nm "Sess") (nm "user"))
+            , MkBinding (nm "id") (ExprParam (nm "i")) ] ]
+        []
+        (MkNonEmpty
+          (MkProjected (nm "id") (HeadTerm (ExprParam (nm "i"))))
+          [ MkProjected (nm "owner") (HeadTerm (ExprClaim (nm "Sess") (nm "user"))) ]))
+      [])
+
+    childBody : RelationExprDesc
+    childBody = RelRules (MkNonEmpty
+      (MkRule
+        [ MkAtom (SourceQuery (nm "docScore") [] [])
+            [ MkBinding (nm "owner") (ExprOuter (nm "owner"))
+            , MkBinding (nm "id") (ExprOuter (nm "id")) ] ]
+        []
+        (MkNonEmpty
+          (MkProjected (nm "x") (HeadTerm (ExprAttribute (safeNat 0) (nm "x"))))
           []))
-        [] [] PremiseNone
-      parentBody = RelRules (MkNonEmpty
-        (MkRule
-          [ MkAtom (SourceRelation (nm "Session"))
-              [ MkBinding (nm "owner") (ExprClaim (nm "Sess") (nm "user"))
-              , MkBinding (nm "id") (ExprParam (nm "i")) ] ]
-          []
-          (MkNonEmpty
-            (MkProjected (nm "id") (HeadTerm (ExprParam (nm "i"))))
-            [ MkProjected (nm "owner") (HeadTerm (ExprClaim (nm "Sess") (nm "user"))) ]))
-        [])
-      childBody = RelRules (MkNonEmpty
-        (MkRule
-          [ MkAtom (SourceQuery (nm "docScore") [] [])
-              [ MkBinding (nm "owner") (ExprOuter (nm "owner"))
-              , MkBinding (nm "id") (ExprOuter (nm "id")) ] ]
-          []
-          (MkNonEmpty
-            (MkProjected (nm "x") (HeadTerm (ExprAttribute (safeNat 0) (nm "x"))))
-            []))
-        [])
-      readSession = MkQuery (nm "readSession") Many [MkParam (nm "i") (ParamScalar int8Ty)]
-        (RelNest parentBody (nm "scores") Many childBody)
-        [] [] PremiseNone
-      modPath = pp "metis-pin.schema.ts"
-      desc = oneLayer (MkSchema
-        (nm "MetisPin") noNames [userIdRef] [] [] [sessionRel, docRel] [] [] [] [sessClaims]
-        [ownerPolicy (nm "reader") (nm "Session"), ownerPolicy (nm "reader") (nm "Doc")]
-        [docScore, readSession] [] []
-        [MkPrincipal (nm "reader") [nm "Sess"] [nm "readSession"] [] [] [] [] [] []]
-        [MkLoginRole (nm "app") (MkNonEmpty (nm "reader") []) pos4 pos1000]
-        [] [] [] [] [])
-      exports = [ MkExport DeclQuery Refl (nm "readSession") modPath (nm "readSession")
-                , MkExport DeclLoginRole Refl (nm "app") modPath (nm "app") ]
-   in (desc, MkEmitMap exports)
+      [])
+
+    readSession : QueryDesc
+    readSession = MkQuery (nm "readSession") Many [MkParam (nm "i") (ParamScalar int8Ty)]
+      (RelNest parentBody (nm "scores") Many childBody)
+      [] [] PremiseNone
+
+    modPath : ProjectPath
+    modPath = pp "metis-pin.schema.ts"
+
+    desc : SemanticDesc
+    desc = oneLayer (MkSchema
+      (nm "MetisPin") noNames [userIdRef] [] [] [sessionRel, docRel] [] [] [] [sessClaims]
+      [ownerPolicy (nm "reader") (nm "Session"), ownerPolicy (nm "reader") (nm "Doc")]
+      [docScore, readSession] [] []
+      [MkPrincipal (nm "reader") [nm "Sess"] [nm "readSession"] [] [] [] [] [] []]
+      [MkLoginRole (nm "app") (MkNonEmpty (nm "reader") []) pos4 pos1000]
+      [] [] [] [] [])
+
+    exports : List Export
+    exports = [ MkExport DeclQuery Refl (nm "readSession") modPath (nm "readSession")
+              , MkExport DeclLoginRole Refl (nm "app") modPath (nm "app") ]
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Pipeline request helpers
@@ -512,55 +688,110 @@ checkHoleRefused pg label input rootName wantPath = case runReq pg (generateByte
   Right _ => [label ++ ": unexpected answer kind"]
 
 covering
-checkMetisShape : (0 pg : Pg19Assumed) -> List String
-checkMetisShape pg =
-  let schemaPair@(desc, _) = metisShapeSchema
-      genErr = case runReq pg (generateBytes schemaPair) of
-        Left err => ["MetisPin generate: " ++ err]
+checkAcceptedWithCtePins : (0 pg : Pg19Assumed) -> String -> (SemanticDesc, EmitMap) -> Bool -> List String -> List String
+checkAcceptedWithCtePins pg label schemaPair@(desc, _) checkWrites cols =
+  let genErr = case runReq pg (generateBytes schemaPair) of
+        Left err => [label ++ " generate: " ++ err]
         Right (AnswerGenerated _) => []
         Right (AnswerRefused rs) =>
-          ["MetisPin refused: " ++ joinBy "; " (map (\l => refusalCode l.refusal ++ " " ++ renderDoc (refusalMessage l.refusal)) (neToList rs))]
-        Right (AnswerIce ice) => ["MetisPin ICE: " ++ renderDoc (iceDoc ice)]
-        Right _ => ["MetisPin: unexpected answer kind"]
+          [label ++ " refused: " ++ joinBy "; " (map (\l => refusalCode l.refusal ++ " " ++ renderDoc (refusalMessage l.refusal)) (neToList rs))]
+        Right (AnswerIce ice) => [label ++ " ICE: " ++ renderDoc (iceDoc ice)]
+        Right _ => [label ++ ": unexpected answer kind"]
       astErr = case checkInstallation pg Fresh authorsOnly (unspanned desc (MkEmitMap [])) of
-        Refused rs => ["MetisPin checkInstallation refused: " ++ joinBy "," (map refusalCode (neToList rs))]
-        Internal ice => ["MetisPin checkInstallation ICE: " ++ renderDoc (iceDoc ice)]
+        Refused rs => [label ++ " checkInstallation refused: " ++ joinBy "," (map refusalCode (neToList rs))]
+        Internal ice => [label ++ " checkInstallation ICE: " ++ renderDoc (iceDoc ice)]
         Done ci =>
           let ls = installationLogical ci in
           case entailConstraints (schemaOf ls) ls of
-            Refused _ => ["MetisPin entailConstraints refused"]
-            Internal _ => ["MetisPin entailConstraints ICE"]
+            Refused _ => [label ++ " entailConstraints refused"]
+            Internal _ => [label ++ " entailConstraints ICE"]
             Done cpl => case proveAccess cpl (storagePlanOf ls) ls of
-              Refused rs => ["MetisPin proveAccess refused: " ++ joinBy "," (map refusalCode (neToList rs))]
-              Internal _ => ["MetisPin proveAccess ICE"]
+              Refused rs => [label ++ " proveAccess refused: " ++ joinBy "," (map refusalCode (neToList rs))]
+              Internal _ => [label ++ " proveAccess ICE"]
               Done proofs => case renderNamed (schemaOf ls) of
                 Done cat => case watchedOf ci cat.catTable of
                   Done watched => case planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls))
                                          (noImports (schemaRoot (envOf (schemaOf ls)))) [] of
-                    Refused rs => ["MetisPin planCatalogue refused: " ++ joinBy "," (map refusalCode (neToList rs))]
-                    Internal ice => ["MetisPin planCatalogue ICE: " ++ renderDoc (iceDoc ice)]
+                    Refused rs => [label ++ " planCatalogue refused: " ++ joinBy "," (map refusalCode (neToList rs))]
+                    Internal ice => [label ++ " planCatalogue ICE: " ++ renderDoc (iceDoc ice)]
                     Done (pc ** _) =>
-                      let (docCtes, errs) = foldl (\(an, ae), rd =>
-                            let (n1, e1) = checkCtePinsInStmt "Doc" "owner" (readPrinted rd).statement
-                                (n2, e2) = checkChildrenCtePins "Doc" "owner" (readChildren rd) in
-                            (an + n1 + n2, ae ++ e1 ++ e2)) (0, []) (plannedReads pc) in
-                      (if docCtes >= 1 then [] else ["MetisPin: expected >= 1 CTE scanning Doc, found 0"])
-                      ++ errs
-                  _ => ["MetisPin watchedOf failed"]
-                _ => ["MetisPin renderNamed failed"] in
+                      concatMap (\col =>
+                        let (rFound, rCtes, rErrs) = collectReads col (plannedReads pc)
+                            (wCtes, wErrs) = if checkWrites then collectWrites col (plannedWrites pc) else (0, [])
+                            readMissing = if rFound && rCtes == 0
+                                            then [label ++ ": expected >= 1 read CTE scanning Doc for pin " ++ col ++ ", found 0"]
+                                            else []
+                            writeMissing = if checkWrites && wCtes == 0
+                                             then [label ++ ": expected >= 1 write split-read CTE scanning Doc for pin " ++ col ++ ", found 0"]
+                                             else [] in
+                        readMissing ++ writeMissing ++ map (\e => label ++ ": " ++ e) (rErrs ++ wErrs)) cols
+                  _ => [label ++ " watchedOf failed"]
+                _ => [label ++ " renderNamed failed"] in
   genErr ++ astErr
+  where
+    collectReads : {0 r0 : Roster} -> {0 s0 : CheckedSchema} -> {0 v0 : PolicyViews r0} -> {0 p0 : IndexPlan s0}
+                -> String -> List (PlannedRead {r = r0} v0 p0) -> (Bool, Nat, List String)
+    collectReads _ [] = (False, 0, [])
+    collectReads col (rd :: rest) =
+      let (n1, e1) = checkCtePinsInStmt "Doc" col (readPrinted rd).statement
+          (n2, e2) = checkChildrenCtePins "Doc" col (readChildren rd)
+          (_, nr, er) = collectReads col rest in
+      (True, n1 + n2 + nr, e1 ++ e2 ++ er)
+    collectSplits : {0 r0 : Roster} -> {0 s0 : CheckedSchema} -> {0 p0 : IndexPlan s0} -> {0 ar0 : Nat}
+                 -> String -> List (SplitRead {r = r0} p0 ar0) -> (Nat, List String)
+    collectSplits _ [] = (0, [])
+    collectSplits col (sr :: rest) =
+      let (n1, e1) = case sr.stmt.sql of
+            BodySelect sq => checkCtePinsInStmt "Doc" col sq
+            _ => (0, [])
+          (nr, er) = collectSplits col rest in
+      (n1 + nr, e1 ++ er)
+    collectWrites : {0 r0 : Roster} -> {0 s0 : CheckedSchema} -> {0 v0 : PolicyViews r0} -> {0 p0 : IndexPlan s0}
+                 -> {0 c0 : Grizzle.Analysis.Catalogue.Catalogue} -> {0 rp0 : Grizzle.Analysis.Robust.RobustPlan c0}
+                 -> String -> List (PlannedWrite {r = r0} v0 p0 c0 rp0) -> (Nat, List String)
+    collectWrites _ [] = (0, [])
+    collectWrites col (wr :: rest) =
+      let (n1, e1) = collectSplits col (writeSplitReads wr)
+          (nr, er) = collectWrites col rest in
+      (n1 + nr, e1 ++ er)
+
+covering
+checkMetisShape : (0 pg : Pg19Assumed) -> List String
+checkMetisShape pg = checkAcceptedWithCtePins pg "MetisPin" metisShapeSchema False ["owner"]
+
+covering
+checkDiffPolicyRefused : (0 pg : Pg19Assumed) -> String -> (SemanticDesc, EmitMap) -> Name -> JsonPath -> List String
+checkDiffPolicyRefused pg label input rootName wantPath =
+  case runReq pg (generateBytes input) of
+    Left err => [label ++ ": " ++ err]
+    Right (AnswerRefused rs) =>
+      let hits = neToList rs in
+      if any (\l => (case l.refusal.at of { InDescription p => p == wantPath; _ => False })
+                 && refusalCode l.refusal == "GZ0701"
+                 && isInfixOf "Doc" (renderDoc (refusalMessage l.refusal))
+                 && isInfixOf "grp = Sess.team" (renderDoc (refusalMessage l.refusal))) hits
+        then []
+        else [label ++ ": expected GZ0701 naming Doc and grp = Sess.team at " ++ printJsonPath wantPath
+              ++ ", got: " ++ joinBy "; " (map (\l => refusalCode l.refusal ++ " " ++ renderDoc (refusalMessage l.refusal)) hits)]
+    Right (AnswerIce ice) => [label ++ ": returned AnswerIce instead of GZ0701: " ++ renderDoc (iceDoc ice)]
+    Right _ => [label ++ ": unexpectedly accepted instead of GZ0701"]
 
 covering
 main : IO ()
 main = do
   pg <- assumePg19
   let failures =
-        checkHoleRefused pg "HoleRead" holeReadSchema (nm "HoleRead")
+        checkHoleRefused pg "HoleReadParam" holeReadSchema (nm "HoleRead")
           [AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 1]
-        ++ checkHoleRefused pg "HoleWrite" holeWriteSchema (nm "HoleWrite")
+        ++ checkHoleRefused pg "HoleWriteParam" holeWriteSchema (nm "HoleWrite")
           [AtKey "schemas", AtIndex 0, AtKey "updatePrograms", AtIndex 0]
+        ++ checkAcceptedWithCtePins pg "HoleReadConst" holeReadConstSchema False ["owner", "id"]
+        ++ checkDiffPolicyRefused pg "HoleReadConstDiffPolicy" holeReadConstDiffPolicySchema (nm "HoleReadConstDiffPolicy")
+             [AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 1]
+        ++ checkAcceptedWithCtePins pg "HoleWriteConst" holeWriteConstSchema True ["owner", "id"]
+        ++ checkAcceptedWithCtePins pg "NoPolicyConst" noPolicyConstSchema True ["id"]
         ++ checkMetisShape pg
   traverse_ (\e => putStrLn ("FAIL: " ++ e)) failures
-  putStrLn ("pipeline-let-pin: 3 scenarios (read hole GZ0701, write hole GZ0701, Metis nested CTE AST pin), "
+  putStrLn ("pipeline-let-pin: 7 scenarios (param read/write GZ0701, const read/write CTE pins, const diff-policy GZ0701, no-policy const CTE pin, Metis nested CTE AST pin), "
             ++ show (length failures) ++ " failures")
   if null failures then pure () else exitFailure

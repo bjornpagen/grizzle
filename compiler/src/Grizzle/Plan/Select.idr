@@ -819,7 +819,7 @@ planProblemWith {r} out p sql d =
     one fas a = case resolveFences fas a.choice of
       Left why => Left why
       Right fps => Right (MkPlannedProblem (MkProblemPlan a.chosen (cong (.output) a.isOf)
-                                                  (replace {p = RowsDistinct {r} q} (sym (cong (.rowsKind) a.isOf)) d) sql fps))
+                                                  (replace {p = RowsDistinct {r} q} (sym (cong (.rowsKind) a.isOf)) d) sql fps p.pinOracle))
 
     withFences : Tele (FenceAlts {r} ip) p.fenceCount -> List1 (Alternative {r} p.top) -> Either PlanRefusal (List1 (PlannedProblem {r} p))
     withFences fas (x ::: xs) = case (one fas x, rest xs) of
@@ -854,7 +854,7 @@ selectOneProblemWithMemo {r} memo out p sql d =
             Right (a, memo2) => case resolveFences fas a.choice of
               Left why => Left why
               Right fps => Right (MkPlannedProblem (MkProblemPlan a.chosen (cong (.output) a.isOf)
-                                  (replace {p = RowsDistinct {r} q} (sym (cong (.rowsKind) a.isOf)) d) sql fps), memo2)
+                                  (replace {p = RowsDistinct {r} q} (sym (cong (.rowsKind) a.isOf)) d) sql fps p.pinOracle), memo2)
 
 ||| Choose the plan of a statement, reusing and updating `PlanMemo` for wide (`n >= 5`) join regions.
 export

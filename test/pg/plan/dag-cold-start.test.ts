@@ -1774,6 +1774,8 @@ const runRlsErrorChannel = (checkoutRoot: string, member: PgMember, database: st
 
 const metisPinRoot = "DagMetisPin"
 const letPinHoleRoot = "DagLetPinHole"
+const letPinConstRoot = "DagLetPinConst"
+const letPinNoPolicyRoot = "DagLetPinNoPol"
 
 /** Metis-shape schema: unbound `.bind({})` aggregating raising let pushed by GroupPush into a nested child. */
 const metisPinShapeInput = (checkoutRoot: string): string => {
@@ -1852,8 +1854,8 @@ const metisPinShapeInput = (checkoutRoot: string): string => {
 	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
 }
 
-/** Hole schema: constant-bounded raising `.bind({})` let left unpinned by GroupPush, pinned only outside. */
-const letPinHoleInput = (checkoutRoot: string): string => {
+/** Restored constant-bounded raising `.bind({})` let (`grp = 1`) beside the parameter case: GroupPush pushes `owner` and `id` inside the MATERIALIZED CTE for both read and write. */
+const letPinConstInput = (checkoutRoot: string): string => {
 	const UserId = g.refinement("UserId", g.str.bytes(64))
 	const Sess = g.claims("Sess", { user: UserId }, g.fromToken)
 	const Doc = g.relation(
@@ -1861,7 +1863,11 @@ const letPinHoleInput = (checkoutRoot: string): string => {
 		{ grp: g.int8, owner: UserId, id: g.int8, seq: g.int8, body: g.int8 },
 		(r) => [r.grp, r.owner, r.id, r.seq]
 	)
-	const S = g.schema(letPinHoleRoot, [Doc], [Sess])
+	const Audit = g.relation("Audit", { owner: UserId, id: g.int8, score: g.int8 }, (r) => [
+		r.owner,
+		r.id
+	])
+	const S = g.schema(letPinConstRoot, [Doc, Audit], [Sess])
 
 	const qDiv = g.query("qDiv", S).rule((r) => {
 		const { id, owner, body } = r.vars({ d: Doc }).d
@@ -1876,6 +1882,230 @@ const letPinHoleInput = (checkoutRoot: string): string => {
 		.rule((r, p) => {
 			const { x } = r.vars({ q: qDiv.bind({}) }).q
 			return r.atom(qDiv.bind({}), { id: p.i, owner: Sess.claim.user, x }).project({ id: p.i, x })
+		})
+
+	const writeDiv = g.updateProgram(
+		"writeDiv",
+		S,
+		g.call,
+		g
+			.transition(S)
+			.params({ i: g.int8 })
+			.changes((u, p) => [
+				u.insert(Audit, (r) => {
+					const { x } = r.vars({ q: qDiv.bind({}) }).q
+					return r
+						.atom(qDiv.bind({}), { id: p.i, owner: Sess.claim.user, x })
+						.project({ owner: Sess.claim.user, id: p.i, score: x })
+				})
+			]),
+		[],
+		[],
+		() => []
+	)
+
+	const reader = g.principal(
+		"reader",
+		S,
+		[Sess],
+		[readDiv],
+		[writeDiv],
+		[],
+		[],
+		[
+			g.policy(
+				Doc,
+				g.tuplesWhere((d) => g.eq(d.owner, Sess.claim.user))
+			),
+			g.policy(
+				Audit,
+				g.tuplesWhere((a) => g.eq(a.owner, Sess.claim.user))
+			)
+		],
+		[],
+		[]
+	)
+	const app = g.loginRole("app", S, [reader], 4, 1_000)
+
+	const module = `${letPinConstRoot}.schema.ts`
+	const described = descOf(checkoutRoot, [
+		{ module, export: letPinConstRoot, value: S },
+		{ module, export: "UserId", value: UserId },
+		{ module, export: "Sess", value: Sess },
+		{ module, export: "qDiv", value: qDiv },
+		{ module, export: "readDiv", value: readDiv },
+		{ module, export: "writeDiv", value: writeDiv },
+		{ module, export: "reader", value: reader },
+		{ module, export: "app", value: app }
+	])
+	assert.ok(described.kind === "described", "DagLetPinConst schema describes cleanly")
+	const [input] = described.inputs
+	const written = encodeInput(defined(input, "DagLetPinConst installation"))
+	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
+}
+
+/** Constant `grp = 1` raising `.bind({})` let served to a principal whose policy (`grp = Sess.team`) is NOT pushed into the bound: refused `GZ0701`. */
+const letPinConstDiffPolInput = (checkoutRoot: string): string => {
+	const UserId = g.refinement("UserId", g.str.bytes(64))
+	const Sess = g.claims("Sess", { user: UserId, team: g.int8 }, g.fromToken)
+	const Doc = g.relation(
+		"Doc",
+		{ grp: g.int8, owner: UserId, id: g.int8, seq: g.int8, body: g.int8 },
+		(r) => [r.grp, r.owner, r.id, r.seq]
+	)
+	const S = g.schema("DagLetPinConstDiffPol", [Doc], [Sess])
+
+	const qDiv = g.query("qDiv", S).rule((r) => {
+		const { id, owner, body } = r.vars({ d: Doc }).d
+		return r
+			.atom(Doc, { grp: g.int8.of(1n), owner, id, body })
+			.project({ id, owner, x: r.max(g.div(g.int8.of(100n), body)) })
+	})
+
+	const readDiv = g
+		.query("readDiv", S)
+		.params({ i: g.int8 })
+		.rule((r, p) => {
+			const { x } = r.vars({ q: qDiv.bind({}) }).q
+			return r.atom(qDiv.bind({}), { id: p.i, owner: Sess.claim.user, x }).project({ id: p.i, x })
+		})
+
+	const teamReader = g.principal(
+		"teamReader",
+		S,
+		[Sess],
+		[readDiv],
+		[],
+		[],
+		[],
+		[
+			g.policy(
+				Doc,
+				g.tuplesWhere((d) => g.eq(d.grp, Sess.claim.team))
+			)
+		],
+		[],
+		[]
+	)
+	const app = g.loginRole("app", S, [teamReader], 4, 1_000)
+
+	const module = "DagLetPinConstDiffPol.schema.ts"
+	const described = descOf(checkoutRoot, [
+		{ module, export: "DagLetPinConstDiffPol", value: S },
+		{ module, export: "UserId", value: UserId },
+		{ module, export: "Sess", value: Sess },
+		{ module, export: "qDiv", value: qDiv },
+		{ module, export: "readDiv", value: readDiv },
+		{ module, export: "teamReader", value: teamReader },
+		{ module, export: "app", value: app }
+	])
+	assert.ok(described.kind === "described", "DagLetPinConstDiffPol schema describes cleanly")
+	const [input] = described.inputs
+	const written = encodeInput(defined(input, "DagLetPinConstDiffPol installation"))
+	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
+}
+
+/** No-policy table with a raising bound (`max(100 / body)`) over `grp = 1`, exercised on both read and write. */
+const letPinNoPolicyInput = (checkoutRoot: string): string => {
+	const UserId = g.refinement("UserId", g.str.bytes(64))
+	const Doc = g.relation(
+		"Doc",
+		{ grp: g.int8, owner: UserId, id: g.int8, seq: g.int8, body: g.int8 },
+		(r) => [r.grp, r.owner, r.id, r.seq]
+	)
+	const Audit = g.relation("Audit", { id: g.int8, score: g.int8 }, (r) => [r.id])
+	const S = g.schema(letPinNoPolicyRoot, [Doc, Audit], [])
+
+	const qDiv = g.query("qDiv", S).rule((r) => {
+		const { id, owner, body } = r.vars({ d: Doc }).d
+		return r
+			.atom(Doc, { grp: g.int8.of(1n), owner, id, body })
+			.project({ id, owner, x: r.max(g.div(g.int8.of(100n), body)) })
+	})
+
+	const readDiv = g
+		.query("readDiv", S)
+		.params({ i: g.int8 })
+		.rule((r, p) => {
+			const { x } = r.vars({ q: qDiv.bind({}) }).q
+			return r.atom(qDiv.bind({}), { id: p.i, x }).project({ id: p.i, x })
+		})
+
+	const writeDiv = g.updateProgram(
+		"writeDiv",
+		S,
+		g.call,
+		g
+			.transition(S)
+			.params({ i: g.int8 })
+			.changes((u, p) => [
+				u.insert(Audit, (r) => {
+					const { x } = r.vars({ q: qDiv.bind({}) }).q
+					return r.atom(qDiv.bind({}), { id: p.i, x }).project({ id: p.i, score: x })
+				})
+			]),
+		[],
+		[],
+		() => []
+	)
+
+	const user = g.principal(
+		"user",
+		S,
+		[],
+		[readDiv],
+		[writeDiv],
+		[],
+		[],
+		[g.policy(Doc, g.allTuples), g.policy(Audit, g.allTuples)],
+		[],
+		[]
+	)
+	const app = g.loginRole("app", S, [user], 4, 1_000)
+
+	const module = `${letPinNoPolicyRoot}.schema.ts`
+	const described = descOf(checkoutRoot, [
+		{ module, export: letPinNoPolicyRoot, value: S },
+		{ module, export: "UserId", value: UserId },
+		{ module, export: "qDiv", value: qDiv },
+		{ module, export: "readDiv", value: readDiv },
+		{ module, export: "writeDiv", value: writeDiv },
+		{ module, export: "user", value: user },
+		{ module, export: "app", value: app }
+	])
+	assert.ok(described.kind === "described", "DagLetPinNoPol schema describes cleanly")
+	const [input] = described.inputs
+	const written = encodeInput(defined(input, "DagLetPinNoPol installation"))
+	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
+}
+
+/** Hole schema: parameter-bounded raising let left unpinned by GroupPush, pinned by claim only outside. */
+const letPinHoleInput = (checkoutRoot: string): string => {
+	const UserId = g.refinement("UserId", g.str.bytes(64))
+	const Sess = g.claims("Sess", { user: UserId }, g.fromToken)
+	const Doc = g.relation(
+		"Doc",
+		{ grp: g.int8, owner: UserId, id: g.int8, seq: g.int8, body: g.int8 },
+		(r) => [r.grp, r.owner, r.id, r.seq]
+	)
+	const S = g.schema(letPinHoleRoot, [Doc], [Sess])
+
+	const qDiv = g
+		.query("qDiv", S)
+		.params({ k: g.int8 })
+		.rule((r, p) => {
+			const { id, owner, body } = r.vars({ d: Doc }).d
+			return r
+				.atom(Doc, { grp: p.k, owner, id, body })
+				.project({ id, owner, x: r.max(g.div(g.int8.of(100n), body)) })
+		})
+
+	const readDiv = g
+		.query("readDiv", S)
+		.over([qDiv], { i: g.int8 })
+		.rule((r, p, [qd]) => {
+			const { x } = r.vars({ q: qd }).q
+			return r.atom(qd, { id: p.i, owner: Sess.claim.user, x }).project({ id: p.i, x })
 		})
 
 	const reader = g.principal(
@@ -2040,6 +2270,280 @@ const runLetPinPostOpt = (checkoutRoot: string, member: PgMember, database: stri
 			["alice"]
 		])
 		assert.equal(aliceErr, "22012:", "Alice's own body = 0 row raises 22012 for Alice")
+
+		const extractFirstMatCte = (sql: string): string => {
+			const hdr = regex("WITH q__\\d+ AS MATERIALIZED \\(").exec(sql)
+			const start = defined(
+				hdr === null ? undefined : hdr.index + hdr[0].length,
+				`expected MATERIALIZED CTE in ${sql}`
+			)
+			let k = start
+			let depth = 1
+			while (depth > 0 && k < sql.length) {
+				const ch = sql[k]
+				if (ch === "(") {
+					depth += 1
+				} else if (ch === ")") {
+					depth -= 1
+				}
+				k += 1
+			}
+			return Str.slice(start, k - 1)(sql)
+		}
+
+		const constBundle = yield* compileFull(checkoutRoot, letPinConstInput(checkoutRoot))
+		const diffPolAns = yield* exchange(
+			engine,
+			requestLine({
+				kind: "generate",
+				installations: [
+					{
+						input: letPinConstDiffPolInput(checkoutRoot),
+						history: { kind: "fresh" },
+						planAdvice: "on",
+						installer: "bootstrapSuperuser"
+					}
+				]
+			})
+		)
+		assert.equal(
+			diffPolAns.kind,
+			"refused",
+			`constant grp=1 raising let served to a principal whose policy is not pushed must still refuse GZ0701, got: ${JSON.stringify(diffPolAns)}`
+		)
+		if (diffPolAns.kind !== "refused") {
+			return assert.fail("unreachable")
+		}
+		assert.ok(
+			Arr.some(
+				diffPolAns.refusals,
+				(r) =>
+					r.code === "GZ0701" &&
+					Str.includes("Doc")(r.message) &&
+					Str.includes("grp = Sess.team")(r.message)
+			),
+			`expected GZ0701 naming Doc and grp = Sess.team for unpushed teamReader policy on grp=1, got: ${JSON.stringify(diffPolAns.refusals)}`
+		)
+		const constReadDiv = extractReadStmt(constBundle.generatedJs, "readDiv")
+		const cteBody = extractFirstMatCte(constReadDiv.text)
+		assert.ok(
+			Str.includes(`g__0."grp" = 1::int8`)(cteBody) &&
+				Str.includes(`g__0."id" = $1::int8`)(cteBody) &&
+				Str.includes(`g__0."owner" = "__grizzle__${letPinConstRoot}"."cr__Sess__user"()`)(cteBody),
+			`constant grp=1 MATERIALIZED CTE must contain grp=1, id=$1, and policy owner=cr__Sess__user() inside the block itself: ${cteBody}`
+		)
+
+		yield* installBundle(admin, database, constBundle)
+		yield* query(
+			admin,
+			`INSERT INTO "${letPinConstRoot}"."Doc" ("grp", "owner", "id", "seq", "body") VALUES (1, 'alice', 1, 1, 0), (1, 'alice', 2, 1, 0), (1, 'bob', 1, 1, 5)`
+		)
+		const constRole = `r__${letPinConstRoot}__reader`
+		const constBob = yield* execReadChecked(
+			session,
+			constRole,
+			bobClaims,
+			"letPinConst.readDiv(bob)",
+			constReadDiv,
+			["1"]
+		)
+		assert.deepEqual(
+			constBob,
+			["1:20"],
+			"constant grp=1 readDiv returns Bob's exact max(100/body) with hidden poison Alice row"
+		)
+		const constCharlie = yield* execReadChecked(
+			session,
+			constRole,
+			charlieClaims,
+			"letPinConst.readDiv(charlie)",
+			constReadDiv,
+			["1"]
+		)
+		assert.deepEqual(
+			constCharlie,
+			[],
+			"constant grp=1 readDiv returns [] for Charlie with hidden poison Alice row"
+		)
+		yield* query(admin, "BEGIN")
+		yield* Effect.promise(() =>
+			admin.query("SELECT pg_catalog.set_config('grizzle_r.claims', $1, true)", [bobClaims])
+		)
+		const noRlsConstBob = yield* Effect.promise(() =>
+			admin.query({ text: constReadDiv.text, values: ["1"], rowMode: "array" })
+		)
+		yield* query(admin, "COMMIT")
+		assert.deepEqual(
+			Arr.map(noRlsConstBob.rows, (row) => Arr.join(Arr.map(row, String), ":")),
+			["1:20"],
+			"constant grp=1 MATERIALIZED CTE pins owner inside its own block: hidden poison row cannot raise 22012 even without RLS"
+		)
+		const constAliceErr = yield* execReadError(session, constRole, aliceClaims, constReadDiv, ["1"])
+		assert.equal(
+			constAliceErr,
+			"22012:",
+			"Alice's own body = 0 row raises 22012 in constant grp=1 readDiv"
+		)
+
+		const constWriteFn = defined(
+			Arr.head(
+				yield* query(
+					admin,
+					`SELECT format('%I.%I', n.nspname, p.proname) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__${letPinConstRoot}' AND p.proname LIKE 'w\\_\\_%'`
+				)
+			).pipe(Option.getOrUndefined),
+			"owner-policy constant writeDiv function"
+		)
+		const constWriteSrc = defined(
+			Arr.head(
+				yield* query(
+					admin,
+					`SELECT p.prosrc FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__${letPinConstRoot}' AND p.proname LIKE 'w\\_\\_%'`
+				)
+			).pipe(Option.getOrUndefined),
+			"owner-policy constant writeDiv prosrc"
+		)
+		const constWriteCte = extractFirstMatCte(constWriteSrc)
+		assert.ok(
+			Str.includes(`g__0."grp" = 1::int8`)(constWriteCte) &&
+				Str.includes(`g__0."id" = $1`)(constWriteCte) &&
+				Str.includes(`g__0."owner" = "__grizzle__${letPinConstRoot}"."cw__Sess__user"()`)(
+					constWriteCte
+				),
+			`owner-policy constant writeDiv MATERIALIZED CTE must pin grp=1, id=$1, and owner=cw__Sess__user() inside the block itself: ${constWriteCte}`
+		)
+		const runConstWrite = (claims: string, id: number) =>
+			Effect.gen(function* () {
+				yield* begin(session, constRole)
+				yield* query(session, "SET LOCAL pg_plan_advice.feedback_warnings = on")
+				yield* Effect.promise(() =>
+					session.query("SELECT pg_catalog.set_config('grizzle_r.claims', $1, true)", [claims])
+				)
+				const res = yield* Effect.tryPromise({
+					try: () => session.query(`SELECT ${constWriteFn}(${String(id)}::int8)`),
+					catch: (e) => {
+						const rec = typeof e === "object" && e !== null ? e : {}
+						const code = "code" in rec && typeof rec.code === "string" ? rec.code : ""
+						const constraint =
+							"constraint" in rec && typeof rec.constraint === "string" ? rec.constraint : ""
+						return `${code}:${constraint}`
+					}
+				}).pipe(
+					Effect.match({
+						onFailure: (tag) => ({ ok: false as const, tag }),
+						onSuccess: () => ({ ok: true as const, tag: "" })
+					})
+				)
+				if (res.ok) {
+					yield* query(session, "COMMIT")
+				} else {
+					yield* query(session, "ROLLBACK")
+				}
+				return res
+			})
+		const bobWriteRes = yield* runConstWrite(bobClaims, 1)
+		assert.equal(
+			bobWriteRes.ok,
+			true,
+			`owner-policy constant writeDiv(1) for Bob must commit with hidden Alice poison row, got: ${bobWriteRes.tag}`
+		)
+		const charlieWriteRes = yield* runConstWrite(charlieClaims, 1)
+		assert.equal(
+			charlieWriteRes.ok,
+			true,
+			`owner-policy constant writeDiv(1) for Charlie must commit 0 rows with hidden Alice poison row, got: ${charlieWriteRes.tag}`
+		)
+		const constAuditRows = yield* query(
+			admin,
+			`SELECT "owner", "id", "score" FROM "${letPinConstRoot}"."Audit" ORDER BY "owner", "id"`
+		)
+		assert.deepEqual(
+			constAuditRows,
+			["bob|1|20"],
+			"owner-policy constant writeDiv commits exact Audit row for Bob and 0 rows for Charlie"
+		)
+		const aliceWriteRes = yield* runConstWrite(aliceClaims, 1)
+		assert.equal(
+			aliceWriteRes.tag,
+			"22012:",
+			"owner-policy constant writeDiv(1) for Alice must raise 22012 on Alice's own poison row"
+		)
+
+		const noPolBundle = yield* compileFull(checkoutRoot, letPinNoPolicyInput(checkoutRoot))
+		const noPolReadDiv = extractReadStmt(noPolBundle.generatedJs, "readDiv")
+		const noPolCteBody = extractFirstMatCte(noPolReadDiv.text)
+		assert.ok(
+			Str.includes(`g__0."grp" = 1::int8`)(noPolCteBody) &&
+				Str.includes(`g__0."id" = $1::int8`)(noPolCteBody),
+			`no-policy constant grp=1 CTE must push id=$1 into its own WHERE: ${noPolCteBody}`
+		)
+
+		yield* installBundle(admin, database, noPolBundle)
+		yield* query(
+			admin,
+			`INSERT INTO "${letPinNoPolicyRoot}"."Doc" ("grp", "owner", "id", "seq", "body") VALUES (1, 'other', 999, 1, 0), (1, 'bob', 1, 1, 5)`
+		)
+		const noPolRole = `r__${letPinNoPolicyRoot}__user`
+		const noPolRows = yield* execReadChecked(
+			session,
+			noPolRole,
+			"{}",
+			"noPolicyConst.readDiv(1)",
+			noPolReadDiv,
+			["1"]
+		)
+		assert.deepEqual(
+			noPolRows,
+			["1:20"],
+			"no-policy raising bound over grp=1 skips unrelated poison id=999 row and returns exact quotient"
+		)
+		const noPolReadPoison = yield* execReadError(session, noPolRole, "{}", noPolReadDiv, ["999"])
+		assert.equal(
+			noPolReadPoison,
+			"22012:",
+			"selecting poison id=999 still raises 22012 on no-policy table"
+		)
+
+		const writeFnName = defined(
+			Arr.head(
+				yield* query(
+					admin,
+					`SELECT format('%I.%I', n.nspname, p.proname) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__${letPinNoPolicyRoot}' AND p.proname LIKE 'w\\_\\_%'`
+				)
+			).pipe(Option.getOrUndefined),
+			"no-policy writeDiv function"
+		)
+		yield* begin(session, noPolRole)
+		yield* query(session, `SELECT ${writeFnName}(1::int8)`)
+		yield* query(session, "COMMIT")
+		const auditRows = yield* query(
+			admin,
+			`SELECT "id", "score" FROM "${letPinNoPolicyRoot}"."Audit" ORDER BY "id"`
+		)
+		assert.deepEqual(
+			auditRows,
+			["1|20"],
+			"no-policy raising writeDiv(1) commits without raising 22012 from unrelated id=999 row"
+		)
+
+		yield* begin(session, noPolRole)
+		const writePoisonErr = yield* Effect.tryPromise({
+			try: () => session.query(`SELECT ${writeFnName}(999::int8)`),
+			catch: (e) => {
+				const rec = typeof e === "object" && e !== null ? e : {}
+				const code = "code" in rec && typeof rec.code === "string" ? rec.code : ""
+				const constraint =
+					"constraint" in rec && typeof rec.constraint === "string" ? rec.constraint : ""
+				return `${code}:${constraint}`
+			}
+		}).pipe(
+			Effect.match({
+				onFailure: (tag) => tag,
+				onSuccess: () => "NO_ERROR"
+			})
+		)
+		yield* query(session, "ROLLBACK")
+		assert.equal(writePoisonErr, "22012:", "no-policy writeDiv(999) still raises 22012")
 	})
 
 /** Item 32 (raise-safety on `a / b`), Item 33 (RLS error channel), and post-Opt materialized Let pin enforcement. */
@@ -2067,7 +2571,9 @@ export const dagHoistRaiseSafetyAndRlsOnPostgres = property.exhaust(
 							)
 						} else {
 							yield* runLetPinPostOpt(checkoutRoot, clone.member, clone.name).pipe(
-								Effect.ensuring(dropRoles(clone.member, clone.name, metisPinRoot))
+								Effect.ensuring(dropRoles(clone.member, clone.name, metisPinRoot)),
+								Effect.ensuring(dropRoles(clone.member, clone.name, letPinConstRoot)),
+								Effect.ensuring(dropRoles(clone.member, clone.name, letPinNoPolicyRoot))
 							)
 						}
 					})

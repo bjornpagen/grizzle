@@ -1188,18 +1188,24 @@ reEdge f fs inside (AntiEdge l rg p k) = [| AntiEdge (reSide f fs l) (reSide f f
 reEdge f fs _ (LateralEdge k l rg) = [| (\a, b => LateralEdge k a b) (reSide f fs l) (reSide f fs rg) |]
 reEdge f fs _ (CrossEdge l rg) = [| CrossEdge (reSide f fs l) (reSide f fs rg) |]
 
-reAccess : (g : Fin a -> Fin b) -> Renumber n m -> (RelSet n -> RelSet m) -> Access {r} ip n source
-           -> Either FenceRefusal (Access {r} ip m (liftSource g source))
-reAccess g f fs x = map (MkAccess (liftScan g x.scan) (fs x.needs) x.visits) (traverse (reKey f) x.order)
+reAccess : (g : Fin a -> Fin b) -> Renumber n m -> (RelSet n -> RelSet m) -> RelSet n -> (src : RelSource {r} a) -> Access {r} ip n src
+           -> Either FenceRefusal (Access {r} ip m (liftSource g src))
+reAccess g f fs provs src x =
+  let notWhole = case scanCoverageFor src x.scan of { ScansWhole => False; ScansBounded => True }
+      eqNeeded = case x.needsKind of { NeedsEquality => True; NeedsRangeOnly => False }
+      pin' = if andB (not (isNone provs)) (andB (not (disjoint x.needs provs)) (andB notWhole eqNeeded))
+               then combineAccessPin x.pin ProviderPin
+               else x.pin in
+  map (\ord => MkAccess (liftScan g x.scan) (fs x.needs) x.needsKind x.visits ord pin') (traverse (reKey f) x.order)
 
 neTraverse : (a -> Either e b) -> NonEmpty a -> Either e (NonEmpty b)
 neTraverse f (MkNonEmpty x xs) = [| MkNonEmpty (f x) (traverse f xs) |]
 
 ||| A relation of the region read in another (the parent, or a fence), its accesses renumbered and its source read
 ||| at the other's fences (`g`, each fence's position there).
-reRel : (g : Fin a -> Fin b) -> Renumber n m -> (RelSet n -> RelSet m) -> (rr : RegionRel {r} ip a n)
+reRel : (g : Fin a -> Fin b) -> Renumber n m -> (RelSet n -> RelSet m) -> RelSet n -> (rr : RegionRel {r} ip a n)
         -> NonEmpty (Access {r} ip n rr.source) -> Either FenceRefusal (RegionRel {r} ip b m)
-reRel g f fs rr as = map (MkRegionRel (liftSource g rr.source) rr.heading rr.columns) (neTraverse (reAccess g f fs) as)
+reRel g f fs provs rr as = map (MkRegionRel (liftSource g rr.source) rr.heading rr.columns) (neTraverse (reAccess g f fs provs rr.source) as)
 
 ||| A region partitioned: its problem, whose top region has the region's rows kind and output heading (each round
 ||| builds the parent over the region's own), or the refusal.
@@ -1242,6 +1248,7 @@ record Built {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (lv : Nat
   fence : Fence {r} ip lv
   needs : RelSet m
   visits : CardBound
+  pin : AccessPin
   inlined : List (PredRef r)
   reference : Fin m -> List (Edge {r} m)
 
@@ -1367,6 +1374,66 @@ reachedWith rg c prov = without (go (setSize c) prov) prov
 isGroundedWith : {n : Nat} -> JoinRegion {r} ip fv n -> RelSet n -> RelSet n -> Bool
 isGroundedWith rg c prov = reachedWith rg c prov == c
 
+pinnedLevelBool : PinLevel -> Bool
+pinnedLevelBool lv = case pinStatus lv of
+  IsPinned => True
+  IsUnpinned => False
+
+||| Whether relation `i` of `rg` is anchored on its own under the ONE unified `Plan.Node.accessPinLevel` rule
+||| evaluated with the caller's exact `PinEnv` and `fenceLvl`: some access of `i` with `needs = noRels` achieves
+||| `PinConst` or `PinDyn` (never a whole scan, bare non-key constant filter, `<>`, `OR`, or bare `now()`).
+export
+isPinnedSeed : {n, fv : Nat} -> PinEnv -> (Fin fv -> PinLevel -> PinLevel) -> JoinRegion {r} ip fv n -> Fin n -> Bool
+isPinnedSeed env fenceLvl rg i =
+  let rr = index i rg.rels in
+  case rr.source of
+    FencedRel sig f =>
+      if isLateral sig.kind then False else pinnedLevelBool (fenceLvl f PinUnpinned)
+    _ => any (\a => andB (isNone a.needs) (pinnedLevelBool (accessPinLevel env (const PinUnpinned) rr.source a)))
+             (neToList rr.accesses)
+
+||| Combined dynamic `AccessPin` of relation `i`'s self-pinned `PinDyn` accesses under `env` (for propagating
+||| `AccessPin` onto a materialized fence).
+seedPinOf : {n : Nat} -> PinEnv -> JoinRegion {r} ip fv n -> Fin n -> AccessPin
+seedPinOf env rg i =
+  let rr = index i rg.rels in
+  foldl (\acc, a => if andB (isNone a.needs) (accessPinLevel env (const PinUnpinned) rr.source a == PinDyn)
+                      then combineAccessPin acc a.pin else acc)
+        NoPin (neToList rr.accesses)
+
+||| Highest `PinLevel` achievable by each relation in `c` from providers `prov` under the ONE unified
+||| `Plan.Node.regionPinLevelsWith` / `accessPinLevel` fixpoint using the caller's exact `PinEnv` and `fenceLvl`.
+pinLevelsIn : {n, fv : Nat} -> PinEnv -> (Fin fv -> PinLevel -> PinLevel) -> JoinRegion {r} ip fv n -> RelSet n -> RelSet n -> Vect n PinLevel
+pinLevelsIn {n} env fenceLvl rg c prov =
+  let seedLvl = if isNone prov
+                  then const PinUnpinned
+                  else let outer = regionPinLevelsWith env (const PinUnpinned) fenceLvl rg (allRels n) in
+                       \j => if member j prov then index j outer else PinUnpinned in
+  regionPinLevelsWith env seedLvl fenceLvl rg c
+
+||| Relations of `c` reachable at `PinConst` or `PinDyn` starting from `prov` under `Plan.Node.accessPinLevel`.
+export
+pinReachedWith : {n, fv : Nat} -> PinEnv -> (Fin fv -> PinLevel -> PinLevel) -> JoinRegion {r} ip fv n -> RelSet n -> RelSet n -> RelSet n
+pinReachedWith env fenceLvl rg c prov =
+  let levels = pinLevelsIn env fenceLvl rg c prov in
+  fromMembers (filter (\i => pinnedLevelBool (index i levels)) (members c))
+
+||| Whether cluster `c` is safe to materialize given `prov`: every relation of `c` reaches `PinConst` or `PinDyn`
+||| under `Plan.Node.accessPinLevel`.
+export
+pinGroundedWith : {n, fv : Nat} -> PinEnv -> (Fin fv -> PinLevel -> PinLevel) -> JoinRegion {r} ip fv n -> RelSet n -> RelSet n -> Bool
+pinGroundedWith env fenceLvl rg c prov =
+  let pr = pinReachedWith env fenceLvl rg c prov in
+  andB (not (isNone c)) (subsetOf c pr)
+
+reachedFor : {n, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> JoinRegion {r} ip fv n -> RelSet n -> RelSet n -> RelSet n
+reachedFor DefaultSeeding _ rg c prov = reachedWith rg c prov
+reachedFor (PinSeeding env) fenceLvl rg c prov = pinReachedWith env fenceLvl rg c prov
+
+groundedFor : {n, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> JoinRegion {r} ip fv n -> RelSet n -> RelSet n -> Bool
+groundedFor DefaultSeeding _ rg c prov = isGroundedWith rg c prov
+groundedFor (PinSeeding env) fenceLvl rg c prov = pinGroundedWith env fenceLvl rg c prov
+
 ||| Every relation outside `c` that any access of a relation in `c` reads.
 readOutsideOf : {n : Nat} -> JoinRegion {r} ip fv n -> RelSet n -> RelSet n
 readOutsideOf rg c =
@@ -1393,12 +1460,12 @@ enclosingTest c e =
 ownBoundaryOf : RelSet n -> List (Edge {r} n) -> List (Bounding {r} n)
 ownBoundaryOf c es = filter (\b => not (enclosingTest c b.edge)) (boundaryOf c es)
 
-||| Whether a cluster of `cl` will be built without lateral providers (kept as itself in the parent, or a self-grounded
+||| Whether a cluster of `cl` will be built without lateral providers (kept as itself in the parent, or a pin-grounded
 ||| materialized CTE): safe to supply rows to a lateral fence in the same round without creating a dependency cycle.
-isStaticCluster : {n : Nat} -> JoinRegion {r} ip fv n -> List (Cluster n) -> Cluster n -> Bool
-isStaticCluster _ _ (Alone _) = True
-isStaticCluster _ _ (PerRow _) = False
-isStaticCluster rg cl (Together s) =
+isStaticCluster : {n, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> JoinRegion {r} ip fv n -> List (Cluster n) -> Cluster n -> Bool
+isStaticCluster _ _ _ _ (Alone _) = True
+isStaticCluster _ _ _ _ (PerRow _) = False
+isStaticCluster seeding fenceLvl rg cl (Together s) =
   let bs = ownBoundaryOf s rg.edges in
   case bs of
     [] => isGroundedWith rg s noRels
@@ -1407,39 +1474,45 @@ isStaticCluster rg cl (Together s) =
   where
     materialized : List (Bounding {r} n) -> Bool
     materialized bs =
-      if not (isGroundedWith rg s noRels) then False
+      if not (groundedFor seeding fenceLvl rg s noRels) then False
       else if isBounded (rg.rowsOf s noRels) then True
       else case probesOf (map (\b => probeOf False rg cl s b.edge) bs) of
              Found (p :: ps) =>
                let lProvs = foldl (\acc, x => union acc x.outside) noRels (p :: ps) in
-               not (andB (isGroundedWith rg s lProvs) (subsetOf lProvs (reachedWith rg (without (allRels n) s) noRels)))
+               not (andB (groundedFor seeding fenceLvl rg s lProvs) (subsetOf lProvs (reachedFor seeding fenceLvl rg (without (allRels n) s) noRels)))
              _ => True
 
 ||| Outside relations that may supply lateral probes to cluster `c` without escaping any enclosing existence test
 ||| (`Select.LateralEscapesExists`), reading inside a disjoint existence test, or forming a cycle with any lateral or
-||| tested fence of `cl`.
-eligibleProviders : {n : Nat} -> JoinRegion {r} ip fv n -> List (Cluster n) -> RelSet n -> RelSet n
-eligibleProviders rg cl c =
-  let staticRels = foldl (\acc, k => if isStaticCluster rg cl k then union acc (clusterSet k) else acc) noRels cl
-      reachableStatic = reachedWith rg (without staticRels c) noRels
+||| tested fence of `cl`. Under `PinSeeding`, prefers pin-reached static providers so downstream unpinned tables are not
+||| pulled upstream; under `DefaultSeeding`, matches `main`'s original self-grounded provider set.
+eligibleProviders : {n, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> JoinRegion {r} ip fv n -> List (Cluster n) -> RelSet n -> RelSet n
+eligibleProviders seeding fenceLvl rg cl c =
+  let staticRels = foldl (\acc, k => if isStaticCluster seeding fenceLvl rg cl k then union acc (clusterSet k) else acc) noRels cl
+      outsideStatic = without staticRels c
       enclosing = foldl (\acc, e => if andB (not (e.kind == JoinInner)) (andB (not (disjoint c e.right)) (not (c == e.right)))
                                       then inter acc e.right else acc)
                         (allRels n) rg.edges
       hidden = foldl (\acc, e => if andB (not (e.kind == JoinInner)) (disjoint c e.right)
                                    then union acc e.right else acc)
                      noRels rg.edges
-   in without (inter reachableStatic enclosing) (union c hidden)
+      candAll = without (inter (reachedWith rg outsideStatic noRels) enclosing) (union c hidden)
+   in case seeding of
+        DefaultSeeding => candAll
+        PinSeeding env =>
+          let candPin = without (inter (pinReachedWith env fenceLvl rg outsideStatic noRels) enclosing) (union c hidden) in
+          if not (isNone candPin) then candPin else candAll
 
 ||| Boundary inner and lateral-provider edges into `c` whose outside sides lie in `eligibleProviders`, when those
 ||| providers ground every relation of `c`: the cluster can then be built as `GroundedLateralForm`, leaving other
 ||| boundary edges (such as outgoing existence tests or joins to downstream consumers) in the parent.
-groundedLateral : {n : Nat} -> JoinRegion {r} ip fv n -> List (Cluster n) -> RelSet n -> List (Bounding {r} n)
+groundedLateral : {n, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> JoinRegion {r} ip fv n -> List (Cluster n) -> RelSet n -> List (Bounding {r} n)
                -> Lookup (RelSet n, List (Edge {r} n))
-groundedLateral rg cl c bs =
-  let elig = eligibleProviders rg cl c
+groundedLateral seeding fenceLvl rg cl c bs =
+  let elig = eligibleProviders seeding fenceLvl rg cl c
       ies = concatMap (pick elig) bs
       provs = foldl (\acc, e => union acc (without (union e.left e.right) c)) noRels ies
-   in if andB (not (isNone provs)) (isGroundedWith rg c provs)
+   in if andB (not (isNone provs)) (groundedFor seeding fenceLvl rg c provs)
         then Found (provs, ies)
         else Missing
   where
@@ -1462,13 +1535,14 @@ groundedLateral rg cl c bs =
 ||| tested fence's providers are its test's outer side and every relation outside it an access of its relations reads, so
 ||| it keeps every access of every relation (a test's inner side is keyed by its outer row): no relation of it is left
 ||| without one.
-buildFence : {n, m, k, lv : Nat} -> (perRow : Bool) -> JoinRegion {r} ip fv n -> List (Cluster n) -> Vect m (Cluster n) -> Vect n (Fin m) -> (Fin fv -> Fin lv)
+buildFence : {n, m, k, lv, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> (perRow : Bool) -> JoinRegion {r} ip fv n -> List (Cluster n) -> Vect m (Cluster n) -> Vect n (Fin m) -> (Fin fv -> Fin lv)
              -> PlanName -> Vect k (Fin n) -> Either FenceRefusal (Built {r} ip lv m)
-buildFence {r} perRow rg cl cs land lift nm ms =
+buildFence {r} seeding fenceLvl perRow rg cl cs land lift nm ms =
   let f = form
       provs = providersOf f
       knd = kindOf f
-      inl = inlinedOf f in
+      inl = inlinedOf f
+      fPin = fencePinOf knd in
   case traverse (innerRel f provs) ms of
     Left why => Left why
     Right rels => case the (Either FenceRefusal (as : List (Attribute r) ** HeadingCheck r as)) (map (\as => (as ** mkHeading as)) (map concat (traverse exposedAttributes (shown rels)))) of
@@ -1476,7 +1550,7 @@ buildFence {r} perRow rg cl cs land lift nm ms =
      Right (_ ** AttributeTwice name) => Left (ExposedTwice name)
      Right (_ ** HeadingOk heading _) =>
       case ( traverse (reEdge into (restrictTo ms) c) within
-           , traverse (\l => map (MkLocalPred l.pred) (into l.rel)) (filter (\l => member l.rel c) rg.locals)
+           , traverse (\l => map (\j => MkLocalPred l.pred j) (into l.rel)) (filter (\l => member l.rel c) rg.locals)
            , appliedOf f ) of
         (Left why, _, _) => Left why
         (_, Left why, _) => Left why
@@ -1493,10 +1567,20 @@ buildFence {r} perRow rg cl cs land lift nm ms =
                   -- no plan of the fence's region starts anywhere: refused here, never an empty frontier
                   (u :: us) => Left (FenceUngrounded (map (\j => finToNat (index j ms)) (u :: us)))
                   [] => Right (MkBuilt (MkFence knd nm (RegionBody region fits) exposes) (landSet cs provs)
-                                       (rg.rowsOf c provs) inl (referenceOf f provs))
+                                       (rg.rowsOf c provs) fPin inl (referenceOf f provs))
   where
     c : RelSet n
     c = fromMembers (toList ms)
+
+    fencePinOf : FenceKind -> AccessPin
+    fencePinOf MaterializedCte = case seeding of
+      DefaultSeeding => NoPin
+      PinSeeding env =>
+        let levels = pinLevelsIn env fenceLvl rg c noRels in
+        if andB (not (isNone c)) (all (\i => pinnedLevelBool (index i levels)) (members c))
+          then foldl (\acc, i => combineAccessPin acc (seedPinOf env rg i)) NoPin (members c)
+          else NoPin
+    fencePinOf _ = NoPin
 
     into : Renumber n k
     into i = case findFin (== i) ms of
@@ -1525,13 +1609,13 @@ buildFence {r} perRow rg cl cs land lift nm ms =
 
     probed : List (Bounding {r} n) -> FenceForm {r} n
     probed es =
-      let selfOk = isGroundedWith rg c noRels in
+      let selfOk = groundedFor seeding fenceLvl rg c noRels in
       if andB (not perRow) (andB selfOk (isBounded (rg.rowsOf c noRels)))
         then MaterializedForm
         else case probesOf (map (\b => probeOf perRow rg cl c b.edge) es) of
                Found (p :: ps) =>
                  let lProvs = foldl (\acc, x => union acc x.outside) noRels (p :: ps) in
-                 if orB perRow (andB (isGroundedWith rg c lProvs) (subsetOf lProvs (reachedWith rg (without (allRels n) c) noRels)))
+                 if orB perRow (andB (groundedFor seeding fenceLvl rg c lProvs) (subsetOf lProvs (reachedFor seeding fenceLvl rg (without (allRels n) c) noRels)))
                    then LateralForm (p ::: ps)
                    else fallbackForm selfOk es
                _ => fallbackForm selfOk es
@@ -1540,7 +1624,7 @@ buildFence {r} perRow rg cl cs land lift nm ms =
         fallbackForm selfOk bs =
           if andB (not perRow) selfOk
             then MaterializedForm
-            else case groundedLateral rg cl c bs of
+            else case groundedLateral seeding fenceLvl rg cl c bs of
                    Found (provs, ies) => GroundedLateralForm provs ies
                    Missing => MaterializedForm
 
@@ -1621,13 +1705,33 @@ buildFence {r} perRow rg cl cs land lift nm ms =
     keepAccess : RelSet n -> Access {r} ip n source -> Bool
     keepAccess provs a = subsetOf a.needs (union c provs)
 
+    -- Under `PinSeeding env`, keep only accesses admitted by the ONE unified `Plan.Node.accessPinLevel` rule under
+    -- the exact `env` and `fenceLvl` for every relation reachable at `PinConst` or `PinDyn`, so DPhyp never chooses
+    -- an unpinned scan over a pinned/constant-keyed probe.
+    preferPinnedForFence : (src : RelSource {r} fv) -> Fin n -> RelSet n -> List (Access {r} ip n src) -> List (Access {r} ip n src)
+    preferPinnedForFence src i provs kept =
+      case seeding of
+        DefaultSeeding => kept
+        PinSeeding env =>
+          let levels = pinLevelsIn env fenceLvl rg c provs
+              relLvl = \j => index j levels in
+          case pinStatus (relLvl i) of
+            IsUnpinned => kept
+            IsPinned =>
+              case filter (\a => pinnedLevelBool (accessPinLevel env relLvl src a)) kept of
+                xs@(_ :: _) => xs
+                [] => kept
+
     innerRel : FenceForm {r} n -> RelSet n -> Fin n -> Either FenceRefusal (RegionRel {r} ip lv k)
     innerRel f provs i =
       let rr = index i rg.rels
        in case f of
-            TestedForm _ _ _ => reRel lift into (restrictTo ms) rr rr.accesses
-            _ => case neFromList (filter (keepAccess provs) (neToList rr.accesses)) of
-              HasElements kept => reRel lift into (restrictTo ms) rr kept
+            TestedForm _ _ _ =>
+              case neFromList (preferPinnedForFence rr.source i provs (neToList rr.accesses)) of
+                HasElements kept => reRel lift into (restrictTo ms) provs rr kept
+                EmptyList => reRel lift into (restrictTo ms) provs rr rr.accesses
+            _ => case neFromList (preferPinnedForFence rr.source i provs (filter (keepAccess provs) (neToList rr.accesses))) of
+              HasElements kept => reRel lift into (restrictTo ms) provs rr kept
               EmptyList => Left (NoAccessInsideFence (finToNat i))
 
 ||| The parent's relations from its clusters `j` onwards, laid after the `start` fences before them: every fence laid
@@ -1644,15 +1748,15 @@ record Laid {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (start : N
 
 ||| The parent laid out from its clusters, in order, after the `lv` fences `env` (the region's own at `lift`): a cluster
 ||| of one relation keeps it (its accesses landed), a larger one becomes the next fence, read by its position.
-layClusters : {n, m, fv, lv : Nat} -> PlanName -> (rg : JoinRegion {r} ip fv n) -> List (Cluster n) -> Vect m (Cluster n)
+layClusters : {n, m, fv, lv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> PlanName -> (rg : JoinRegion {r} ip fv n) -> List (Cluster n) -> Vect m (Cluster n)
               -> Vect n (Fin m) -> Tele (Fence {r} ip) lv -> (Fin fv -> Fin lv) -> Vect j (Fin m, Cluster n)
               -> Either FenceRefusal (Laid {r} ip lv m j)
-layClusters _ _ _ _ _ env _ [] = Right (MkLaid env id [] [] [])
-layClusters {j = S k} firstName rg cl cs land env lift ((pos, cluster) :: rest) =
+layClusters _ _ _ _ _ _ _ env _ [] = Right (MkLaid env id [] [] [])
+layClusters {j = S k} seeding fenceLvl firstName rg cl cs land env lift ((pos, cluster) :: rest) =
   case cluster of
-    Alone i => case layClusters firstName rg cl cs land env lift rest of
+    Alone i => case layClusters seeding fenceLvl firstName rg cl cs land env lift rest of
       Left why => Left why
-      Right l => case reRel (l.liftFrom . lift) (\x => Right (index x land)) (landSet cs) (relAt rg i) (relAt rg i).accesses of
+      Right l => case reRel (l.liftFrom . lift) (\x => Right (index x land)) (landSet cs) noRels (relAt rg i) (relAt rg i).accesses of
         Left why => Left why
         Right kept => Right (MkLaid l.fences l.liftFrom (kept :: l.rels) l.inlined l.lateral)
     Together s => fenced False s
@@ -1662,26 +1766,26 @@ layClusters {j = S k} firstName rg cl cs land env lift ((pos, cluster) :: rest) 
     -- probe), or as its form decides
     fenced : Bool -> RelSet n -> Either FenceRefusal (Laid {r} ip lv m (S k))
     fenced perRow s =
-      case buildFence perRow rg cl cs land lift (MkPlanName (firstName.planNumber + fromInteger (natToInteger lv))) (fromList (members s)) of
+      case buildFence seeding fenceLvl perRow rg cl cs land lift (MkPlanName (firstName.planNumber + fromInteger (natToInteger lv))) (fromList (members s)) of
         Left why => Left why
-        Right b => case layClusters firstName rg cl cs land (env :< b.fence) (weaken . lift) rest of
+        Right b => case layClusters seeding fenceLvl firstName rg cl cs land (env :< b.fence) (weaken . lift) rest of
           Left why => Left why
           Right l =>
             let prel = MkRegionRel (FencedRel (sigOf b.fence) (l.liftFrom last)) (fenceOutput b.fence) b.fence.exposes
-                         (MkNonEmpty (MkAccess FencedScan b.needs b.visits []) [])
+                         (MkNonEmpty (MkAccess FencedScan b.needs NeedsEquality b.visits [] b.pin) [])
              in Right (MkLaid l.fences (l.liftFrom . weaken) (prel :: l.rels) (b.inlined ++ l.inlined)
                               (b.reference pos ++ l.lateral))
 
 ||| One round over the clusters `cs` of `r`: the region over its clusters, a fence per cluster of two or more
 ||| relations, the edges inside a cluster and those a lateral fence applies leaving the parent, each lateral fence
 ||| joined to its providers.
-roundOver : {n, m, fv : Nat} -> PlanName -> (rg : JoinRegion {r} ip fv n) -> Tele (Fence {r} ip) fv -> List (Cluster n) -> Vect m (Cluster n)
+roundOver : {n, m, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> PlanName -> (rg : JoinRegion {r} ip fv n) -> Tele (Fence {r} ip) fv -> List (Cluster n) -> Vect m (Cluster n)
             -> Either FenceRefusal (Round {r} rg)
-roundOver {r} firstName rg done cl cs =
+roundOver {r} seeding fenceLvl firstName rg done cl cs =
   case landingOf cs of
     Left why => Left why
     Right land =>
-      case layClusters firstName rg cl cs land done id (zip (Data.Vect.allFins m) cs) of
+      case layClusters seeding fenceLvl firstName rg cl cs land done id (zip (Data.Vect.allFins m) cs) of
         Left why => Left why
         Right laid =>
           let landF = \x => Right (index x land)
@@ -1739,17 +1843,12 @@ roundOver {r} firstName rg done cl cs =
                                     Together _ => False
                                     PerRow _ => False) cl
 
-||| The clusters of a wide region, ordered by their least relations: each semijoin's and antijoin's inner side kept
-||| whole (unless nested inside a wider unfenced test whose side its providers would escape), then key edges and the
-||| other inner edges grown as self-grounded clusters (fixpoint, so edge order never splits a chain from its seed), and
-||| only while the region is still wider than `cap` clusters: a relation the parent can hold as itself stays one, so no
-||| fence is laid that the width does not need (a fenced join is one more pass over its rows, a CTE written and read).
-||| If those shrink nothing (e.g. a grounded relation beside more than `cap` single-relation tests, or a test inner side
-||| wider than `cap` with no inner seed), whole tests are absorbed into self-grounded clusters, then lateral-grounded
-||| clusters are grown whose static providers ground every fence without cycles or escaping any enclosing test. If no
-||| edge merges at all (a disconnected region), the first `cap` relations are merged, so every round shrinks the region.
-clusters : {n : Nat} -> Nat -> JoinRegion {r} ip fv n -> List (Cluster n)
-clusters cap rg =
+||| The clusters of a wide region, ordered by their least relations: under `DefaultSeeding` (non-judge reads), keeps
+||| `main`'s original self-grounded clustering unchanged; under `PinSeeding env` (delta-bearing writes and write judges),
+||| grows pin-grounded clusters first using `env` and `fenceLvl`, then lateral-grounded clusters from pin-reached providers,
+||| falling back to unpinned self-grounded clusters only when nothing shrank the region.
+clusters : {n, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> Nat -> JoinRegion {r} ip fv n -> List (Cluster n)
+clusters seeding fenceLvl cap rg =
   let es = rg.edges
       start = map Alone (everyRel n)
       sides = foldl (\cs, e => if andB (not (e.kind == JoinInner)) (safeTestSide e)
@@ -1757,17 +1856,36 @@ clusters cap rg =
                     start es
       keyEs = filter (isKeyEdge rg) es
       innerEs = filter (\e => e.kind == JoinInner) es
-      keyed = fixpoint n (\cs => foldl (\acc, e => narrowWhen (\_, s => groundedOk s) (union e.left e.right) acc) cs keyEs) sides
-      joined = fixpoint n (\cs => foldl (\acc, e => narrowWhen (\_, s => groundedOk s) (union e.left e.right) acc) cs innerEs) keyed
-      absorbed = if length joined < n then joined
-                 else fixpoint n (\cs => foldl (\acc, e => if e.kind == JoinInner then acc
-                                                           else narrowWhen (\_, s => groundedOk s) (union e.left e.right) acc)
-                                               cs es) joined
-      lateraled = if length absorbed < n then absorbed
-                  else let lk = fixpoint n (\cs => foldl (\acc, e => narrowWhen lateralOk (union e.left e.right) acc) cs keyEs) absorbed in
-                       fixpoint n (\cs => foldl (\acc, e => narrowWhen lateralOk (union e.left e.right) acc) cs innerEs) lk
+      chosen = case seeding of
+        DefaultSeeding =>
+          let keyed = fixpoint n (\cs => foldl (\acc, e => narrowWhen (\_, s => groundedOk s) (union e.left e.right) acc) cs keyEs) sides
+              joined = fixpoint n (\cs => foldl (\acc, e => narrowWhen (\_, s => groundedOk s) (union e.left e.right) acc) cs innerEs) keyed
+              absorbed = if length joined < n then joined
+                         else fixpoint n (\cs => foldl (\acc, e => if e.kind == JoinInner then acc
+                                                                   else narrowWhen (\_, s => groundedOk s) (union e.left e.right) acc)
+                                                       cs es) joined in
+          if length absorbed < n then absorbed
+          else let lk = fixpoint n (\cs => foldl (\acc, e => narrowWhen lateralOk (union e.left e.right) acc) cs keyEs) absorbed in
+               fixpoint n (\cs => foldl (\acc, e => narrowWhen lateralOk (union e.left e.right) acc) cs innerEs) lk
+        PinSeeding env =>
+          let pinKeyed = fixpoint n (\cs => foldl (\acc, e => narrowWhen (\_, s => pinGroundedOk env s) (union e.left e.right) acc) cs keyEs) sides
+              pinJoined = fixpoint n (\cs => foldl (\acc, e => narrowWhen (\_, s => pinGroundedOk env s) (union e.left e.right) acc) cs innerEs) pinKeyed
+              pinAbsorbed = if length pinJoined <= cap then pinJoined
+                            else fixpoint n (\cs => foldl (\acc, e => if e.kind == JoinInner then acc
+                                                                      else narrowWhen (\_, s => pinGroundedOk env s) (union e.left e.right) acc)
+                                                          cs es) pinJoined
+              lateraled = if length pinAbsorbed <= cap then pinAbsorbed
+                          else let lk = fixpoint n (\cs => foldl (\acc, e => narrowWhen lateralOk (union e.left e.right) acc) cs keyEs) pinAbsorbed in
+                               fixpoint n (\cs => foldl (\acc, e => narrowWhen lateralOk (union e.left e.right) acc) cs innerEs) lk in
+          if length lateraled < n then lateraled
+          else let fk = fixpoint n (\cs => foldl (\acc, e => narrowWhen (\_, s => groundedOk s) (union e.left e.right) acc) cs keyEs) lateraled
+                   fj = fixpoint n (\cs => foldl (\acc, e => narrowWhen (\_, s => groundedOk s) (union e.left e.right) acc) cs innerEs) fk in
+               if length fj < n then fj
+               else fixpoint n (\cs => foldl (\acc, e => if e.kind == JoinInner then acc
+                                                         else narrowWhen (\_, s => groundedOk s) (union e.left e.right) acc)
+                                             cs es) fj
       -- Disjoint clusters order by their least members exactly as by their member lists.
-      ordered = sortBy (\a, b => compare (members (clusterSet a)) (members (clusterSet b))) lateraled
+      ordered = sortBy (\a, b => compare (members (clusterSet a)) (members (clusterSet b))) chosen
    in if length ordered < n then ordered
       else Together (fromMembers (take cap (everyRel n))) :: map Alone (drop cap (everyRel n))
   where
@@ -1797,6 +1915,9 @@ clusters cap rg =
                        else True)
           rg.edges
 
+    pinGroundedOk : PinEnv -> RelSet n -> Bool
+    pinGroundedOk env s = andB (respectsTests rg s) (pinGroundedWith env fenceLvl rg s noRels)
+
     groundedOk : RelSet n -> Bool
     groundedOk s = andB (respectsTests rg s) (isGroundedWith rg s noRels)
 
@@ -1810,16 +1931,39 @@ clusters cap rg =
           let bs = ownBoundaryOf t rg.edges in
           case bs of
             [b] => if isFound (testedBy t b.edge) then True
-                   else orB (isGroundedWith rg t noRels) (isFound (groundedLateral rg cs' t bs))
-            _ => orB (isGroundedWith rg t noRels) (isFound (groundedLateral rg cs' t bs))
+                   else orB (groundedFor seeding fenceLvl rg t noRels) (isFound (groundedLateral seeding fenceLvl rg cs' t bs))
+            _ => orB (groundedFor seeding fenceLvl rg t noRels) (isFound (groundedLateral seeding fenceLvl rg cs' t bs))
 
     lateralOk : List (Cluster n) -> RelSet n -> Bool
     lateralOk cs' s = andB (respectsTests rg s) (allValid cs')
 
 ||| One round: the region's clusters fenced (roundOver).
-fenceRound : {n, fv : Nat} -> PlanName -> (rg : JoinRegion {r} ip fv n) -> Tele (Fence {r} ip) fv -> Either FenceRefusal (Round {r} rg)
-fenceRound firstName rg done =
-  let cl = clusters joinProblemCap rg in roundOver firstName rg done cl (fromList cl)
+fenceRound : {n, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> PlanName -> (rg : JoinRegion {r} ip fv n) -> Tele (Fence {r} ip) fv -> Either FenceRefusal (Round {r} rg)
+fenceRound seeding fenceLvl firstName rg done =
+  let cl = clusters seeding fenceLvl joinProblemCap rg in roundOver seeding fenceLvl firstName rg done cl (fromList cl)
+
+||| Under `PinSeeding env`, keep only accesses admitted by the ONE unified `Plan.Node.accessPinLevel` rule under
+||| `env` and `fenceLvl` on every relation reachable at `PinConst` or `PinDyn`, so DPhyp never chooses an unpinned
+||| scan over a pinned/constant-keyed probe.
+preferPinnedRegion : {w, lv : Nat} -> PinEnv -> (Fin lv -> PinLevel -> PinLevel) -> (rg : JoinRegion {r} ip lv w)
+                  -> (rg' : JoinRegion {r} ip lv w ** (rg'.rowsKind = rg.rowsKind, rg'.output = rg.output))
+preferPinnedRegion env fenceLvl rg@(MkJoinRegion out rOf rels es ls cs ps wt lim rk) =
+  let levels = regionPinLevelsWith env (const PinUnpinned) fenceLvl rg (allRels w)
+      relLvl = \j => index j levels
+      rels' = map (\i => filterRel relLvl i) (Data.Vect.allFins w) in
+  (MkJoinRegion out rOf rels' es ls cs ps wt lim rk ** (Refl, Refl))
+  where
+    filterRel : (Fin w -> PinLevel) -> Fin w -> RegionRel {r} ip lv w
+    filterRel relLvl i =
+      let rr = index i rels in
+      case pinStatus (relLvl i) of
+        IsUnpinned => rr
+        IsPinned =>
+          case rr.source of
+            FencedRel _ _ => rr
+            _ => case neFromList (filter (\a => pinnedLevelBool (accessPinLevel env relLvl rr.source a)) (neToList rr.accesses)) of
+                   HasElements kept => { accesses := kept } rr
+                   EmptyList => rr
 
 ||| A region's relations as clusters: each of `probed` fenced alone per row of its providers, every other kept as itself.
 importClusters : {n : Nat} -> List (Fin n) -> List (Cluster n)
@@ -1847,15 +1991,20 @@ probedImports rg =
 ||| fence j named `firstName` + j; each round names the fences it lays after them, so `firstName` is the first plan name
 ||| ordinal free in the statement before them.
 export
-partitionFences : {n, fv : Nat} -> (firstName : PlanName) -> (rg : JoinRegion {r} ip fv n) -> (laid : Tele (Fence {r} ip) fv) -> FenceResult {r} rg
-partitionFences {r} firstName r0 laid = case probedImports r0 of
-  [] => rounds r0 laid (wellFounded {rel = LT} n)
-  probed@(_ :: _) =>
-    -- the imports read per row of their providers fenced first, each alone: the region keeps its width
-    let cl = importClusters probed in
-    case roundOver firstName r0 laid cl (fromList cl) of
-      Left why => FenceRefused why
-      Right rd => carry rd.kind rd.out (rounds rd.parent rd.fences (wellFounded {rel = LT} rd.width))
+partitionFences : {n, fv : Nat} -> FenceSeeding -> (firstName : PlanName) -> (rg : JoinRegion {r} ip fv n) -> (laid : Tele (Fence {r} ip) fv) -> FenceResult {r} rg
+partitionFences {r} seeding firstName r0 laid =
+  let oracle = regionPinOracle r0 laid
+      fl0 = case seeding of
+              DefaultSeeding => \_, _ => PinUnpinned
+              PinSeeding env => fenceLevelOf env laid in
+  case probedImports r0 of
+    [] => rounds oracle r0 laid (wellFounded {rel = LT} n)
+    probed@(_ :: _) =>
+      -- the imports read per row of their providers fenced first, each alone: the region keeps its width
+      let cl = importClusters probed in
+      case roundOver seeding fl0 firstName r0 laid cl (fromList cl) of
+        Left why => FenceRefused why
+        Right rd => carry rd.kind rd.out (rounds oracle rd.parent rd.fences (wellFounded {rel = LT} rd.width))
   where
     carry : {0 a, b, la, lb : Nat} -> {0 rg : JoinRegion {r} ip la a} -> {0 r' : JoinRegion {r} ip lb b} -> (0 k : r'.rowsKind = rg.rowsKind)
             -> (0 o : r'.output = rg.output) -> FenceResult r' -> FenceResult {r} rg
@@ -1864,12 +2013,21 @@ partitionFences {r} firstName r0 laid = case probedImports r0 of
 
     -- Each round recurses on a strictly narrower region, by the decided `isLT`: a round that narrows nothing is
     -- refused FencingStalled, so the recursion is well-founded on the width, never fuelled.
-    rounds : {w, lv : Nat} -> (rg : JoinRegion {r} ip lv w) -> Tele (Fence {r} ip) lv -> (0 acc : Accessible LT w) -> FenceResult {r} rg
-    rounds rg fs (Access narrower) =
+    rounds : {w, lv : Nat} -> RegionPinOracle -> (rg : JoinRegion {r} ip lv w) -> Tele (Fence {r} ip) lv -> (0 acc : Accessible LT w) -> FenceResult {r} rg
+    rounds oracle rg fs (Access narrower) =
       case checkBool (w <= joinProblemCap) of
-        IsTrue fits => Fenced (MkProblem rg fits fs) Refl Refl
-        IsFalse _ => case fenceRound firstName rg fs of
+        IsTrue fits => case seeding of
+          DefaultSeeding => Fenced (MkProblem rg fits fs oracle) Refl Refl
+          PinSeeding env =>
+            let fl = fenceLevelOf env fs
+                (rg' ** (rkEq, outEq)) = preferPinnedRegion env fl rg in
+            Fenced (MkProblem rg' fits fs oracle) rkEq outEq
+        IsFalse _ =>
+          let fl = case seeding of
+                     DefaultSeeding => \_, _ => PinUnpinned
+                     PinSeeding env => fenceLevelOf env fs in
+          case fenceRound seeding fl firstName rg fs of
                Left why => FenceRefused why
                Right rd => case isLT rd.width w of
-                 Yes lt => carry rd.kind rd.out (rounds rd.parent rd.fences (narrower rd.width lt))
+                 Yes lt => carry rd.kind rd.out (rounds oracle rd.parent rd.fences (narrower rd.width lt))
                  No _ => FenceRefused (FencingStalled w)

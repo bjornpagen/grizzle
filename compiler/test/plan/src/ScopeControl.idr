@@ -45,7 +45,7 @@ NoOut = MkHeading [] Refl
 public export
 Rows : {0 s : CheckedSchema} -> {n : Nat} -> OccId -> RegionRel {r} (NoIndexes {s}) 0 n
 Rows o = MkRegionRel (ArrayRows o (MkRowsSpell OfConstants (\_, a, _ => Done (FromCte a a)))) (MkHeading [] Refl) [(o, Column)]
-           (MkNonEmpty (MkAccess ValuesScan noRels (atMost 1) []) [])
+           (MkNonEmpty (MkAccess ValuesScan noRels NeedsEquality (atMost 1) [] NoPin) [])
 
 ||| g_0 and g_1, neither joined to the other but by the plan.
 public export

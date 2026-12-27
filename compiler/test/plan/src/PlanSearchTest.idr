@@ -19,6 +19,8 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Roster
 import Grizzle.Name
+import Grizzle.Refusal
+import Grizzle.Ice
 import Grizzle.Sql.Ast
 import Grizzle.Scalar.Sql
 import Grizzle.Analysis.Cover
@@ -180,7 +182,7 @@ parameters (fx : Fixture)
     Found (d ** s) => case decEq (declName (envOf fx.schema) (seekIndex s).indexRel) q of
       Yes onRel =>
         map (\rs => MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel (tableOf i) SortAsc KeySeek HeapRows))
-                  needs (MkCardBound 1 [] exponentOne) []) (restrictionsOf d)
+                  needs NeedsEquality (MkCardBound 1 [] exponentOne) [] NoPin) (restrictionsOf d)
       No _ => []
     Missing => []
 
@@ -547,7 +549,7 @@ parameters (fx : Fixture)
   printedChain n =
     case fixtureRels n of
       Missing => Left "no fixture"
-      Found rels => case partitionFences (MkPlanName 100) (regionWith rels (chainEdges n)) Lin of
+      Found rels => case partitionFences DefaultSeeding (MkPlanName 100) (regionWith rels (chainEdges n)) Lin of
         FenceRefused _ => Left "refused by the partitioner"
         Fenced p kind _ => case selectPlan p (chainSql n) (replace {p = RowsDistinct chainQuery} (sym kind) RowsMayRepeat) of
           Left _ => Left "no plan"
@@ -595,7 +597,7 @@ parameters (fx : Fixture)
   printedCrossed =
     case crossedRels of
       Missing => Left "no fixture"
-      Found rels => case partitionFences (MkPlanName 100) (regionWith rels (crossedEdges [])) Lin of
+      Found rels => case partitionFences DefaultSeeding (MkPlanName 100) (regionWith rels (crossedEdges [])) Lin of
         FenceRefused _ => Left "refused by the partitioner"
         Fenced p kind _ => case selectPlan p (chainSql 9) (replace {p = RowsDistinct chainQuery} (sym kind) RowsMayRepeat) of
           Left _ => Left "no plan"
@@ -610,7 +612,7 @@ parameters (fx : Fixture)
   ungroundedRefused =
     case crossedRels of
       Missing => False
-      Found rels => case partitionFences (MkPlanName 100) (regionWith rels (crossedEdges [equi 7 8 5])) Lin of
+      Found rels => case partitionFences DefaultSeeding (MkPlanName 100) (regionWith rels (crossedEdges [equi 7 8 5])) Lin of
         FenceRefused (FenceUngrounded [7, 8]) => True
         _ => False
 
@@ -635,7 +637,7 @@ parameters (fx : Fixture)
 
   planAndPrint : {n : Nat} -> (rg : JoinRegion {r = R0} TestPlan 0 n) -> (0 bag : rg.rowsKind = BagRows) -> Either String (Nat, String)
   planAndPrint rg bag =
-    case partitionFences (MkPlanName 100) rg Lin of
+    case partitionFences DefaultSeeding (MkPlanName 100) rg Lin of
       FenceRefused (FenceUngrounded us) => Left ("FenceUngrounded " ++ show us)
       FenceRefused (NoAccessInsideFence i) => Left ("NoAccessInsideFence " ++ show i)
       FenceRefused _ => Left "refused by the partitioner"
@@ -748,7 +750,7 @@ parameters (fx : Fixture)
     let occ = occOf o
      in (MkRegionRel (ImportView occ (MkQualName (MkSchemaName "s") v) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) (KeyedImport (MkQualIdent (spell (SubplanName 0)) (spell (Alias 300)))))
                  (headingOf o) [(occ, spell (FenceColumn 0))]
-                 (MkNonEmpty (MkAccess ViewScan noRels (MkCardBound 1 [] exponentOne) []) []))
+                 (MkNonEmpty (MkAccess ViewScan noRels NeedsEquality (MkCardBound 1 [] exponentOne) [] NoPin) []))
 
   ||| Imports 0 and 1 joined on c_0: an inner join, or (anti) the rows of 0 with no match in 1.
   importsRegion : Bool -> JoinRegion {r = R0} TestPlan 0 2
@@ -762,9 +764,12 @@ parameters (fx : Fixture)
   importsSql : RegionSql {r = R0} TestPlan
   importsSql = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0)))] []
 
+  mkProb : {fv, n : Nat} -> (rg : JoinRegion {r = R0} TestPlan fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Tele (Fence {r = R0} TestPlan) fv -> Problem {r = R0} TestPlan
+  mkProb rg fits fs = MkProblem rg fits fs (regionPinOracle rg fs)
+
   printedImports : Bool -> Either String String
   printedImports anti =
-    case selectPlan {q = chainQuery} (MkProblem (importsRegion anti) Refl Lin) importsSql RowsMayRepeat of
+    case selectPlan {q = chainQuery} (mkProb (importsRegion anti) Refl Lin) importsSql RowsMayRepeat of
       Left _ => Left "no plan"
       Right e => case projectPlan unspelled AsPlanned e of
         ProjectionFailed _ => Left "not printed"
@@ -780,15 +785,15 @@ parameters (fx : Fixture)
     case fixtureRels 1 of
       Missing => Left "no fixture"
       Found rels =>
-        let standaloneRefused = case selectPlan {q = chainQuery} (MkProblem (MkJoinRegion EmptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat of
+        let standaloneRefused = case selectPlan {q = chainQuery} (mkProb (MkJoinRegion EmptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat of
               Left (ProblemMalformed (Grizzle.Plan.Select.NoOutputColumns TopRegion ::: [])) => True
               _ => False
-            emptyGroupRefused = case selectGrouped {q = chainQuery} {inner = EmptyInnerHeading} {hd = EmptyInnerHeading} (MkProblem (MkJoinRegion EmptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat Refl NoGroupItems [] AllRows of
+            emptyGroupRefused = case selectGrouped {q = chainQuery} {inner = EmptyInnerHeading} {hd = EmptyInnerHeading} (mkProb (MkJoinRegion EmptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat Refl NoGroupItems [] AllRows of
               Left (ProblemMalformed (Grizzle.Plan.Select.NoOutputColumns TopRegion ::: [])) => True
               _ => False
          in if not standaloneRefused then Left "standalone empty select was not refused NoOutputColumns TopRegion"
             else if not emptyGroupRefused then Left "empty GroupItems was not refused NoOutputColumns TopRegion"
-            else case selectGrouped {q = chainQuery} {inner = EmptyInnerHeading} {hd = BareCountHeading} (MkProblem (MkJoinRegion EmptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat Refl bareCountItems [] AllRows of
+            else case selectGrouped {q = chainQuery} {inner = EmptyInnerHeading} {hd = BareCountHeading} (mkProb (MkJoinRegion EmptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat Refl bareCountItems [] AllRows of
               Left _ => Left "no plan"
               Right e => case (projectPlan unspelled AsPlanned e, projectPlan unspelled UnderParents e) of
                 (Projected stmt advice, ProjectionFailed ParentRowsBelowTop) =>
@@ -812,12 +817,12 @@ parameters (fx : Fixture)
           [] => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
           (c :: cs) => Done (FromUnnest (EArray (TyBuiltin TInt8) [ELit (LitInt 1)] ::: []) alias (FnColsOrdinal (c ::: cs) nestOrdinal)))
      in MkRegionRel (ArrayRows occ spellRows) (headingOf 0) [(occ, spell (FenceColumn 0))]
-          (MkNonEmpty (MkAccess ValuesScan noRels (MkCardBound 1 [RowsOfParent] exponentZero) []) [])
+          (MkNonEmpty (MkAccess ValuesScan noRels NeedsEquality (MkCardBound 1 [RowsOfParent] exponentZero) [] DirectPin) [])
 
   singleParentProblem : Nat -> Either String (ProblemPlan {r = R0} TestPlan (headingOf 0))
   singleParentProblem o =
     let sql = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf o, [spell (FenceColumn 0)])] (\_, cols => cols (occOf o) 0)))] []
-     in case selectPlan {q = chainQuery} (MkProblem (MkJoinRegion (headingOf 0) unbounded [parentRowsRel o] [] [] [] [] [] AllRows BagRows) Refl Lin) sql RowsMayRepeat of
+     in case selectPlan {q = chainQuery} (mkProb (MkJoinRegion (headingOf 0) unbounded [parentRowsRel o] [] [] [] [] [] AllRows BagRows) Refl Lin) sql RowsMayRepeat of
           Left _ => Left "no plan for singleParentProblem"
           Right (MkPlanEntry (OneProblem pp) _) => Right pp
           Right _ => Left "unexpected node for singleParentProblem"
@@ -829,10 +834,10 @@ parameters (fx : Fixture)
         f : Fence {r = R0} TestPlan 0 = MkFence MaterializedCte nm (RegionBody innerRg Refl) [(occOf 0, spell (FenceColumn 0))]
         fRel : RegionRel {r = R0} TestPlan 1 1 =
           MkRegionRel (FencedRel (sigOf f) FZ) (headingOf 0) f.exposes
-            (MkNonEmpty (MkAccess FencedScan noRels (MkCardBound 1 [RowsOfParent] exponentZero) []) [])
+            (MkNonEmpty (MkAccess FencedScan noRels NeedsEquality (MkCardBound 1 [RowsOfParent] exponentZero) [] DirectPin) [])
         topRels : Vect 1 (RegionRel {r = R0} TestPlan 1 1) = fRel :: Nil
         sql = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0)))] []
-     in case selectPlan {q = chainQuery} (MkProblem (MkJoinRegion (headingOf 0) unbounded topRels [] [] [] [] [] AllRows BagRows) Refl (Lin :< f)) sql RowsMayRepeat of
+     in case selectPlan {q = chainQuery} (mkProb (MkJoinRegion (headingOf 0) unbounded topRels [] [] [] [] [] AllRows BagRows) Refl (Lin :< f)) sql RowsMayRepeat of
           Left _ => Left "no plan for cteFenceProblem"
           Right (MkPlanEntry (OneProblem pp) _) => Right pp
           Right _ => Left "unexpected node for cteFenceProblem"
@@ -844,7 +849,7 @@ parameters (fx : Fixture)
           [] => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
           cs => Done (FromUnnest (EArray (TyBuiltin TInt8) [ELit (LitInt 1)] ::: []) alias (FnCols cs)))
      in MkRegionRel (ArrayRows occ spellRows) (headingOf 0) [(occ, spell (FenceColumn 0))]
-          (MkNonEmpty (MkAccess ValuesScan noRels (atMost 1) []) [])
+          (MkNonEmpty (MkAccess ValuesScan noRels NeedsEquality (atMost 1) [] NoPin) [])
 
   latRegionFenceProblem : PlanName -> Either String (ProblemPlan {r = R0} TestPlan (headingOf 0))
   latRegionFenceProblem nm =
@@ -853,11 +858,11 @@ parameters (fx : Fixture)
         f : Fence {r = R0} TestPlan 0 = MkFence LateralOffsetZero nm (RegionBody innerRg Refl) [(occOf 0, spell (FenceColumn 0))]
         fRel : RegionRel {r = R0} TestPlan 1 2 =
           MkRegionRel (FencedRel (sigOf f) FZ) (headingOf 0) f.exposes
-            (MkNonEmpty (MkAccess FencedScan (single FZ) (MkCardBound 1 [RowsOfParent] exponentZero) []) [])
+            (MkNonEmpty (MkAccess FencedScan (single FZ) NeedsEquality (MkCardBound 1 [RowsOfParent] exponentZero) [] NoPin) [])
         topRels : Vect 2 (RegionRel {r = R0} TestPlan 1 2) = constRowsRel 1 :: fRel :: Nil
         edges : List (Edge {r = R0} 2) = [LateralEdge JoinInner (MkSide FZ noRels) (MkSide (FS FZ) noRels)]
         sql = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0)))] []
-     in case selectPlan {q = chainQuery} (MkProblem (MkJoinRegion (headingOf 0) unbounded topRels edges [] [] [] [] AllRows BagRows) Refl (Lin :< f)) sql RowsMayRepeat of
+     in case selectPlan {q = chainQuery} (mkProb (MkJoinRegion (headingOf 0) unbounded topRels edges [] [] [] [] AllRows BagRows) Refl (Lin :< f)) sql RowsMayRepeat of
           Left _ => Left "no plan for latRegionFenceProblem"
           Right (MkPlanEntry (OneProblem pp) _) => Right pp
           Right _ => Left "unexpected node for latRegionFenceProblem"
@@ -869,16 +874,16 @@ parameters (fx : Fixture)
         f0 : Fence {r = R0} TestPlan 0 = MkFence MaterializedCte (MkPlanName 100) (RegionBody rg0 Refl) [(occOf 0, spell (FenceColumn 0))]
         rel0 : RegionRel {r = R0} TestPlan 1 1 =
           MkRegionRel (FencedRel (sigOf f0) FZ) (headingOf 0) f0.exposes
-            (MkNonEmpty (MkAccess FencedScan noRels (MkCardBound 1 [RowsOfParent] exponentZero) []) [])
+            (MkNonEmpty (MkAccess FencedScan noRels NeedsEquality (MkCardBound 1 [RowsOfParent] exponentZero) [] DirectPin) [])
         rels1 : Vect 1 (RegionRel {r = R0} TestPlan 1 1) = rel0 :: Nil
         rg1 : JoinRegion {r = R0} TestPlan 1 1 = MkJoinRegion (headingOf 0) unbounded rels1 [] [] [] [] [] AllRows BagRows
         f1 : Fence {r = R0} TestPlan 1 = MkFence MaterializedCte (MkPlanName 101) (RegionBody rg1 Refl) [(occOf 0, spell (FenceColumn 0))]
         rel1 : RegionRel {r = R0} TestPlan 2 1 =
           MkRegionRel (FencedRel (sigOf f1) (FS FZ)) (headingOf 0) f1.exposes
-            (MkNonEmpty (MkAccess FencedScan noRels (MkCardBound 1 [RowsOfParent] exponentZero) []) [])
+            (MkNonEmpty (MkAccess FencedScan noRels NeedsEquality (MkCardBound 1 [RowsOfParent] exponentZero) [] DirectPin) [])
         topRels : Vect 1 (RegionRel {r = R0} TestPlan 2 1) = rel1 :: Nil
         sql = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0)))] []
-     in case selectPlan {q = chainQuery} (MkProblem (MkJoinRegion (headingOf 0) unbounded topRels [] [] [] [] [] AllRows BagRows) Refl (Lin :< f0 :< f1)) sql RowsMayRepeat of
+     in case selectPlan {q = chainQuery} (mkProb (MkJoinRegion (headingOf 0) unbounded topRels [] [] [] [] [] AllRows BagRows) Refl (Lin :< f0 :< f1)) sql RowsMayRepeat of
           Left _ => Left "no plan for nestedCteFenceProblem"
           Right (MkPlanEntry (OneProblem pp) _) => Right pp
           Right _ => Left "unexpected node for nestedCteFenceProblem"
@@ -890,17 +895,17 @@ parameters (fx : Fixture)
         f0 : Fence {r = R0} TestPlan 0 = MkFence MaterializedCte (MkPlanName 100) (RegionBody rg0 Refl) [(occOf 0, spell (FenceColumn 0))]
         rel0 : RegionRel {r = R0} TestPlan 1 1 =
           MkRegionRel (FencedRel (sigOf f0) FZ) (headingOf 0) f0.exposes
-            (MkNonEmpty (MkAccess FencedScan noRels (MkCardBound 1 [RowsOfParent] exponentZero) []) [])
+            (MkNonEmpty (MkAccess FencedScan noRels NeedsEquality (MkCardBound 1 [RowsOfParent] exponentZero) [] DirectPin) [])
         rels1 : Vect 1 (RegionRel {r = R0} TestPlan 1 1) = rel0 :: Nil
         rg1 : JoinRegion {r = R0} TestPlan 1 1 = MkJoinRegion (headingOf 0) unbounded rels1 [] [] [] [] [] AllRows BagRows
         f1 : Fence {r = R0} TestPlan 1 = MkFence LateralOffsetZero (MkPlanName 101) (RegionBody rg1 Refl) [(occOf 0, spell (FenceColumn 0))]
         rel1 : RegionRel {r = R0} TestPlan 2 2 =
           MkRegionRel (FencedRel (sigOf f1) (FS FZ)) (headingOf 0) f1.exposes
-            (MkNonEmpty (MkAccess FencedScan (single FZ) (MkCardBound 1 [RowsOfParent] exponentZero) []) [])
+            (MkNonEmpty (MkAccess FencedScan (single FZ) NeedsEquality (MkCardBound 1 [RowsOfParent] exponentZero) [] NoPin) [])
         topRels : Vect 2 (RegionRel {r = R0} TestPlan 2 2) = constRowsRel 1 :: rel1 :: Nil
         edges : List (Edge {r = R0} 2) = [LateralEdge JoinInner (MkSide FZ noRels) (MkSide (FS FZ) noRels)]
         sql = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0)))] []
-     in case selectPlan {q = chainQuery} (MkProblem (MkJoinRegion (headingOf 0) unbounded topRels edges [] [] [] [] AllRows BagRows) Refl (Lin :< f0 :< f1)) sql RowsMayRepeat of
+     in case selectPlan {q = chainQuery} (mkProb (MkJoinRegion (headingOf 0) unbounded topRels edges [] [] [] [] AllRows BagRows) Refl (Lin :< f0 :< f1)) sql RowsMayRepeat of
           Left _ => Left "no plan for nestedCteLatFenceProblem"
           Right (MkPlanEntry (OneProblem pp) _) => Right pp
           Right _ => Left "unexpected node for nestedCteLatFenceProblem"
@@ -911,10 +916,10 @@ parameters (fx : Fixture)
     let f : Fence {r = R0} TestPlan 0 = MkFence MaterializedCte nm (StatementBody NoRow innerEntry) [(occOf 9, spell (FenceColumn 0))]
         fRel : RegionRel {r = R0} TestPlan 1 1 =
           MkRegionRel (FencedRel (sigOf f) FZ) (headingOf 0) f.exposes
-            (MkNonEmpty (MkAccess FencedScan noRels (MkCardBound 1 [RowsOfParent] exponentZero) []) [])
+            (MkNonEmpty (MkAccess FencedScan noRels NeedsEquality (MkCardBound 1 [RowsOfParent] exponentZero) [] DirectPin) [])
         topRels : Vect 1 (RegionRel {r = R0} TestPlan 1 1) = fRel :: Nil
         sql = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf 9, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 9) 0)))] []
-     in case selectPlan {q = chainQuery} (MkProblem (MkJoinRegion (headingOf 0) unbounded topRels [] [] [] [] [] AllRows BagRows) Refl (Lin :< f)) sql RowsMayRepeat of
+     in case selectPlan {q = chainQuery} (mkProb (MkJoinRegion (headingOf 0) unbounded topRels [] [] [] [] [] AllRows BagRows) Refl (Lin :< f)) sql RowsMayRepeat of
           Left _ => Left "no plan for statementCteProblem"
           Right (MkPlanEntry (OneProblem pp) _) => Right pp
           Right _ => Left "unexpected node for statementCteProblem"
@@ -925,11 +930,11 @@ parameters (fx : Fixture)
     let f : Fence {r = R0} TestPlan 0 = MkFence LateralOffsetZero nm (StatementBody (RowAt 0 []) innerEntry) [(occOf 9, spell (FenceColumn 0))]
         fRel : RegionRel {r = R0} TestPlan 1 2 =
           MkRegionRel (FencedRel (sigOf f) FZ) (headingOf 0) f.exposes
-            (MkNonEmpty (MkAccess FencedScan (single FZ) (MkCardBound 1 [RowsOfParent] exponentZero) []) [])
+            (MkNonEmpty (MkAccess FencedScan (single FZ) NeedsEquality (MkCardBound 1 [RowsOfParent] exponentZero) [] NoPin) [])
         topRels : Vect 2 (RegionRel {r = R0} TestPlan 1 2) = constRowsRel 1 :: fRel :: Nil
         edges : List (Edge {r = R0} 2) = [LateralEdge JoinInner (MkSide FZ noRels) (MkSide (FS FZ) noRels)]
         sql = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf 9, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 9) 0)))] []
-     in case selectPlan {q = chainQuery} (MkProblem (MkJoinRegion (headingOf 0) unbounded topRels edges [] [] [] [] AllRows BagRows) Refl (Lin :< f)) sql RowsMayRepeat of
+     in case selectPlan {q = chainQuery} (mkProb (MkJoinRegion (headingOf 0) unbounded topRels edges [] [] [] [] AllRows BagRows) Refl (Lin :< f)) sql RowsMayRepeat of
           Left _ => Left "no plan for statementLatProblem"
           Right (MkPlanEntry (OneProblem pp) _) => Right pp
           Right _ => Left "unexpected node for statementLatProblem"
@@ -962,7 +967,7 @@ parameters (fx : Fixture)
       ["UNION SELECT q__101.__ordinal AS __ordinal", "GROUP BY g__1.__ordinal, g__1.c__0", "ORDER BY __ordinal, c__0"]
       ["UNION ALL", "ORDER BY g__1.__ordinal"]
     -- 2. RowArm inside UnionArms under UnderParents still refused ParentRowsBelowTop
-    let rowArm = RowArm (MkPlanName 101) (MkConstRow (MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [] (\_, _ => Done (ELit (LitInt 1)))))] []) [] [] AllRows) ()
+    let rowArm = RowArm (MkPlanName 101) (MkConstRow (MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [] (\_, _ => Done (ELit (LitInt 1)))))] []) [] [] AllRows NoPin) ()
     let unionWithRow = MkPlanEntry (UnionArms ArmBag (ProblemArm (MkPlanName 100) p0 () ::: [rowArm]) [] AllRows) []
     case projectPlan unspelled UnderParents unionWithRow of
       ProjectionFailed ParentRowsBelowTop => Right ()
@@ -1002,7 +1007,7 @@ parameters (fx : Fixture)
       ["WITH q__100 AS MATERIALIZED", "SELECT q__100.__ordinal AS __ordinal, min(q__100.c__0) AS \"least\"", "GROUP BY q__100.__ordinal ORDER BY q__100.__ordinal"]
       ["HAVING"]
     -- 9. Grouped (bare count, no group key, no row-requiring agg) over RowsOfParent still refused ParentRowsBelowTop
-    case selectGrouped {q = chainQuery} {inner = EmptyInnerHeading} {hd = BareCountHeading} (MkProblem (MkJoinRegion EmptyInnerHeading unbounded [parentRowsRel 0] [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat Refl bareCountItems [] AllRows of
+    case selectGrouped {q = chainQuery} {inner = EmptyInnerHeading} {hd = BareCountHeading} (mkProb (MkJoinRegion EmptyInnerHeading unbounded [parentRowsRel 0] [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat Refl bareCountItems [] AllRows of
       Left _ => Left "no plan for bareParentCount"
       Right e => case projectPlan unspelled UnderParents e of
         ProjectionFailed ParentRowsBelowTop => Right ()
@@ -1039,7 +1044,7 @@ parameters (fx : Fixture)
         inputsOf : PageStmt -> PlanInputs {r = R0} {s = fx.schema} emptyPlan
         inputsOf pg =
           MkPlanInputs (Val fx.schema) (MkDeclPath DeclQuery (MkQualName (MkSchemaName "S") (userNameLit "u")))
-            noScans [] [] sizes cat (\_, _ => MkQualIdent (spell (SubplanName 0)) (spell (Alias 0))) 0 pg emptyMap [] 0 [] KeepDeclaredRows
+            noScans [] [] sizes cat (\_, _ => MkQualIdent (spell (SubplanName 0)) (spell (Alias 0))) 0 pg emptyMap [] 0 [] KeepDeclaredRows DefaultSeeding
         inHd : Heading R0
         inHd = MkHeading [MkAttribute (Authored (identLit (userNameLit "k"))) TyInt8] Refl
         outHd : Heading R0
@@ -1118,8 +1123,249 @@ parameters (fx : Fixture)
           checkSql "first-page union arm" e4 ["GROUP BY", "ORDER BY \"k\" LIMIT ", "OFFSET 0"] []
         _ => Left "first-page union arm: expected ordered FirstRows GroupedArm under FirstPage"
 
+  -- ---------------------------------------------------------------------------------------------------------------
+  -- Unified seek-key-binding pin judgement (`Plan.Node.accessPinLevel`, `Plan.Enumerate.isPinnedSeed`,
+  -- `Plan.Node.judgePinReport`): covers unpinned LATERAL fences (both unpinned provider and unpinned inner
+  -- table), constant-keyed chains (`PinConst -> PinConst`), constant-keyed provider lateral fences (`PinConst` vs
+  -- unbounded inner), `ConstProbe.ByImport`, unpinned vs constant-bounded closed LIMIT 1 SharedTests, cross join with
+  -- pinned block, antijoin against delta, and non-seed constant-filtered table scans (`NoPin` unbounded).
+
+  relWithPin : {fv, n : Nat} -> Nat -> RelSet n -> CardBound -> AccessPin -> Lookup (RegionRel {r = R0} TestPlan fv n)
+  relWithPin i needs vis pin =
+    case (qn i, fx.seekOf i) of
+      (Found q, Found (d ** s)) => case decEq (declName (envOf fx.schema) (seekIndex s).indexRel) q of
+        Yes onRel => case restrictionsOf d of
+          (rs :: _) =>
+            Found (MkRegionRel (TableRel (occOf i) q (tableOf i)) (headingOf i) [(occOf i, spell (FenceColumn 0))]
+                     (MkNonEmpty (MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel (tableOf i) SortAsc PrefixSeek HeapRows))
+                                           needs NeedsEquality vis [] pin) []))
+          [] => Missing
+        No _ => Missing
+      _ => Missing
+
+  seekPinChecks : Either String ()
+  seekPinChecks = do
+    let oneN = MkCardBound 1 [] exponentOne
+        oneSql = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0)))] []
+    -- 1. isPinnedSeed: NoPin unbounded table is NOT a pinned seed; DirectPin and constant-bounded KeySeek ARE.
+    rNoPin <- case relWithPin {fv = 0} {n = 1} 0 noRels oneN NoPin of { Found r => Right r; Missing => Left "rel0" }
+    rDirect <- case relWithPin {fv = 0} {n = 1} 0 noRels oneN DirectPin of { Found r => Right r; Missing => Left "rel0d" }
+    rConst <- case relWithPin {fv = 0} {n = 1} 0 noRels (atMost 1) NoPin of { Found r => Right r; Missing => Left "rConst" }
+    let rgNoPin = MkJoinRegion (headingOf 0) unbounded [rNoPin] [] [] [] [] [] AllRows BagRows
+        rgDirect = MkJoinRegion (headingOf 0) unbounded [rDirect] [] [] [] [] [] AllRows BagRows
+        rgConst = MkJoinRegion (headingOf 0) (\_, _ => atMost 1) [rConst] [] [] [] [] [] AllRows BagRows
+        noFences : Fin 0 -> PinLevel -> PinLevel = fenceLevelOf {r = R0} {ip = TestPlan} topPinEnv Lin
+    if isPinnedSeed topPinEnv noFences rgNoPin FZ then Left "NoPin unbounded table must NOT be a pinned seed" else Right ()
+    if not (isPinnedSeed topPinEnv noFences rgDirect FZ) then Left "DirectPin table with index access must be a pinned seed" else Right ()
+    if not (isPinnedSeed topPinEnv noFences rgConst FZ) then Left "constant-bounded key seek must be a PinConst seed" else Right ()
+    -- 2. Unpinned LATERAL fence whose provider is an unpinned whole-table scan (even when inner has atMost 1 KeySeek!)
+    rProvUnp <- case relWithPin {fv = 1} {n = 2} 0 noRels oneN NoPin of { Found r => Right r; Missing => Left "rProvUnp" }
+    rLatInner <- case relWithPin {fv = 0} {n = 1} 1 noRels (atMost 1) ProviderPin of { Found r => Right r; Missing => Left "rLatInner" }
+    let latRg = MkJoinRegion (headingOf 1) (\_, _ => atMost 1) [rLatInner] [] [] [] [] [] AllRows BagRows
+        latFence = MkFence LateralOffsetZero (MkPlanName 201) (RegionBody latRg Refl) [(occOf 1, spell (FenceColumn 0))]
+        latRel = MkRegionRel (FencedRel (sigOf latFence) FZ) (headingOf 1) latFence.exposes
+                   (MkNonEmpty (MkAccess FencedScan (single FZ) NeedsEquality (atMost 1) [] NoPin) [])
+    eUnpLat <- case selectPlan {q = chainQuery}
+                      (mkProb (MkJoinRegion (headingOf 0) unbounded [rProvUnp, latRel]
+                                 [LateralEdge JoinInner (MkSide FZ noRels) (MkSide (FS FZ) noRels)] [] [] [] [] AllRows BagRows)
+                              Refl (Lin :< latFence)) oneSql RowsMayRepeat of
+                 Left _ => Left "selectPlan unpinned lateral"
+                 Right e => Right e
+    let badUnpLat = unpinnedJudgeBlocks eUnpLat
+    if not (any (\b => b.block == JudgeLateralSubquery 201) badUnpLat)
+      then Left "expected unpinned LATERAL fence JudgeLateralSubquery 201 to be refused"
+      else Right ()
+    -- 3. Pinned LATERAL fence whose provider IS DirectPin (parentRowsRel) -> ACCEPTED (0 unpinned)
+    ePinLat <- case selectPlan {q = chainQuery}
+                      (mkProb (MkJoinRegion (headingOf 0) unbounded [parentRowsRel 0, latRel]
+                                 [LateralEdge JoinInner (MkSide FZ noRels) (MkSide (FS FZ) noRels)] [] [] [] [] AllRows BagRows)
+                              Refl (Lin :< latFence)) oneSql RowsMayRepeat of
+                 Left _ => Left "selectPlan pinned lateral"
+                 Right e => Right e
+    if not (isNil (unpinnedJudgeBlocks ePinLat))
+      then Left "expected delta-pinned LATERAL fence to pass with 0 unpinned blocks"
+      else Right ()
+    -- 4. Pinned LATERAL fence containing an unpinned inner table (NoPin, no ProviderPin) -> REFUSED
+    rLatBadInner <- case relWithPin {fv = 0} {n = 1} 1 noRels oneN NoPin of { Found r => Right r; Missing => Left "rLatBadInner" }
+    let latBadRg = MkJoinRegion (headingOf 1) unbounded [rLatBadInner] [] [] [] [] [] AllRows BagRows
+        latBadFence = MkFence LateralOffsetZero (MkPlanName 202) (RegionBody latBadRg Refl) [(occOf 1, spell (FenceColumn 0))]
+        latBadRel = MkRegionRel (FencedRel (sigOf latBadFence) FZ) (headingOf 1) latBadFence.exposes
+                      (MkNonEmpty (MkAccess FencedScan (single FZ) NeedsEquality oneN [] NoPin) [])
+    ePinLatBad <- case selectPlan {q = chainQuery}
+                         (mkProb (MkJoinRegion (headingOf 0) unbounded [parentRowsRel 0, latBadRel]
+                                    [LateralEdge JoinInner (MkSide FZ noRels) (MkSide (FS FZ) noRels)] [] [] [] [] AllRows BagRows)
+                                 Refl (Lin :< latBadFence)) oneSql RowsMayRepeat of
+                    Left _ => Left "selectPlan pinned lateral with bad inner"
+                    Right e => Right e
+    let badInnerLat = unpinnedJudgeBlocks ePinLatBad
+    if not (any (\b => b.block == JudgeLateralSubquery 202) badInnerLat)
+      then Left "expected unpinned inner table inside LATERAL fence JudgeLateralSubquery 202 to be refused"
+      else Right ()
+    -- 5. Closed LIMIT 1 SharedTest: unpinned unbounded body REFUSED, constant-bounded body ACCEPTED
+    eUnpBody <- case selectPlan {q = chainQuery}
+                       (mkProb (MkJoinRegion (headingOf 0) unbounded [rNoPin] [] [] [] [] [] AllRows BagRows) Refl Lin)
+                       oneSql RowsMayRepeat of
+                  Left _ => Left "selectPlan unp shared"
+                  Right e => Right e
+    eConstBody <- case selectPlan {q = chainQuery}
+                         (mkProb (MkJoinRegion (headingOf 0) (\_, _ => atMost 1) [rConst] [] [] [] [] [] AllRows BagRows) Refl Lin)
+                         oneSql RowsMayRepeat of
+                    Left _ => Left "selectPlan const shared"
+                    Right e => Right e
+    let (eUnpEx ** shUnp) = forExistence eUnpBody
+        (eConstEx ** shConst) = forExistence eConstBody
+        rowBase : PlanNode {r = R0} TestPlan (headingOf 0) = OneRow (MkConstRow oneSql [] [] AllRows DirectPin)
+        stmtUnpLim1 = MkPlanEntry rowBase [MkShared (MkPlanName 203) (MkPlanName 204) eUnpEx shUnp]
+        stmtConstLim1 = MkPlanEntry rowBase [MkShared (MkPlanName 205) (MkPlanName 206) eConstEx shConst]
+    if not (any (\b => b.block == JudgeSharedTestCte 203) (unpinnedJudgeBlocks stmtUnpLim1))
+      then Left "expected unpinned closed LIMIT 1 SharedTest JudgeSharedTestCte 203 to be refused"
+      else Right ()
+    if not (isNil (unpinnedJudgeBlocks stmtConstLim1))
+      then Left "expected constant-bounded closed LIMIT 1 SharedTest JudgeSharedTestCte 205 to pass"
+      else Right ()
+    -- 6. Cross join with a pinned block (parentRowsRel x unpinned table) -> REFUSED with exact block, table, and reason
+    rCrossUnp <- case relWithPin {fv = 0} {n = 2} 1 noRels oneN NoPin of { Found r => Right r; Missing => Left "rCrossUnp" }
+    q1 <- case qn 1 of { Found q => Right q; Missing => Left "qn 1" }
+    q0 <- case qn 0 of { Found q => Right q; Missing => Left "qn 0" }
+    eCross <- case selectPlan {q = chainQuery}
+                     (mkProb (MkJoinRegion (headingOf 0) unbounded [parentRowsRel 0, rCrossUnp]
+                                [CrossEdge (MkSide FZ noRels) (MkSide (FS FZ) noRels)] [] [] [] [] AllRows BagRows)
+                             Refl Lin) oneSql RowsMayRepeat of
+                Left _ => Left "selectPlan cross"
+                Right e => Right e
+    let repCross = judgePinReport eCross
+    if not (any (\b => b.block == JudgeTopBlock && b.relation == q1 && b.reason == UnpinnedScan) repCross.actualUnpinned)
+       || not (any (\p => fst p == q1 && snd p == UnpinnedScan) repCross.structuralUnpinned)
+      then Left "expected cross join of pinned block and unpinned table to flag JudgeTopBlock on rel 1 (UnpinnedScan)"
+      else Right ()
+    -- 7. Antijoin against delta (unpinned outer T ▷ pinned inner delta) -> REFUSED with exact block, table, and reason
+    rAntiOuter <- case relWithPin {fv = 0} {n = 2} 0 noRels oneN NoPin of { Found r => Right r; Missing => Left "rAntiOuter" }
+    eAnti <- case selectPlan {q = chainQuery}
+                    (mkProb (MkJoinRegion {fv = 0} {n = 2} (headingOf 0) unbounded [rAntiOuter, parentRowsRel 1]
+                               [AntiEdge (MkSide FZ noRels) (MkSide (FS FZ) noRels) (MkPredRef 0 (equiSpell 0 1))
+                                 (HasEquiKeys (MkEquiPair (colOf {n = 2} FZ) (colOf {n = 2} (FS FZ)) (union (single {n = 2} FZ) (single {n = 2} (FS FZ))) ::: []))]
+                               [] [] [] [] AllRows BagRows) Refl Lin) oneSql RowsMayRepeat of
+               Left _ => Left "selectPlan anti"
+               Right e => Right e
+    let repAnti = judgePinReport eAnti
+    if not (any (\b => b.block == JudgeTopBlock && b.relation == q0 && b.reason == UnpinnedScan) repAnti.actualUnpinned)
+       || not (any (\p => fst p == q0 && snd p == UnpinnedScan) repAnti.structuralUnpinned)
+      then Left "expected antijoin of unpinned table against pinned delta to flag JudgeTopBlock on rel 0 (UnpinnedScan)"
+      else Right ()
+    -- 8. Constant-keyed chain (`PinConst -> PinConst`) beside delta (`PinDyn`): accepted with 0 unpinned blocks!
+    rCfgConst <- case relWithPin {fv = 0} {n = 3} 0 noRels (atMost 1) NoPin of { Found r => Right r; Missing => Left "rCfgConst" }
+    rTierFromCfg <- case relWithPin {fv = 0} {n = 3} 1 (single (FS FZ)) (atMost 1) NoPin of { Found r => Right r; Missing => Left "rTierFromCfg" }
+    let eCfgTier : Edge {r = R0} 3 = InnerEdge (MkSide (FS FZ) noRels) (MkSide (FS (FS FZ)) noRels) (MkPredRef 0 (equiSpell 0 1))
+                                       (HasEquiKeys (MkEquiPair (colOf {n = 3} (FS FZ)) (colOf {n = 3} (FS (FS FZ))) (union (single {n = 3} (FS FZ)) (single {n = 3} (FS (FS FZ)))) ::: []))
+        eEvTier : Edge {r = R0} 3 = InnerEdge (MkSide FZ noRels) (MkSide (FS (FS FZ)) noRels) (MkPredRef 1 (equiSpell 2 1)) NoEquiKeys
+    eConstChain <- case selectPlan {q = chainQuery}
+                          (mkProb (MkJoinRegion {fv = 0} {n = 3} (headingOf 0) unbounded [parentRowsRel 2, rCfgConst, rTierFromCfg]
+                                     [eCfgTier, eEvTier] [] [] [] [] AllRows BagRows) Refl Lin) oneSql RowsMayRepeat of
+                     Left _ => Left "selectPlan const chain"
+                     Right e => Right e
+    let repConstChain = judgePinReport eConstChain
+    if not (isNil repConstChain.actualUnpinned) || not (isNil repConstChain.structuralUnpinned)
+      then Left "expected constant-keyed chain beside batch delta to pass with 0 unpinned blocks"
+      else Right ()
+    -- 9. Constant-keyed provider to LATERAL fence (`PinConst` provHere):
+    --    (a) key-bounded inner (`atMost 1`, ProviderPin) -> ACCEPTED (`PinConst`);
+    --    (b) unbounded inner (`oneN`, ProviderPin) -> REFUSED (`JudgeLateralSubquery 207`).
+    rProvConst <- case relWithPin {fv = 1} {n = 2} 0 noRels (atMost 1) NoPin of { Found r => Right r; Missing => Left "rProvConst" }
+    eConstLatOk <- case selectPlan {q = chainQuery}
+                          (mkProb (MkJoinRegion (headingOf 0) unbounded [rProvConst, latRel]
+                                     [LateralEdge JoinInner (MkSide FZ noRels) (MkSide (FS FZ) noRels)] [] [] [] [] AllRows BagRows)
+                                  Refl (Lin :< latFence)) oneSql RowsMayRepeat of
+                     Left _ => Left "selectPlan const-provider bounded lateral"
+                     Right e => Right e
+    if not (isNil (unpinnedJudgeBlocks eConstLatOk))
+      then Left "expected PinConst provider driving atMost-1 LATERAL fence to pass with 0 unpinned blocks"
+      else Right ()
+    rLatUnboundedProv <- case relWithPin {fv = 0} {n = 1} 1 noRels oneN ProviderPin of { Found r => Right r; Missing => Left "rLatUnboundedProv" }
+    let latUnbRg = MkJoinRegion (headingOf 1) unbounded [rLatUnboundedProv] [] [] [] [] [] AllRows BagRows
+        latUnbFence = MkFence LateralOffsetZero (MkPlanName 207) (RegionBody latUnbRg Refl) [(occOf 1, spell (FenceColumn 0))]
+        latUnbRel = MkRegionRel (FencedRel (sigOf latUnbFence) FZ) (headingOf 1) latUnbFence.exposes
+                      (MkNonEmpty (MkAccess FencedScan (single FZ) NeedsEquality oneN [] NoPin) [])
+    eConstLatBad <- case selectPlan {q = chainQuery}
+                           (mkProb (MkJoinRegion (headingOf 0) unbounded [rProvConst, latUnbRel]
+                                      [LateralEdge JoinInner (MkSide FZ noRels) (MkSide (FS FZ) noRels)] [] [] [] [] AllRows BagRows)
+                                   Refl (Lin :< latUnbFence)) oneSql RowsMayRepeat of
+                      Left _ => Left "selectPlan const-provider unbounded lateral"
+                      Right e => Right e
+    if not (any (\b => b.block == JudgeLateralSubquery 207) (unpinnedJudgeBlocks eConstLatBad))
+      then Left "expected PinConst provider driving unbounded LATERAL fence JudgeLateralSubquery 207 to be refused"
+      else Right ()
+    -- 10. `ConstProbe.ByImport` arm of `checkConstProbes`:
+    --     unbounded `NoPin` import probe refused; `atMost 1` constant-keyed and `DirectPin` import probes accepted.
+    let impQ = MkQualName (MkSchemaName "Pub") (userNameLit "Cfg")
+        impV = tableOf 50
+        impIdx = tableOf 51
+        impPred : PredRef R0 = MkPredRef 0 (Condition (MkSpell [] (\_, _ => Done (ELit (LitBool True)))))
+        pImpUnp : ConstProbe {r = R0} TestPlan = ByImport (MkImportProbe ProbeHolds (occOf 50) impQ impV (KeyedImport impIdx) impPred oneN NoPin)
+        pImpConst : ConstProbe {r = R0} TestPlan = ByImport (MkImportProbe ProbeHolds (occOf 51) impQ impV (KeyedImport impIdx) impPred (atMost 1) NoPin)
+        pImpDyn : ConstProbe {r = R0} TestPlan = ByImport (MkImportProbe ProbeHolds (occOf 52) impQ impV (KeyedImport impIdx) impPred oneN DirectPin)
+        repImpUnp = judgePinReport (MkPlanEntry {h = headingOf 0} (OneRow (MkConstRow oneSql [] [pImpUnp] AllRows DirectPin)) [])
+        repImpConst = judgePinReport (MkPlanEntry {h = headingOf 0} (OneRow (MkConstRow oneSql [] [pImpConst] AllRows DirectPin)) [])
+        repImpDyn = judgePinReport (MkPlanEntry {h = headingOf 0} (OneRow (MkConstRow oneSql [] [pImpDyn] AllRows DirectPin)) [])
+    if not (any (\b => b.relation == impQ && b.reason == UnpinnedScan) repImpUnp.actualUnpinned)
+       || not (any (\p => fst p == impQ && snd p == UnpinnedScan) repImpUnp.structuralUnpinned)
+      then Left "expected unpinned ConstProbe.ByImport to be flagged in both actualUnpinned and structuralUnpinned"
+      else Right ()
+    if not (isNil repImpConst.actualUnpinned)
+      then Left "expected constant-bounded KeyedImport ConstProbe to pass with 0 unpinned blocks"
+      else Right ()
+    if not (isNil repImpDyn.actualUnpinned)
+      then Left "expected DirectPin KeyedImport ConstProbe to pass with 0 unpinned blocks"
+      else Right ()
+    -- 11. Item 2: composite access with `needs = {PinConst}` AND own `DirectPin` must resolve to `PinDyn`
+    --     (whereas `needs = {PinConst}` with `NoPin` and unbounded visits resolves to `PinUnpinned`).
+    rCompPin <- case relWithPin {fv = 0} {n = 2} 1 (single FZ) oneN DirectPin of { Found r => Right r; Missing => Left "rCompPin" }
+    rCompUnp <- case relWithPin {fv = 0} {n = 2} 1 (single FZ) oneN NoPin of { Found r => Right r; Missing => Left "rCompUnp" }
+    let constLvl : Fin 2 -> PinLevel = \j => case j of { FZ => PinConst; FS _ => PinUnpinned }
+        lvlCompPin = accessPinLevel topPinEnv constLvl rCompPin.source (neHead rCompPin.accesses)
+        lvlCompUnp = accessPinLevel topPinEnv constLvl rCompUnp.source (neHead rCompUnp.accesses)
+    if lvlCompPin /= PinDyn
+      then Left "Item 2: access with needs={PinConst} and own DirectPin must resolve to PinDyn"
+      else Right ()
+    if lvlCompUnp /= PinUnpinned
+      then Left "Item 2: unbounded access with needs={PinConst} and own NoPin must resolve to PinUnpinned"
+      else Right ()
+    -- 12. Item 3: lateral body under a `PinConst` outer row (`withOuterRow 0 PinConst topPinEnv`) with two accesses on
+    --     the same table (unbounded `OuterPin [0]` vs `DirectPin`): under `PinSeeding (withOuterRow 0 PinConst topPinEnv)`,
+    --     `partitionFences` keeps ONLY the `DirectPin` access so planner and checker share the exact same `PinEnv`
+    --     and produce 0 unpinned blocks (whereas under `PinDyn` outer row, `OuterPin [0]` is pinned).
+    rOuterAcc <- case relWithPin {fv = 0} {n = 1} 0 noRels oneN (OuterPin [0]) of { Found r => Right r; Missing => Left "rOuterAcc" }
+    let envConstOuter = withOuterRow 0 PinConst topPinEnv
+        outerA = neHead rOuterAcc.accesses
+        dynA = { pin := DirectPin } outerA
+        twoAccRel : RegionRel {r = R0} TestPlan 0 1 =
+          MkRegionRel rOuterAcc.source rOuterAcc.heading rOuterAcc.columns (MkNonEmpty outerA [dynA])
+    case partitionFences (PinSeeding envConstOuter) (MkPlanName 300) (MkJoinRegion (headingOf 0) unbounded [twoAccRel] [] [] [] [] [] AllRows BagRows) Lin of
+      FenceRefused _ => Left "Item 3: partitionFences under PinConst outer row unexpectedly refused"
+      Fenced prob kind _ => case selectPlan {q = chainQuery} prob oneSql (replace {p = RowsDistinct {r = R0} chainQuery} (sym kind) RowsMayRepeat) of
+        Left _ => Left "Item 3: selectPlan under PinConst outer row failed"
+        Right eOuter =>
+          let repOuter = checkPlanEntryIn envConstOuter [] JudgeTopBlock eOuter in
+          if not (isNil repOuter.actualUnpinned) || not (isNil repOuter.structuralUnpinned)
+            then Left "Item 3: lateral body under PinConst outer row picked unpinned OuterPin [0] instead of DirectPin"
+            else Right ()
+    -- 13. Item 7 (range-only join): `needs = {PinDyn}` with `NeedsRangeOnly` and `NoPin` unbounded stays `PinUnpinned`,
+    --     whereas `NeedsRangeOnly` combined with own `DirectPin` equality resolves to `PinDyn`.
+    let dynLvl : Fin 2 -> PinLevel = \j => case j of { FZ => PinDyn; FS _ => PinUnpinned }
+        rngOnlyUnp : Access {r = R0} TestPlan 2 rCompUnp.source = { needsKind := NeedsRangeOnly } (neHead rCompUnp.accesses)
+        rngOnlyPin : Access {r = R0} TestPlan 2 rCompPin.source = { needsKind := NeedsRangeOnly } (neHead rCompPin.accesses)
+    if accessPinLevel topPinEnv dynLvl rCompUnp.source rngOnlyUnp /= PinUnpinned
+      then Left "Item 7: NeedsRangeOnly access with NoPin and unbounded visits must resolve to PinUnpinned"
+      else Right ()
+    if accessPinLevel topPinEnv dynLvl rCompPin.source rngOnlyPin /= PinDyn
+      then Left "Item 7: NeedsRangeOnly access with own DirectPin equality must resolve to PinDyn"
+      else Right ()
+
   runChecks : IO ()
   runChecks = do
+    case seekPinChecks of
+      Left why => do putStrLn ("unified seek-pin checks: FAIL " ++ why)
+                     exitWith (ExitFailure 1)
+      Right () => putStrLn "unified seek-pin checks (seed, lateral, LIMIT 1, cross, antijoin): OK"
     case unionOrderedGroupedArmChecks of
       Left why => do putStrLn ("FacetUnion ordered grouped arms: FAIL " ++ why)
                      exitWith (ExitFailure 1)

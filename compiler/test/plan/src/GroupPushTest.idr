@@ -70,6 +70,7 @@ import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Opt.GroupPush
 import Grizzle.Plan.Select
+import Grizzle.Plan.Node
 import Grizzle.Plan.Rel
 import Grizzle.Plan.Dml
 import Grizzle.Plan.Catalogue
@@ -485,7 +486,7 @@ runPlanRel cs deps cat q inspect =
         Internal ice => ["namesOf internal: " ++ renderDoc (iceDoc ice)]
         Done names =>
           let sizes = MkAtomSizes (const (Unknown UnreadableView)) (const NoRowBound) (const BaseRows)
-              inp = MkPlanInputs (Val cs) origin noScans ds seeks sizes cat (nameAt names) 0 WholeResult emptyMap [] 0 [] KeepDeclaredRows in
+              inp = MkPlanInputs (Val cs) origin noScans ds seeks sizes cat (nameAt names) 0 WholeResult emptyMap [] 0 [] KeepDeclaredRows DefaultSeeding in
           inspect (map (const ()) (planRel inp q))
 
 chainSidesChecks : (0 pg : Pg19Assumed) -> List String
@@ -585,12 +586,137 @@ checkExpectGZ0090 pg label raw = case decodeInputBytes (bytesFromUtf8 raw) of
       if has0090 then []
       else [label ++ " expected GZ0090, got: " ++ show (map (\x => refusalCode x ++ " " ++ renderDoc (refusalMessage x)) allRefs)]
 
+-- Finding 7 + Finding 4 regression:
+-- 1. Under `DeltaPush`, bounds with `u0 == 0, p0 > 0` (constant-filtered index-bound table) reach BOTH `sinkIntoLateral`
+--    and `FacetUnion` delta-union correlation, and the correlated right side actually binds the outer row (`maskHas 0`).
+-- 2. Under `ReadPush` (non-judge reads), a constant-filtered `u0 == 0` bound joined to an unpinned outer relation must
+--    NOT be correlated per outer row (`Unchanged`), preventing one constant-filtered scan from turning into m evaluations.
+unpinnedFallthroughChecks : List String
+unpinnedFallthroughChecks =
+  let k1In : Expr {r = EmptyRoster} [HeadRow] TyInt8 = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
+      k2In : Expr {r = EmptyRoster} [HeadRow] TyInt8 = ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)
+      -- Constant-filtered bound: `Row[k1 = 1]` -> `u0 = 0` (k1 leads PK (k1, k2)), `p0 = 1` (literal 1 is not dynamic).
+      constBound : Rel {r = EmptyRoster} [] [] HeadRow
+      constBound = mkJoin HeadRow (AtomsSnoc AtomsNil (AtomRel RefRow))
+                     [eqInt8 k1In (ELit TyInt8 (LitInteger 1))]
+                     (identityProj {ctx = []} HeadRow) BagHead
+      -- Case A (`sinkIntoLateral`): `Let constBound (DJoin DInner leftUnpinned rightReadingLet)` where `leftUnpinned`
+      -- is `Row[k1 = 2]` (also unpinned, so `sinkUnboundLet`'s strict `(u, p)` check returns Missing), yet `right`
+      -- reads `AtomLet 0` with `AtomLet.k2 = outer.k2` -> `sinkIntoLateral` must sink `constBound` into `right` and
+      -- bind outer row 0 inside `boundPushed`!
+      leftUnp : Rel {r = EmptyRoster} [HeadRow] [] HeadRow
+      leftUnp = mkJoin HeadRow (AtomsSnoc AtomsNil (AtomRel RefRow))
+                  [eqInt8 k1In (ELit TyInt8 (LitInteger 2))]
+                  (identityProj {ctx = []} HeadRow) BagHead
+      rightLat : Rel {r = EmptyRoster} [HeadRow] [HeadRow] HeadRow
+      rightLat = mkJoin HeadRow (AtomsSnoc AtomsNil (AtomLet HeadRow (MkLetIx Z Refl)))
+                   [eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 1 TyInt8 Refl))]
+                   (identityProj {ctx = [HeadRow]} HeadRow) BagHead
+      qSinkLat : Rel {r = EmptyRoster} [] [] HeadRow
+      qSinkLat = mkLet constBound
+                   (mkDJoin DInner leftUnp rightLat
+                     (InnerOut HeadRow (identityProj {ctx = [HeadRow]} HeadRow)))
+      sinkErr : List String
+      sinkErr = case pushGroupBindingsIn DeltaPush rowDeps qSinkLat of
+        Unchanged => ["finding7-sinkIntoLateral: pushGroupBindings returned Unchanged for u0=0, p0>0 helper inside lateral"]
+        Pushed (DJoin DInner _ (Let bPushed _ _) _ _) =>
+          if maskHas (relMask bPushed) 0 && unboundTableCount rowDeps bPushed == 0
+            then []
+            else ["finding7-sinkIntoLateral: sunk bound did not correlate outer row 0 or regressed unbound count"]
+        Pushed _ => ["finding7-sinkIntoLateral: expected Let sunk inside DJoin DInner right side"]
+      -- Case B (`FacetUnion` delta-union correlation): 2-arm constant-filtered `FacetUnion` (`Row[k1=1] ∪ Row[k1=2]`,
+      -- `u0 = 0, p0 = 2`) joined to constant `AtomValues`: under BOTH `DeltaPush` and `ReadPush` (Case C) correlates
+      -- into `DJoin DInner` with outer row 0 bound and `unboundTableCount == 0`.
+      constArm2 : Rel {r = EmptyRoster} [] [] HeadRow
+      constArm2 = mkJoin HeadRow (AtomsSnoc AtomsNil (AtomRel RefRow))
+                    [eqInt8 k1In (ELit TyInt8 (LitInteger 2))]
+                    (identityProj {ctx = []} HeadRow) BagHead
+      constUnion : Rel {r = EmptyRoster} [] [] HeadRow
+      constUnion = mkFacetUnion constBound constArm2 []
+      valRow : LitRow {r = EmptyRoster} (attributes HeadRow)
+      valRow = LitCons (LitInteger 1) (LitCons (LitInteger 7) (LitCons (LitInteger 9) LitNil))
+      bodyUnion : Rel {r = EmptyRoster} [HeadRow] [] HeadRow
+      bodyUnion = mkJoin HeadRow
+                    (AtomsSnoc (AtomsSnoc AtomsNil (AtomValues HeadRow [valRow])) (AtomLet HeadRow (MkLetIx Z Refl)))
+                    [eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 1 TyInt8 Refl))]
+                    (identityProj {ctx = [HeadRow]} HeadRow) BagHead
+      qDeltaUnion : Rel {r = EmptyRoster} [] [] HeadRow
+      qDeltaUnion = mkLet constUnion bodyUnion
+      unionErr : List String
+      unionErr = case pushGroupBindingsIn DeltaPush rowDeps qDeltaUnion of
+        Unchanged => ["finding7-deltaUnion: DeltaPush returned Unchanged for u0=0, p0>0 FacetUnion"]
+        Pushed (DJoin DInner _ rightBound _ _) =>
+          if maskHas (relMask rightBound) 0 && unboundTableCount rowDeps rightBound == 0
+            then []
+            else ["finding7-deltaUnion: correlated right side did not correlate outer row 0 or regressed unbound count"]
+        Pushed _ => ["finding7-deltaUnion: expected FacetUnion correlated into DJoin DInner"]
+      -- Case C (Item 1 — restored delta-union correlation on `ReadPush`): `ReadPush` MUST still correlate
+      -- `FacetUnion` bounds joined only to `AtomValues` (`qDeltaUnion`) or `AtomRows` (parent/parameter array),
+      -- matching `main`'s per-arm union seek, while keeping a constant-filtered `Let` joined to an outer
+      -- constant-filtered base table (`Row[k1 = 2]`) `Unchanged`.
+      readUnionErr : List String
+      readUnionErr = case pushGroupBindingsIn ReadPush rowDeps qDeltaUnion of
+        Unchanged => ["item1-readPush-union: ReadPush failed to correlate FacetUnion joined to AtomValues"]
+        Pushed (DJoin DInner _ rightBound _ _) =>
+          if maskHas (relMask rightBound) 0 && unboundTableCount rowDeps rightBound == 0
+            then []
+            else ["item1-readPush-union: correlated right side did not correlate outer row 0 or regressed unbound count"]
+        Pushed _ => ["item1-readPush-union: expected FacetUnion correlated into DJoin DInner under ReadPush"]
+      bodyRowsUnion : Rel {r = EmptyRoster} [HeadRow] [] HeadRow
+      bodyRowsUnion = mkJoin HeadRow
+                        (AtomsSnoc (AtomsSnoc AtomsNil (AtomRows (RowsOfParam "rows") HeadRow)) (AtomLet HeadRow (MkLetIx Z Refl)))
+                        [eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 1 TyInt8 Refl))]
+                        (identityProj {ctx = [HeadRow]} HeadRow) BagHead
+      qReadRowsUnion : Rel {r = EmptyRoster} [] [] HeadRow
+      qReadRowsUnion = mkLet constUnion bodyRowsUnion
+      readRowsUnionErr : List String
+      readRowsUnionErr = case pushGroupBindingsIn ReadPush rowDeps qReadRowsUnion of
+        Unchanged => ["item1-readPush-rowsUnion: ReadPush failed to correlate FacetUnion joined to AtomRows parameter"]
+        Pushed (DJoin DInner _ rightBound _ _) =>
+          if maskHas (relMask rightBound) 0 && unboundTableCount rowDeps rightBound == 0
+            then []
+            else ["item1-readPush-rowsUnion: correlated right side did not correlate outer row 0 or regressed unbound count"]
+        Pushed _ => ["item1-readPush-rowsUnion: expected FacetUnion correlated into DJoin DInner under ReadPush"]
+      -- Case D (Canon `ProposerApprovalOwed` shape): `DeltaPush` inverts `DJoin DSemi (Row[k1=1]) (AtomRows Δ)`
+      -- into `Let (SELECT DISTINCT ... FROM Δ) (Row[k1=1] ⋈ AtomLet)` so the unpinned base table becomes delta-pinned;
+      -- `ReadPush` leaves it `Unchanged`.
+      semiRightDelta : Rel {r = EmptyRoster} [] [HeadRow] HeadRow
+      semiRightDelta = mkJoin HeadRow
+                         (AtomsSnoc AtomsNil (AtomRows (RowsOfParam "rows") HeadRow))
+                         [eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 1 TyInt8 Refl))]
+                         (identityProj {ctx = [HeadRow]} HeadRow) BagHead
+      qSemiDelta : Rel {r = EmptyRoster} [] [] HeadRow
+      qSemiDelta = mkDJoin DSemi constBound semiRightDelta SemiOut
+      semiInvertErr : List String
+      semiInvertErr = case (pushGroupBindingsIn DeltaPush rowDeps qSemiDelta, pushGroupBindingsIn ReadPush rowDeps qSemiDelta) of
+        (Pushed inv@(Let (Join _ (AtomsSnoc AtomsNil (AtomRows _ _)) _ _ SetHead _) (Join _ _ _ _ _ _) _), Unchanged) =>
+          if unboundTableCount rowDeps inv == 0
+            then []
+            else ["deltaSemiInvert: inverted term regressed unboundTableCount"]
+        (Pushed _, Unchanged) => ["deltaSemiInvert: expected Let (SetHead AtomRows) (Join ...) shape"]
+        (Unchanged, _) => ["deltaSemiInvert: DeltaPush failed to invert DJoin DSemi against AtomRows delta"]
+        (_, Pushed _) => ["deltaSemiInvert: ReadPush unexpectedly inverted DJoin DSemi"]
+      bodyOuterTable : Rel {r = EmptyRoster} [HeadRow] [] HeadRow
+      bodyOuterTable = mkJoin HeadRow
+                         (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefRow)) (AtomLet HeadRow (MkLetIx Z Refl)))
+                         [ eqInt8 (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl)) (ELit TyInt8 (LitInteger 2))
+                         , eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 1 TyInt8 Refl)) ]
+                         (identityProj {ctx = [HeadRow]} HeadRow) BagHead
+      qReadOuterConst : Rel {r = EmptyRoster} [] [] HeadRow
+      qReadOuterConst = mkLet constBound bodyOuterTable
+      readNoChurnTableErr : List String
+      readNoChurnTableErr = case pushGroupBindingsIn ReadPush rowDeps qReadOuterConst of
+        Unchanged => []
+        Pushed _ => ["finding4-readPush-table: ReadPush unexpectedly turned constant-filtered Let into per-outer-row lateral"]
+   in sinkErr ++ unionErr ++ readUnionErr ++ readRowsUnionErr ++ semiInvertErr ++ readNoChurnTableErr
+
 covering
 main : IO ()
 main = do
   pg <- assumePg19
   let fs = irAlgebraChecks
            ++ leftLetLiftChecks
+           ++ unpinnedFallthroughChecks
            ++ checkPositive pg
            ++ checkFencedEmptyHeading pg
            ++ checkLocalSharedNested pg

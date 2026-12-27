@@ -267,24 +267,55 @@ integerInterval base (MkNonEmpty b bs) = foldl step (one base b) bs
     step (Found i) x = narrow x i
     step Missing _ = Missing
 
+-- Combine guaranteed contiguous ASCII alphanumeric (`[0-9A-Za-z]`) run bounds across all patterns of a text type:
+-- every value must match every declared pattern, so the strongest guarantee from any pattern holds.
+patternAlnumBound : TypeFacts -> RefinedValues
+patternAlnumBound (TextFacts ct) =
+  let (kind, pref, suff, best) = foldl step (GeneralText, 0, 0, 0) ct.patterns in
+  let hasInfo = case kind of
+                  AllAlnumText => True
+                  GeneralText => best > 0 || pref > 0 || suff > 0 in
+  if hasInfo
+    then TextAlnumBound kind pref suff best
+    else ValuesOfBase
+  where
+    toKind : AlnumSpan -> TextAlnumKind
+    toKind AllAlnum = AllAlnumText
+    toKind MayBreakAlnum = GeneralText
+
+    joinKind : TextAlnumKind -> TextAlnumKind -> TextAlnumKind
+    joinKind AllAlnumText _ = AllAlnumText
+    joinKind GeneralText k = k
+
+    step : (TextAlnumKind, Integer, Integer, Integer) -> CheckedPattern -> (TextAlnumKind, Integer, Integer, Integer)
+    step acc@(ak, ap, as_, ab) p = case alnumSummary (patternRegex p) of
+      NoAlnumMatch => acc
+      AlnumRun sp pr sf bs => (joinKind ak (toKind sp), max ap pr, max as_ sf, max ab bs)
+patternAlnumBound _ = ValuesOfBase
+
 ||| What a refinement's declaration states of its values (Logical.Typing's RefinementFacts), from its base's resolved type
-||| and its check: the interval its check bounds over an integral base, and whether it admits every value of its base
-||| (no check, and its base no byte bound or text facts beyond its scalar type).
+||| and its check: the interval its check bounds over an integral base, proven contiguous ASCII alphanumeric run bounds
+||| from patterns over a text base (never bare `char_length`, which admits `"!!!"`), and whether it admits every value of
+||| its base (no check, and its base no byte bound or text facts beyond its scalar type).
 export
 refinedFactsOf : Typed r -> CheckDesc -> RefinementFacts
-refinedFactsOf b CheckNone = MkRefinementFacts ValuesOfBase (case (b.bytes, b.facts) of
-  (NoByteBound, NoFacts) => True
-  _ => False)
+refinedFactsOf b CheckNone =
+  let vals = case b.ty of { TyText => patternAlnumBound b.facts; _ => ValuesOfBase } in
+  MkRefinementFacts vals (case (b.bytes, b.facts) of
+    (NoByteBound, NoFacts) => True
+    _ => False)
 refinedFactsOf b (CheckPredicate p) = MkRefinementFacts values False
   where
     values : RefinedValues
-    values = case (Interval.integral b.ty, intervalOf p) of
-      (True, IsInterval bs) => case integerInterval (tyInterval b.ty) bs of
-        Found i => case Interval.bounds i of
-          Found (l, h) => if l <= h then ValuesWithin l h else ValuesOfBase
+    values = case b.ty of
+      TyText => patternAlnumBound b.facts
+      _ => case (Interval.integral b.ty, intervalOf p) of
+        (True, IsInterval bs) => case integerInterval (tyInterval b.ty) bs of
+          Found i => case Interval.bounds i of
+            Found (l, h) => if l <= h then ValuesWithin l h else ValuesOfBase
+            Missing => ValuesOfBase
           Missing => ValuesOfBase
-        Missing => ValuesOfBase
-      _ => ValuesOfBase
+        _ => ValuesOfBase
 
 ||| What a refinement admits of its base's values: every one, or those its predicate holds of, typed once over its
 ||| checked value `[value : base]` with the proof that it reads that value alone (a domain CHECK reads VALUE only), and
