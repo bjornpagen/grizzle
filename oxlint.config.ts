@@ -13,7 +13,7 @@ const { active, lintConfig } = standard(toolchain)
  * resolves, the files, allowances and verbs the retired-names property reads, and the compiler modules the string-bound
  * property counts.
  */
-const DICTIONARY_MINTS = ["test/unit/dev/optional-members.dictionary.ts"] as const
+const DICTIONARY_MINTS: ReadonlyArray<string> = []
 
 /** Every dictionary door, by its path from the repository root. */
 const DICTIONARY_MINT_FILES = DICTIONARY_MINTS

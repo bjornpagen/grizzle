@@ -707,14 +707,14 @@ export const refusedWrite = (
 	})
 
 /** The phases every consumer stands on: the engine built and packed, and the published packages packed. */
-export const basePhases = (run: Run, target: string): ReadonlyArray<Phase> => [
+export const basePhases = (run: Run): ReadonlyArray<Phase> => [
 	{
 		name: "engine-build",
 		setup: true,
 		needs: [],
 		body: Effect.as(
-			succeed(run, "engine-build", repository, "pnpm", ["idris"]),
-			"pnpm idris (compiler/test/build.sh) built grizzle-compile"
+			succeed(run, "engine-build", repository, `${run.repo}/compiler/test/engine.sh`, []),
+			"compiler/test/engine.sh built grizzle-compile"
 		)
 	},
 	{
@@ -722,11 +722,9 @@ export const basePhases = (run: Run, target: string): ReadonlyArray<Phase> => [
 		setup: true,
 		needs: ["engine-build"],
 		body: Effect.map(
-			succeed(run, "engine-pack", repository, "pnpm", [
-				"engine:pack",
-				target,
-				"compiler/build/exec",
-				"grizzle-compile"
+			succeed(run, "engine-pack", repository, `${run.repo}/compiler/test/pack-standalone.sh`, [
+				"--allow-dirty",
+				"--no-rebuild"
 			]),
 			(ran) => oneLine(ran.stdout)
 		)

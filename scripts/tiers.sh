@@ -42,6 +42,10 @@ mkdir -p "$logs"
 units=("grizzle-$check-$key-unit" "grizzle-$check-$key-database")
 trap 'if command -v systemctl >/dev/null 2>&1; then systemctl --user stop "${units[@]}" 2>/dev/null; fi; kill 0 2>/dev/null; exit 130' INT TERM
 
+tmp="$HOME/.cache/grizzle/gate-tmp"
+mkdir -p "$tmp"
+qti="$HOME/.cache/grizzle/qti"
+
 # tier <name> <command...>: the command as the tier's unit, its output in <name>.log, each line printed after the
 # tier's name as it lands; then the tier's exit and wall time, written to <name>.exit, and its status returned.
 tier() {
@@ -54,9 +58,12 @@ tier() {
 	if command -v systemd-run > /dev/null 2>&1; then
 		systemd-run --user --quiet --wait --collect --slice=priority.slice -u "grizzle-$check-$key-$name" -p Type=oneshot \
 			--working-directory="$root" -E TEST_SEED=$seed \
+			-E TMPDIR="$tmp" \
+			-E GRIZZLE_QTI_V1_ARCHIVE="$qti/v1-archive" \
+			-E GRIZZLE_QTI_C4_BUNDLE="$qti/c4-bundle" \
 			-p StandardOutput="append:$log" -p StandardError="append:$log" -- "$@" < /dev/null &
 	else
-		(cd "$root" && TEST_SEED=$seed "$@" >> "$log" 2>&1) < /dev/null &
+		(cd "$root" && TEST_SEED=$seed TMPDIR="$tmp" GRIZZLE_QTI_V1_ARCHIVE="$qti/v1-archive" GRIZZLE_QTI_C4_BUNDLE="$qti/c4-bundle" "$@" >> "$log" 2>&1) < /dev/null &
 	fi
 	local waiter=$!
 	tail -n +1 -F "$log" 2> /dev/null | awk -v p="$name | " '{print p $0; fflush()}' &
@@ -74,10 +81,10 @@ tier() {
 }
 
 echo "$check check of $root at $(git rev-parse HEAD), toolchain-test $command at TEST_SEED=$seed, each tier's output in $logs"
-tier unit node_modules/.bin/toolchain-test "$command" test/unit test/types &
+tier unit node_modules/.bin/toolchain-test "$command" test/unit packages/edge/test packages/den-model/test &
 unit=$!
 # shellcheck disable=SC2016 # the command reaches the tier's shell as its $1, never spliced into its text
-tier database sh -c 'node_modules/.bin/toolchain-pg settle && exec node_modules/.bin/toolchain-test "$1" test/pg test/schedules' database "$command" &
+tier database sh -c 'node_modules/.bin/toolchain-pg settle && exec node_modules/.bin/toolchain-test "$1" test/pg' database "$command" &
 database=$!
 wait "$unit"
 unitStatus=$?

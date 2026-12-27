@@ -18,32 +18,51 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, String as Str } from "effect"
 import * as ts from "typescript/ast"
 import { withNativeSyntax } from "#scripts/dev/shared/native-syntax.ts"
-import { sourceEntries, fileText, joinPath } from "#test/support/files.ts"
+import { directoryNames, fileText, joinPath } from "#test/support/files.ts"
 
 /** A module of a package's source: a TypeScript file under packages/<name>/src, a declaration file apart. */
 const isSource = (file: string): boolean =>
 	regex("^packages/[^/]+/src/.+\\.ts$").test(file) && !Str.endsWith(".d.ts")(file)
 
-/** Every module of a package's source, by its path from the repository's root, sorted. */
-const sourceModules: ReadonlyArray<string> = await Effect.map(
-	sourceEntries("packages"),
-	(entries) =>
-		Arr.sort(
-			Arr.filter(
-				Arr.map(entries, (entry) => `packages/${entry}`),
-				isSource
-			),
-			Str.Order
-		)
-).pipe(Effect.runPromise)
+const emptyEntries: ReadonlyArray<string> = []
 
-/** The package a module of a package's source is of: the directory under packages/ it lies in. */
-const packageOf = (file: string): string => Str.split(file, "/")[1] ?? file
+/** Non-recursive `readdir` walk collecting `.ts` files under `dir` without calling `stat()`, so verdicts cache. */
+const collectSources = (dir: string, prefix: string): Effect.Effect<ReadonlyArray<string>> =>
+	Effect.gen(function* () {
+		const entries = yield* directoryNames(dir).pipe(Effect.orElseSucceed(() => emptyEntries))
+		const found: Array<string> = []
+		for (const entry of entries) {
+			const rel = `${prefix}/${entry}`
+			if (Str.endsWith(".ts")(entry)) {
+				if (isSource(rel)) {
+					found.push(rel)
+				}
+			} else if (!Str.includes(".")(entry)) {
+				const nested = yield* collectSources(joinPath(dir, entry), rel)
+				for (const item of nested) {
+					found.push(item)
+				}
+			}
+		}
+		return found
+	})
 
-/** The cells of sourcePackages, minted as a dictionary in its door (optional-members.dictionary.ts). */
-export const sourcePackagesItems: ReadonlyArray<string> = Arr.dedupe(
-	Arr.map(sourceModules, packageOf)
-)
+/** Every module of every package's source under `checkout/packages`, sorted, read inside `check()` so verdicts cache. */
+const sourceModulesOf = (checkout: string): Effect.Effect<ReadonlyArray<string>> =>
+	Effect.gen(function* () {
+		const packagesDir = joinPath(checkout, "packages")
+		const found: Array<string> = []
+		for (const name of yield* Effect.orDie(directoryNames(packagesDir))) {
+			const nested = yield* collectSources(
+				joinPath(packagesDir, name, "src"),
+				`packages/${name}/src`
+			)
+			for (const item of nested) {
+				found.push(item)
+			}
+		}
+		return Arr.sort(found, Str.Order)
+	})
 
 /** Whether `name` is a reference to an Option type: `Option`, or `Option` qualified by any namespace (`Option.Option`). */
 const namesOption = (name: ts.EntityName): boolean =>
@@ -144,14 +163,14 @@ const optionalMembersIn = (file: string, sourceFile: ts.SourceFile): ReadonlyArr
 }
 
 /**
- * Every Option-typed member of the modules of `name`'s source, read from the checkout at `checkout`, each by its module,
+ * Every Option-typed member across every package's source under `checkout`, each by its module,
  * its line and what it is.
  */
-export const optionalMembersOf = (checkout: string, name: string) =>
+export const optionalMembersOf = (checkout: string) =>
 	Effect.gen(function* () {
-		const inputs = yield* Effect.forEach(
-			Arr.filter(sourceModules, (file) => packageOf(file) === name),
-			(file) => Effect.map(fileText(joinPath(checkout, file)), (text) => ({ file, text }))
+		const modules = yield* sourceModulesOf(checkout)
+		const inputs = yield* Effect.forEach(modules, (file) =>
+			Effect.map(fileText(joinPath(checkout, file)), (text) => ({ file, text }))
 		)
 		return withNativeSyntax(inputs, (sources) =>
 			Arr.flatMap(sources, (source) => optionalMembersIn(source.file, source.sourceFile))

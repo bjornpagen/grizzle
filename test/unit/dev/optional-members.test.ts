@@ -13,58 +13,54 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
+import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { sourcePackages } from "#test/unit/dev/optional-members.dictionary.ts"
 import { optionalMembersOf } from "#test/unit/dev/optional-members.fixtures.ts"
 
-/**
- * The members each package still holds: none, since the cut deleted the last package that held any (packages/engine,
- * 333 on 2026-12-11). A bound only ever goes down.
- */
-const remaining: ReadonlyMap<string, number> = new Map()
-
-export const noPackageSourceHoldsAnOptionTypedMember = property.exhaust(sourcePackages, {
-	box: "every package with a source, each module of it read whole",
-	needs: { checkout: Checkout.dir },
-	situations: [],
-	check: (resources) => (name) =>
-		Effect.gen(function* () {
-			const checkout = yield* resources.checkout
-			const members = yield* optionalMembersOf(checkout, name)
-			const bound = remaining.get(name) ?? 0
-			assert.ok(
-				members.length <= bound,
-				`${name} holds ${members.length} members that may be absent, past its bound of ${bound}:\n${Arr.join(members, "\n")}`
-			)
-		}),
-	oracle: {
-		kind: "specification",
-		name: "the optional ban, each member of a package's source that may be absent by its module and line, at most its bound"
-	},
-	show: (name) => name,
-	kept: [],
-	kills: [
-		{
-			file: "packages/text/src/codepoints.ts",
-			original: "export type CodePointSet = ReadonlyArray<Interval>",
-			replacement:
-				"export type CodePointSet = ReadonlyArray<Interval>\nexport type Presented = string | undefined",
-			why: "A type alias names a value that may be absent (`| undefined`), so any field typed by it holds one under another name."
+export const noPackageSourceHoldsAnOptionTypedMember = property.exhaust(
+	finite(() => "packages"),
+	{
+		box: "every package with a source, each module of it read whole",
+		needs: { checkout: Checkout.dir },
+		situations: [],
+		check: (resources) => () =>
+			Effect.gen(function* () {
+				const checkout = yield* resources.checkout
+				const members = yield* optionalMembersOf(checkout)
+				assert.ok(
+					members.length === 0,
+					`packages/ holds ${members.length} members that may be absent:\n${Arr.join(members, "\n")}`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the optional ban, each member of a package's source that may be absent by its module and line, zero allowed"
 		},
-		{
-			file: "packages/text/src/codepoints.ts",
-			original: "export type CodePointSet = ReadonlyArray<Interval>",
-			replacement:
-				"export type CodePointSet = ReadonlyArray<Interval>\nexport interface Presented {\n\treadonly token?: string\n}",
-			why: "A field a caller may leave out (`?`): a reader branches on a maybe the domain names no state for."
-		},
-		{
-			file: "packages/text/src/codepoints.ts",
-			original: "export type CodePointSet = ReadonlyArray<Interval>",
-			replacement:
-				'export type CodePointSet = ReadonlyArray<Interval>\nexport const presented = (token: import("effect").Option.Option<string>): boolean => token._tag === "Some"',
-			why: "A parameter takes an Option: its caller hands on a maybe instead of the sum type of what it holds."
-		}
-	]
-})
+		show: (name) => name,
+		kept: [],
+		kills: [
+			{
+				file: "packages/text/src/codepoints.ts",
+				original: "export type CodePointSet = ReadonlyArray<Interval>",
+				replacement:
+					"export type CodePointSet = ReadonlyArray<Interval>\nexport type Presented = string | undefined",
+				why: "A type alias names a value that may be absent (`| undefined`), so any field typed by it holds one under another name."
+			},
+			{
+				file: "packages/text/src/codepoints.ts",
+				original: "export type CodePointSet = ReadonlyArray<Interval>",
+				replacement:
+					"export type CodePointSet = ReadonlyArray<Interval>\nexport interface Presented {\n\treadonly token?: string\n}",
+				why: "A field a caller may leave out (`?`): a reader branches on a maybe the domain names no state for."
+			},
+			{
+				file: "packages/text/src/codepoints.ts",
+				original: "export type CodePointSet = ReadonlyArray<Interval>",
+				replacement:
+					'export type CodePointSet = ReadonlyArray<Interval>\nexport const presented = (token: import("effect").Option.Option<string>): boolean => token._tag === "Some"',
+				why: "A parameter takes an Option: its caller hands on a maybe instead of the sum type of what it holds."
+			}
+		]
+	}
+)

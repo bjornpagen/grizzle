@@ -1,10 +1,43 @@
+import { fileURLToPath } from "node:url"
 import { DevtoolFailure, failureFrom } from "@bjornpagen/devtools/devtool"
-import { nativeSession, openProject } from "@bjornpagen/devtools/native-api"
+import { openProject } from "@bjornpagen/devtools/native-api"
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
-import { Array as Arr, Effect, type Scope, String as Str } from "effect"
+import { Array as Arr, Effect, Exit, type Scope, String as Str } from "effect"
 import type { SourceFile } from "typescript/ast"
 import { createFileSystem } from "typescript/fs"
-import type { Diagnostic } from "typescript/sync"
+import { API, type Diagnostic } from "typescript/sync"
+
+/**
+ * The bundled native `tsc` executable beside `typescript` in the store, resolved without calling
+ * `typescript`'s `getExePath()` (which calls `statSync` on `typescript/package.json` inside worker processes).
+ */
+const tsserverPath: string = fileURLToPath(
+	new URL(
+		`../@typescript/typescript-${process.platform}-${process.arch}/lib/tsc`,
+		import.meta.resolve("typescript/package.json")
+	)
+)
+
+const openNativeApi = (cwd: string): Effect.Effect<API, DevtoolFailure, Scope.Scope> =>
+	Effect.acquireRelease(
+		Effect.try({
+			try: () => new API({ cwd, tsserverPath, useCaseSensitiveFileNames: true }),
+			catch: (cause) =>
+				DevtoolFailure.make({ detail: "The native TypeScript compiler did not start", cause })
+		}),
+		(api, exit) =>
+			Exit.isSuccess(exit)
+				? Effect.sync(() => {
+						api.close()
+					})
+				: Effect.ignore(
+						Effect.try({
+							try: () => api.close(),
+							catch: (cause) =>
+								DevtoolFailure.make({ detail: "The native compiler did not close", cause })
+						})
+					)
+	)
 
 /**
  * The repository root, three directories above this module, wherever a tool is started from. The dev tools assume
@@ -56,7 +89,7 @@ const parseSyntax = Effect.fn("parseSyntax")(function* <I extends SyntaxInput>(
 		[config, configText],
 		...Arr.map(entries, (entry) => [entry.virtual, nativeText(entry.input.text)] as const)
 	])
-	const api = yield* nativeSession({ cwd: directory })
+	const api = yield* openNativeApi(directory)
 	const project = yield* openProject({ api, config, fileSystem: files })
 	const diagnostics = yield* Effect.try({
 		try: () => project.program.getSyntacticDiagnostics(),

@@ -28,6 +28,7 @@ import {
 	Cause,
 	Config,
 	Console,
+	Deferred,
 	Effect,
 	FileSystem,
 	Path,
@@ -51,9 +52,9 @@ type Outcome =
 	| { readonly tag: "Failed"; readonly detail: string }
 	| { readonly tag: "NotReached"; readonly need: string }
 
-/** Every phase of a run, in the order it runs: the base, then each consumer's table. */
-const phasesOf = (run: Run, target: string): ReadonlyArray<Phase> => [
-	...basePhases(run, target),
+/** Every phase of a run, in the order it reports: the base, then each consumer's table. */
+const phasesOf = (run: Run): ReadonlyArray<Phase> => [
+	...basePhases(run),
 	...shopPhases(run),
 	...blueprintPhases(run)
 ]
@@ -125,39 +126,69 @@ const main = Effect.gen(function* () {
 	)
 	const head = yield* exec(run, "engine-build", repository, "git", ["log", "-1", "--format=%H %s"])
 	const commit = Str.slice(0, 12)(head.stdout)
-	const target = `${process.platform}-${process.arch}`
-	const phases = phasesOf(run, target)
+	const phases = phasesOf(run)
 	const fault = tableFault(phases)
 	if (fault !== undefined) {
 		return yield* fail(`the harness's phase table is malformed: ${fault}`)
 	}
-	const outcomes = new Map<string, Outcome>()
-	const lines: Array<string> = []
+	const gates = new Map<string, Deferred.Deferred<Outcome>>()
 	for (const phase of phases) {
-		const blocked = Arr.findFirst(phase.needs, (n) => outcomes.get(n)?.tag !== "Passed")
-		const outcome: Outcome =
-			blocked._tag === "Some"
-				? { tag: "NotReached", need: blocked.value }
-				: yield* phase.body.pipe(
-						Effect.map((detail): Outcome => ({ tag: "Passed", detail })),
-						Effect.catchTag("DevtoolFailure", (e) =>
-							Effect.succeed<Outcome>({
-								tag: "Failed",
-								detail: e.detail
-							})
-						),
-						Effect.catchCause((cause) =>
-							Effect.succeed<Outcome>({
-								tag: "Failed",
-								detail: `a defect, not a phase's failure: ${cause.pipe(Cause.pretty, oneLine)}`
-							})
-						)
-					)
-		outcomes.set(phase.name, outcome)
-		const line = statusLine(phase, outcome)
-		lines.push(line)
-		yield* Console.log(line)
+		gates.set(phase.name, yield* Deferred.make<Outcome>())
 	}
+	const outcomes = new Map<string, Outcome>()
+	yield* Effect.forEach(
+		phases,
+		(phase) =>
+			Effect.gen(function* () {
+				const needOutcomes = yield* Effect.forEach(
+					phase.needs,
+					(need) => {
+						const gate = gates.get(need)
+						return gate === undefined
+							? Effect.succeed<readonly [string, Outcome]>([
+									need,
+									{ tag: "Failed", detail: `missing phase gate ${need}` }
+								])
+							: Deferred.await(gate).pipe(
+									Effect.map((outcome): readonly [string, Outcome] => [need, outcome])
+								)
+					},
+					{ concurrency: "unbounded" }
+				)
+				const blocked = Arr.findFirst(needOutcomes, ([, o]) => o.tag !== "Passed")
+				const outcome: Outcome =
+					blocked._tag === "Some"
+						? { tag: "NotReached", need: blocked.value[0] }
+						: yield* phase.body.pipe(
+								Effect.map((detail): Outcome => ({ tag: "Passed", detail })),
+								Effect.catchTag("DevtoolFailure", (e) =>
+									Effect.succeed<Outcome>({
+										tag: "Failed",
+										detail: e.detail
+									})
+								),
+								Effect.catchCause((cause) =>
+									Effect.succeed<Outcome>({
+										tag: "Failed",
+										detail: `a defect, not a phase's failure: ${cause.pipe(Cause.pretty, oneLine)}`
+									})
+								)
+							)
+				outcomes.set(phase.name, outcome)
+				const ownGate = gates.get(phase.name)
+				if (ownGate !== undefined) {
+					yield* Deferred.succeed(ownGate, outcome)
+				}
+				yield* Console.log(statusLine(phase, outcome))
+			}),
+		{ concurrency: "unbounded" }
+	)
+	const lines = Arr.map(phases, (phase) =>
+		statusLine(
+			phase,
+			outcomes.get(phase.name) ?? { tag: "Failed", detail: "phase produced no outcome" }
+		)
+	)
 	const count = (tag: Outcome["tag"]) =>
 		Arr.filter(phases, (p) => outcomes.get(p.name)?.tag === tag).length
 	const passed = count("Passed")

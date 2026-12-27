@@ -9,7 +9,7 @@
  * nothing else shipped. The packing runs in a scratch workspace holding the repository's catalog, so pnpm rewrites
  * `catalog:` and `workspace:*` as a publish does.
  */
-import { execFileSync } from "node:child_process"
+import { execFile } from "node:child_process"
 import {
 	copyFileSync,
 	cpSync,
@@ -22,6 +22,9 @@ import {
 } from "node:fs"
 import { stripTypeScriptTypes } from "node:module"
 import { dirname, join, relative, resolve } from "node:path"
+import { promisify } from "node:util"
+
+const execFileAsync = promisify(execFile)
 import {
 	isJsonMembers,
 	type Json,
@@ -103,22 +106,21 @@ const shipped = (manifest: JsonMembers): JsonMembers =>
 /** The directories a package ships beside its code: the engine's prebuilt targets (scripts/dev/pack-engine.ts). */
 const artifacts = ["targets"] as const
 
-for (const name of published) {
-	const from = join(root, "packages", name)
-	const to = join(scratch, "packages", name)
-	const dist = join(to, "dist")
-	mkdirSync(dist, { recursive: true })
-	for (const file of sources(join(from, "src"))) {
-		const js = join(dist, `${file.slice(0, -".ts".length)}.js`)
-		mkdirSync(dirname(js), { recursive: true })
-		writeFileSync(
-			js,
-			stripTypeScriptTypes(readFileSync(join(from, "src", file), "utf8"), { mode: "strip" })
-		)
-	}
-	execFileSync(
-		join(root, "node_modules/.bin/tsc"),
-		[
+await Promise.all(
+	published.map((name) => {
+		const from = join(root, "packages", name)
+		const to = join(scratch, "packages", name)
+		const dist = join(to, "dist")
+		mkdirSync(dist, { recursive: true })
+		for (const file of sources(join(from, "src"))) {
+			const js = join(dist, `${file.slice(0, -".ts".length)}.js`)
+			mkdirSync(dirname(js), { recursive: true })
+			writeFileSync(
+				js,
+				stripTypeScriptTypes(readFileSync(join(from, "src", file), "utf8"), { mode: "strip" })
+			)
+		}
+		return execFileAsync(join(root, "node_modules/.bin/tsc"), [
 			"-p",
 			join(from, "tsconfig.json"),
 			"--outDir",
@@ -131,32 +133,32 @@ for (const name of published) {
 			"--emitDeclarationOnly",
 			"--declarationMap",
 			"false"
-		],
-		{ stdio: "inherit" }
-	)
-	const manifest = objectOf(jsonValue(readFileSync(join(from, "package.json"), "utf8")), name)
-	const exports = textsOf(manifest["exports"], "exports").map(([key, spec]) =>
-		key === "./package.json" ? ([key, spec] as const) : ([key, target(spec)] as const)
-	)
-	const imports = packedImports(textsOf(manifest["imports"], "imports"))
-	const bin = textsOf(manifest["bin"], "bin").map(
-		([key, spec]) => [key, target(spec).default] as const
-	)
-	const files = ["dist", ...artifacts.filter((dir) => existsSync(join(from, dir)))]
-	for (const dir of files.slice(1)) {
-		cpSync(join(from, dir), join(to, dir), { recursive: true })
-	}
-	const packed: JsonMembers = {
-		...shipped(manifest),
-		version,
-		exports: Object.fromEntries<Json>(exports),
-		...(imports.length === 0 ? {} : { imports: Object.fromEntries(imports) }),
-		...(bin.length === 0 ? {} : { bin: Object.fromEntries(bin) }),
-		files
-	}
-	writeFileSync(join(to, "package.json"), jsonFileText(packed))
-	copyFileSync(join(root, "LICENSE"), join(to, "LICENSE"))
-}
+		]).then(() => {
+			const manifest = objectOf(jsonValue(readFileSync(join(from, "package.json"), "utf8")), name)
+			const exports = textsOf(manifest["exports"], "exports").map(([key, spec]) =>
+				key === "./package.json" ? ([key, spec] as const) : ([key, target(spec)] as const)
+			)
+			const imports = packedImports(textsOf(manifest["imports"], "imports"))
+			const bin = textsOf(manifest["bin"], "bin").map(
+				([key, spec]) => [key, target(spec).default] as const
+			)
+			const files = ["dist", ...artifacts.filter((dir) => existsSync(join(from, dir)))]
+			for (const dir of files.slice(1)) {
+				cpSync(join(from, dir), join(to, dir), { recursive: true })
+			}
+			const packed: JsonMembers = {
+				...shipped(manifest),
+				version,
+				exports: Object.fromEntries<Json>(exports),
+				...(imports.length === 0 ? {} : { imports: Object.fromEntries(imports) }),
+				...(bin.length === 0 ? {} : { bin: Object.fromEntries(bin) }),
+				files
+			}
+			writeFileSync(join(to, "package.json"), jsonFileText(packed))
+			copyFileSync(join(root, "LICENSE"), join(to, "LICENSE"))
+		})
+	})
+)
 
 /** The repository's workspace file with its packages the packed ones: its catalog and settings kept. */
 const scratchWorkspace = (text: string): string => {
@@ -179,13 +181,19 @@ writeFileSync(
 	join(scratch, "package.json"),
 	`${jsonText({ name: "grizzle-pack", private: true })}\n`
 )
-for (const name of published) {
-	const printed = execFileSync("pnpm", ["pack", "--pack-destination", out], {
-		cwd: join(scratch, "packages", name),
-		encoding: "utf8"
-	})
-	const tarball = printed.trim().split("\n").at(-1) ?? ""
-	process.stdout.write(`${resolve(join(scratch, "packages", name), tarball)}\n`)
+const tarballs = await Promise.all(
+	published.map((name) =>
+		execFileAsync("pnpm", ["pack", "--pack-destination", out], {
+			cwd: join(scratch, "packages", name),
+			encoding: "utf8"
+		}).then(({ stdout }) => {
+			const tarball = stdout.trim().split("\n").at(-1) ?? ""
+			return resolve(join(scratch, "packages", name), tarball)
+		})
+	)
+)
+for (const tarball of tarballs) {
+	process.stdout.write(`${tarball}\n`)
 }
 process.stderr.write(
 	`pack: ${published.length} packages at ${version} in ${relative(root, out) || out}\n`

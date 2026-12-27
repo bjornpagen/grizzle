@@ -168,6 +168,16 @@ export const shopPhases = (run: Run): ReadonlyArray<Phase> => {
 			])
 		},
 		{
+			name: "migration-written",
+			setup: false,
+			needs: ["generate"],
+			body: Effect.gen(function* () {
+				const written = yield* migrationWritten(run, "migration-written", shop, "init", [])
+				state.migrationsV1 = written.files
+				return written.detail
+			})
+		},
+		{
 			name: "check",
 			setup: false,
 			needs: ["generated-pair", "migration-written"],
@@ -178,16 +188,6 @@ export const shopPhases = (run: Run): ReadonlyArray<Phase> => {
 				]),
 				"grizzle check finds every generated file and committed migration current"
 			)
-		},
-		{
-			name: "migration-written",
-			setup: false,
-			needs: ["generate"],
-			body: Effect.gen(function* () {
-				const written = yield* migrationWritten(run, "migration-written", shop, "init", [])
-				state.migrationsV1 = written.files
-				return written.detail
-			})
 		},
 		{
 			name: "database",
