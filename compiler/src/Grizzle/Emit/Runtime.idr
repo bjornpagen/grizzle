@@ -102,6 +102,8 @@ data RMember : Nat -> Type where
   Frozen          : RMember 1
   ||| `R.kit.at(row, i)`: cell `i`.
   KitAt           : RMember 2
+  ||| `R.kit.armCell(row, i)`: the single element of array cell `i` in an armed write's row.
+  KitArmCell      : RMember 2
   ||| `R.kit.narrow(text, guard)`: a pattern refinement type's text as its type.
   KitNarrow       : RMember 2
   ||| `R.kit.one(rows, decode)`: the one row of a read of cardinality One.
@@ -199,6 +201,7 @@ export
 memberRef : RMember n -> (Import, List String)
 memberRef Frozen          = (Runtime, ["frozen"])
 memberRef KitAt           = (Runtime, ["kit", "at"])
+memberRef KitArmCell      = (Runtime, ["kit", "armCell"])
 memberRef KitNarrow       = (Runtime, ["kit", "narrow"])
 memberRef KitOne          = (Runtime, ["kit", "one"])
 memberRef KitBackRead     = (Runtime, ["kit", "backRead"])
@@ -543,7 +546,7 @@ copyScalars = go allFixed
 export
 allMembers : List SurfaceEntry
 allMembers =
-  [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBackRead, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
+  [ member Frozen, member KitAt, member KitArmCell, member KitNarrow, member KitOne, member KitBackRead, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCode, member JsonCanonical, member JsonCanonicalArm, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, member AuthorizeSnapshot, value NoParams, member KitDetailKeys

@@ -1275,12 +1275,67 @@ record ExpectedDesc where
   arm : Name
   status : ExpectedStatus
 
-||| One arm of an update program's outcome: its name, and its body, read in the call's final state, of at most one tuple.
+||| When a pre-state outcome arm fires: `WhenPresent` when its body yields a tuple, `WhenAbsent` when it yields none.
+public export
+data ArmPolarity = WhenPresent | WhenAbsent
+
+public export
+Eq ArmPolarity where
+  WhenPresent == WhenPresent = True
+  WhenAbsent == WhenAbsent = True
+  _ == _ = False
+
+||| The HTTP 4xx refusal status of a refused outcome arm: 403, 404, 409, 412, or 422.
+public export
+data RefusalStatus
+  = RefusalForbidden
+  | RefusalNotFound
+  | RefusalConflict
+  | RefusalPreconditionFailed
+  | RefusalUnprocessable
+
+public export
+Eq RefusalStatus where
+  RefusalForbidden == RefusalForbidden = True
+  RefusalNotFound == RefusalNotFound = True
+  RefusalConflict == RefusalConflict = True
+  RefusalPreconditionFailed == RefusalPreconditionFailed = True
+  RefusalUnprocessable == RefusalUnprocessable = True
+  _ == _ = False
+
+||| Lift a 4xx RefusalStatus into ExpectedStatus.
+public export
+refusalExpectedStatus : RefusalStatus -> ExpectedStatus
+refusalExpectedStatus RefusalForbidden = ExpectedForbidden
+refusalExpectedStatus RefusalNotFound = ExpectedNotFound
+refusalExpectedStatus RefusalConflict = ExpectedConflict
+refusalExpectedStatus RefusalPreconditionFailed = ExpectedPreconditionFailed
+refusalExpectedStatus RefusalUnprocessable = ExpectedUnprocessable
+
+||| The kind of an update program's outcome arm:
+||| - `ArmCommitted`: read in the call's final state, of at most one tuple; the first hit commits with its fields and read-backs.
+||| - `ArmRefused polarity status`: read before the first change under locks; fires on `polarity`, rolls back, answers `status`.
+||| - `ArmUnchanged polarity`: read before the first change under locks; fires on `polarity`, rolls back, answers 200.
+public export
+data OutcomeArmKindDesc
+  = ArmCommitted
+  | ArmRefused ArmPolarity RefusalStatus
+  | ArmUnchanged ArmPolarity
+
+public export
+Eq OutcomeArmKindDesc where
+  ArmCommitted == ArmCommitted = True
+  ArmRefused p1 s1 == ArmRefused p2 s2 = p1 == p2 && s1 == s2
+  ArmUnchanged p1 == ArmUnchanged p2 = p1 == p2
+  _ == _ = False
+
+||| One arm of an update program's outcome: its name, its body, and its kind (committed, refused, or unchanged).
 public export
 record OutcomeArmDesc where
   constructor MkOutcomeArm
   arm : Name
   body : RelationExprDesc
+  kind : OutcomeArmKindDesc
 
 public export
 record UpdateProgramDesc where

@@ -1,5 +1,5 @@
 import { isObject, type Json, type JsonObject } from "@bjornpagen/grizzle-text/json"
-import { Cause, Effect } from "effect"
+import { Array as Arr, Cause, Effect } from "effect"
 import type { EndpointProgram, HttpMethod } from "#edge/generated.ts"
 import type { WorkerContext } from "#edge/runtime.ts"
 
@@ -41,14 +41,18 @@ export const noCommitHook: CommitHook<unknown> = { tag: "None" }
 export const noCommitSink: CommitSink = { tag: "None" }
 
 /**
- * Whether an endpoint call whose `run` succeeded actually committed a write: `Write` with no expected arms always
- * committed; `Write` with expected arms committed iff its output carries `tag: "committed"` (a rolled-back 200
- * expected arm carries its arm tag, never `"committed"` by compiler proof `ExpectedArmCommitted`); reads and pages
- * never commit.
+ * Whether an endpoint call whose `run` succeeded actually committed a write: reads, pages and snapshots never commit;
+ * an armed `Write` carrying `commitTags` committed iff its output carries a string `tag` in `program.commitTags`; a
+ * plain `Write` with no expected arms always committed; a plain `Write` with expected arms committed iff its output
+ * carries `tag: "committed"` (a rolled-back 200 expected or unchanged arm carries its arm tag, never a commit tag).
  */
 export const writeCommitted = (program: EndpointProgram, output: Json): boolean => {
 	if (program.tag !== "Write") {
 		return false
+	}
+	if ("commitTags" in program) {
+		const tag = isObject(output) ? output.members.get("tag") : undefined
+		return typeof tag === "string" && Arr.contains(program.commitTags, tag)
 	}
 	if (program.expected.length === 0) {
 		return true

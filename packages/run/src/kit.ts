@@ -53,6 +53,22 @@ export const at = (row: Cells, i: number): string =>
 	)
 
 /**
+ * The value of cell `i` of an armed write's row, a column of the arm that committed: its array holds exactly one
+ * element; any other count is a defect of the module or the server, never a value.
+ */
+export const armCell = (row: Cells, i: number): string => {
+	const items = wire.array(at(row, i))
+	const [only, ...rest] = items
+	if (only === undefined) {
+		throw wire.unreadable(`an armed write's cell ${i} held 0 elements, not 1`)
+	}
+	if (rest.length > 0) {
+		throw wire.unreadable(`an armed write's cell ${i} held ${items.length} elements, not 1`)
+	}
+	return only
+}
+
+/**
  * A domain column's text as its domain's type, by the generated guard `(t): t is Domain => true`: the one narrowing of a
  * decoded text, sound because the column held its CHECK when it was written.
  */

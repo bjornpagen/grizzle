@@ -731,7 +731,7 @@ readKey sp tag (MkReadIR p _ card ps _ plan pg gs _ _ _) =
 export
 programKey : RosterSpell r -> (LogicalProgram r) -> String
 programKey sp (ReadLogical r) = fastConcat (readKey sp "r" r)
-programKey sp (WriteLogical (MkWriteIR p _ md ps le lts strata rbs gs _ es ans)) = fastConcat
+programKey sp (WriteLogical (MkWriteIR p _ md ps le lts strata rbs gs _ es pre ans)) = fastConcat
   ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap (paramKey sp) ps
    -- a program of no let keys as before lets existed, so its digest (and every contract id over it) stands
    ++ (case letsInOrder lts of
@@ -746,11 +746,20 @@ programKey sp (WriteLogical (MkWriteIR p _ md ps le lts strata rbs gs _ es ans))
          [] => []
          (_ :: _) => "e" :: nk (length es) :: concatMap (\e => [tk (identNameText (armTagName e.arm)), nk (finToNat e.constraint.slotIx), nk (length (neToList e.sites))]
                                                           ++ map nk (neToList e.sites)) es)
+   -- a program of no pre-state arm keys as before pre-state arms existed
+   ++ (case pre of
+         [] => []
+         (_ :: _) => "p" :: nk (length pre) :: concatMap (\a => tk (identNameText (armTagName a.preArm)) :: preKindKey a.preKind :: tk (headingKey sp a.preHead) :: relKey sp a.preRel) pre)
    -- a program answering its commit keys as before outcome arms existed (its writer only types its arms' names)
    ++ (case ans of
          AnswersCommit => []
          AnswersArms as l _ => "o" :: nk (length as) :: concatMap (\a => tk (identNameText (armTagName a.arm)) :: tk (headingKey sp a.armHead) :: relKey sp a.armRel) (as ++ [l])))
   where
+    preKindKey : PreStateKind -> String
+    preKindKey (PreStateRefused pol st) =
+      "r" ++ (case pol of { WhenPresent => "+"; WhenAbsent => "-" }) ++ nk (expectedStatusCode (refusalExpectedStatus st))
+    preKindKey (PreStateUnchanged pol) =
+      "u" ++ (case pol of { WhenPresent => "+"; WhenAbsent => "-" })
     -- each change marked as one statement
     changesKey : List (Change r le) -> List String
     changesKey = concatMap (\c => nk 1 :: changeKey sp c)

@@ -1935,9 +1935,12 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
       sts = writeStatements w
       probes = writeProbes w
       sent = sentOf (writeParams w) in
-  -- outcome arms are checked and planned; their in-function evaluation is not lowered yet, so a program stating them is
-  -- refused, never served without its outcome
-  andThen (case writeArms w of { [] => Done (); (_ :: _) => notYet (ir.at ++ [AtKey "outcome", AtIndex 0]) WriteOutcome }) $ \_ =>
+  -- LoadMode does not lower outcome arms yet (its RETURNS TABLE apply protocol answers per-document rows); CallMode
+  -- lowers pre-state refused/unchanged arms (GZ006) and post-state committed arms (ArmedCommit).
+  andThen (case ir.mode of
+             CallMode => Done ()
+             LoadMode => if isNil ir.preState && isNil (writeArms w) then Done ()
+                         else notYet (ir.at ++ [AtKey "outcome", AtIndex 0]) WriteOutcome) $ \_ =>
   case (lookupMap ir.at writesByAt, sts) of
     (Missing, _) => ice (Missed (LookupDecl path))
     (_, []) => ice (WasEmpty (EmptyOf MStatement) (SubjectDecl path))
@@ -1947,7 +1950,7 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
     (Found u, _ :: _) =>
       andThen (traverseO (\st => withinLimits ir.at (stmtOfBody st.sql))
                  (map (.stmt) (writeSplitReads w) ++ map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
-      andThen (traverseO (\b => withinLimits ir.at (StmtSelect b.statement)) (writeReadBacks w)) (\_ =>
+      andThen (traverseO (\b => withinLimits ir.at (StmtSelect b.statement)) (writeReadBacks w ++ writePreState w ++ writeArms w)) (\_ =>
       andThen (packWriteParams ir.at root env.speller ns rowId (writeParams w) sent) (\pack =>
       -- a founding's keys are the rows its change added, read off the arrays the change's statement appends them to;
       -- cross-installation FK probes and table-reading MaintainCalls are lowered into internals-owned helpers over `pack`'s parameters
@@ -1963,9 +1966,11 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
                      CallMode => if length sent == length members then Done ()
                                  else ice (LengthsDiffer PairStatementParameters (SubjectDecl path))
                      LoadMode => Done ()) (\_ =>
-          andThen (backsOf 1 (zip (writeReadBacks w) (writeReadBackWires u))) (\answered =>
+          andThen (committedArmsOf (answerArms ir.outcome) (writeArms w) (writeArmWires u)) (\(commitShape, armStmts, backStart) =>
+          andThen (backsOf backStart (zip (writeReadBacks w) (writeReadBackWires u))) (\answered =>
           let backs = map snd answered
-              outs = map fst answered in
+              outs = map fst answered
+              preStmts = preStateStmtsOf (zip ir.preState (writePreState w)) in
           andThen (refusalsOf {k = length members} cs (writeChanges ir) env sts probes (concatMap (\(_, _, es, _, _) => es) parts)) (\refusals =>
           andThen (fillsOf {rp} (writeParams w) (writeSplitReads w)) (\(fills, filled) =>
           -- Each fill tagged by the stratum of the change it feeds: the first stratum's lead the function, a later
@@ -1976,11 +1981,12 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
               body = placed 0 later (map (\(c, ps, _, _, _) => (c, ps)) parts)
               maintainHelpers = concatMap (\(_, _, _, _, mhs) => mhs) parts in
           -- The leading fills run before the lock statement where the plan locks right after them (a lock key may
-          -- read their rows), else first after it.
+          -- read their rows), else first after it. Pre-state outcome arms run immediately after the lock statement,
+          -- before any split read, change, or maintenance statement.
           andThen (case lockPlacementOf rp (writeProgramIx w) of
-                     AfterSplitReads n => if n == length leading then Done (map fst leading, map snd leading, body)
+                     AfterSplitReads n => if n == length leading then Done (map fst leading, map snd leading, preStmts ++ body ++ armStmts)
                                           else ice (LengthsDiffer PairSplitReads (SubjectDecl path))
-                     BeforeFirstStatement => Done ([], [], map (PlFill . fst) leading ++ body)) (\(before, reads, stmts) =>
+                     BeforeFirstStatement => Done ([], [], preStmts ++ map (PlFill . fst) leading ++ body ++ armStmts)) (\(before, reads, stmts) =>
           andThen (rootParamsOf members wholeRoot sent) (\rps =>
           andThen (signatureOf cs ns sent reads) (\sig =>
           andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
@@ -1993,16 +1999,19 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
               sentTypes = sentTypesOf env.speller ns rowId sent
               bundledWriters = if isNil pack.bundles then [] else writers in
           andThen (traverseO (perRole members rps sentTypes pack gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
-          -- each expected constraint: its DDL constraint name, every SQLSTATE it can raise, its arm and HTTP status
-          andThen (andThen (traverseO expectedArmOf ir.expected) (answeredOnce 0 [])) (\arms =>
+          -- each expected constraint: its DDL constraint name, every SQLSTATE it can raise, its arm and HTTP status;
+          -- pre-state outcome arms enter the same expected channel with origin `FromOutcomeArm` (GZ006)
+          andThen (andThen (traverseO expectedArmOf ir.expected) (answeredOnce 0 [])) (\constraintArms =>
+            let preExpected = map (\pa => MkExpectedArmSpec FromOutcomeArm (armTagName pa.preArm) (preStateStatus pa.preKind)) ir.preState
+                allExpected = preExpected ++ constraintArms in
             case ir.mode of
               CallMode =>
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name.userNameText members
                      (map (\b => (b.readKey, Array (Record (b.output ++ childWires b.children)))) backs) Columns varlenaMax
-                     (WriteCase refusals backs footprint arms roles) Ungated adm, map (.object) calls, allJudges, maintainHelpers, pack.bundles, bundledWriters))
+                     (WriteCase refusals backs footprint allExpected commitShape roles) Ungated adm, map (.object) calls, allJudges, maintainHelpers, pack.bundles, bundledWriters))
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
-              LoadMode => mapOutcome (\(s, os) => (s, os, allJudges, maintainHelpers, pack.bundles, bundledWriters)) (loadOf pack.layout members refusals footprint arms calls adm)))))))))))))))))))))
+              LoadMode => mapOutcome (\(s, os) => (s, os, allJudges, maintainHelpers, pack.bundles, bundledWriters)) (loadOf pack.layout members refusals footprint allExpected calls adm))))))))))))))))))))))
   where
     constraintSqlstates : Decl (envOf cs) KConstraint -> List SqlState
     constraintSqlstates d = case constraintRole cs d of
@@ -2037,7 +2046,7 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
       andThen (constraintIdent cs d) (\n =>
         case constraintSqlstates d of
           [] => ice (Disagreed RefusalSpecsDisagree (SubjectDecl (declPath (envOf cs) d)))
-          sts@(_ :: _) => Done ((declPath (envOf cs) d).declName, map (\st => MkExpectedArmSpec n st (armTagName e.arm) e.status) sts))
+          sts@(_ :: _) => Done ((declPath (envOf cs) d).declName, map (\st => MkExpectedArmSpec (FromConstraint n st) (armTagName e.arm) e.status) sts))
 
     -- The expected entries' arms in the entries' order. A call's answer is found by (constraint name, SQLSTATE), the
     -- first entry's that holds the pair: an entry sharing a pair with an entry before it under another arm or status
@@ -2046,7 +2055,9 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
     answeredOnce _ _ [] = Done []
     answeredOnce j before ((q, arms) :: rest) =
       let shadows : ExpectedArmSpec -> ExpectedArmSpec -> Bool
-          shadows o a = o.constraint == a.constraint && o.sqlstate == a.sqlstate && not (o.arm == a.arm && o.status == a.status)
+          shadows o a = case (o.origin, a.origin) of
+            (FromConstraint oc os, FromConstraint ac as) => oc == ac && os == as && not (o.arm == a.arm && o.status == a.status)
+            _ => False
           refused : List Refusal
           refused = concatMap (\(oq, os) =>
             if any (\a => any (\o => shadows o a) os) arms
@@ -2189,6 +2200,62 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
     -- admission, each child at its field (a Many or AtLeastOne child an array of its rows, a One child its row). A
     -- column of an array type has no array of its own (PostgreSQL holds no array of arrays): refused until a read-back
     -- answers it another way.
+    -- Pre-state refused and unchanged outcome arms lowered to `PlCheck (OutcomeArmCheck fire)` statements raising GZ006
+    -- with the arm's name in `CONSTRAINT`.
+    preStateStmtsOf : {0 wr : Writer}
+                   -> List (PreStateArm (rosterOf (envOf cs)) wr, PlannedReadBack {r = rosterOf (envOf cs)} p (length (writeParams w)))
+                   -> List (PlStmt (installationEvidence rp) (length (writeParams w)))
+    preStateStmtsOf = map (\(pa, rb) =>
+      let fire = case preStatePolarity pa.preKind of
+            WhenPresent => FireWhenPresent
+            WhenAbsent => FireWhenAbsent
+          armId = spell (UserColumn (armTagName pa.preArm)) in
+      PlCheck (MkCheckSpec (OutcomeArmCheck fire) armId (armId ::: []) rb.statement (byPlan rb.advice rb.advised)))
+
+    -- Committed outcome arms lowered to `PlRun (BodySelect q) adv (OutcomeArmInto ix o__1 cols)` statements and their
+    -- `CommittedArmSpec`s, numbering scalar OUT columns from `o__2` on and returning the starting OUT column number for
+    -- read-backs (`1` for PlainCommit, `2 + totalArmCols` for ArmedCommit).
+    committedArmsOf : {0 wr : Writer}
+                   -> List (OutcomeArm (rosterOf (envOf cs)) wr)
+                   -> List (PlannedReadBack {r = rosterOf (envOf cs)} p (length (writeParams w)))
+                   -> List (List (Attribute (rosterOf (envOf cs)), WireFacts))
+                   -> Outcome (CommitShape, List (PlStmt (installationEvidence rp) (length (writeParams w))), Bits32)
+    committedArmsOf [] [] [] = Done (PlainCommit, [], 1)
+    committedArmsOf as rbs wfs =
+      if length as /= length rbs || length as /= length wfs
+        then ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
+        else
+          let armOut = spell (OutColumn 1) in
+          andThen (go 0 2 armOut (zip as (zip rbs wfs))) (\(specs, stmts, nextK) =>
+            case specs of
+              [] => Done (PlainCommit, [], 1)
+              (s0 :: more) => Done (ArmedCommit (s0 ::: more), stmts, nextK))
+      where
+        armColumns : Bits32 -> SelectStmt (length (writeParams w)) -> List (Attribute (rosterOf (envOf cs)))
+                  -> Outcome (List (SqlIdent, SqlIdent, SqlType), Bits32)
+        armColumns k q attrs =
+          let at = (writeIR w).at in
+          andThen (selectLabels q) (\labels =>
+          andThen (traverseO (\a => case sqlTypeOf env.speller ns a.attributeTy of
+                                      TyArray _ => notYet at ArrayColumnReadBack
+                                      t => Done t) attrs) (\tys =>
+          if length labels /= length tys
+            then ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
+            else Done (zip3 labels (map (\j => spell (OutColumn (k + cast j))) [0 .. length tys]) tys, k + cast (length tys))))
+
+        go : Nat -> Bits32 -> SqlIdent
+          -> List (OutcomeArm (rosterOf (envOf cs)) wr, (PlannedReadBack {r = rosterOf (envOf cs)} p (length (writeParams w)), List (Attribute (rosterOf (envOf cs)), WireFacts)))
+          -> Outcome (List CommittedArmSpec, List (PlStmt (installationEvidence rp) (length (writeParams w))), Bits32)
+        go _ k _ [] = Done ([], [], k)
+        go ix k armOut ((a, (rb, facts)) :: rest) =
+          andThen (headingWires env (writeIR w).at facts) (\wires =>
+          andThen (armColumns k rb.statement rb.head.attributes) (\(cols, k') =>
+          mapOutcome (\(ss, ps, k'') =>
+            ( MkCommittedArmSpec (armTagName a.arm) wires :: ss
+            , PlRun (BodySelect rb.statement) (byPlan rb.advice rb.advised) (OutcomeArmInto ix armOut cols) :: ps
+            , k'' ))
+            (go (S ix) k' armOut rest)))
+
     backsOf : Bits32 -> List (PlannedReadBack {r = rosterOf (envOf cs)} p (length (writeParams w)), List (Attribute (rosterOf (envOf cs)), WireFacts))
            -> Outcome (List (BackOut (installationEvidence rp) (length (writeParams w)), ReadBackSpec))
     backsOf _ [] = Done []
@@ -2875,7 +2942,7 @@ lowerParts ls cb sp objs advice pc loads =
           [] => [(p, [])]
 
         addCalls : (first : ProgramSpec ev) -> ProgramSpec ev -> Outcome (List (UserName, PreparedSpec ev (length (input first)) WholeInput))
-        addCalls first (MkProgramSpec path _ _ ms _ _ _ (WriteCase _ _ _ _ calls) _ _) =
+        addCalls first (MkProgramSpec path _ _ ms _ _ _ (WriteCase _ _ _ _ _ calls) _ _) =
           case decEq (length ms) (length (input first)) of
             Yes eq => Done (map (\(u, sp') => (u, rewrite sym eq in sp')) (mapToList calls))
             No _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl path))
@@ -2890,8 +2957,8 @@ lowerParts ls cb sp objs advice pc loads =
         mergeGroup p qs = andThen (traverseO (addCalls p) (p :: qs)) (\allCalls =>
           let merged = mapFromList (concat allCalls) in
           case p of
-            MkProgramSpec path dig exp ms out src maxB (WriteCase rs bs fp arms _) gate adm =>
-              Done (MkProgramSpec path dig exp ms out src maxB (WriteCase rs bs fp arms merged) gate adm)
+            MkProgramSpec path dig exp ms out src maxB (WriteCase rs bs fp arms cs _) gate adm =>
+              Done (MkProgramSpec path dig exp ms out src maxB (WriteCase rs bs fp arms cs merged) gate adm)
             MkProgramSpec path dig exp ms out src maxB (LoadCase cs rs fp arms _) gate adm =>
               Done (MkProgramSpec path dig exp ms out src maxB (LoadCase cs rs fp arms merged) gate adm)
             _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl p.programPath)))
@@ -2940,6 +3007,7 @@ lowerParts ls cb sp objs advice pc loads =
     allWriteParams w =
       writeParams w
         ++ concatMap (\rb => childrenStmtParams rb.children) (writeReadBacks w)
+        ++ concatMap (\rb => childrenStmtParams rb.children) (writePreState w)
         ++ concatMap (\rb => childrenStmtParams rb.children) (writeArms w)
 
     dedupComposites : List (DbObject ev) -> List (DbObject ev)
@@ -3165,7 +3233,7 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
             SnapshotCase bodies _ => concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)
             RoleSnapshotCase _ calls =>
               concatMap (\(_, bodies) => concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)) (mapToList calls)
-            WriteCase rs _ _ _ calls => map (\(_, sp) => sp.statement) (mapToList calls) ++ refusalStmts rs
+            WriteCase rs _ _ _ _ calls => map (\(_, sp) => sp.statement) (mapToList calls) ++ refusalStmts rs
             LoadCase _ rs _ _ calls => map (\(_, sp) => sp.statement) (mapToList calls) ++ refusalStmts rs in
       concatMap stmtSchemas stmts ++ admissionSchemas p.admission
 
@@ -3292,7 +3360,7 @@ roleStatementsOf roles programs =
           (forUsers (map Builtin.fst (mapToList users)) (gs ++ concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)), [])
         RoleSnapshotCase _ calls =>
           (forMap (map (\(u, bodies) => (u, concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies))) (mapToList calls)), [])
-        WriteCase rs _ _ _ calls =>
+        WriteCase rs _ _ _ _ calls =>
           (forMap (map (\(u, sp) => (u, sp.statement :: refusalStmts rs)) (mapToList calls)), [])
         LoadCase copies rs _ _ calls =>
           let us = map Builtin.fst (mapToList calls)

@@ -70,10 +70,14 @@ commitUnknown : Json
 commitUnknown = errorArm "CommitUnknown" [("retry", JObject [("const", JString "never")]), ("phase", string)]
 
 expectedRefusalArm : ExpectedArmSpec -> Json
-expectedRefusalArm a =
-  errorArm "ExpectedRefusal"
-    [ ("code", JObject [("const", JString (identNameText a.arm))])
-    , ("constraint", JObject [("const", JString (identText a.constraint))]) ]
+expectedRefusalArm a = case a.origin of
+  FromConstraint c _ =>
+    errorArm "ExpectedRefusal"
+      [ ("code", JObject [("const", JString (identNameText a.arm))])
+      , ("constraint", JObject [("const", JString (identText c))]) ]
+  FromOutcomeArm =>
+    errorArm "OutcomeRefusal"
+      [ ("code", JObject [("const", JString (identNameText a.arm))]) ]
 
 anyOf : List Json -> Json
 anyOf [x] = x
@@ -93,9 +97,17 @@ responses r =
   let refsFor : ExpectedStatus -> List Json
       refsFor st = map expectedRefusalArm (filter (\a => a.status == st) (docExpectedRefusals r))
       optStatus : ExpectedStatus -> List JsonMember
-      optStatus st = case refsFor st of
-        [] => []
-        xs@(_ :: _) => [(show (expectedStatusCode st), response "An expected constraint refused the write." (anyOf xs))]
+      optStatus st =
+        let matching = filter (\a => a.status == st) (docExpectedRefusals r) in
+        case matching of
+          [] => []
+          xs@(_ :: _) =>
+            let desc = if all (isOutcomeArmOrigin . (.origin)) xs
+                         then "A pre-state outcome arm refused the write."
+                         else if all (isConstraintOrigin . (.origin)) xs
+                           then "An expected constraint refused the write."
+                           else "An expected constraint or pre-state outcome arm refused the write." in
+            [(show (expectedStatusCode st), response desc (anyOf (map expectedRefusalArm xs)))]
       okResponse = case docStatus r of
         Status204 => (wireWord successStatusWords Status204, JObject [("description", JString "The write committed with no response body.")])
         s => (wireWord successStatusWords s, response "The program's output." (docOutput r)) in

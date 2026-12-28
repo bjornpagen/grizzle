@@ -1236,12 +1236,14 @@ checkEndpoint s adm bs e =
       if m == MethodGet then bad
       else case (s, bp) of
         (Status201, BoundWrite aw) =>
-          if all (\e => e.status /= ExpectedOk) (writeOf aw).expected then [] else bad
+          let w = writeOf aw in
+          if all (\e => e.status /= ExpectedOk) w.expected && all (\a => preStateStatus a.preKind /= ExpectedOk) w.preState then [] else bad
         (Status202, BoundWrite aw) =>
-          if all (\e => e.status /= ExpectedOk) (writeOf aw).expected then [] else bad
+          let w = writeOf aw in
+          if all (\e => e.status /= ExpectedOk) w.expected && all (\a => preStateStatus a.preKind /= ExpectedOk) w.preState then [] else bad
         (Status204, BoundWrite aw) =>
           let w = writeOf aw in
-          if isNil w.readBacks && isNil (answerArms w.outcome) && isNil w.expected then [] else bad
+          if isNil w.readBacks && isNil (answerArms w.outcome) && isNil w.expected && all (\a => preStateStatus a.preKind /= ExpectedOk) w.preState then [] else bad
         _ => bad
     overlaps : DeclPath -> JsonPath -> List (Nat, CheckedRoute s pol progs) -> List Refusal
     overlaps epath at = go []

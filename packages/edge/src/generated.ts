@@ -1,6 +1,6 @@
 import type * as R from "@bjornpagen/grizzle-run"
 import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
-import type { Effect } from "effect"
+import type { Array as Arr, Effect } from "effect"
 import type { CallError, EndpointError } from "#edge/errors.ts"
 
 /**
@@ -32,6 +32,38 @@ export interface Endpoints<L extends string, S, Attested extends boolean> {
  * as `forbidden`), and with them the call, its principal fixed (R.principal): the input's JSON to the program's input
  * (refused as R.InputRefused, with the member's path), the program run (R.read, R.page or R.write), its output to JSON.
  */
+/** One expected non-committed arm of an HTTP write endpoint: constraint-backed or pre-state outcome arm (`GZ006`). */
+export type EndpointExpected =
+	| {
+			readonly constraint: string
+			readonly sqlstate: R.RefusalSqlState
+			readonly arm: string
+			readonly status: R.ExpectedStatus
+	  }
+	| {
+			readonly sqlstate: typeof R.SqlStateCode.OutcomeArmRefused
+			readonly arm: string
+			readonly status: R.ExpectedStatus
+	  }
+
+/** A write endpoint's program metadata: plain write, or armed write carrying its committed arms' tags. */
+export type EndpointWriteProgram =
+	| {
+			readonly tag: "Write"
+			readonly name: string
+			readonly roles: ReadonlyArray<string>
+			readonly expected: ReadonlyArray<EndpointExpected>
+			readonly wakes: ReadonlyArray<string>
+	  }
+	| {
+			readonly tag: "Write"
+			readonly name: string
+			readonly roles: ReadonlyArray<string>
+			readonly expected: ReadonlyArray<EndpointExpected>
+			readonly commitTags: Arr.NonEmptyReadonlyArray<string>
+			readonly wakes: ReadonlyArray<string>
+	  }
+
 /**
  * The program metadata a mounted call carries: a read, a page, or a write (with its declared expected arms and the
  * den flows the compiler derived it wakes).
@@ -42,18 +74,7 @@ export type EndpointProgram =
 			readonly name: string
 			readonly roles: ReadonlyArray<string>
 	  }
-	| {
-			readonly tag: "Write"
-			readonly name: string
-			readonly roles: ReadonlyArray<string>
-			readonly expected: ReadonlyArray<{
-				readonly constraint: string
-				readonly sqlstate: R.RefusalSqlState
-				readonly arm: string
-				readonly status: R.ExpectedStatus
-			}>
-			readonly wakes: ReadonlyArray<string>
-	  }
+	| EndpointWriteProgram
 
 export interface ToolCall<S> {
 	readonly role: string

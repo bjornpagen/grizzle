@@ -8,7 +8,12 @@ import {
 	jsonObject
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect } from "effect"
-import { type EndpointError, ExpectedRefusal, RequestRefused } from "#edge/errors.ts"
+import {
+	type EndpointError,
+	ExpectedRefusal,
+	OutcomeRefusal,
+	RequestRefused
+} from "#edge/errors.ts"
 import type { EndpointCall } from "#edge/generated.ts"
 
 const utf8 = new TextEncoder()
@@ -180,6 +185,19 @@ export const notRoleClaims = (role: string, fault: R.InputFault): RequestRefused
 		detail: `the session's claims are not role ${role}'s: ${Arr.join(fault.path, ".")} ${fault.fault}`
 	})
 
+/** The endpoint refusal error for a 4xx expected arm: `OutcomeRefusal` for a pre-state arm (`GZ006`), `ExpectedRefusal` for a constraint arm. */
+const refusalOfArm = <O>(
+	arm: R.ExpectedArm<O>,
+	status: R.ExpectedRefusalStatus
+): ExpectedRefusal | OutcomeRefusal =>
+	arm.sqlstate === R.SqlStateCode.OutcomeArmRefused
+		? new OutcomeRefusal({ status, code: arm.arm })
+		: new ExpectedRefusal({
+				status,
+				code: arm.arm,
+				constraint: arm.constraint
+			})
+
 /**
  * The one typed path every generated endpoint's `authorize` takes, so a generated module prints data and these calls,
  * no Effect of its own: the role's claims decoded from the payload (R.principal fixing who calls), then the body's JSON
@@ -189,7 +207,7 @@ const encodeWriteOutput = <O>(
 	expected: ReadonlyArray<R.ExpectedArm<O>>,
 	out: O,
 	encode: (output: O) => Json
-): Effect.Effect<Json, ExpectedRefusal> => {
+): Effect.Effect<Json, ExpectedRefusal | OutcomeRefusal> => {
 	if (expected.length === 0) {
 		return Effect.succeed(encode(out))
 	}
@@ -198,26 +216,14 @@ const encodeWriteOutput = <O>(
 		const arm = byRef.value
 		return arm.status === 200
 			? Effect.succeed(encode(out))
-			: Effect.fail(
-					new ExpectedRefusal({
-						status: arm.status,
-						code: arm.arm,
-						constraint: arm.constraint
-					})
-				)
+			: Effect.fail(refusalOfArm(arm, arm.status))
 	}
 	const json = encode(out)
 	const tag = isObject(json) ? json.members.get("tag") : undefined
 	if (typeof tag === "string") {
 		const byTag = Arr.findFirst(expected, (arm) => arm.arm === tag)
 		if (byTag._tag === "Some" && byTag.value.status !== 200) {
-			return Effect.fail(
-				new ExpectedRefusal({
-					status: byTag.value.status,
-					code: byTag.value.arm,
-					constraint: byTag.value.constraint
-				})
-			)
+			return Effect.fail(refusalOfArm(byTag.value, byTag.value.status))
 		}
 	}
 	return Effect.succeed(json)

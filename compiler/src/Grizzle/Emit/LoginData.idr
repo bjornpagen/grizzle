@@ -85,7 +85,7 @@ programJson p = case p.shape of
                                     , ("gate", gateJson p.gate), ("cardinality", cardinalityJson card) ])
   PageCase f kids _ =>
     JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson p.gate), ("children", JArray (childrenJson kids))])
-  WriteCase rs bs fp _ calls =>
+  WriteCase rs bs fp _ _ calls =>
     JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r.userNameText, prepared sp)) (mapToList calls)))
                                  , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
   LoadCase cs rs fp _ calls =>

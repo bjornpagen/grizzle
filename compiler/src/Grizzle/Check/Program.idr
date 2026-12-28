@@ -4650,11 +4650,12 @@ exprClaims (RelTake i _) = exprClaims i
 exprClaims (RelNearest i _ _) = exprClaims i
 exprClaims (RelPage i _ _) = exprClaims i
 
-||| The claim leaves of an update program's lets, changes (their tuples and guards) and read-backs.
+||| The claim leaves of an update program's lets, changes (their tuples and guards), read-backs and outcome arms.
 updateClaims : UpdateProgramDesc -> List ExprDesc
 updateClaims u =
   concatMap (\st => concatMap (\l => exprClaims l.body) st.lets ++ concatMap change (neToList st.changes)) (neToList u.strata)
     ++ concatMap (\r => exprClaims r.body) u.reads
+    ++ concatMap (\a => exprClaims a.body) u.outcome
   where
     change : ChangeDesc -> List ExprDesc
     change ch = concatMap (\b => (case b.tuples of { TuplesExpr e => exprClaims e; _ => [] }) ++ concatMap (leafReads claimLeaf) b.guards)
@@ -5498,47 +5499,87 @@ splitLastOf x [] = ([], x)
 splitLastOf x (y :: ys) = let (front, l) = splitLastOf y ys in (x :: front, l)
 
 ||| An update program's outcome arms checked and built, each at its node `outcome[j]` of the program at `at` (layer
-||| `layer`), under its parameters (`env`): its name the writer's (`wr`), never an earlier arm's or an expected conflict's
-||| (`expected`); its body a flat read of the call's final state (no nested or paged result), built as a read-back's is,
-||| its fields' wire facts recorded beside it; the last arm's body proved to yield one row in every state (yieldsOne),
-||| so some arm always answers; no arm, and the call answers its commit and read-backs (AnswersCommit). That each arm yields at
-||| most one row is proved where it is planned (Plan.Catalogue), over its keys.
-outcomeArmsOf : (c : CheckedSchema) -> NameTable (envOf c) -> (wr : Writer) -> List (ParamWire (rosterOf (envOf c))) -> Env c -> JsonPath
+||| `layer`), under its parameters (`preEnv` for pre-state refused/unchanged arms before strata, `afterEnv` for
+||| post-state committed arms after all strata):
+||| - every refused and unchanged arm must precede every committed arm (else GZ0607 `OutcomeArmOrder`);
+||| - every arm name belongs to `wr`, is never `"committed"`, and never repeats an earlier arm or an expected conflict;
+||| - every body is flat (no nesting or paging);
+||| - committed arm fields never collide with read-backs (`ArmFieldIsReadBack`) or reserved `"tag"`/`"row"` (`ArmFieldReserved`);
+||| - if any committed arm is present, the last committed arm yields one row in every state (`yieldsOne`, else `LastArmPartial`).
+outcomeArmsOf : (c : CheckedSchema) -> NameTable (envOf c) -> (wr : Writer) -> List (ParamWire (rosterOf (envOf c))) -> Env c -> Env c -> JsonPath
          -> SchemaName -> List Name -> List Name -> List OutcomeArmDesc
-         -> Outcome (WriteAnswer (rosterOf (envOf c)) wr, List (List (Attribute (rosterOf (envOf c)), WireFacts)))
-outcomeArmsOf c nt wr pws env at layer expected backNames [] = Done (AnswersCommit, [])
-outcomeArmsOf c nt wr pws env at layer expected backNames (a0 :: as0) =
+         -> Outcome (List (PreStateArm (rosterOf (envOf c)) wr), WriteAnswer (rosterOf (envOf c)) wr, List (List (Attribute (rosterOf (envOf c)), WireFacts)))
+outcomeArmsOf c nt wr pws preEnv afterEnv at layer expected backNames [] = Done ([], AnswersCommit, [])
+outcomeArmsOf c nt wr pws preEnv afterEnv at layer expected backNames (a0 :: as0) =
   andThen (both (arm (0, a0)) (gatherAll arm (map (\(k, x) => (S k, x)) (indexed as0)))) (\(b, bs) =>
     let built = b :: bs
-        (front, (lj, l, lw)) = splitLastOf b bs
-        -- an arm named as an expected conflict or an earlier arm is, refused at the later arm
-        twice = concatMap (\(k, (j, x, _)) =>
-                  let n = armTagName x.arm in
-                  if any (== identNameText n) (map (.text) expected ++ map (\(_, y, _) => identNameText (armTagName y.arm)) (take k built))
+        armNameOf : Either (Nat, PreStateArm (rosterOf (envOf c)) wr) (Nat, OutcomeArm (rosterOf (envOf c)) wr, List (Attribute (rosterOf (envOf c)), WireFacts)) -> (Nat, IdentName)
+        armNameOf (Left (j, pa)) = (j, armTagName pa.preArm)
+        armNameOf (Right (j, ca, _)) = (j, armTagName ca.arm)
+        -- every pre-state arm must precede every committed arm (GZ0607)
+        orderErrors : Maybe IdentName -> List (Either (Nat, PreStateArm (rosterOf (envOf c)) wr) (Nat, OutcomeArm (rosterOf (envOf c)) wr, List (Attribute (rosterOf (envOf c)), WireFacts))) -> List Refusal
+        orderErrors _ [] = []
+        orderErrors Nothing (Left _ :: rest) = orderErrors Nothing rest
+        orderErrors Nothing (Right (_, ca, _) :: rest) = orderErrors (Just (armTagName ca.arm)) rest
+        orderErrors (Just comm) (Left (j, pa) :: rest) = refuseAt (armAt j) (OutcomeArmOrder (armTagName pa.preArm) comm) :: orderErrors (Just comm) rest
+        orderErrors (Just comm) (Right _ :: rest) = orderErrors (Just comm) rest
+        badOrder : List Refusal
+        badOrder = orderErrors Nothing built
+        -- an arm named as an expected conflict or an earlier arm is refused at the later arm
+        twice : List Refusal
+        twice = concatMap (\(k, entry) =>
+                  let (j, n) = armNameOf entry in
+                  if any (== identNameText n) (map (.text) expected ++ map (\y => identNameText (snd (armNameOf y))) (take k built))
                     then [refuseAt (armAt j) (OutcomeArmRefused n OutcomeArmTwice)] else []) (indexed built)
-        -- a field named as a read-back is, refused at its arm
-        asBack = concatMap (\(j, x, _) => concatMap (\f => case f.attributeName of
-                   Authored u => if any (== identNameText u) (map (.text) backNames)
-                                   then [refuseAt (armAt j) (OutcomeArmRefused (armTagName x.arm) (ArmFieldIsReadBack u))] else []
-                   _ => []) (attributes x.armHead)) built in
-    closeWith (refusing (twice ++ asBack)) (case yieldsOne l.armRel of
-      YieldsOneRow p => Done (AnswersArms (map (\(_, x, _) => x) front) l p, map (\(_, _, w) => w) built)
-      MayYieldNone => Refused (neSingleton (refuseAt (armAt lj) (OutcomeArmRefused (armTagName l.arm) LastArmPartial)))))
+        preBuilt = mapMaybe (\x => case x of { Left (_, pa) => Just pa; Right _ => Nothing }) built
+        commBuilt = mapMaybe (\x => case x of { Right y => Just y; Left _ => Nothing }) built
+        -- a committed arm field named as a read-back or reserved ("tag" / "row") is refused at its arm
+        fieldErrors : List Refusal
+        fieldErrors = concatMap (\(j, x, _) => concatMap (\f => case f.attributeName of
+                   Authored u =>
+                     (if any (== identNameText u) (map (.text) backNames)
+                        then [refuseAt (armAt j) (OutcomeArmRefused (armTagName x.arm) (ArmFieldIsReadBack u))] else [])
+                     ++ (if identNameText u == "tag" || identNameText u == "row"
+                           then [refuseAt (armAt j) (OutcomeArmRefused (armTagName x.arm) (ArmFieldReserved u))] else [])
+                   _ => []) (attributes x.armHead)) commBuilt in
+    closeWith (refusing (badOrder ++ twice ++ fieldErrors)) (case commBuilt of
+      [] => Done (preBuilt, AnswersCommit, [])
+      (c0 :: cs) =>
+        let (front, (lj, l, _)) = splitLastOf c0 cs in
+        case yieldsOne l.armRel of
+          YieldsOneRow p => Done (preBuilt, AnswersArms (map (\(_, x, _) => x) front) l p, map (\(_, _, w) => w) commBuilt)
+          MayYieldNone => Refused (neSingleton (refuseAt (armAt lj) (OutcomeArmRefused (armTagName l.arm) LastArmPartial)))))
   where
     armAt : Nat -> JsonPath
     armAt j = at ++ [AtKey "outcome", AtIndex j]
 
-    arm : (Nat, OutcomeArmDesc) -> Outcome (Nat, OutcomeArm (rosterOf (envOf c)) wr, List (Attribute (rosterOf (envOf c)), WireFacts))
-    arm (j, MkOutcomeArm n body) =
-      let benv = under env [AtKey "outcome", AtIndex j, AtKey "body"] in
+    arm : (Nat, OutcomeArmDesc)
+       -> Outcome (Either (Nat, PreStateArm (rosterOf (envOf c)) wr)
+                          (Nat, OutcomeArm (rosterOf (envOf c)) wr, List (Attribute (rosterOf (envOf c)), WireFacts)))
+    arm (j, MkOutcomeArm n body ArmCommitted) =
+      let benv = under afterEnv [AtKey "outcome", AtIndex j, AtKey "body"] in
       andThen (armNameIn wr (armAt j) (\u => OutcomeArmRefused u ArmNamedCommitted) n) (\an =>
       andThen (buildRelExpr benv [] [] (Inferred (OfLocal layer (n.text))) body) (\sh =>
       andThen (resultWires c nt pws body) (\ws =>
         case (shPage sh, shChildren sh) of
           (Unpaged, []) =>
-            Done (j, MkOutcomeArm an (shHeading sh) (shRel sh),
-                  map (\x => (x, case authoredAssoc x.attributeName ws of { Found f => f; Missing => NoWireFacts })) (attributes (shHeading sh)))
+            Done (Right (j, MkOutcomeArm an (shHeading sh) (shRel sh),
+                  map (\x => (x, case authoredAssoc x.attributeName ws of { Found f => f; Missing => NoWireFacts })) (attributes (shHeading sh))))
           _ => Refused (neSingleton (refuseAt (armAt j) (OutcomeArmRefused (armTagName an) ArmNotFlat))))))
+    arm (j, MkOutcomeArm n body (ArmRefused pol st)) =
+      let benv = under preEnv [AtKey "outcome", AtIndex j, AtKey "body"] in
+      andThen (armNameIn wr (armAt j) (\u => OutcomeArmRefused u ArmNamedCommitted) n) (\an =>
+      andThen (buildRelExpr benv [] [] (Inferred (OfLocal layer (n.text))) body) (\sh =>
+        case (shPage sh, shChildren sh) of
+          (Unpaged, []) => Done (Left (j, MkPreStateArm an (PreStateRefused pol st) (shHeading sh) (shRel sh)))
+          _ => Refused (neSingleton (refuseAt (armAt j) (OutcomeArmRefused (armTagName an) ArmNotFlat)))))
+    arm (j, MkOutcomeArm n body (ArmUnchanged pol)) =
+      let benv = under preEnv [AtKey "outcome", AtIndex j, AtKey "body"] in
+      andThen (armNameIn wr (armAt j) (\u => OutcomeArmRefused u ArmNamedCommitted) n) (\an =>
+      andThen (buildRelExpr benv [] [] (Inferred (OfLocal layer (n.text))) body) (\sh =>
+        case (shPage sh, shChildren sh) of
+          (Unpaged, []) => Done (Left (j, MkPreStateArm an (PreStateUnchanged pol) (shHeading sh) (shRel sh)))
+          _ => Refused (neSingleton (refuseAt (armAt j) (OutcomeArmRefused (armTagName an) ArmNotFlat)))))
 
 ||| A stratum's lets built: the environment that reads each by its name, their headings (the latest first), their typed
 ||| chain, each body over the lets before it, and the lets before them in theirs.
@@ -5605,14 +5646,14 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
     let backsEnv = { envAdded := insertsOf (neToList strata) } lenv in
     andThen (both (both (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under backsEnv [AtKey "reads", AtIndex j]) fin r)
                                    (indexed reads))
-                        (outcomeArmsOf c nt wr (paramWires params'.specs params'.facts) afterAll at (layerOf p) (map (.arm) expecteds) (map (.name) reads) arms))
-                  (gatesOf c nt env at gates)) (\((backs, (ans, armWires)), gs) =>
+                        (outcomeArmsOf c nt wr (paramWires params'.specs params'.facts) env afterAll at (layerOf p) (map (.arm) expecteds) (map (.name) reads) arms))
+                  (gatesOf c nt env at gates)) (\((backs, (preArms, ans, armWires)), gs) =>
       let strata' = map (\(MkNonEmpty x xs) => orderStratum order (MkNonEmpty (snd x) (map snd xs))) built
           ordered = concatMap stratumChanges strata'
-          w0 = MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) gs wr [] ans in
+          w0 = MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) gs wr [] preArms ans in
       andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap (\l => exprSources l.body) lets ++ concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads ++ concatMap (\a => exprSources a.body) arms)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
       closeWith (refusing (concatMap (\(k, b) => twice k (indexed (neToList b))) (indexed built)))
-        (Done (MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) (gs ++ igs) wr es ans
+        (Done (MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) (gs ++ igs) wr es preArms ans
                  ** MkWriteFacts params'.facts (map snd backs) armWires)))))))
   where
     strataAt : Nat -> JsonPath

@@ -548,6 +548,7 @@ sqlstateChars SqlCardinalityViolation = ['2', '1', '0', '0', '0']
 sqlstateChars SqlLargeObjectStored = ['G', 'Z', '0', '0', '3']
 sqlstateChars SqlGateRefused = ['G', 'Z', '0', '0', '4']
 sqlstateChars SqlLockShareExceeded = ['G', 'Z', '0', '0', '5']
+sqlstateChars SqlOutcomeRefused = ['G', 'Z', '0', '0', '6']
 
 ||| A SQLSTATE's condition name: PostgreSQL 19's (Appendix A; EXCEPTION WHEN names it), or, for grizzle's own, the one
 ||| packages/run names it by.
@@ -567,6 +568,7 @@ conditionChars SqlCardinalityViolation = unpack "cardinality_violation"
 conditionChars SqlLargeObjectStored = unpack "large_object_stored"
 conditionChars SqlGateRefused = unpack "gate_refused"
 conditionChars SqlLockShareExceeded = unpack "lock_share_exceeded"
+conditionChars SqlOutcomeRefused = unpack "outcome_arm_refused"
 
 -- Structural fold over `Sql` / `Tok` / `Esc` in plain mode (`False`) and inside `EscSql` (`True`), right-to-left.
 mutual
@@ -628,6 +630,7 @@ render root =
         SqlLargeObjectStored => "GZ003"
         SqlGateRefused => "GZ004"
         SqlLockShareExceeded => "GZ005"
+        SqlOutcomeRefused => "GZ006"
       condText = \s => case s of
         SqlForeignKeyViolation => "foreign_key_violation"
         SqlUniqueViolation => "unique_violation"
@@ -643,6 +646,7 @@ render root =
         SqlLargeObjectStored => "large_object_stored"
         SqlGateRefused => "gate_refused"
         SqlLockShareExceeded => "lock_share_exceeded"
+        SqlOutcomeRefused => "outcome_arm_refused"
       punctText = \p => case p of
         PLParen => "("
         PRParen => ")"
@@ -1943,6 +1947,22 @@ runLines mode pr a (BodySelect q) (RowCountInto v) = countInto mode pr a (ident 
 runLines mode pr a s (RowCountInto v) =
   -- the row count read right after its statement, before the advice is cleared (a SET is a statement of its own)
   advised mode a (line (bodyWith pr s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi))
+runLines mode pr a (BodySelect q) (OutcomeArmInto ix armCol cs) =
+  let probe =
+        advised mode a (line (kw KOpen <~> local LocalP <~> kws [KNo, KScroll, KFor] <~> selectWith pr q <+> semi))
+          ++ line (kw KFetch <~> local LocalP <~> kw KInto <~> local LocalR <+> semi)
+          ++ line (kw KIf <~> kw KFound <~> kw KThen)
+          ++ deeper (line (ident armCol <~> pu PAssign <~> nat ix <+> semi)
+               ++ concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) cs)
+          ++ endIf
+          ++ line (kw KClose <~> local LocalP <+> semi) in
+  case ix of
+    Z => probe
+    S _ =>
+      line (kw KIf <~> ident armCol <~> kws [KIs, KNull] <~> kw KThen)
+        ++ deeper probe
+        ++ endIf
+runLines mode pr a s (OutcomeArmInto _ _ _) = advised mode a (line (bodyWith pr s <+> semi))
 
 -- Each row's key columns of `ks` under the alias `l`, as one composite text: `ROW(l.k, …)::text`.
 keyRow : FixedObj -> List1 SqlIdent -> Sql
@@ -2004,6 +2024,19 @@ guardedBy pr ks body =
   line (kw KIf <~> cond <~> kw KThen) ++ deeper body ++ endIf
 
 checkLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> CheckSpec ev ar -> List Line
+checkLines mode _ _ pr (MkCheckSpec (OutcomeArmCheck fire) c _ v a) =
+  let cond = case fire of
+        FireWhenPresent => kw KFound
+        FireWhenAbsent => kws [KNot, KFound] in
+  advised mode (adviceOf a) (line (kw KOpen <~> local LocalP <~> kws [KNo, KScroll, KFor] <~> selectWith pr v <+> semi))
+    ++ line (kw KFetch <~> local LocalP <~> kw KInto <~> local LocalR <+> semi)
+    ++ line (kw KIf <~> cond <~> kw KThen)
+    ++ deeper (line (kw KClose <~> local LocalP <+> semi)
+         ++ line (raise [ assign (kw KErrcode) (plain (PlainState SqlOutcomeRefused))
+                        , assign (kw KConstraint) (esc (EscIdent c))
+                        , assign (kw KMessage) (esc (EscIdent c)) ]))
+    ++ endIf
+    ++ line (kw KClose <~> local LocalP <+> semi)
 checkLines mode isLocal fillGroup pr (MkCheckSpec st c ks v a) =
   guardedBy pr (stmtNonEmptyGuard isLocal fillGroup v) (keysInto mode pr ks v (adviceOf a) ++ refuseAny LocalKeys (checkSqlstate st) c)
 
@@ -2046,6 +2079,14 @@ isNative _ = False
 isKeyed : PlStmt ev ar -> Bool
 isKeyed (PlKeyed _ _ _ _ _) = True
 isKeyed _ = False
+
+isPreStateArm : PlStmt ev ar -> Bool
+isPreStateArm (PlCheck (MkCheckSpec (OutcomeArmCheck _) _ _ _ _)) = True
+isPreStateArm _ = False
+
+isCommittedArm : PlStmt ev ar -> Bool
+isCommittedArm (PlRun _ _ (OutcomeArmInto _ _ _)) = True
+isCommittedArm _ = False
 
 -- An update or delete by key: its statement run once, the keys of each reason gathered (each a set, sorted), then the
 -- unheld keys' refusal, then the doubled keys'.
@@ -2298,13 +2339,15 @@ bundleGuards bs = concatMap one (nub (collect bs))
 export
 fnBodySql : AdviceMode -> Vect ar (BodyParam args) -> FnBody ev dp ar -> Sql
 fnBodySql mode binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
+  let (armStmts, bodyStmts) = partition isCommittedArm ss
+      needsCursor = readsBacks res || anyStmt isPreStateArm bodyStmts || not (isNil armStmts) in
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
-      ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) ++ line (local LocalP <~> pgCatalog KRefcursor <+> semi) else [])
-      ++ (if anyStmt isNative ss then line (local LocalConstraint <~> builtin TText <+> semi) else [])
+      ++ (if needsCursor then line (local LocalR <~> kw KRecord <+> semi) ++ line (local LocalP <~> pgCatalog KRefcursor <+> semi) else [])
+      ++ (if anyStmt isNative bodyStmts then line (local LocalConstraint <~> builtin TText <+> semi) else [])
       ++ (if any eachSource pgs then line (local LocalX <~> builtin TText <+> semi) else [])
-      ++ (if anyStmt isKeyed ss then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
+      ++ (if anyStmt isKeyed bodyStmts then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
       ++ concatMap declLines ds ++ localDecls binds)
     <+> kw KBegin <+> nl
     <+> block (line (kw KPerform <~> kw KSetConfig
@@ -2321,11 +2364,27 @@ fnBodySql mode binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
       ++ concatMap patternLines pgs
       ++ concatMap (fillLines mode pr) rs
       ++ lockLines mode lk
-      ++ stmtsLines mode (isLocalParam binds) (fillGroupOf rs ss) pr ss
-      ++ concatMap (fnCheckLines mode (isLocalParam binds) (fillGroupOf rs ss) pr) cs
+      ++ stmtsLines mode (isLocalParam binds) (fillGroupOf rs bodyStmts) pr bodyStmts
+      ++ concatMap (fnCheckLines mode (isLocalParam binds) (fillGroupOf rs bodyStmts) pr) cs
+      ++ armInitLines armStmts
+      ++ stmtsLines mode (isLocalParam binds) (fillGroupOf rs bodyStmts) pr armStmts
+      ++ armEpilogueLines armStmts
       ++ resultLines mode pr res)
     <+> kw KEnd
   where
+    armOutVars : List (PlStmt ev ar) -> List SqlIdent
+    armOutVars = concatMap (\s => case s of
+      PlRun _ _ (OutcomeArmInto _ _ cs) => map (\(_, v, _) => v) cs
+      _ => [])
+
+    -- Initialize every committed arm OUT array column to '{}' before evaluating arms, and coalesce every committed arm
+    -- OUT array column to '{}' in one epilogue immediately before resultLines' sole RETURN so no column is ever NULL.
+    armInitLines : List (PlStmt ev ar) -> List Line
+    armInitLines xs = concatMap (\v => line (ident v <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) (armOutVars xs)
+
+    armEpilogueLines : List (PlStmt ev ar) -> List Line
+    armEpilogueLines xs =
+      concatMap (\v => line (ident v <~> pu PAssign <~> kw KCoalesce <+> parens (commaSep [ident v, plain PlainEmptyArray]) <+> semi)) (armOutVars xs)
     -- each `$k` as `binds` says it is
     pr : Fin ar -> (Sql, SqlPrec)
     pr = bodyParam binds

@@ -64,6 +64,7 @@ lower run grizzle-lower-latent LatentLowerTest
 lower run grizzle-lower-load-codecs LoadCodecsTest
 lower run grizzle-lower-lawcheck LawCheckTest
 lower run grizzle-lower-locks LockSwapTest ProgramControl AdviceControl
+lower run grizzle-lower-outcomes OutcomeLowerTest
 lower run grizzle-lower-qti QtiLower
 lower run grizzle-lower-ranges RangesLowerTest
 lower proved - CodecsTest McpTest

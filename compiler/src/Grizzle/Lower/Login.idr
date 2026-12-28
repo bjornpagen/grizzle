@@ -191,7 +191,7 @@ programStmtsFor roles p = case p.shape of
     concatMap bodyStmts (forget bodies)
   RoleSnapshotCase _ calls =>
     concatMap (\(r, bodies) => if memberMap r roles then concatMap bodyStmts (forget bodies) else []) (mapToList calls)
-  WriteCase _ _ _ _ _ => []
+  WriteCase _ _ _ _ _ _ => []
   LoadCase _ _ _ _ _ => []
 
 dedupStmts : List (Stmt ev) -> List (Stmt ev)

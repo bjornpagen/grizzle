@@ -94,6 +94,7 @@ A first cell of `—` retires nothing: the term Next names the concept by in cod
 | `topLevel` (a claims source) | **payload** (a verified token's whole payload) | the JWT payload | RFC 7519 |
 | login | — | **login role** | PostgreSQL docs §21.1 |
 | ChangeSet; strata | **update program**; **strata** | write function; statement order | AHV ch. 15, 22 |
+| — | **outcome arm** (`Committed \| Refused \| Unchanged`, with **polarity** `WhenPresent \| WhenAbsent` on pre-state arms); **commit tag** | pre-state arm check (`GZ006` raise before changes) / post-state outcome query (evaluated after changes, answering its arm tag and fields) | Pierce 2002 (sum types) |
 | — | **schema module**; **schema layer** | schema library; a PostgreSQL schema | Pierce 2002 (modules) |
 | Desc | **schema description** (`SemanticDesc`) | the snapshot | — |
 | — | **proof term** | — (compiler-internal type) | Pierce 2002 |

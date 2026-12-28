@@ -53,6 +53,7 @@ export {
 	type StatementOutcome
 } from "#run/pg.ts"
 export {
+	type ExpectedSqlState,
 	type KnownSqlState,
 	type RefusalSqlState,
 	type SqlState,

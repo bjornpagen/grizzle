@@ -12,14 +12,49 @@
  * Features: each outcome the contract names.
  */
 
-import { CopyDb, NodeDb, QueryDb, Refused, Unavailable } from "@bjornpagen/grizzle-run"
+import {
+	CopyDb,
+	Deadline,
+	DenQueue,
+	den,
+	frozen,
+	measureWrite,
+	NodeDb,
+	principal,
+	QueryDb,
+	Refused,
+	Unavailable,
+	write,
+	type ExpectedArm,
+	type ExpectedRefusalStatus,
+	type Role,
+	type Statement,
+	type WakeRequest,
+	type Write
+} from "@bjornpagen/grizzle-run"
+import { jsonObject } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Context, Effect, FileSystem, Layer, Result, String as Str } from "effect"
-import { lessorOf } from "#run/lessor.ts"
-import { failureOf } from "#run/pg.ts"
+import {
+	Array as Arr,
+	Cause,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Exit,
+	FileSystem,
+	Layer,
+	Option,
+	Result,
+	String as Str
+} from "effect"
+import { TestClock } from "effect/testing"
+import { backgroundOf, lessorOf } from "#run/lessor.ts"
+import { failureOf, type StatementOutcome } from "#run/pg.ts"
+import type { Lease, Session } from "#run/session.ts"
 import {
 	deadlineMillis,
 	login,
@@ -511,14 +546,14 @@ export const anExpectedConflictAnswersItsArmAndNoOtherConstraintDoes = property.
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
-				original: "(e) => e.sqlstate === failure.code.tag && e.constraint === target.constraint",
-				replacement: "(e) => e.constraint === target.constraint",
+				original: ": e.sqlstate === failure.code.tag && e.constraint === target.constraint",
+				replacement: ": e.constraint === target.constraint",
 				why: "Ignoring sqlstate matches an arm even when a different SQLSTATE fired under the same constraint name."
 			},
 			{
 				file: "packages/run/src/run.ts",
-				original: "(e) => e.sqlstate === failure.code.tag && e.constraint === target.constraint",
-				replacement: '(e) => failure.code.tag === "23505" && e.constraint === target.constraint',
+				original: ": e.sqlstate === failure.code.tag && e.constraint === target.constraint",
+				replacement: ': failure.code.tag === "23505" && e.constraint === target.constraint',
 				why: "Hardcoding 23505 drops CHECK (23514), FK (23503) and exclusion (23P01) expected arms."
 			}
 		]
@@ -912,6 +947,859 @@ export const aColdCallReusesItsHandshakeLeaseSkipsCacheProbeWhenPooledAndDefersV
 					replacement:
 						"const scheduleDeferredVerify = (_session: Session, _pending: DeferredVerify): Effect.Effect<void> =>\n\tEffect.void",
 					why: "The deferred background plan verifier never runs after a cold call completes."
+				}
+			]
+		}
+	)
+
+type OutcomeWriteOut =
+	| { readonly tag: "completed"; readonly version: number; readonly row: { readonly ok: boolean } }
+	| { readonly tag: "recorded"; readonly pending: boolean; readonly row: { readonly ok: boolean } }
+	| { readonly tag: "notOwner" }
+	| { readonly tag: "missing" }
+	| { readonly tag: "blocked" }
+	| { readonly tag: "staleVersion" }
+	| { readonly tag: "invalidNote" }
+	| { readonly tag: "alreadyApproved" }
+	| { readonly tag: "duplicateKey" }
+
+type OutcomeWriteKeys = { readonly "Approval.key": { readonly id: string } }
+
+const outcomeArmOf = (
+	arm: "notOwner" | "missing" | "blocked" | "staleVersion" | "invalidNote" | "alreadyApproved",
+	status: 200 | ExpectedRefusalStatus
+): ExpectedArm<OutcomeWriteOut> => ({
+	sqlstate: "GZ006",
+	arm,
+	status,
+	answer: { tag: arm }
+})
+
+const outcomeWriteStatement: Statement = {
+	name: "s_outcome_write",
+	text: "SELECT * FROM w_outcome_write($1)",
+	advice: "",
+	params: ["text"],
+	columns: [{ name: "v", type: "text" }]
+}
+
+const outcomeWriteProgram = frozen<
+	Write<
+		{ readonly id: string },
+		OutcomeWriteOut,
+		OutcomeWriteKeys,
+		"web",
+		"author",
+		readonly ["Notify"]
+	>
+>({
+	tag: "Write",
+	name: "outcomeWrite",
+	logins: ["web"],
+	roles: ["author"],
+	patterns: [],
+	calls: {
+		author: {
+			statement: outcomeWriteStatement,
+			encode: (i) => ({ tag: "Encoded", value: [i.id] })
+		}
+	},
+	outcome: (rows) => ({
+		tag: "completed",
+		version: Number(rows[0]?.[0] ?? "0"),
+		row: { ok: true }
+	}),
+	commitTags: ["completed", "recorded"],
+	expected: [
+		outcomeArmOf("notOwner", 403),
+		outcomeArmOf("missing", 404),
+		outcomeArmOf("blocked", 409),
+		outcomeArmOf("staleVersion", 412),
+		outcomeArmOf("invalidNote", 422),
+		outcomeArmOf("alreadyApproved", 200),
+		{
+			constraint: "approval_unique_key",
+			sqlstate: "23505",
+			arm: "duplicateKey",
+			status: 409,
+			answer: { tag: "duplicateKey" }
+		}
+	],
+	refusals: [
+		{
+			sqlstate: "23505",
+			constraint: "approval_pkey",
+			id: "Approval.key",
+			violating: { tag: "Detail", decode: (d) => [{ id: d }] },
+			keyJson: (k) => jsonObject([["id", k.id]])
+		}
+	],
+	footprint: { fixed: 2, perRow: [] },
+	wakes: ["Notify"]
+})
+
+const outcomeAuthor: Role<"web", "author", { readonly sub: string }, false> = {
+	login: "web",
+	name: "author",
+	dbRole: "r_author",
+	admission: { tag: "AllOpen", open: [] },
+	readsAttestation: false,
+	claims: () => ({ tag: "Encoded", value: { sub: "user_1" } }),
+	json: (claims) => `{"sub":"${claims.sub}"}`
+}
+
+const outcomeReplyCodes = ["committed", "GZ006", "23505"] as const
+const outcomeTargets = [
+	"notOwner",
+	"missing",
+	"blocked",
+	"staleVersion",
+	"invalidNote",
+	"alreadyApproved",
+	"approval_unique_key",
+	"duplicateKey",
+	"approval_pkey",
+	"undeclaredArm",
+	""
+] as const
+const outcomeDiagnoses = ["Behind", "Migrated"] as const
+
+const declaredOutcomeArms: ReadonlySet<string> = new Set([
+	"notOwner",
+	"missing",
+	"blocked",
+	"staleVersion",
+	"invalidNote",
+	"alreadyApproved"
+])
+
+type NormalizedOutcome =
+	| { readonly tag: "Success"; readonly value: unknown }
+	| { readonly tag: "Failure"; readonly error: string; readonly detail: string }
+	| { readonly tag: "Defect"; readonly detail: string }
+
+const normalizeExit = <A, E extends { readonly _tag: string }>(
+	exit: Exit.Exit<A, E>
+): NormalizedOutcome =>
+	Exit.match(exit, {
+		onSuccess: (value): NormalizedOutcome => ({ tag: "Success", value }),
+		onFailure: (cause): NormalizedOutcome =>
+			cause.pipe(
+				Cause.findErrorOption,
+				Option.match({
+					onNone: (): NormalizedOutcome => ({ tag: "Defect", detail: String(cause) }),
+					onSome: (error): NormalizedOutcome => ({
+						tag: "Failure",
+						error: error._tag,
+						detail:
+							"constraint" in error && typeof error.constraint === "string"
+								? error.constraint
+								: "reason" in error && typeof error.reason === "string"
+									? error.reason
+									: error._tag
+					})
+				})
+			)
+	})
+
+const outcomeSessionOf = (
+	replyCode: (typeof outcomeReplyCodes)[number],
+	targetName: (typeof outcomeTargets)[number],
+	diagnosis: (typeof outcomeDiagnoses)[number],
+	tasks: Array<Promise<unknown>>
+): Session => {
+	const statementReply = (name: string): Promise<StatementOutcome> => {
+		if (name === outcomeWriteStatement.name) {
+			if (replyCode === "committed") {
+				return Promise.resolve({
+					tag: "Answered",
+					answer: { command: "SELECT", rows: [["7"]] }
+				})
+			}
+			return Promise.resolve({
+				tag: "Failed",
+				failure: failureOf(
+					Object.assign(new Error(replyCode), {
+						code: replyCode,
+						schema: "",
+						dataType: "",
+						constraint: targetName,
+						detail: "row_1",
+						severity: "ERROR"
+					})
+				)
+			})
+		}
+		if (name === login.fence.diagnose.name) {
+			return Promise.resolve({
+				tag: "Answered",
+				answer: { command: "SELECT", rows: [[diagnosis]] }
+			})
+		}
+		return Promise.resolve({
+			tag: "Answered",
+			answer: { command: "SELECT", rows: [["1"]] }
+		})
+	}
+	const utilityReply = (text: string): Promise<StatementOutcome> => {
+		if (Str.startsWith("SELECT schemaname")(text)) {
+			return Promise.resolve({
+				tag: "Answered",
+				answer: { command: "SELECT", rows: [] }
+			})
+		}
+		return Promise.resolve({
+			tag: "Answered",
+			answer: {
+				command: Str.startsWith("BEGIN")(text)
+					? "BEGIN"
+					: Str.startsWith("LOCK TABLE")(text)
+						? "LOCK"
+						: text,
+				rows: []
+			}
+		})
+	}
+	const lease: Lease = {
+		origin: "Fresh",
+		connection: {
+			statement: (name) => statementReply(name),
+			utility: (text) => utilityReply(text),
+			copyIn: () => Effect.void,
+			key: { tag: "Pooled" }
+		},
+		release: () => Effect.void
+	}
+	return {
+		login,
+		transport: {
+			mode: { tag: "Pooled" },
+			acquire: Effect.succeed(lease),
+			acquireFresh: Effect.succeed(lease),
+			background: backgroundOf({
+				tag: "Freezable",
+				waitUntil: (task) => {
+					tasks.push(task)
+				}
+			}),
+			deploymentId: "outcome-arms-unit"
+		},
+		state: {
+			scope: "PerRequest",
+			facts: { tag: "Known", value: { mode: "Off", recorded: "Off", lockShare: 64 } }
+		}
+	}
+}
+
+/**
+ * SQLSTATE `GZ006` whose `CONSTRAINT` names a declared pre-state outcome arm answers that arm's `{ tag: arm }` on the
+ * success channel with zero Den wakes; `GZ006` naming no declared arm of the program dies as `UnclaimedViolation` on a
+ * serving installation (`Behind`) or fails `Stale` on a migrated one, never succeeding; constraint SQLSTATEs never
+ * cross-match `GZ006` arms or vice versa; and `measureWrite` agrees with `write` for every case.
+ */
+export const outcomeArmGZ006MatchesDeclaredArmsFailsLoudlyWhenUnmatchedAndMeasureWriteAgrees =
+	property.exhaust(
+		finite((source) => ({
+			replyCode: source.draw(element(outcomeReplyCodes)),
+			targetName: source.draw(element(outcomeTargets)),
+			diagnosis: source.draw(element(outcomeDiagnoses))
+		})),
+		{
+			needs: {},
+			situations: [],
+			check:
+				() =>
+				({ replyCode, targetName, diagnosis }) =>
+					Effect.gen(function* () {
+						const who = principal(outcomeAuthor, { sub: "user_1" })
+						const writeTasks: Array<Promise<unknown>> = []
+						const writeRings: Array<ReadonlyArray<WakeRequest>> = []
+						const writeSession = outcomeSessionOf(replyCode, targetName, diagnosis, writeTasks)
+						const measureTasks: Array<Promise<unknown>> = []
+						const measureSession = outcomeSessionOf(replyCode, targetName, diagnosis, measureTasks)
+						const writeExit = yield* write(outcomeWriteProgram, { id: "d_1" }, who).pipe(
+							Deadline.within(Duration.millis(deadlineMillis)),
+							Effect.provideService(QueryDb.of("web"), writeSession),
+							Effect.provideService(DenQueue, {
+								ring: (batch) =>
+									Effect.sync(() => {
+										writeRings.push(batch)
+									})
+							}),
+							Effect.exit
+						)
+						yield* Effect.forEach(writeTasks, (t) => Effect.promise(() => t))
+						const measureExit = yield* measureWrite(outcomeWriteProgram, { id: "d_1" }, who).pipe(
+							Deadline.within(Duration.millis(deadlineMillis)),
+							Effect.provideService(QueryDb.of("web"), measureSession),
+							Effect.exit
+						)
+						const writeOutcome = normalizeExit(writeExit)
+						const measureOutcome = normalizeExit(measureExit)
+
+						if (replyCode === "committed") {
+							const expectedValue = { tag: "completed", version: 7, row: { ok: true } }
+							assert.deepEqual(
+								writeOutcome,
+								{ tag: "Success", value: expectedValue },
+								"committed write succeeds with armed commit output"
+							)
+							assert.deepEqual(
+								measureOutcome,
+								{ tag: "Success", value: { output: expectedValue, tables: [] } },
+								"measureWrite agrees on committed output"
+							)
+							assert.equal(writeRings.length, 1, "committed armed write rings Den wakes once")
+							return
+						}
+
+						assert.equal(
+							writeRings.length,
+							0,
+							`${replyCode}/${targetName}: rolled-back write never rings Den wakes`
+						)
+
+						if (replyCode === "GZ006" && declaredOutcomeArms.has(targetName)) {
+							const expectedValue = { tag: targetName }
+							assert.deepEqual(
+								writeOutcome,
+								{ tag: "Success", value: expectedValue },
+								`GZ006 ${targetName} answers its arm on success channel`
+							)
+							assert.deepEqual(
+								measureOutcome,
+								{ tag: "Success", value: { output: expectedValue, tables: [] } },
+								`measureWrite agrees with write on GZ006 ${targetName}`
+							)
+							return
+						}
+
+						if (replyCode === "23505" && targetName === "approval_unique_key") {
+							const expectedValue = { tag: "duplicateKey" }
+							assert.deepEqual(
+								writeOutcome,
+								{ tag: "Success", value: expectedValue },
+								"23505 constraint-backed expected arm answers its arm"
+							)
+							assert.deepEqual(
+								measureOutcome,
+								{ tag: "Success", value: { output: expectedValue, tables: [] } },
+								"measureWrite agrees with write on constraint-backed expected arm"
+							)
+							return
+						}
+
+						if (replyCode === "23505" && targetName === "approval_pkey") {
+							const expectedFailure: NormalizedOutcome = {
+								tag: "Failure",
+								error: "Refused",
+								detail: "Approval.key"
+							}
+							assert.deepEqual(writeOutcome, expectedFailure, "declared refusal stays Refused")
+							assert.deepEqual(
+								measureOutcome,
+								expectedFailure,
+								"measureWrite agrees with write on Refused"
+							)
+							return
+						}
+
+						if (diagnosis === "Behind") {
+							assert.equal(
+								writeOutcome.tag,
+								"Defect",
+								`unmatched ${replyCode}/${targetName} on Behind dies loudly`
+							)
+							assert.ok(
+								writeOutcome.tag === "Defect" &&
+									Str.includes("UnclaimedViolation")(writeOutcome.detail),
+								"unmatched GZ006/constraint on Behind dies with UnclaimedViolation"
+							)
+							assert.equal(
+								measureOutcome.tag,
+								"Defect",
+								`measureWrite agrees: unmatched ${replyCode}/${targetName} on Behind dies loudly`
+							)
+							assert.ok(
+								measureOutcome.tag === "Defect" &&
+									Str.includes("UnclaimedViolation")(measureOutcome.detail),
+								"measureWrite dies with UnclaimedViolation on Behind"
+							)
+							return
+						}
+
+						const expectedStale: NormalizedOutcome = {
+							tag: "Failure",
+							error: "Stale",
+							detail: "Migrated"
+						}
+						assert.deepEqual(
+							writeOutcome,
+							expectedStale,
+							`unmatched ${replyCode}/${targetName} on Migrated fails Stale`
+						)
+						assert.deepEqual(
+							measureOutcome,
+							expectedStale,
+							`measureWrite agrees with write on Migrated`
+						)
+					}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped),
+			oracle: {
+				kind: "specification",
+				name: "packages/run expectedOf, write and measureWrite: GZ006 matches declared pre-state arms only, fails loudly when unmatched, rings wakes only on commit, and write/measureWrite agree"
+			},
+			box: "all 66 combinations of (replyCode: committed | GZ006 | 23505) x 11 target names x (diagnosis: Behind | Migrated)",
+			kept: [],
+			kills: [
+				{
+					file: "packages/run/src/run.ts",
+					original:
+						"e.sqlstate === SqlStateCode.OutcomeArmRefused\n\t\t\t\t? failure.code.tag === SqlStateCode.OutcomeArmRefused && e.arm === target.constraint\n\t\t\t\t: e.sqlstate === failure.code.tag && e.constraint === target.constraint",
+					replacement:
+						"e.sqlstate === SqlStateCode.OutcomeArmRefused\n\t\t\t\t? false\n\t\t\t\t: e.sqlstate === failure.code.tag && e.constraint === target.constraint",
+					why: "Dropping the GZ006 branch makes every pre-state outcome arm fail as an unclaimed violation instead of answering its arm."
+				},
+				{
+					file: "packages/run/src/run.ts",
+					original:
+						"failure.code.tag === SqlStateCode.OutcomeArmRefused && e.arm === target.constraint",
+					replacement: "e.arm === target.constraint",
+					why: "Omitting the GZ006 SQLSTATE check lets a 23505 constraint failure whose constraint name matches a pre-state arm name answer that arm."
+				},
+				{
+					file: "packages/run/src/run.ts",
+					original:
+						"failure.code.tag === SqlStateCode.OutcomeArmRefused && e.arm === target.constraint",
+					replacement: "failure.code.tag === SqlStateCode.OutcomeArmRefused",
+					why: "Omitting the arm-name match makes an unmatched GZ006 silently succeed with the first pre-state arm instead of failing loudly."
+				},
+				{
+					file: "packages/run/src/measure.ts",
+					original:
+						"const met = expectedOf(program.expected, ran.failure)\n\t\t\t\t\t\tif (Option.isSome(met)) {\n\t\t\t\t\t\t\treturn { output: met.value, tables: [] }\n\t\t\t\t\t\t}",
+					replacement:
+						"const met = Option.none<O>()\n\t\t\t\t\t\tif (Option.isSome(met)) {\n\t\t\t\t\t\t\treturn { output: met.value, tables: [] }\n\t\t\t\t\t\t}",
+					why: "Skipping expectedOf in measureWrite makes measureWrite disagree with write on both GZ006 outcome arms and constraint expected arms."
+				}
+			]
+		}
+	)
+
+const denBindModes = ["plain", "armed"] as const
+const denBindEndings = [
+	"commitFirst",
+	"commitSecond",
+	"unchanged200",
+	"refused409",
+	"constraint200",
+	"nonCommitTag"
+] as const
+
+type DenEndAnswer =
+	| { readonly tag: "committed"; readonly row: den.HolderEndRow }
+	| { readonly tag: "completed"; readonly version: number; readonly row: den.HolderEndRow }
+	| { readonly tag: "recorded"; readonly pending: boolean; readonly row: den.HolderEndRow }
+	| { readonly tag: "alreadyApproved" }
+	| { readonly tag: "blocked" }
+	| { readonly tag: "busy" }
+
+const denOutcomeArm = <T extends "alreadyApproved" | "blocked">(
+	arm: T,
+	status: 200 | ExpectedRefusalStatus
+): ExpectedArm<{ readonly tag: T }> => ({
+	sqlstate: "GZ006",
+	arm,
+	status,
+	answer: { tag: arm }
+})
+
+const denConstraintArm = (
+	constraint: string,
+	arm: "busy",
+	status: 200 | ExpectedRefusalStatus
+): ExpectedArm<DenEndAnswer> => ({
+	constraint,
+	sqlstate: "23505",
+	arm,
+	status,
+	answer: { tag: arm }
+})
+
+const denBindExpected: ReadonlyArray<ExpectedArm<DenEndAnswer>> = [
+	denOutcomeArm("alreadyApproved", 200),
+	denOutcomeArm("blocked", 409),
+	denConstraintArm("turn_key", "busy", 200)
+]
+
+const denBindStatement: Statement = {
+	name: "s_den_end_write",
+	text: "SELECT * FROM w_den_end($1)",
+	advice: "",
+	params: ["text"],
+	columns: [{ name: "v", type: "text" }]
+}
+
+/**
+ * `den.bindExpected` and `den.bind` treat an answer as committed iff its tag is in `program.commitTags` when declared,
+ * else `"committed"`; an unchanged or refused pre-state arm (`GZ006`) or expected constraint arm never wakes a flow
+ * observer and routes to `onExpected`.
+ */
+export const denCommittedUsesCommitTagsWhenPresentAndNeverWakesOnRefusedOrUnchangedArms =
+	property.exhaust(
+		finite((source) => ({
+			mode: source.draw(element(denBindModes)),
+			ending: source.draw(element(denBindEndings))
+		})),
+		{
+			needs: {},
+			situations: [],
+			check:
+				() =>
+				({ mode, ending }) =>
+					Effect.gen(function* () {
+						const who = principal(outcomeAuthor, { sub: "user_1" })
+						const doneRow: den.HolderEndRow = { ended: [{ how: "done" }], leaseLost: [] }
+						const lostRow: den.HolderEndRow = { ended: [], leaseLost: [{}] }
+						const baseWrite = {
+							tag: "Write" as const,
+							name: mode === "armed" ? "endArmed" : "endPlain",
+							logins: ["web"] as const,
+							roles: ["author"] as const,
+							patterns: [] as const,
+							calls: {
+								author: {
+									statement: denBindStatement,
+									encode: (i: { readonly id: string }) => ({
+										tag: "Encoded" as const,
+										value: [i.id]
+									})
+								}
+							},
+							outcome: (): DenEndAnswer => {
+								if (ending === "nonCommitTag") {
+									return mode === "armed"
+										? { tag: "committed", row: doneRow }
+										: { tag: "completed", version: 1, row: doneRow }
+								}
+								if (mode === "armed") {
+									return ending === "commitFirst"
+										? { tag: "completed", version: 7, row: doneRow }
+										: { tag: "recorded", pending: true, row: lostRow }
+								}
+								return ending === "commitFirst"
+									? { tag: "committed", row: doneRow }
+									: { tag: "committed", row: lostRow }
+							},
+							expected: denBindExpected,
+							refusals: [] as const,
+							footprint: { fixed: 2, perRow: [] },
+							wakes: ["Notify"] as const
+						}
+						const program: Write<
+							{ readonly id: string },
+							DenEndAnswer,
+							Record<string, never>,
+							"web",
+							"author",
+							readonly ["Notify"]
+						> = mode === "armed"
+							? { ...baseWrite, commitTags: ["completed", "recorded"] as const }
+							: baseWrite
+
+						const tasks: Array<Promise<unknown>> = []
+						const rings: Array<ReadonlyArray<WakeRequest>> = []
+						const session = ((): Session => {
+							const lease: Lease = {
+								origin: "Fresh",
+								connection: {
+									statement: (name) => {
+										if (name === denBindStatement.name) {
+											if (ending === "unchanged200") {
+												return Promise.resolve({
+													tag: "Failed",
+													failure: failureOf(
+														Object.assign(new Error("GZ006"), {
+															code: "GZ006",
+															schema: "",
+															dataType: "",
+															constraint: "alreadyApproved",
+															detail: "",
+															severity: "ERROR"
+														})
+													)
+												})
+											}
+											if (ending === "refused409") {
+												return Promise.resolve({
+													tag: "Failed",
+													failure: failureOf(
+														Object.assign(new Error("GZ006"), {
+															code: "GZ006",
+															schema: "",
+															dataType: "",
+															constraint: "blocked",
+															detail: "",
+															severity: "ERROR"
+														})
+													)
+												})
+											}
+											if (ending === "constraint200") {
+												return Promise.resolve({
+													tag: "Failed",
+													failure: failureOf(
+														Object.assign(new Error("23505"), {
+															code: "23505",
+															schema: "",
+															dataType: "",
+															constraint: "turn_key",
+															detail: "",
+															severity: "ERROR"
+														})
+													)
+												})
+											}
+										}
+										return Promise.resolve({
+											tag: "Answered",
+											answer: { command: "SELECT", rows: [["1"]] }
+										})
+									},
+									utility: (text) =>
+										Promise.resolve({
+											tag: "Answered",
+											answer: {
+												command: Str.startsWith("BEGIN")(text)
+													? "BEGIN"
+													: Str.startsWith("LOCK TABLE")(text)
+														? "LOCK"
+														: text,
+												rows: []
+											}
+										}),
+									copyIn: () => Effect.void,
+									key: { tag: "Pooled" }
+								},
+								release: () => Effect.void
+							}
+							return {
+								login,
+								transport: {
+									mode: { tag: "Pooled" },
+									acquire: Effect.succeed(lease),
+									acquireFresh: Effect.succeed(lease),
+									background: backgroundOf({
+										tag: "Freezable",
+										waitUntil: (task) => {
+											tasks.push(task)
+										}
+									}),
+									deploymentId: "den-commit-tags"
+								},
+								state: {
+									scope: "PerRequest",
+									facts: { tag: "Known", value: { mode: "Off", recorded: "Off", lockShare: 64 } }
+								}
+							}
+						})()
+
+						const fallbackSeen: Array<string> = []
+						const bound = den.bindExpected(program, { id: "d_1" }, (answer) => {
+							fallbackSeen.push(answer.tag)
+							return () => Effect.succeed<den.EndOutcome>({ tag: "ended", how: "failed" })
+						})
+						const outcome = yield* bound(who).pipe(
+							Deadline.within(Duration.millis(deadlineMillis)),
+							Effect.provideService(QueryDb.of("web"), session),
+							Effect.provideService(CopyDb.of("web"), session),
+							Effect.provideService(DenQueue, {
+								ring: (batch) =>
+									Effect.sync(() => {
+										rings.push(batch)
+									})
+							})
+						)
+						yield* Effect.forEach(tasks, (t) => Effect.promise(() => t))
+
+						if (ending === "commitFirst") {
+							assert.deepEqual(
+								outcome,
+								{ tag: "ended", how: "done" },
+								`${mode}/commitFirst commits`
+							)
+							assert.deepEqual(fallbackSeen, [], `${mode}/commitFirst never invokes onExpected`)
+							assert.equal(rings.length, 1, `${mode}/commitFirst rings Den wakes once`)
+							const directBindProgram: Write<
+								{ readonly id: string },
+								den.HolderEndRow | { readonly tag: "completed"; readonly row: den.HolderEndRow },
+								Record<string, never>,
+								"web",
+								"author",
+								readonly []
+							> = mode === "armed"
+								? {
+										...baseWrite,
+										expected: [],
+										wakes: [],
+										commitTags: ["completed", "recorded"] as const,
+										outcome: () => ({ tag: "completed" as const, row: doneRow })
+									}
+								: {
+										...baseWrite,
+										expected: [],
+										wakes: [],
+										outcome: () => doneRow
+									}
+							const directOutcome = yield* den
+								.bind(directBindProgram, { id: "d_1" })(who)
+								.pipe(
+									Deadline.within(Duration.millis(deadlineMillis)),
+									Effect.provideService(QueryDb.of("web"), session),
+									Effect.provideService(CopyDb.of("web"), session)
+								)
+							assert.deepEqual(
+								directOutcome,
+								{ tag: "ended", how: "done" },
+								`${mode}/den.bind extracts HolderEndRow`
+							)
+							if (mode === "armed") {
+								type StrictArmedOut =
+									| {
+											readonly tag: "completed"
+											readonly version: number
+											readonly row: den.HolderEndRow
+									  }
+									| {
+											readonly tag: "recorded"
+											readonly pending: boolean
+											readonly row: den.HolderEndRow
+									  }
+									| { readonly tag: "alreadyApproved" }
+									| { readonly tag: "blocked" }
+								const strictArmed = frozen<
+									Write<
+										{ readonly id: string },
+										StrictArmedOut,
+										Record<string, never>,
+										"web",
+										"author",
+										readonly []
+									>
+								>({
+									...baseWrite,
+									wakes: [],
+									commitTags: ["completed", "recorded"] as const,
+									outcome: () => ({ tag: "completed" as const, version: 7, row: doneRow }),
+									expected: [denOutcomeArm("alreadyApproved", 200), denOutcomeArm("blocked", 409)]
+								})
+								const strictOut = yield* den
+									.bindExpected(strictArmed, { id: "d_1" }, (answer) => {
+										const narrowed: "alreadyApproved" | "blocked" = answer.tag
+										return () =>
+											Effect.succeed<den.EndOutcome>({
+												tag: "ended",
+												how: narrowed === "blocked" ? "failed" : "done"
+											})
+									})(who)
+									.pipe(
+										Deadline.within(Duration.millis(deadlineMillis)),
+										Effect.provideService(QueryDb.of("web"), session),
+										Effect.provideService(CopyDb.of("web"), session)
+									)
+								assert.deepEqual(
+									strictOut,
+									{ tag: "ended", how: "done" },
+									"armed bindExpected narrows onExpected to non-committed arms"
+								)
+							}
+							return
+						}
+						if (ending === "commitSecond") {
+							assert.deepEqual(outcome, { tag: "leaseLost" }, `${mode}/commitSecond reads row`)
+							assert.deepEqual(fallbackSeen, [], `${mode}/commitSecond never invokes onExpected`)
+							assert.equal(rings.length, 1, `${mode}/commitSecond rings Den wakes once`)
+							return
+						}
+						if (ending === "nonCommitTag") {
+							assert.deepEqual(
+								fallbackSeen,
+								[mode === "armed" ? "committed" : "completed"],
+								`${mode}/nonCommitTag is not treated as committed`
+							)
+							if (mode === "armed") {
+								const badBindProgram = frozen<
+									Write<
+										{ readonly id: string },
+										{ readonly tag: string; readonly row: den.HolderEndRow },
+										Record<string, never>,
+										"web",
+										"author",
+										readonly []
+									>
+								>({
+									...baseWrite,
+									expected: [],
+									wakes: [],
+									commitTags: ["completed", "recorded"] as const,
+									outcome: () => ({ tag: "committed", row: doneRow })
+								})
+								const badBindExit = yield* den
+									.bind(badBindProgram, { id: "d_1" })(who)
+									.pipe(
+										Deadline.within(Duration.millis(deadlineMillis)),
+										Effect.provideService(QueryDb.of("web"), session),
+										Effect.provideService(CopyDb.of("web"), session),
+										Effect.exit
+									)
+								assert.ok(Exit.isFailure(badBindExit), "den.bind dies on tag outside commitTags")
+							}
+							return
+						}
+						const expectedArmTag =
+							ending === "unchanged200"
+								? "alreadyApproved"
+								: ending === "refused409"
+									? "blocked"
+									: "busy"
+						assert.deepEqual(
+							fallbackSeen,
+							[expectedArmTag],
+							`${mode}/${ending} dispatches to onExpected with exact arm tag`
+						)
+						assert.deepEqual(
+							outcome,
+							{ tag: "ended", how: "failed" },
+							`${mode}/${ending} returns fallback outcome`
+						)
+						assert.equal(rings.length, 0, `${mode}/${ending} never wakes a Den observer`)
+					}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped),
+			oracle: {
+				kind: "specification",
+				name: "packages/run/src/den.ts bindExpected: committed iff tag is in commitTags (when declared) else 'committed'; pre-state refused/unchanged arms never wake observers"
+			},
+			box: "all 12 combinations of (mode: plain | armed) x (ending: commitFirst | commitSecond | unchanged200 | refused409 | constraint200 | nonCommitTag)",
+			kept: [],
+			kills: [
+				{
+					file: "packages/run/src/den.ts",
+					original:
+						'"commitTags" in program ? Arr.contains(program.commitTags, tag) : tag === "committed"',
+					replacement: 'tag === "committed"',
+					why: "Ignoring commitTags treats committed arms of an armed write as non-committed expected arms and runs onExpected instead."
+				},
+				{
+					file: "packages/run/src/den.ts",
+					original:
+						'"commitTags" in program ? Arr.contains(program.commitTags, tag) : tag === "committed"',
+					replacement: '"commitTags" in program ? true : tag === "committed"',
+					why: "Skipping membership check in commitTags treats any tag (including 'committed' or an unchanged arm) as committed on an armed write."
+				},
+				{
+					file: "packages/run/src/den.ts",
+					original:
+						'"commitTags" in program ? Arr.contains(program.commitTags, tag) : tag === "committed"',
+					replacement: '"commitTags" in program ? Arr.contains(program.commitTags, tag) : true',
+					why: "Skipping tag === 'committed' on a plain write treats non-committed tags as committed."
 				}
 			]
 		}

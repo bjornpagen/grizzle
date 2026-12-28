@@ -49,6 +49,7 @@ export const SqlStateCode = {
 	LargeObjectStored: "GZ003",
 	GateRefused: "GZ004",
 	LockShareExceeded: "GZ005",
+	OutcomeArmRefused: "GZ006",
 	NoDataFound: "P0002",
 	InternalError: "XX000"
 } as const
@@ -77,6 +78,9 @@ export const refusalSqlStates = [
 
 /** A SQLSTATE a generated program's refusal can name. */
 export type RefusalSqlState = (typeof refusalSqlStates)[number]
+
+/** A SQLSTATE an expected arm of a write can match: any constraint refusal state or a pre-state outcome arm (`GZ006`). */
+export type ExpectedSqlState = RefusalSqlState | typeof SqlStateCode.OutcomeArmRefused
 
 const known: ReadonlyMap<string, SqlState> = new Map(
 	Arr.map(Rec.values(SqlStateCode), (tag): readonly [string, SqlState] => [tag, { tag }])

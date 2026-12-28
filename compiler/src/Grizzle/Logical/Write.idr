@@ -290,6 +290,34 @@ yieldsOne (OrderLimit input (ExactOrder _ Unlimited) _) = case yieldsOne input o
   MayYieldNone => MayYieldNone
 yieldsOne _ = MayYieldNone
 
+||| The kind of a pre-state outcome arm:
+||| - `PreStateRefused polarity status`: fires on `polarity`, rolls back, answers 4xx `status`.
+||| - `PreStateUnchanged polarity`: fires on `polarity`, rolls back, answers 200.
+public export
+data PreStateKind : Type where
+  PreStateRefused : Desc.ArmPolarity -> Desc.RefusalStatus -> PreStateKind
+  PreStateUnchanged : Desc.ArmPolarity -> PreStateKind
+
+export
+preStatePolarity : PreStateKind -> Desc.ArmPolarity
+preStatePolarity (PreStateRefused p _) = p
+preStatePolarity (PreStateUnchanged p) = p
+
+export
+preStateStatus : PreStateKind -> Desc.ExpectedStatus
+preStateStatus (PreStateRefused _ s) = Desc.refusalExpectedStatus s
+preStateStatus (PreStateUnchanged _) = Desc.ExpectedOk
+
+||| One pre-state refused or unchanged outcome arm of an update program: evaluated before the program's first change
+||| under the program's locks; its body is a flat read over the program's parameters and pre-state relations.
+public export
+record PreStateArm (0 r : Roster) (0 w : Writer) where
+  constructor MkPreStateArm
+  preArm : ArmTag w
+  preKind : PreStateKind
+  preHead : Heading r
+  preRel : Rel {r} [] [] preHead
+
 ||| One arm of an update program's outcome: its name and its body, a flat read of the call's final state of at most one
 ||| row (Plan.Catalogue proves the bound by keys where it plans the arm).
 public export
@@ -348,7 +376,9 @@ record WriteIR (0 r : Roster) where
   ||| Who wrote it: what names its arms.
   writer : Writer
   expected : List (ExpectedConflict r writer)
-  ||| What a call answers beside a met expected conflict: its commit and read-backs, or its outcome arms.
+  ||| Pre-state refused and unchanged outcome arms, evaluated in order before the first change under the program's locks.
+  preState : List (PreStateArm r writer)
+  ||| What a call answers beside a met expected conflict or pre-state arm: its commit and read-backs, or its committed outcome arms.
   outcome : WriteAnswer r writer
 
 export

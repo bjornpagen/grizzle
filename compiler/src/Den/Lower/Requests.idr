@@ -306,7 +306,7 @@ rq_program s p =
   lift2 (\(st, rb), (oc, gs) => { strata := st, reads := rb, outcome := oc, gates := gs } p)
     (lift2 (,) (gatherNE (rq_stratum s) p.strata)
                (gatherAll (\(MkReadBack n b) => mapOutcome (MkReadBack n) (rq_relation s b)) p.reads))
-    (lift2 (,) (gatherAll (\(MkOutcomeArm a b) => mapOutcome (MkOutcomeArm a) (rq_relation s b)) p.outcome)
+    (lift2 (,) (gatherAll (\(MkOutcomeArm a b k) => mapOutcome (\b' => MkOutcomeArm a b' k) (rq_relation s b)) p.outcome)
                (rq_exprs s p.gates))
 
 rq_query : Walk -> QueryDesc -> Outcome QueryDesc

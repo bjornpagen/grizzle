@@ -1402,6 +1402,7 @@ export Encoded LetDesc where encoding = encodeOut encodeKnot (SObj letObj)
 export Encoded StratumDesc where encoding = encodeOut encodeKnot (SObj stratumObj)
 export Encoded ReadBackDesc where encoding = encodeOut encodeKnot (SObj readBackObj)
 export Encoded ExpectedDesc where encoding = encodeOut encodeKnot (SObj expectedObj)
+export Encoded OutcomeArmKindDesc where encoding x = encodeChoice encodeKnot (Sum outcomeArmKindArms) (outcomeArmKindFrom x)
 export Encoded OutcomeArmDesc where encoding = encodeOut encodeKnot (SObj outcomeArmObj)
 export Encoded UpdateProgramDesc where encoding = encodeOut encodeKnot (SObj updateProgramObj)
 
@@ -2362,12 +2363,28 @@ updateProgramOutcome {u = MkUpdateProgram n m p c r e g o} = shapeStep updatePro
   (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
+outcomeArmKindRefusedPolarity : {p : ArmPolarity} -> {s : RefusalStatus} -> At (ArmRefused p s) -> At p
+outcomeArmKindRefusedPolarity = shapeStep (Sum outcomeArmKindArms) (There (Here [p, s])) (InArm (ArmThere (ArmHere (MKind MHere))))
+
+export
+outcomeArmKindRefusedStatus : {p : ArmPolarity} -> {s : RefusalStatus} -> At (ArmRefused p s) -> At s
+outcomeArmKindRefusedStatus = shapeStep (Sum outcomeArmKindArms) (There (Here [p, s])) (InArm (ArmThere (ArmHere (MKind (MThere MHere)))))
+
+export
+outcomeArmKindUnchangedPolarity : {p : ArmPolarity} -> At (ArmUnchanged p) -> At p
+outcomeArmKindUnchangedPolarity = shapeStep (Sum outcomeArmKindArms) (There (There (Here [p]))) (InArm (ArmThere (ArmThere (ArmLast (MKind MHere)))))
+
+export
 outcomeArmName : {a : OutcomeArmDesc} -> At a -> At a.arm
-outcomeArmName {a = MkOutcomeArm n b} = shapeStep outcomeArmObj.shape (Here [n, b]) (InRecord MHere)
+outcomeArmName {a = MkOutcomeArm n b k} = shapeStep outcomeArmObj.shape (Here [n, b, k]) (InRecord MHere)
 
 export
 outcomeArmBody : {a : OutcomeArmDesc} -> At a -> At a.body
-outcomeArmBody {a = MkOutcomeArm n b} = shapeStep outcomeArmObj.shape (Here [n, b]) (InRecord (MThere MHere))
+outcomeArmBody {a = MkOutcomeArm n b k} = shapeStep outcomeArmObj.shape (Here [n, b, k]) (InRecord (MThere MHere))
+
+export
+outcomeArmKind : {a : OutcomeArmDesc} -> At a -> At a.kind
+outcomeArmKind {a = MkOutcomeArm n b k} = shapeStep outcomeArmObj.shape (Here [n, b, k]) (InRecord (MThere (MThere MHere)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: access

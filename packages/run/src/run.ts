@@ -376,6 +376,7 @@ export const callClassOf = (code: SqlState): CallClass => {
 		case SqlStateCode.UniqueViolation:
 		case SqlStateCode.CheckViolation:
 		case SqlStateCode.ExclusionViolation:
+		case SqlStateCode.OutcomeArmRefused:
 			return "Integrity"
 		case SqlStateCode.InvalidRegularExpression:
 			return "Pattern"
@@ -2435,11 +2436,12 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 	classifyWriteFailure(session, who, refusals, patterns, failure, inputs, atCommit, false)
 
 /**
- * The outcome a failed call answers as an expected constraint arm: a constraint violation whose SQLSTATE and
- * constraint name match one of the program's expected arms, which rolled the call back whole. Any other failure stays
- * a refusal or a fault.
+ * The outcome a failed call answers as an expected constraint or pre-state outcome arm: a constraint violation whose
+ * SQLSTATE and constraint name match a constraint-backed expected arm, or a pre-state outcome arm (`GZ006`) whose
+ * `CONSTRAINT` names a declared pre-state arm, which rolled the call back whole. Any other failure stays a refusal or
+ * a fault.
  */
-const expectedOf = <O>(
+export const expectedOf = <O>(
 	expected: ReadonlyArray<ExpectedArm<O>>,
 	failure: Failure
 ): Option.Option<O> => {
@@ -2447,15 +2449,17 @@ const expectedOf = <O>(
 		return Option.none()
 	}
 	const target = failure.target
-	return target.tag === "Constraint"
-		? Option.map(
-				Arr.findFirst(
-					expected,
-					(e) => e.sqlstate === failure.code.tag && e.constraint === target.constraint
-				),
-				(e) => e.answer
-			)
-		: Option.none()
+	if (target.tag !== "Constraint") {
+		return Option.none()
+	}
+	return Option.map(
+		Arr.findFirst(expected, (e) =>
+			e.sqlstate === SqlStateCode.OutcomeArmRefused
+				? failure.code.tag === SqlStateCode.OutcomeArmRefused && e.arm === target.constraint
+				: e.sqlstate === failure.code.tag && e.constraint === target.constraint
+		),
+		(e) => e.answer
+	)
 }
 
 /**

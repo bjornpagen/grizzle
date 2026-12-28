@@ -1571,14 +1571,26 @@ export type ExpectedStatus = (typeof expectedStatuses)[number]
 export const programModes = ["call", "load"] as const
 export type ProgramMode = (typeof programModes)[number]
 
-/**
- * One arm of an update program's outcome: its name, and its body, read in the call's final state, of at most one
- * tuple.
- */
+/** One arm of an update program's outcome: its name, its body, and its kind (committed, refused, or unchanged). */
 export interface OutcomeArm {
 	readonly arm: string
 	readonly body: RelationExpr
+	readonly form: OutcomeArmKind
 }
+
+/** Whether an outcome arm is a post-state committed arm, a pre-state 4xx refused arm, or a pre-state 200 unchanged arm. */
+export type OutcomeArmKind =
+	| { readonly kind: "committed" }
+	| { readonly kind: "refused"; readonly polarity: ArmPolarity; readonly status: RefusalStatus }
+	| { readonly kind: "unchanged"; readonly polarity: ArmPolarity }
+
+/** When a pre-state outcome arm fires: "present" when its body yields a tuple, "absent" when it yields none. */
+export const armPolarities = ["present", "absent"] as const
+export type ArmPolarity = (typeof armPolarities)[number]
+
+/** The HTTP 4xx refusal status a refused outcome arm answers on an endpoint. */
+export const refusalStatuses = ["403", "404", "409", "412", "422"] as const
+export type RefusalStatus = (typeof refusalStatuses)[number]
 
 export interface ReadBack {
 	readonly body: RelationExpr

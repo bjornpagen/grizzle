@@ -2049,17 +2049,86 @@ const mergedChanges = (changes: D.NonEmpty<D.Change>): D.NonEmpty<D.Change> => {
 	return first === undefined ? changes : [first, ...rest]
 }
 
-/** One arm of an update program's outcome: its name and its body, a read of the call's final state of at most one tuple. */
+const refusalStatusWord = (status: ExpectedRefusalStatus): D.RefusalStatus => {
+	switch (status) {
+		case 403:
+			return "403"
+		case 404:
+			return "404"
+		case 409:
+			return "409"
+		case 412:
+			return "412"
+		case 422:
+			return "422"
+	}
+}
+
+/** One arm of an update program's outcome: its name, its body, and its form (committed, refused, or unchanged). */
 export interface OutcomeArm {
 	readonly arm: string
 	readonly body: RelExpr<object>
+	readonly form: D.OutcomeArmKind
 	readonly span: SourceSpan
 }
 
-/** `g.outcomeArm("bound", q.rule(...))`. */
+/** `g.outcomeArm("bound", q.rule(...))`: a committed outcome arm read in the call's final state. */
 export const outcomeArm = (arm: string, body: RelExpr<object>): OutcomeArm => ({
 	arm,
 	body,
+	form: { kind: "committed" },
+	span: here()
+})
+
+/**
+ * `g.refuseWhen("ownRequest", 403, q.rule(...))`: a pre-state refused arm that rolls back and answers `status`
+ * (`403 | 404 | 409 | 412 | 422`) when its body yields a tuple before the program's first change.
+ */
+export const refuseWhen = (
+	arm: string,
+	status: ExpectedRefusalStatus,
+	body: RelExpr<object>
+): OutcomeArm => ({
+	arm,
+	body,
+	form: { kind: "refused", polarity: "present", status: refusalStatusWord(status) },
+	span: here()
+})
+
+/**
+ * `g.refuseUnless("notOwner", 403, q.rule(...))`: a pre-state refused arm that rolls back and answers `status`
+ * (`403 | 404 | 409 | 412 | 422`) when its body yields no tuple before the program's first change.
+ */
+export const refuseUnless = (
+	arm: string,
+	status: ExpectedRefusalStatus,
+	body: RelExpr<object>
+): OutcomeArm => ({
+	arm,
+	body,
+	form: { kind: "refused", polarity: "absent", status: refusalStatusWord(status) },
+	span: here()
+})
+
+/**
+ * `g.unchangedWhen("alreadyApproved", q.rule(...))`: a pre-state unchanged arm that rolls back and answers HTTP 200
+ * `{ tag: arm }` when its body yields a tuple before the program's first change.
+ */
+export const unchangedWhen = (arm: string, body: RelExpr<object>): OutcomeArm => ({
+	arm,
+	body,
+	form: { kind: "unchanged", polarity: "present" },
+	span: here()
+})
+
+/**
+ * `g.unchangedUnless("noUnread", q.rule(...))`: a pre-state unchanged arm that rolls back and answers HTTP 200
+ * `{ tag: arm }` when its body yields no tuple before the program's first change.
+ */
+export const unchangedUnless = (arm: string, body: RelExpr<object>): OutcomeArm => ({
+	arm,
+	body,
+	form: { kind: "unchanged", polarity: "absent" },
 	span: here()
 })
 
@@ -2084,7 +2153,9 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 	const params = paramsOf(body.params, span)
 	const arms = outcome(readOf<N, P>(params.scope))
 	const armsLowered = arms.flatMap((a) =>
-		a.body.body.kind === "lowers" ? [{ arm: a.arm, span: a.span, lower: a.body.body.lower }] : []
+		a.body.body.kind === "lowers"
+			? [{ arm: a.arm, form: a.form, span: a.span, lower: a.body.body.lower }]
+			: []
 	)
 	const lowering = body.lowering
 	return {
@@ -2142,7 +2213,7 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 									})),
 									gates: gates.map((g) => g.expr(l)),
 									outcome: armsLowered.map((a) =>
-										l.spanned({ arm: a.arm, body: a.lower(l) }, a.span)
+										l.spanned({ arm: a.arm, body: a.lower(l), form: a.form }, a.span)
 									)
 								},
 								span

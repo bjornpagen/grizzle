@@ -199,7 +199,7 @@ rUpdate : UpdateProgramDesc -> UpdateProgramDesc
 rUpdate u =
   MkUpdateProgram u.name u.mode (reverse (map rParam u.params)) (mapNE stratum u.strata)
                   (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads)) (reverse u.expected) (reverse u.gates)
-                  (map (\a => MkOutcomeArm a.arm (rRel a.body)) u.outcome)
+                  (map (\a => MkOutcomeArm a.arm (rRel a.body) a.kind) u.outcome)
   where
     tuples : TuplesDesc -> TuplesDesc
     tuples (TuplesExpr b) = TuplesExpr (rRel b)
@@ -958,7 +958,10 @@ schema n bases =
             [MkStratumDesc [] (ne (oneBranch ChangeInsert (nm "B") (TuplesLet (nm "rows__2")) []) [])])
         [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken") ExpectedOk, MkExpected (nm "c0") (nm "missing") ExpectedConflict]
         [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText (pgText "x")))]
-        [MkOutcomeArm (nm "bound") body, MkOutcomeArm (nm "unknown") body]
+        [ MkOutcomeArm (nm "notOwner") body (ArmRefused WhenAbsent RefusalForbidden)
+        , MkOutcomeArm (nm "alreadyDone") body (ArmUnchanged WhenPresent)
+        , MkOutcomeArm (nm "bound") body ArmCommitted
+        , MkOutcomeArm (nm "unknown") body ArmCommitted ]
     , oneStratumProgram (nm "L") ModeLoad [] (ne (oneBranch ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] [] ]
     [ MkPrincipal (nm "P") [nm "C", nm "C0"] [nm "Q0", nm "B"] [nm "U"]
                   [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"] [nm "R3", nm "R2"]

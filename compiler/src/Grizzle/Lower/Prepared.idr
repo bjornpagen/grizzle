@@ -25,7 +25,7 @@ export
 statementsOf : (ProgramSpec ev) -> List (Stmt ev)
 statementsOf p = case p.shape of
   ReadCase _ sp _ _ => gated p.gate ++ [sp.statement]
-  WriteCase _ _ _ _ roles => map (\(_, sp) => sp.statement) (mapToList roles)
+  WriteCase _ _ _ _ _ roles => map (\(_, sp) => sp.statement) (mapToList roles)
   _ => []
   where
     gated : CallGate ev -> List (Stmt ev)

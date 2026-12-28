@@ -448,6 +448,85 @@ export const aReadBacksArraysInTheCallsRowReadBackAsItsRows = property.explore(b
 	kills: []
 })
 
+type ArmCellFeature =
+	| "zero elements"
+	| "one element"
+	| "two or more elements"
+	| "a quote, a comma or a brace"
+
+interface ArmCellCase {
+	readonly col: number
+	readonly elements: ReadonlyArray<string>
+}
+
+const armCellGen: Gen<ArmCellCase> = (source) => ({
+	col: source.draw(int(0, 2)),
+	elements: source.draw(array(textGen, { min: 0, max: 3 }))
+})
+
+/**
+ * An armed write's scalar field column (`T[]`) holds exactly one element for the winning arm and zero for every other:
+ * `kit.armCell` unpacks that single element verbatim and refuses zero elements, two or more elements, or an absent cell
+ * with `WireUnreadable`.
+ */
+export const anArmedWritesFieldCellUnpacksOneElementAndRefusesAnyOtherCount = property.explore(
+	armCellGen,
+	{
+		needs: {},
+		situations: [
+			"zero elements",
+			"one element",
+			"two or more elements",
+			"a quote, a comma or a brace"
+		] satisfies ReadonlyArray<Reached<ArmCellFeature>>,
+		check: (_, c: Case<ArmCellFeature>) => (d) =>
+			Effect.sync(() => {
+				const cell = wire.arrayLiteral(d.elements)
+				const row = Arr.makeBy(3, (i) => (i === d.col ? cell : "{}"))
+				const [first, ...rest] = d.elements
+				if (first !== undefined && rest.length === 0) {
+					assert.equal(kit.armCell(row, d.col), first, "single element unpacks verbatim")
+					c.note("one element")
+					if (Arr.some(ARRAY_SPECIALS, (ch) => Str.includes(ch)(first))) {
+						c.note("a quote, a comma or a brace")
+					}
+				} else {
+					assert.throws(
+						() => kit.armCell(row, d.col),
+						wire.WireUnreadable,
+						`refuse ${d.elements.length} elements`
+					)
+					c.note(d.elements.length === 0 ? "zero elements" : "two or more elements")
+				}
+				assert.throws(
+					() => kit.armCell(row, row.length),
+					wire.WireUnreadable,
+					"refuse absent cell index"
+				)
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "the array literal writer against kit.armCell's singleton reader"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/kit.ts",
+				original:
+					"\tif (only === undefined) {\n\t\tthrow wire.unreadable(`an armed write's cell ${i} held 0 elements, not 1`)\n\t}",
+				replacement: '\tif (only === undefined) {\n\t\treturn ""\n\t}',
+				why: "An empty array cell `{}` (a non-winning arm's column) silently returns empty string instead of throwing WireUnreadable."
+			},
+			{
+				file: "packages/run/src/kit.ts",
+				original: "\tif (rest.length > 0) {",
+				replacement: "\tif (rest.length > 1) {",
+				why: "A two-element array cell silently drops its second element instead of throwing WireUnreadable."
+			}
+		]
+	}
+)
+
 /** PostgreSQL 19 daterange_out and range_send, including the ISO era suffix and leap day. */
 export const finiteDateRangeFitsThePostgresWire = property.exhaust(
 	finite((source) =>

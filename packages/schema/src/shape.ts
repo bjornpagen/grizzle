@@ -10,6 +10,7 @@
 import {
 	aggregateFns,
 	appsModes,
+	armPolarities,
 	borders,
 	cardinalities,
 	changeOps,
@@ -30,6 +31,7 @@ import {
 	pageForms,
 	patternFlags,
 	programModes,
+	refusalStatuses,
 	resolutions,
 	searchConfigurations,
 	spawnOfs,
@@ -411,7 +413,13 @@ const sumTypeShape: Shape = rec({ arms: set1(sumArmShape), name: str, tags: str 
 
 const expectedShape: Shape = rec({ arm: str, constraint: str, status: oneOf(expectedStatuses) })
 
-const outcomeArmShape: Shape = rec({ arm: str, body: ref("relationExpr") })
+const outcomeArmKindShape: Shape = sum({
+	committed: {},
+	refused: { polarity: oneOf(armPolarities), status: oneOf(refusalStatuses) },
+	unchanged: { polarity: oneOf(armPolarities) }
+})
+
+const outcomeArmShape: Shape = rec({ arm: str, body: ref("relationExpr"), form: outcomeArmKindShape })
 
 const readBackShape: Shape = rec({ body: ref("relationExpr"), name: str })
 

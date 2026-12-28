@@ -343,7 +343,9 @@ record PlannedWrite {0 r : Roster} {0 s : CheckedSchema} (0 views : (PolicyViews
   probes : List (PlannedProbe {r} plan (length params))
   ||| Its read-backs, in the program's order, each run in the function after its last statement.
   readBacks : List (PlannedReadBack {r} plan (length params))
-  ||| Its outcome arms' reads, in the program's order (each the arm of its place in its IR's answer), each proved to yield at
+  ||| Its pre-state refused and unchanged outcome arms' reads, in the program's order, evaluated before the first change.
+  preState : List (PlannedReadBack {r} plan (length params))
+  ||| Its committed outcome arms' reads, in the program's order (each the arm of its place in its IR's answer), each proved to yield at
   ||| most one row.
   arms : List (PlannedReadBack {r} plan (length params))
 
@@ -385,7 +387,12 @@ export
 writeReadBacks : (w : PlannedWrite {r} v p c rp) -> List (PlannedReadBack {r} p (length (writeParams w)))
 writeReadBacks = (.readBacks)
 
-||| The write's outcome arms' reads, in the program's order.
+||| The write's pre-state outcome arms' reads, in the program's order.
+export
+writePreState : (w : PlannedWrite {r} v p c rp) -> List (PlannedReadBack {r} p (length (writeParams w)))
+writePreState = (.preState)
+
+||| The write's committed outcome arms' reads, in the program's order.
 export
 writeArms : (w : PlannedWrite {r} v p c rp) -> List (PlannedReadBack {r} p (length (writeParams w)))
 writeArms = (.arms)
@@ -470,7 +477,7 @@ rewriteReadInstalledFns f (MkPlannedRead ref ir proved params stmt adv advised p
 export
 rewriteWriteMaintainCalls : (ObjRef -> ObjRef) -> PlannedWrite {r} v p c rp -> PlannedWrite {r} v p c rp
 rewriteWriteMaintainCalls f w =
-  MkPlannedWrite w.ref w.ir w.ix w.proved w.params w.decision w.splitReads (map one w.statements) w.probes w.readBacks w.arms
+  MkPlannedWrite w.ref w.ir w.ix w.proved w.params w.decision w.splitReads (map one w.statements) w.probes w.readBacks w.preState w.arms
   where
     one : PlannedStmt {r} p ar -> PlannedStmt {r} p ar
     one (MaintainCall q (MkStmt sql adv advised occs binds)) =
@@ -726,7 +733,7 @@ plannedStmtIndexes (ExclusionCheck _ _ st) = stmtIndexes st
 writeIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedWrite {r} v p c rp -> List (Index s)
 writeIndexes w =
   decisionIndexes w.decision ++ concatMap (\sr => stmtIndexes sr.stmt) w.splitReads ++ concatMap plannedStmtIndexes w.statements
-    ++ concatMap (\pr => stmtIndexes pr.probe) w.probes ++ concatMap (\rb => occurrenceIndexes rb.occurrences ++ childrenIndexes rb.children) (w.readBacks ++ w.arms)
+    ++ concatMap (\pr => stmtIndexes pr.probe) w.probes ++ concatMap (\rb => occurrenceIndexes rb.occurrences ++ childrenIndexes rb.children) (w.readBacks ++ w.preState ++ w.arms)
   where
     decisionIndexes : Decision {r} p rp' ix ar -> List (Index s)
     decisionIndexes Direct = []
@@ -8332,6 +8339,20 @@ readBackReady deps cs facts w ns (MkReadBack n ty plan) =
       mapOutcome (\(children, _) => MkReadBackReady n (optimizedSizes o) h root ds children)
         (readyChildren cs deps noScans facts path at h [] kids)
 
+||| An update program's pre-state outcome arm made ready for planning (existence/non-existence test before the first
+||| change; no at-most-one-row restriction).
+preStateReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (WriteIR (rosterOf (envOf cs))) -> PreStateArm (rosterOf (envOf cs)) wr
+             -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
+preStateReady deps cs facts w (MkPreStateArm n _ h t) =
+  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params (OutNode h []) (MkNestedPlan t ByResultKey NoChildren) Unpaged [] noScans NoPremise UnfoldedView)) $ \o =>
+  case optimizedRead o of
+    MkReadIR path at _ _ _ (MkNestedPlan {h = h'} root0 _ NoChildren) _ _ _ _ _ =>
+      andThen (case pushGroupBindings deps root0 of
+                 Unchanged => Done root0
+                 Pushed t1 => mapOutcome optimizedTerm (optimizeRel facts t1)) $ \root =>
+      mapOutcome (\ds => MkReadBackReady (armTagName n) (optimizedSizes o) h' root ds []) (demandsOfRel cs deps noScans path at root)
+    _ => Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode w.at)))
+
 ||| An update program's outcome arm (its `j`-th) made ready as a read-back is, its optimized term proved to yield at most
 ||| one row (Analysis.Cardinality.atMostOneRow), else refused at the arm.
 armReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (WriteIR (rosterOf (envOf cs))) -> (Nat, OutcomeArm (rosterOf (envOf cs)) wr)
@@ -8365,6 +8386,7 @@ record WriteReady {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r
   maintenance : List (StratumCall {r} s)
   probes : List (ProbeReady {r} s)
   readBacks : List (ReadBackReady {r} s)
+  preState : List (ReadBackReady {r} s)
   arms : List (ReadBackReady {r} s)
   postOptTouches : List ServedTouches
 
@@ -8487,18 +8509,19 @@ writeReady pcache deps ls catCache v inst cat pw =
       andThen (gatherAll (\(i, (f, c)) => changeReady deps noScans (schemaOf ls) wf w.at w.path i f c)
                          (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
       andThen (callsReady deps ls internalFacts (storagePlanOf ls) w irs) $ \calls =>
-      -- its probes run in InternalsRole judges; its read-backs and arms run as the writer role under `wf`
+      -- its probes run in InternalsRole judges; its read-backs, pre-state arms, and committed arms run as the writer role under `wf`
       andThen (both (mapOutcome concat (gatherAll (probeReady pcache deps ls internalFacts w (insertsOf irs) (zip closed changes)) (AC.commitProbesWith catCache (definitionsOf ls) (denialsIR ls) (foundedBy (schemaOf ls) w) w)))
                 (both (gatherAll (readBackReady deps (schemaOf ls) wf w ns) w.readBacks)
-                      (gatherAll (armReady deps (schemaOf ls) wf w) (indexed (answerArms w.outcome))))) $ \(prs, (rbs, arms)) =>
-      case gatherAll (verifyWriteFor AsEmitted w ns admission ordered irs rbs arms) principals of
-        Done touches => Done (MkWriteReady pw admission ordered irs calls prs rbs arms touches)
+                  (both (gatherAll (preStateReady deps (schemaOf ls) wf w) w.preState)
+                        (gatherAll (armReady deps (schemaOf ls) wf w) (indexed (answerArms w.outcome)))))) $ \(prs, (rbs, (pre, arms))) =>
+      case gatherAll (verifyWriteFor AsEmitted w ns admission ordered irs rbs (pre ++ arms)) principals of
+        Done touches => Done (MkWriteReady pw admission ordered irs calls prs rbs pre arms touches)
         Internal ice => Internal ice
         Refused rs => case fuel of
           S next => if not (isNil wf.inclusions)
                       then attempt next w st ns principals internalFacts (withoutInclusions wf)
-                      else emittedWritePinOrIce rs w ns admission ordered irs rbs arms principals
-          Z => emittedWritePinOrIce rs w ns admission ordered irs rbs arms principals
+                      else emittedWritePinOrIce rs w ns admission ordered irs rbs (pre ++ arms) principals
+          Z => emittedWritePinOrIce rs w ns admission ordered irs rbs (pre ++ arms) principals
 
 foreignKeyDemands : List (ForeignKeyReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 foreignKeyDemands [] ws = ws
@@ -8543,12 +8566,22 @@ guardSources : (GuardReady {r} cs) -> List AC.RelRef
 guardSources Unguarded = []
 guardSources (MatchRequired src _ _) = [src]
 
+preStateSources : AC.Catalogue -> (WriteReady {r} cs) v -> List (DeclPath, List AC.RelRef)
+preStateSources cat wr =
+  let w = provedWriteIR wr.proved in
+  case w.preState of
+    [] => []
+    (_ :: _) => case findFirst (\pf => pf.path == w.path) cat.programs of
+      Found (MkProgramFacts _ (WriteBody (MkNonEmpty st0 _) _)) =>
+        [(w.path, map (.rel) (neToList st0.statements.neHead.accesses))]
+      _ => []
+
 -- One write's own demands, in its statements' order: its seeks are its own, split off before any of them is planned, so
 -- a write the planner refuses leaves every other write its seeks.
 ownDemands : (WriteReady {r} cs) v -> List (SeekDemand cs)
 ownDemands wr =
   guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (callDemands (map (.call) wr.maintenance) (probeDemands wr.probes
-    (readBackDemands wr.readBacks (readBackDemands wr.arms []))))))
+    (readBackDemands wr.readBacks (readBackDemands wr.preState (readBackDemands wr.arms [])))))))
 
 writesDemands : List ((WriteReady {r} cs) v) -> List (SeekDemand cs) -> List (SeekDemand cs)
 writesDemands [] ws = ws
@@ -9415,8 +9448,9 @@ planWriteMemo rp memo names sp iv sz fns wr ss =
                  (planCallStmts names sp imports sz (MkPlanSite w.path noScans w.at) params fns (map (.call) wr.maintenance) afterInserts)) $ \(maintained, afterMaintenance) =>
       andThen (planProbes m1 names sp probeImports sz w params wr.probes afterMaintenance) $ \(probes, afterProbes, m2) =>
       andThen (planReadBacks m2 names sp imports w params wr.readBacks afterProbes) $ \(backs, afterBacks, m3) =>
-      mapOutcome (\(arms, _, m4) => (MkPlannedWrite (provedWriteRef wr.proved) w ix proved params decision splits (interleaveMaintenance w.strata sts maintained) probes backs arms, m4))
-        (planReadBacks m3 names sp imports w params wr.arms afterBacks)
+      andThen (planReadBacks m3 names sp imports w params wr.preState afterBacks) $ \(pre, afterPre, m4) =>
+      mapOutcome (\(arms, _, m5) => (MkPlannedWrite (provedWriteRef wr.proved) w ix proved params decision splits (interleaveMaintenance w.strata sts maintained) probes backs pre arms, m5))
+        (planReadBacks m4 names sp imports w params wr.arms afterPre)
 
     -- the lead attributes of a change into a write-once group's member (Analysis.Catalogue.foundingOf), in the group
     -- key's order: its statement returns them, and Lower.Founding founds the keys of the rows it added alone
@@ -9898,7 +9932,7 @@ liftPlannedMaintenance remap (MkPlannedMaintenance rel ks ps locks sts cascs nm 
 liftPlannedWrite : {0 cs : CheckedSchema} -> {0 ixp, pruned : IndexPlan cs}
                 -> IndexRemap cs ixp pruned -> SeekLifter ixp pruned
                 -> PlannedWrite {r} v ixp cat rp -> Lookup (PlannedWrite {r} v pruned cat rp)
-liftPlannedWrite remap lifter (MkPlannedWrite ref ir ix prov ps dec splits stmts probes backs arms) =
+liftPlannedWrite remap lifter (MkPlannedWrite ref ir ix prov ps dec splits stmts probes backs pre arms) =
   case liftDecision remap dec of
     Missing => Missing
     Found dec' => case traverseLookup (liftSplitRead remap) splits of
@@ -9909,9 +9943,11 @@ liftPlannedWrite remap lifter (MkPlannedWrite ref ir ix prov ps dec splits stmts
           Missing => Missing
           Found probes' => case traverseLookup (liftPlannedReadBack remap lifter) backs of
             Missing => Missing
-            Found backs' =>
-              mapLookup (MkPlannedWrite ref ir ix prov ps dec' splits' stmts' probes' backs')
-                (traverseLookup (liftPlannedReadBack remap lifter) arms)
+            Found backs' => case traverseLookup (liftPlannedReadBack remap lifter) pre of
+              Missing => Missing
+              Found pre' =>
+                mapLookup (MkPlannedWrite ref ir ix prov ps dec' splits' stmts' probes' backs' pre')
+                  (traverseLookup (liftPlannedReadBack remap lifter) arms)
 
 -- Lockstep seek comparisons over compound demand lists (avoiding list-append reassociation proofs).
 sameForeignKeyDemands : {0 cs : CheckedSchema} -> {0 p1, p2 : IndexPlan cs}
@@ -10331,7 +10367,7 @@ planWriteSubPruned : {cs : CheckedSchema} -> {ixp, pruned : IndexPlan cs} -> {0 
                   -> PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp
                   -> Seeks ixp (ownDemands wr) -> Seeks pruned (ownDemands wr)
                   -> Outcome (PlannedWrite {r = rosterOf (envOf cs)} v pruned cat rp, PlanMemo)
-planWriteSubPruned rp memo remap names sp iv sz sameFns fns wr (MkPlannedWrite ref w ix prov params dec prevSplits prevStmts prevProbes prevBacks prevArms) s1 s2 =
+planWriteSubPruned rp memo remap names sp iv sz sameFns fns wr (MkPlannedWrite ref w ix prov params dec prevSplits prevStmts prevProbes prevBacks prevPre prevArms) s1 s2 =
   let lawImports = lawImportTargets iv
       (prevSts, prevMaintained) = partition (\st => case st of { MaintainCall _ _ => False; _ => True }) prevStmts in
   andThen (planGuardPruned rp ix remap names sp emptyMap sz w params wr.admission dec s1 s2) $ \(decision, d1, d2) =>
@@ -10345,8 +10381,9 @@ planWriteSubPruned rp memo remap names sp iv sz sameFns fns wr (MkPlannedWrite r
   andThen (planCallStmtsPruned remap names sp emptyMap sz (MkPlanSite w.path noScans w.at) params sameFns fns (map (.call) wr.maintenance) prevMaintained ins1 afterInserts2) $ \(maintained, c1, c2) =>
   andThen (planProbesPruned m1 remap names sp lawImports sz w params wr.probes prevProbes c1 c2) $ \(probes, p1, p2, m2) =>
   andThen (planReadBacksPruned m2 remap names sp emptyMap w params wr.readBacks prevBacks p1 p2) $ \(backs, b1, b2, m3) =>
-  mapOutcome (\(arms, _, _, m4) => (MkPlannedWrite ref w ix prov params decision splits (interleaveMaintenance w.strata sts (zip (map (.afterStratum) wr.maintenance) maintained)) probes backs arms, m4))
-    (planReadBacksPruned m3 remap names sp emptyMap w params wr.arms prevArms b1 b2)
+  andThen (planReadBacksPruned m3 remap names sp emptyMap w params wr.preState prevPre b1 b2) $ \(pre, pr1, pr2, m4) =>
+  mapOutcome (\(arms, _, _, m5) => (MkPlannedWrite ref w ix prov params decision splits (interleaveMaintenance w.strata sts (zip (map (.afterStratum) wr.maintenance) maintained)) probes backs pre arms, m5))
+    (planReadBacksPruned m4 remap names sp emptyMap w params wr.arms prevArms pr1 pr2)
 
 planWritesPruned : {cs : CheckedSchema} -> {ixp, pruned : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat)
                 -> PlanMemo -> IndexRemap cs ixp pruned -> IndexNames pruned.indexes -> Spelling (rosterOf (envOf cs)) -> ImportViews -> SizeEnv
@@ -10500,7 +10537,8 @@ planCatalogueWith idxHist ls ap sp indexName iv laws =
   andThen (gatherAll (\(rel, at, rep) => mapOutcome (\st => { hooks := hooksOn rowHooks rel } st) (storedRel ls rel at rep)) (maintainedRelations storage)) $ \sts =>
   andThen (gatherAll (\st => andThen (cascadesOf deps ls anyTx sts st) (\cs => maintenanceReady deps ls cs st)) sts) $ \unordered =>
   andThen (calleesFirst unordered) $ \mrs =>
-  andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
+  andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp0 =>
+  andThen (preStateLocks (concatMap (preStateSources cat) wrs) rp0) $ \rp =>
   siftAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)) $ \targets =>
   let ws = concat targets
       allDs = allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))) in

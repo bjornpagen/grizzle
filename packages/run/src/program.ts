@@ -402,7 +402,7 @@ export interface PageOf<Row> {
  * and read-backs are the function's: its one row is its commit mark, then each read-back's columns as arrays. Needs
  * QueryDb.
  */
-export interface Write<
+export interface WriteBase<
 	I,
 	O,
 	Ks extends RefusalKeys,
@@ -422,9 +422,8 @@ export interface Write<
 	/** The outcome: the call's one row decoded, each read-back's rows and its children's read from its arrays (kit.backRead). */
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
 	/**
-	 * Each expected constraint the program answers itself: a violation (`sqlstate`, e.g. 23505, 23514, 23503, 23P01) of
-	 * `constraint`, the constraint's name as the compiler minted it, rolled the call back whole, and the call answers
-	 * `answer`, one of its outcomes.
+	 * Each expected non-committed outcome the program answers itself: a declared schema constraint or a pre-state
+	 * outcome arm (`GZ006`) that rolled the call back whole and answered `answer`.
 	 */
 	readonly expected: ReadonlyArray<ExpectedArm<O>>
 	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
@@ -437,23 +436,55 @@ export interface Write<
 	readonly wakes: W
 }
 
-/** An HTTP 4xx refusal status for an expected schema constraint. */
+/** An armed write program whose committed outcome arms declare their own `commitTags`. */
+export interface ArmedWrite<
+	I,
+	O,
+	Ks extends RefusalKeys,
+	L extends string,
+	R extends string,
+	W extends ReadonlyArray<string>
+> extends WriteBase<I, O, Ks, L, R, W> {
+	readonly commitTags: NonEmpty<string>
+}
+
+/**
+ * A write program: either a plain write (commits with bare row or `"committed"`) or an armed write whose committed
+ * outcome arms declare their own `commitTags`.
+ */
+export type Write<
+	I,
+	O,
+	Ks extends RefusalKeys,
+	L extends string,
+	R extends string,
+	W extends ReadonlyArray<string>
+> = WriteBase<I, O, Ks, L, R, W> | ArmedWrite<I, O, Ks, L, R, W>
+
+/** An HTTP 4xx refusal status for an expected schema constraint or refused outcome arm. */
 export type ExpectedRefusalStatus = 403 | 404 | 409 | 412 | 422
 
-/** The HTTP status an expected constraint arm maps to on an endpoint (`200` or a 4xx refusal status). */
+/** The HTTP status an expected arm maps to on an endpoint (`200` or a 4xx refusal status). */
 export type ExpectedStatus = 200 | ExpectedRefusalStatus
 
 /**
- * An expected constraint of a write or load: its DDL constraint name, SQLSTATE, arm tag, HTTP status, and the outcome
- * the call answers when it was met.
+ * An expected non-committed outcome of a write or load: either a constraint-backed arm (carrying its DDL `constraint`
+ * and `RefusalSqlState`) or a pre-state outcome arm (`GZ006`, matched by its `arm` name).
  */
-export interface ExpectedArm<O> {
-	readonly constraint: string
-	readonly sqlstate: RefusalSqlState
-	readonly arm: string
-	readonly status: ExpectedStatus
-	readonly answer: O
-}
+export type ExpectedArm<O> =
+	| {
+			readonly constraint: string
+			readonly sqlstate: RefusalSqlState
+			readonly arm: string
+			readonly status: ExpectedStatus
+			readonly answer: O
+	  }
+	| {
+			readonly sqlstate: typeof SqlStateCode.OutcomeArmRefused
+			readonly arm: string
+			readonly status: ExpectedStatus
+			readonly answer: O
+	  }
 
 /** The members of an input I that are relation inputs: arrays of its rows. */
 export type RowsMember<I> = {

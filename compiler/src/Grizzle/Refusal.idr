@@ -215,6 +215,8 @@ data OutcomeFault : Type where
   ArmNamedCommitted : OutcomeFault
   ||| A field of the arm is named as a read-back is: a call ending in the arm answers both, side by side.
   ArmFieldIsReadBack : (field : IdentName) -> OutcomeFault
+  ||| A field of a committed arm takes `tag` or `row`, reserved by the outcome union's shape (`{ tag, ...fields, row }`).
+  ArmFieldReserved : (field : IdentName) -> OutcomeFault
 
 ||| Why a program's lookup in a constant relation is refused: the relation it names is no constant (a derived relation
 ||| of a values body), its key is stated by another count of terms than the constant's key has attributes, or (for
@@ -1626,6 +1628,9 @@ data RefusalKind : Type where
   AddedNotInserted : (relation : QualName) -> RefusalKind
   ||| An update program's outcome arm (its `outcome` entry named `arm`) that cannot be one of its outcomes: see OutcomeFault.
   OutcomeArmRefused : (arm : IdentName) -> OutcomeFault -> RefusalKind
+  ||| A refused or unchanged outcome arm (`arm`) placed after a committed outcome arm (`committed`): every pre-state
+  ||| arm must precede every committed arm in the program's outcome list.
+  OutcomeArmOrder : (arm : IdentName) -> (committed : IdentName) -> RefusalKind
   ||| A change of several branches two of which (`first`, `second`, by their places) its selections do not prove
   ||| disjoint: some selection of one must be a semijoin and some selection of the other an antijoin of one closed source
   ||| under one binding, so no two branches write one key of `relation` in one call.
@@ -1855,6 +1860,7 @@ data RefusalTag : Type where
   TagTwoMembersOneKey : RefusalTag
   TagExpectedConflictRefused : RefusalTag
   TagOutcomeArmRefused : RefusalTag
+  TagOutcomeArmOrder : RefusalTag
   TagAddedNotInserted : RefusalTag
   TagBranchesMayOverlap : RefusalTag
   TagNotRobust : RefusalTag
@@ -2016,6 +2022,7 @@ tagCode TagTupleNotRowLocal = MkBelow32 407 Refl
 tagCode TagTwoMembersOneKey = MkBelow32 601 Refl
 tagCode TagExpectedConflictRefused = MkBelow32 603 Refl
 tagCode TagOutcomeArmRefused = MkBelow32 604 Refl
+tagCode TagOutcomeArmOrder = MkBelow32 607 Refl
 tagCode TagAddedNotInserted = MkBelow32 605 Refl
 tagCode TagBranchesMayOverlap = MkBelow32 606 Refl
 tagCode TagNotRobust = MkBelow32 602 Refl
@@ -2188,6 +2195,7 @@ codeOwner 603 = OwnedBy TagExpectedConflictRefused
 codeOwner 604 = OwnedBy TagOutcomeArmRefused
 codeOwner 605 = OwnedBy TagAddedNotInserted
 codeOwner 606 = OwnedBy TagBranchesMayOverlap
+codeOwner 607 = OwnedBy TagOutcomeArmOrder
 codeOwner 701 = OwnedBy TagReadOutsideView
 codeOwner 702 = OwnedBy TagNoReadPolicy
 codeOwner 703 = OwnedBy TagNoWritePolicy
@@ -2344,6 +2352,7 @@ codesDistinct TagTupleNotRowLocal = Refl
 codesDistinct TagTwoMembersOneKey = Refl
 codesDistinct TagExpectedConflictRefused = Refl
 codesDistinct TagOutcomeArmRefused = Refl
+codesDistinct TagOutcomeArmOrder = Refl
 codesDistinct TagAddedNotInserted = Refl
 codesDistinct TagBranchesMayOverlap = Refl
 codesDistinct TagNotRobust = Refl
@@ -2509,6 +2518,7 @@ outsideCliBand TagTupleNotRowLocal = Refl
 outsideCliBand TagTwoMembersOneKey = Refl
 outsideCliBand TagExpectedConflictRefused = Refl
 outsideCliBand TagOutcomeArmRefused = Refl
+outsideCliBand TagOutcomeArmOrder = Refl
 outsideCliBand TagAddedNotInserted = Refl
 outsideCliBand TagBranchesMayOverlap = Refl
 outsideCliBand TagNotRobust = Refl
@@ -2672,6 +2682,7 @@ refusalTag (TupleNotRowLocal _ _) = TagTupleNotRowLocal
 refusalTag (TwoMembersOneKey _) = TagTwoMembersOneKey
 refusalTag (ExpectedConflictRefused _ _) = TagExpectedConflictRefused
 refusalTag (OutcomeArmRefused _ _) = TagOutcomeArmRefused
+refusalTag (OutcomeArmOrder _ _) = TagOutcomeArmOrder
 refusalTag (AddedNotInserted _) = TagAddedNotInserted
 refusalTag (BranchesMayOverlap _ _ _) = TagBranchesMayOverlap
 refusalTag (NotRobust _) = TagNotRobust

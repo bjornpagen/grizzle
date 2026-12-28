@@ -29,6 +29,7 @@ export {
 	callStatus,
 	type EndpointError,
 	ExpectedRefusal,
+	OutcomeRefusal,
 	refusalStatus,
 	RequestRefused,
 	type RefusalKind

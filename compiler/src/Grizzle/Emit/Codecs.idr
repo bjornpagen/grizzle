@@ -397,6 +397,16 @@ mutual
   armReaders [] = []
   armReaders (a :: as) = armReader a :: armReaders as
 
+armCellOf : TsExpr -> Nat -> TsExpr
+armCellOf row i = ERun KitArmCell [row, natExpr i]
+
+||| The fields of a committed outcome arm, member n read as the single element of array cell `start + n` of `row`
+||| (`R.kit.armCell(row, col)`): the winning arm's columns hold 1-element arrays, every other arm's hold `{}`.
+export
+readArmFieldsFrom : Nat -> List (PropKey, Wire) -> TsExpr -> List (PropKey, TsExpr)
+readArmFieldsFrom _ [] _ = []
+readArmFieldsFrom i ((k, w) :: rest) row = (k, readCell w (armCellOf row i)) :: readArmFieldsFrom (S i) rest row
+
 ||| Where a result row's fields come from: one column per field, or one composite column holding them all (a write's
 ||| read-back, a load's apply result).
 public export
@@ -1167,18 +1177,86 @@ data ViolatingSpec : (0 ev : Evidence) -> Nat -> Type where
   ViolatingFromDetail : ViolatingSpec ev k
   ViolatingFromRead   : PreparedSpec ev k WholeInput -> ViolatingSpec ev k
 
-||| An expected constraint outcome a write answers itself: a violation (`sqlstate`, e.g. 23505, 23514, 23503, 23P01) of
-||| `constraint`, the compiler's own name of the constraint (Ddl.ConstraintName.constraintIdent), rolls the call back
-||| whole and answers its arm `{ tag: arm }` as the call's runtime outcome (and on HTTP endpoints, either 200 with
-||| `{ tag: arm }` or the declared 4xx refusal status with `{ _tag: "ExpectedRefusal", code: arm, constraint }`). Both
-||| are spelt as strings only where the module is printed (Emit.Js).
+||| How an expected non-committed outcome arm originates:
+||| - `FromConstraint constraint sqlstate`: a schema constraint violated during/after DML (`23505`, `23503`, `23514`, `23P01`),
+|||   answering `{ tag: arm }` in `R.write` and on HTTP either 200 `{ tag: arm }` or 4xx `{ _tag: "ExpectedRefusal", code: arm, constraint }`.
+||| - `FromOutcomeArm`: a pre-state refused or unchanged outcome arm evaluated before the first change under locks,
+|||   raising `GZ006` (`SqlOutcomeRefused`) with the arm's name in `CONSTRAINT`, answering `{ tag: arm }` in `R.write`
+|||   and on HTTP either 200 `{ tag: arm }` (unchanged) or 4xx `{ _tag: "OutcomeRefusal", code: arm }` (refused).
+public export
+data ExpectedOrigin
+  = FromConstraint SqlIdent SqlState
+  | FromOutcomeArm
+
+public export
+Eq ExpectedOrigin where
+  FromConstraint c1 s1 == FromConstraint c2 s2 = c1 == c2 && s1 == s2
+  FromOutcomeArm == FromOutcomeArm = True
+  _ == _ = False
+
 public export
 record ExpectedArmSpec where
   constructor MkExpectedArmSpec
-  constraint : SqlIdent
-  sqlstate : SqlState
+  origin : ExpectedOrigin
   arm : IdentName
   status : ExpectedStatus
+
+||| One committed outcome arm of a write program (flat post-state query, at most one tuple; last arm proved total).
+||| Function OUT layout when `ArmedCommit arms` is used (per SEAM-2.4-CORRECTION):
+|||   `o__0` = xid8 commit mark,
+|||   `o__1` = int2 0-based winning arm index (`0 .. length arms - 1`),
+|||   `o__2 .. o__(1 + totalArmCols)` = each arm's columns typed `T[]` in arm order and field order (1-element array
+|||     on the winning arm, empty array `{}` on every non-winning arm; never NULL),
+|||   `o__(2 + totalArmCols) ..` = read-back array columns (same `kit.backRead` layout as `PlainCommit`).
+public export
+record CommittedArmSpec where
+  constructor MkCommittedArmSpec
+  arm : IdentName
+  output : List (PropKey, Wire)
+
+||| How a write program's committed call answers:
+||| - `PlainCommit`: no committed outcome arms; bare `<prog>$Row` when `expected` is empty, or `{ tag: "committed", row }`
+|||   when `expected` is non-empty (unchanged for every program stating no committed outcome arm).
+||| - `ArmedCommit arms`: one or more committed outcome arms; the first hit answers `{ tag: "<arm>", ...fields, row }`
+|||   and the program's compiled value states `commitTags`.
+public export
+data CommitShape : Type where
+  PlainCommit : CommitShape
+  ArmedCommit : List1 CommittedArmSpec -> CommitShape
+
+||| Whether an expected arm originates from a pre-state outcome arm (`GZ006`).
+public export
+isOutcomeArmOrigin : ExpectedOrigin -> Bool
+isOutcomeArmOrigin FromOutcomeArm = True
+isOutcomeArmOrigin (FromConstraint _ _) = False
+
+||| Whether an expected arm originates from a schema constraint violation.
+public export
+isConstraintOrigin : ExpectedOrigin -> Bool
+isConstraintOrigin (FromConstraint _ _) = True
+isConstraintOrigin FromOutcomeArm = False
+
+||| Whether two expected origins carry the same wire refusal shape (for OpenAPI deduplication: same constraint name
+||| regardless of SQLSTATE, or both from pre-state outcome arms).
+public export
+sameRefusalOrigin : ExpectedOrigin -> ExpectedOrigin -> Bool
+sameRefusalOrigin (FromConstraint c1 _) (FromConstraint c2 _) = c1 == c2
+sameRefusalOrigin FromOutcomeArm FromOutcomeArm = True
+sameRefusalOrigin _ _ = False
+
+||| Total scalar columns across all committed arms (`o__2 .. o__(1 + totalArmCols)`).
+public export
+totalArmCols : List1 CommittedArmSpec -> Nat
+totalArmCols cs = sum (map (length . (.output)) (forget cs))
+
+||| Each committed arm paired with its 0-based arm index and starting OUT column (from `o__2`).
+public export
+committedArmSlots : List1 CommittedArmSpec -> List1 (Nat, Nat, CommittedArmSpec)
+committedArmSlots (c0 ::: rest) = (0, 2, c0) ::: go 1 (2 + length c0.output) rest
+  where
+    go : Nat -> Nat -> List CommittedArmSpec -> List (Nat, Nat, CommittedArmSpec)
+    go _ _ [] = []
+    go idx col (c :: cs) = (idx, col, c) :: go (S idx) (col + length c.output) cs
 
 public export
 record RefusalSpec (0 ev : Evidence) (k : Nat) where
@@ -1280,10 +1358,10 @@ data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   ||| A page: its statements (one per start), its children (each run after the page's rows; none for a flat page) and
   ||| the roles that may run it.
   PageCase  : PageSpec ev k -> List (ChildSpec ev k) -> TotalMap UserName () -> CaseSpec ev k
-  ||| A write: its refusals, its read-backs, its lock footprint, its expected conflict arms and each role's call of its
-  ||| own write function.
+  ||| A write: its refusals, its read-backs, its lock footprint, its expected non-committed arms (constraint and
+  ||| pre-state outcome arms), its committed outcome shape, and each role's call of its own write function.
   WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> List ExpectedArmSpec
-           -> TotalMap UserName (PreparedSpec ev k WholeInput) -> CaseSpec ev k
+           -> CommitShape -> TotalMap UserName (PreparedSpec ev k WholeInput) -> CaseSpec ev k
   ||| A load: its COPYs, its refusals, its lock footprint, the expected conflicts it answers itself and each role's call
   ||| of its own apply function (a prepared call binding the load's scalars once, its field members in order
   ||| (`fieldMembers`), and no relation input, which its COPYs stage).
@@ -1506,7 +1584,7 @@ caseRoleNames : CaseSpec ev k -> List UserName
 caseRoleNames (ReadCase _ _ _ rs) = mapKeys rs
 caseRoleNames (RoleReadCase _ cs) = mapKeys cs
 caseRoleNames (PageCase _ _ rs) = mapKeys rs
-caseRoleNames (WriteCase _ _ _ _ cs) = mapKeys cs
+caseRoleNames (WriteCase _ _ _ _ _ cs) = mapKeys cs
 caseRoleNames (LoadCase _ _ _ _ cs) = mapKeys cs
 caseRoleNames (SnapshotCase _ rs) = mapKeys rs
 caseRoleNames (RoleSnapshotCase _ cs) = mapKeys cs
@@ -1639,7 +1717,7 @@ programsForLogins ls ps =
 ||| Emit.Http's `RouteCase`).
 public export
 caseWrites : CaseSpec ev k -> Bool
-caseWrites (WriteCase _ _ _ _ _) = True
+caseWrites (WriteCase _ _ _ _ _ _) = True
 caseWrites (LoadCase _ _ _ _ _)  = True
 caseWrites _                     = False
 
@@ -1696,12 +1774,19 @@ programType p logins wakes =
        PageCase (KeysetSpec _ _ _) _ _ => TRun TyPage [i, row, TLitString "Keyset", ls, rs]
        PageCase (BidirectionalSpec _ _ _ _ _) _ _ => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
        PageCase (PositionedSpec _) _ _ => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
-       WriteCase refusals _ _ [] _ => TRun TyWrite [i, row, refusalKeys refusals, ls, rs, ws]
-       -- a program answering expected constraints: its committed answer (tag `committed`, its read-backs its `row`) or an arm's
-       WriteCase refusals _ _ (a :: as) _ =>
+       WriteCase refusals _ _ [] PlainCommit _ => TRun TyWrite [i, row, refusalKeys refusals, ls, rs, ws]
+       -- a program answering expected conflicts or committed outcome arms:
+       WriteCase refusals _ _ (a :: as) PlainCommit _ =>
          TRun TyWrite [ i, TUnion (TRecord [MkTsField (propKey "tag") (TLitString "committed"), MkTsField (propKey "row") row]
                                   ::: map (\arm => TRecord [MkTsField (propKey "tag") (TLitString (identNameText arm))]) (nub (map (.arm) (a :: as))))
                       , refusalKeys refusals, ls, rs, ws]
+       WriteCase refusals _ _ arms (ArmedCommit cs) _ =>
+         let committedArm = \c => TRecord (MkTsField (propKey "tag") (TLitString (identNameText c.arm))
+                                           :: map (\(k, w) => MkTsField k (outputWireType w)) c.output
+                                           ++ [MkTsField (propKey "row") row])
+             committed = map committedArm cs
+             nonCommitted = map (\arm => TRecord [MkTsField (propKey "tag") (TLitString (identNameText arm))]) (nub (map (.arm) arms)) in
+         TRun TyWrite [i, TUnion (committed.head ::: (committed.tail ++ nonCommitted)), refusalKeys refusals, ls, rs, ws]
        -- a load: its scalars, one document, each expected arm's answer (`never` when none) and its refusals
        LoadCase _ refusals _ arms _ =>
          TRun TyLoad [named (paramsTypeName p), named (documentTypeName p), armAnswers arms, refusalKeys refusals, ls, rs, ws]
@@ -1826,7 +1911,11 @@ moduleRefinements ps ls = case gathered of
     caseRefinements acc (ReadCase _ _ kids _) = childRefinements acc kids
     caseRefinements acc (RoleReadCase _ _) = acc
     caseRefinements acc (PageCase _ kids _) = childRefinements acc kids
-    caseRefinements acc (WriteCase refusals backs _ _ _) = readBackRefinements (refusalRefinements acc refusals) backs
+    caseRefinements acc (WriteCase refusals backs _ _ commitShape _) =
+      let armRefinements = case commitShape of
+            PlainCommit => acc
+            ArmedCommit cs => foldl (\a, c => fieldRefinements a c.output) acc (forget cs) in
+      readBackRefinements (refusalRefinements armRefinements refusals) backs
     caseRefinements acc (LoadCase _ refusals _ _ _) = refusalRefinements acc refusals
     caseRefinements acc (SnapshotCase bodies _) = bodyRefinements acc (forget bodies)
     caseRefinements acc (RoleSnapshotCase shapes _) = bodyShapeRefinements acc (forget shapes)
@@ -1964,3 +2053,10 @@ mutual
   armsShadowTag : List (PropKey, List (PropKey, Wire)) -> Bool
   armsShadowTag [] = False
   armsShadowTag ((_, fs) :: as) = elem "tag" (map fst fs) || fieldsShadowTag fs || armsShadowTag as
+
+||| Whether any committed outcome arm has a field named `tag` or a nested sum arm shadowing `tag`.
+public export
+commitShapeShadowsTag : CommitShape -> Bool
+commitShapeShadowsTag PlainCommit = False
+commitShapeShadowsTag (ArmedCommit cs) =
+  any (\c => elem "tag" (map fst c.output) || fieldsShadowTag c.output) (forget cs)

@@ -276,17 +276,43 @@ programMembers p logins = valueOf (shape p)
     ||| An expected constraint: its DDL constraint name, SQLSTATE, arm tag, HTTP status, and runtime answer when a
     ||| violation of it rolled the call back whole.
     expectedArm : ExpectedArmSpec -> TsExpr
-    expectedArm a =
-      EObject [ ("constraint", EString (identText a.constraint))
-              , ("sqlstate", EString (pack (sqlstateChars a.sqlstate)))
-              , ("arm", EString (identNameText a.arm))
-              , ("status", EInteger (natToInteger (expectedStatusCode a.status)))
-              , ("answer", EObject [("tag", EString (identNameText a.arm))]) ]
+    expectedArm a = case a.origin of
+      FromConstraint c st =>
+        EObject [ ("constraint", EString (identText c))
+                , ("sqlstate", EString (pack (sqlstateChars st)))
+                , ("arm", EString (identNameText a.arm))
+                , ("status", EInteger (natToInteger (expectedStatusCode a.status)))
+                , ("answer", EObject [("tag", EString (identNameText a.arm))]) ]
+      FromOutcomeArm =>
+        EObject [ ("sqlstate", EString (pack (sqlstateChars SqlOutcomeRefused)))
+                , ("arm", EString (identNameText a.arm))
+                , ("status", EInteger (natToInteger (expectedStatusCode a.status)))
+                , ("answer", EObject [("tag", EString (identNameText a.arm))]) ]
 
     ||| A program answering expected conflicts answers its committed call as `{ tag: "committed", row }`, `row` its
-    ||| read-backs; one answering none, its read-backs alone.
-    writeOutcome : List ExpectedArmSpec -> List ReadBackSpec -> TsExpr
-    writeOutcome arms bs = EArrow [if isNil bs then unread PRows else param PRows] (answer arms (EObject (fields 1 bs)))
+    ||| read-backs; one answering none, its read-backs alone. An armed commit reads `o__1` (0-based winning arm), that
+    ||| arm's 1-element array columns from `o__2` via `kit.armCell`, and read-backs via `kit.backRead` from `2 + totalArmCols`.
+    writeOutcome : List ExpectedArmSpec -> CommitShape -> List ReadBackSpec -> TsExpr
+    writeOutcome arms commitShape bs = case commitShape of
+      PlainCommit => EArrow [if isNil bs then unread PRows else param PRows] (answer arms (EObject (fields 1 bs)))
+      ArmedCommit cs =>
+        let rowObj = EObject (fields (2 + natToInteger (totalArmCols cs)) bs)
+            slots = committedArmSlots cs
+            armTagExpr : Nat -> CommittedArmSpec -> Bool -> TsExpr
+            armTagExpr idx c isLast =
+              if isLast
+                then ERun KitHandleOf [ERun KitAt [local PRow, natExpr 1], EObject [(propKey (show idx), EString (identNameText c.arm))]]
+                else EString (identNameText c.arm)
+            armObj : Nat -> Nat -> CommittedArmSpec -> Bool -> TsExpr
+            armObj idx col c isLast =
+              EObject (("tag", armTagExpr idx c isLast) :: readArmFieldsFrom col c.output (local PRow) ++ [("row", rowObj)])
+            dispatch : (Nat, Nat, CommittedArmSpec) -> List (Nat, Nat, CommittedArmSpec) -> TsExpr
+            dispatch (idx, col, c) [] = armObj idx col c True
+            dispatch (idx, col, c) (next :: rest) =
+              ECond (EEq (ERun (WireRead (Fixed TagInt2)) [ERun KitAt [local PRow, natExpr 1]]) (natExpr idx))
+                    (armObj idx col c False)
+                    (dispatch next rest) in
+        EArrow [param PRows] (ERun KitOne [local PRows, EArrow [param PRow] (dispatch slots.head slots.tail)])
       where
         answer : List ExpectedArmSpec -> TsExpr -> TsExpr
         answer [] row = row
@@ -338,6 +364,10 @@ programMembers p logins = valueOf (shape p)
     decodeBodyShape b =
       (b.bodyKey, ERun KitBody [local PLevels, EString (keyText b.bodyKey), readDecoder b.cardinality b.output b.children])
 
+    commitTagsMember : CommitShape -> List (PropKey, TsExpr)
+    commitTagsMember PlainCommit = []
+    commitTagsMember (ArmedCommit cs) = [("commitTags", strs (map (identNameText . (.arm)) (forget cs)))]
+
     ||| The value of a program of each case (each per-role case carries its own map of role calls).
     valueOf : CaseSpec ev (length (input p)) -> Outcome (List (PropKey, TsExpr))
     valueOf (ReadCase card ps kids _) =
@@ -349,11 +379,12 @@ programMembers p logins = valueOf (shape p)
         [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", cardinalityExpr card), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))])
     valueOf (PageCase form kids _) =
       Done (common (EString "Page") ++ [("form", pageForm form), ("gate", gateValue p.gate), ("children", children kids), ("decode", pageDecoder src out (shapesOf kids))])
-    valueOf (WriteCase refusals backs fp arms calls) =
+    valueOf (WriteCase refusals backs fp arms commitShape calls) =
       Done (common (EString "Write") ++
-          [ ("calls", byRole calls), ("outcome", writeOutcome arms backs)
-          , ("expected", EArray (map expectedArm arms))
-          , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ])
+          [ ("calls", byRole calls), ("outcome", writeOutcome arms commitShape backs)
+          , ("expected", EArray (map expectedArm arms)) ]
+          ++ commitTagsMember commitShape
+          ++ [ ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ])
     valueOf (LoadCase copies refusals fp arms calls) =
       mapOutcome
         (\tables => common (EString "Load") ++
@@ -373,7 +404,7 @@ programMembers p logins = valueOf (shape p)
 -- A write's or load's `wakes` member, after its contract's members; a read commits nothing and has none.
 wakesMember : Served ev -> List (PropKey, TsExpr)
 wakesMember s = case shape s.spec of
-  WriteCase _ _ _ _ _ => [wakes]
+  WriteCase _ _ _ _ _ _ => [wakes]
   LoadCase _ _ _ _ _ => [wakes]
   ReadCase _ _ _ _ => []
   RoleReadCase _ _ => []

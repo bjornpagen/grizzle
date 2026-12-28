@@ -26,6 +26,7 @@ import { type Cells, type Principal, type Read, ungated, type Write } from "#run
 import {
 	decoded,
 	encoded,
+	expectedOf,
 	failedWrite,
 	readAnswers,
 	readMeasured,
@@ -269,7 +270,11 @@ export const measureWrite = <
 						const tables = yield* Effect.flatMap(answerAt(ran.answers, 3), tablesOf)
 						return { output, tables }
 					}
-					case "Failed":
+					case "Failed": {
+						const met = expectedOf(program.expected, ran.failure)
+						if (Option.isSome(met)) {
+							return { output: met.value, tables: [] }
+						}
 						return yield* ran.failure.tag !== "Server"
 							? Effect.fail(
 									new Unavailable({
@@ -297,6 +302,7 @@ export const measureWrite = <
 											: e
 									)
 								)
+					}
 					case "Silent":
 						return yield* new Unavailable({
 							retry: "safe",

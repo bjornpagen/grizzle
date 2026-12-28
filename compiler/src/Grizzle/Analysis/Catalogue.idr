@@ -1778,6 +1778,25 @@ bindingOf s rows c r = case definition s r of
           let at = MkGroupBinding (GrainOf (declName (envOf s) g) (grainDomain s (neMap (\i => snd (grainAttributeAt e.key i)) grain))) gkey
            in Done (if keyDrawsRows key then [at] else [MkGroupBinding (Declared (declName (envOf s) g)) key, at])
 
+-- For an insert-only relation clocked under a keyed lock group that some pre-state outcome arm reads, bind the same
+-- declared lock group on writers of that relation so preStateLocks synchronizes at the key rather than whole-relation.
+changeBindingOf : TotalMap QualName () -> (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> InputRows
+               -> (c : Write.Change (rosterOf (envOf s)) ls) -> (r : Decl (envOf s) KRelation) -> Outcome (List GroupBinding)
+changeBindingOf preRels s rows c r = case definition s r of
+  BaseInsertOnly (ClockedUnder g lead) =>
+    if memberMap (declName (envOf s) r) preRels
+      then andThen (groupKeyOf s rows c r g lead) (\k => case k of
+             Found key => let e = lockGroupEntry s g in case e.locking of
+               ByKey => Done [MkGroupBinding (Declared (declName (envOf s) g)) key]
+               ByGrain grain => case grainKey key (neMap finToNat grain) of
+                 Missing => Internal (MkIce InAnalysisCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+                 Found gkey =>
+                   let at = MkGroupBinding (GrainOf (declName (envOf s) g) (grainDomain s (neMap (\i => snd (grainAttributeAt e.key i)) grain))) gkey
+                    in Done (if keyDrawsRows key then [at] else [MkGroupBinding (Declared (declName (envOf s) g)) key, at])
+             Missing => Done [])
+      else Done []
+  _ => bindingOf s rows c r
+
 ||| A set-wise check whose probes lock its parent's rows (Plan.Catalogue's locking probe: ProbeBothWays, a table parent
 ||| that may lose rows), every pair read as its value on both sides and typed alike (a side's row-local selection only
 ||| narrows the rows touched, never widening outside the paired values' lock group): `pairs` holds each pair's child and
@@ -3116,11 +3135,12 @@ data ReadBackFacts : Type where
   ReadBackStatement : Statement -> ReadBackFacts
   ReadsNoCatalogue : ReadBackFacts
 
--- The write's closing statements in runtime order: its stored derived relation maintenance statements, its commit-time
--- probes, then its read-backs' one statement where they read the catalogue.
-closingOf : List Statement -> ReadBackFacts -> List Statement -> List Statement
-closingOf maint ReadsNoCatalogue probes = maint ++ probes
-closingOf maint (ReadBackStatement st) probes = maint ++ probes ++ [st]
+-- The write's closing statements in runtime order: its stored derived relation maintenance statements and commit-time
+-- probes, then each committed outcome arm's read (where any), then its read-backs' one statement (where they read the
+-- catalogue).
+closingOf : List Statement -> List Statement -> ReadBackFacts -> List Statement
+closingOf before arms ReadsNoCatalogue = before ++ arms
+closingOf before arms (ReadBackStatement st) = before ++ arms ++ [st]
 
 -- How a write numbers its split reads: each let's (the first first), and each split change's by its index.
 record Numbering where
@@ -3137,8 +3157,9 @@ record Numbering where
 -- its child writes its paired columns from, and an insert into a relation its parent's definition reads at the terms it
 -- writes their columns from.
 writeFacts : (s : CheckedSchema) -> CatSchemaCache s -> (Definitions (rosterOf (envOf s))) -> StoragePlan -> List (SetWiseCheck s) -> List (DenialIR s)
-          -> List ParentKeying -> List LockedKeying -> (WriteIR (rosterOf (envOf s))) -> Outcome ProgramFacts
-writeFacts s cache defs storage checks denials keyings lockeds w =
+          -> List ParentKeying -> List LockedKeying -> TotalMap QualName () -> (WriteIR (rosterOf (envOf s))) -> Outcome ProgramFacts
+writeFacts s cache defs storage checks denials keyings lockeds preRels w =
+  andThen preStateStatement (\preSt =>
   andThen (gatherAll letFill lets) (\fills =>
   andThen (gatherAll changeReads changes) (\readsPer =>
   let (MkNumbering letNums changeNums) = numberSplits 0 0 0 [] [] (strata w) (map (not . null) readsPer)
@@ -3147,17 +3168,143 @@ writeFacts s cache defs storage checks denials keyings lockeds w =
                        Missing => ByInput (LetsAsReads (reverse letNums)) in
   andThen (gatherAll (\(i, c) => changeStatements (rowsOf i) c) (zip [0 .. length changes] changes)) (\stmts =>
   andThen maintenanceSchedule (\(interMaint, closingMaint) =>
+  andThen outcomeArmStatements (\armSts =>
   andThen readBackStatement (\rb =>
   andThen (gatherAll (childKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\childKeys =>
   andThen (gatherAll (leaverKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\leaverKeys =>
   andThen (gatherAll (probeBinds (zip (map rowsOf [0 .. length changes]) changes)) lockeds) (\lockedBinds =>
     let probes = concatMap (probeStatement defs (readerBinds (concat childKeys)) (leaverBinds (concat leaverKeys)) (lockedArriveOf lockedBinds) (lockedLeaveOf lockedBinds)) (commitProbesWith cache defs denials (foundedBy s w) w)
-        splits = zip [0 .. length changes] readsPer in
+        splits = zip [0 .. length changes] readsPer
+        preBodies = map (\st => MkStratumBody [] (MkNonEmpty st [])) preSt in
     andThen (loadLawStatements (zip (map rowsOf [0 .. length changes]) changes) probes) (\loadLeads =>
-    case bodiesOf 0 0 fills splits loadLeads interMaint stmts (strata w) of
-      (b :: bs) => Done (MkProgramFacts w.path (WriteBody (MkNonEmpty b bs) (closingOf closingMaint rb probes)))
-      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path))))))))))))
+    case preBodies ++ bodiesOf 0 0 fills splits loadLeads interMaint stmts (strata w) of
+      (b :: bs) => Done (MkProgramFacts w.path (WriteBody (MkNonEmpty b bs) (closingOf (closingMaint ++ probes) armSts rb)))
+      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path))))))))))))))
   where
+    -- Pre-state refused and unchanged outcome arms' reads at position 0 (before any split read, change, or maintenance),
+    -- carrying declared lock-group bindings whenever every occurrence of a grouped relation binds the group's key from
+    -- call parameters or claims.
+    preStateBindings : TotalMap QualName (Lookup GroupBinding)
+    preStateBindings = foldl addRel emptyMap (map (\a => MkSomeRel [] [] a.preHead a.preRel) w.preState)
+      where
+        data KeyPin = PinParam String | PinClaim (ClaimSpec (rosterOf (envOf s)))
+
+        keyTermOfPin : {0 t : TypeSpelling} -> KeyPin -> KeyTerm t
+        keyTermOfPin (PinParam p) = KeyParam p
+        keyTermOfPin (PinClaim cl) = claimKey cl
+
+        pinOf : Expr {r = rosterOf (envOf s)} ctx tp -> Lookup KeyPin
+        pinOf (EParam p _) = Found (PinParam p)
+        pinOf (EClaim cl) = Found (PinClaim cl)
+        pinOf _ = Missing
+
+        mutual
+          exprPins : Expr {r = rosterOf (envOf s)} ctx TyBool -> List ((Nat, Nat), KeyPin)
+          exprPins (EAnd a b cs) = exprPins a ++ exprPins b ++ exprPinsList cs
+          exprPins e = case equalityRead e of
+            EqualityOf l r => case (l, r) of
+              (ECol row col, other) => case pinOf other of
+                Found pin => [((rowPos row, colPos col), pin)]
+                Missing => []
+              (other, ECol row col) => case pinOf other of
+                Found pin => [((rowPos row, colPos col), pin)]
+                Missing => []
+              _ => []
+            NotAnEquality => []
+
+          exprPinsList : List (Expr {r = rosterOf (envOf s)} ctx TyBool) -> List ((Nat, Nat), KeyPin)
+          exprPinsList [] = []
+          exprPinsList (x :: xs) = exprPins x ++ exprPinsList xs
+
+        tuplePins : List ((Nat, Nat), KeyPin) -> Nat -> (tys : List TypeSpelling) -> List Nat -> Lookup (KeyTuple tys)
+        tuplePins _ _ [] [] = Found KNil
+        tuplePins pins row (k :: ks) (p :: ps) = case lookupAssoc (row, p) pins of
+          Found pin => mapLookup (keyTermOfPin {t = k} pin :&) (tuplePins pins row ks ps)
+          Missing => Missing
+        tuplePins _ _ _ _ = Missing
+
+        bindingForAtom : List ((Nat, Nat), KeyPin) -> Nat -> QualName -> Lookup GroupBinding
+        bindingForAtom pins row q = case relationNamed s q of
+          Missing => Missing
+          Found r => case definition s r of
+            BaseMutable g lead => bindGroupFor g lead
+            BaseInsertOnly (ClockedUnder g lead) => bindGroupFor g lead
+            _ => Missing
+          where
+            bindGroupFor : Decl (envOf s) KLockGroup -> NonEmpty (Column s r) -> Lookup GroupBinding
+            bindGroupFor g lead =
+              let tys = neMap (spellTy (envOf s)) (groupKey s g) in
+              case tuplePins pins row (neToList tys) (neToList (neMap columnPos lead)) of
+                Found tup =>
+                  let key = MkGroupKey tys tup
+                      e = lockGroupEntry s g in
+                  case e.locking of
+                    ByKey => Found (MkGroupBinding (Declared (declName (envOf s) g)) key)
+                    ByGrain grain => case grainKey key (neMap finToNat grain) of
+                      Found _ => Found (MkGroupBinding (Declared (declName (envOf s) g)) key)
+                      Missing => Missing
+                Missing => Missing
+
+        mergeBind : Lookup GroupBinding -> Lookup GroupBinding -> Lookup GroupBinding
+        mergeBind (Found a) (Found b) = if a.bindGroup == b.bindGroup && a.bindKey == b.bindKey then Found a else Missing
+        mergeBind _ _ = Missing
+
+        recordBind : QualName -> Lookup GroupBinding -> TotalMap QualName (Lookup GroupBinding) -> TotalMap QualName (Lookup GroupBinding)
+        recordBind q b m = case lookupMap q m of
+          Missing => insertMap q b m
+          Found prev => insertMap q (mergeBind prev b) m
+
+        walkAtoms : List ((Nat, Nat), KeyPin) -> Nat -> List (AtomSource (rosterOf (envOf s)))
+                 -> TotalMap QualName (Lookup GroupBinding) -> TotalMap QualName (Lookup GroupBinding)
+        walkAtoms _ _ [] m = m
+        walkAtoms pins i (FromRelation q _ :: rest) m =
+          walkAtoms pins (S i) rest (recordBind q (bindingForAtom pins i q) m)
+        walkAtoms pins i (_ :: rest) m = walkAtoms pins (S i) rest m
+
+        mutual
+          walkRel : {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+                 -> TotalMap QualName (Lookup GroupBinding) -> Rel {r = rosterOf (envOf s)} renv cenv h
+                 -> TotalMap QualName (Lookup GroupBinding)
+          walkRel m (Join _ atoms sel _ _ _) = walkAtoms (concatMap exprPins sel) 0 (atomRows atoms) m
+          walkRel m (GroupBy _ input _ _) = walkRel m input
+          walkRel m (OrderLimit input _ _) = walkRel m input
+          walkRel m (FacetUnion a b rest _) = walkRels (walkRel (walkRel m a) b) rest
+          walkRel m (Fix base arm _) = walkRel (walkRel m base) arm
+          walkRel m (Let bound body _) = walkRel (walkRel m bound) body
+          walkRel m (DJoin _ left right _ _) = walkRel (walkRel m left) right
+
+          walkRels : {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+                  -> TotalMap QualName (Lookup GroupBinding) -> List (Rel {r = rosterOf (envOf s)} renv cenv h)
+                  -> TotalMap QualName (Lookup GroupBinding)
+          walkRels m [] = m
+          walkRels m (x :: xs) = walkRels (walkRel m x) xs
+
+        addRel : TotalMap QualName (Lookup GroupBinding) -> SomeRel (rosterOf (envOf s)) -> TotalMap QualName (Lookup GroupBinding)
+        addRel m (MkSomeRel _ _ _ rel) = walkRel m rel
+
+    preStateAccess : ReadAccess -> Access
+    preStateAccess ra =
+      let a = readAccess ra in
+      case lookupMap ra.readRel.relName preStateBindings of
+        Found (Found gb) => { binds := [gb] } a
+        _ => a
+
+    preStateStatement : Outcome (List Statement)
+    preStateStatement = case w.preState of
+      [] => Done []
+      pre@(_ :: _) =>
+        andThen (readAccesses w.at (termsReads defs (map (\a => MkSomeRel [] [] a.preHead a.preRel) pre))) (\rs =>
+          Done (case rs of
+            [] => []
+            (r :: more) => [MkStatement (MkNonEmpty (preStateAccess r) (map preStateAccess more))]))
+
+    outcomeArmStatements : Outcome (List Statement)
+    outcomeArmStatements =
+      mapOutcome concat (gatherAll (\a =>
+        andThen (readAccesses w.at (relReads defs a.armRel)) (\rs =>
+          Done (case rs of
+            [] => []
+            (r :: more) => [MkStatement (MkNonEmpty (readAccess r) (map readAccess more))]))) (answerArms w.outcome))
     changes : List (Write.Change (rosterOf (envOf s)) w.letEnv)
     changes = writeChanges w
 
@@ -3498,7 +3645,7 @@ writeFacts s cache defs storage checks denials keyings lockeds w =
     changeStatement : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome Statement
     changeStatement rows c =
       case relationNamed s (relRefName c.target) of
-        Found r => andThen (bindingOf s rows c r) (\bs =>
+        Found r => andThen (changeBindingOf preRels s rows c r) (\bs =>
                     mapOutcome (\ks => let MkNonEmpty a as = targetAccesses s checks r (bs ++ ks) c in
                                        MkStatement (MkNonEmpty a (as ++ foreignKeyChecks s r c)))
                                (parentBindings s keyings rows c))
@@ -3510,8 +3657,7 @@ writeFacts s cache defs storage checks denials keyings lockeds w =
     -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
     readBackStatement : Outcome ReadBackFacts
     readBackStatement =
-      let backs = concatMap (\(MkReadBack _ t p) => nestedRoots w.letEnv [] t p) (readBacks w)
-                  ++ map (\a => MkSomeRel [] [] a.armHead a.armRel) (answerArms w.outcome) in
+      let backs = concatMap (\(MkReadBack _ t p) => nestedRoots w.letEnv [] t p) (readBacks w) in
       andThen (readAccesses w.at (termsReads defs backs)) (\rs =>
         Done (case rs of
           [] => ReadsNoCatalogue
@@ -3548,11 +3694,17 @@ catalogueOf ls checks =
       cache = catSchemaCacheOf (schemaOf ls) checks
       keyings = parentKeyings (schemaOf ls) defs checks
       lockeds = lockedKeyings (schemaOf ls) checks
+      preRels : TotalMap QualName ()
+      preRels =
+        let preTerms = concatMap (\p => case p of { WriteLogical w => map (\a => MkSomeRel [] [] a.preHead a.preRel) w.preState; _ => [] }) (logicalPrograms ls) in
+        case termsReads defs preTerms of
+          ReadsRelations m => mapValues (const ()) m
+          ReadsCall _ => emptyMap
    in mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema (schemaOf ls) defs checks denials))
-                 (gatherAll (program cache defs storage denials keyings lockeds) (logicalPrograms ls))
+                 (gatherAll (program cache defs storage denials keyings lockeds preRels) (logicalPrograms ls))
   where
     program : CatSchemaCache (schemaOf ls) -> Definitions (SetRoster ls) -> StoragePlan -> List (DenialIR (schemaOf ls))
-           -> List ParentKeying -> List LockedKeying -> LogicalProgram (SetRoster ls) -> Outcome ProgramNode
-    program _ defs _ _ _ _ p@(ReadLogical _) = readNode defs (programPath p) (programAt p) (programTerms p)
-    program cache defs storage denials keyings lockeds (WriteLogical w) =
-      mapOutcome ProgramNodeOf (writeFacts (schemaOf ls) cache defs storage checks denials keyings lockeds w)
+           -> List ParentKeying -> List LockedKeying -> TotalMap QualName () -> LogicalProgram (SetRoster ls) -> Outcome ProgramNode
+    program _ defs _ _ _ _ _ p@(ReadLogical _) = readNode defs (programPath p) (programAt p) (programTerms p)
+    program cache defs storage denials keyings lockeds preRels (WriteLogical w) =
+      mapOutcome ProgramNodeOf (writeFacts (schemaOf ls) cache defs storage checks denials keyings lockeds preRels w)

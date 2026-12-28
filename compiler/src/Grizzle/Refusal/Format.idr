@@ -1327,6 +1327,10 @@ refusalDoc (OutcomeArmRefused a ArmNotFlat) = "the outcome arm " <+> quoted (ide
 refusalDoc (OutcomeArmRefused a ArmNamedCommitted) = "the outcome arm " <+> quoted (identNameText a) <+> " takes the tag of a call that states no arm; name it otherwise"
 refusalDoc (OutcomeArmRefused a (ArmFieldIsReadBack f)) =
   "the outcome arm " <+> quoted (identNameText a) <+> " has a field " <+> quoted (identNameText f) <+> ", which a read-back of this program is named; a call answers both side by side, so name one otherwise"
+refusalDoc (OutcomeArmRefused a (ArmFieldReserved f)) =
+  "the outcome arm " <+> quoted (identNameText a) <+> " has a field " <+> quoted (identNameText f) <+> ", which the outcome union reserves (" <+> quoted "tag" <+> " and " <+> quoted "row" <+> "); rename the field"
+refusalDoc (OutcomeArmOrder a committed) =
+  "the pre-state outcome arm " <+> quoted (identNameText a) <+> " follows the committed outcome arm " <+> quoted (identNameText committed) <+> "; place every refused and unchanged arm before every committed arm"
 refusalDoc (AddedNotInserted r) =
   "this reads the tuples the call added to " <+> qual r <+> ", but no change before the read inserts into it; read " <+> qual r <+> " itself, or insert into it in an earlier stratum"
 refusalDoc (NotRobust ws) =

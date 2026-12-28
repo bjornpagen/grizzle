@@ -158,7 +158,7 @@ tagItem =
     MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
-                            [MkReadBackSpec "tagged" taggedRow []] (MkCallFootprint 3 []) [] (singletonMap (userNameLit "author") call))
+                            [MkReadBackSpec "tagged" taggedRow []] (MkCallFootprint 3 []) [] PlainCommit (singletonMap (userNameLit "author") call))
       Ungated Open)
     (prepared [(qtiType "ItemId"), (TyArray tText)]
        [col "o_0" (TyBuiltin TXid8), col "o_1" (TyArray (qtiType "ItemId")), col "o_2" (TyArray tText)] input (everyMember input))
@@ -205,7 +205,7 @@ loadItems =
       refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
   in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
     [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
-    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)]) [MkExpectedArmSpec (ident "items_pkey") SqlUniqueViolation (identLit (userNameLit "itemTaken")) ExpectedOk] (singletonMap (userNameLit "author") apply))
+    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)]) [MkExpectedArmSpec (FromConstraint (ident "items_pkey") SqlUniqueViolation) (identLit (userNameLit "itemTaken")) ExpectedOk] (singletonMap (userNameLit "author") apply))
       Ungated Open)
        (prepared [tText] refused loadInput (fieldMembers loadInput))
 

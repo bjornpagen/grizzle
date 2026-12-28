@@ -19,8 +19,21 @@ export class ExpectedRefusal extends Data.TaggedError("ExpectedRefusal")<{
 	}
 }
 
-/** Every error a prepared endpoint call can fail with: a runtime CallError, or a 4xx ExpectedRefusal. */
-export type EndpointError = CallError | ExpectedRefusal
+/**
+ * A pre-state refused outcome arm of a write whose declared HTTP status is 4xx: the transaction rolled back whole,
+ * nothing committed, and the endpoint answers `status` with `{ _tag: "OutcomeRefusal", code }`.
+ */
+export class OutcomeRefusal extends Data.TaggedError("OutcomeRefusal")<{
+	readonly status: R.ExpectedRefusalStatus
+	readonly code: string
+}> {
+	override get message(): string {
+		return `OutcomeRefusal (${String(this.status)}): ${this.code}`
+	}
+}
+
+/** Every error a prepared endpoint call can fail with: a runtime CallError, a 4xx ExpectedRefusal, or a 4xx OutcomeRefusal. */
+export type EndpointError = CallError | ExpectedRefusal | OutcomeRefusal
 
 /**
  * The status each runtime error is answered with: an input the program's encoders or a domain's CHECK refuse 400; a write its constraints
@@ -116,6 +129,11 @@ export const errorJson = (error: RequestRefused | EndpointError): Json => {
 				["code", error.code],
 				["constraint", error.constraint]
 			])
+		case "OutcomeRefusal":
+			return jsonObject([
+				["_tag", error._tag],
+				["code", error.code]
+			])
 		case "RequestRefused":
 			return jsonObject([
 				["_tag", error._tag],
@@ -190,4 +208,6 @@ export const statusOf = (error: RequestRefused | EndpointError): number =>
 		? refusalStatus[error.kind]
 		: error._tag === "ExpectedRefusal"
 			? error.status
-			: callStatus[error._tag]
+			: error._tag === "OutcomeRefusal"
+				? error.status
+				: callStatus[error._tag]

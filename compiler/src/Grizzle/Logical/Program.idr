@@ -95,6 +95,7 @@ programTerms : (LogicalProgram r) -> List (SomeRel r)
 programTerms (ReadLogical r) = nestedRoots [] [] (readTy r) (readPlan r)
 programTerms (WriteLogical w) =
   writeReads w ++ concatMap (\(MkReadBack _ t p) => nestedRoots w.letEnv [] t p) (readBacks w)
+  ++ map (\a => MkSomeRel [] [] a.preHead a.preRel) w.preState
   ++ map (\a => MkSomeRel [] [] a.armHead a.armRel) (answerArms w.outcome)
 
 ||| A pass over one relation under the lets `renv`: the relation replaced, and a log.
@@ -143,12 +144,13 @@ traverseReadRels f (MkReadIR p at card ps ty plan pg gs sc pr cv) = mapOutcome (
 export
 traverseProgramRels : VisitAll r a -> (LogicalProgram r) -> Outcome ((LogicalProgram r), List a)
 traverseProgramRels f (ReadLogical r) = mapOutcome (\(r', l) => (ReadLogical r', l)) (traverseReadRels (\q => f q) r)
-traverseProgramRels f (WriteLogical (MkWriteIR p at md ps le lts sts rbs gs wr es o)) =
+traverseProgramRels f (WriteLogical (MkWriteIR p at md ps le lts sts rbs gs wr es pre o)) =
   andThen (travLets lts) (\(lts', l0) =>
   andThen (travList stratum sts) (\(sts', l1) =>
   andThen (travList readBack rbs) (\(rbs', l2) =>
-    mapOutcome (\(o', l3) => (WriteLogical (MkWriteIR p at md ps le lts' sts' rbs' gs wr es o'), l0 ++ l1 ++ l2 ++ l3))
-      (answer o))))
+  andThen (travList preArm pre) (\(pre', l3) =>
+    mapOutcome (\(o', l4) => (WriteLogical (MkWriteIR p at md ps le lts' sts' rbs' gs wr es pre' o'), l0 ++ l1 ++ l2 ++ l3 ++ l4))
+      (answer o)))))
   where
     travLets : Lets r ls -> Outcome (Lets r ls, List a)
     travLets NoLets = Done (NoLets, [])
@@ -159,6 +161,8 @@ traverseProgramRels f (WriteLogical (MkWriteIR p at md ps le lts sts rbs gs wr e
       mapOutcome (\(cs', l2) => (MkStratum c' cs', l1 ++ l2)) (travList (travChange f) cs))
     readBack : (ReadBack r le) -> Outcome ((ReadBack r le), List a)
     readBack (MkReadBack n t p) = mapOutcome (\(p', l) => (MkReadBack n t p', l)) (travPlan (\q => f q) p)
+    preArm : PreStateArm r w' -> Outcome (PreStateArm r w', List a)
+    preArm (MkPreStateArm n k h t) = mapOutcome (\(t', l) => (MkPreStateArm n k h t', l)) (f t)
     arm : OutcomeArm r w' -> Outcome (OutcomeArm r w', List a)
     arm (MkOutcomeArm n h t) = mapOutcome (\(t', l) => (MkOutcomeArm n h t', l)) (f t)
     -- the last arm rewritten keeps its proof of one row, decided again over the rewritten term

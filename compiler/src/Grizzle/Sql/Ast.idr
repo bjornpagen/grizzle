@@ -144,7 +144,7 @@ public export
 data SqlState
   = SqlForeignKeyViolation | SqlUniqueViolation | SqlCheckViolation | SqlExclusionViolation | SqlInvalidParameterValue
   | SqlReadCommittedRequired | SqlFenceRefused | SqlTransitionRefused | SqlNoDataFound | SqlCardinalityViolation
-  | SqlLargeObjectStored | SqlGateRefused | SqlLockShareExceeded | SqlInvalidRegularExpression
+  | SqlLargeObjectStored | SqlGateRefused | SqlLockShareExceeded | SqlInvalidRegularExpression | SqlOutcomeRefused
 
 sqlstateTag : SqlState -> Nat
 sqlstateTag SqlForeignKeyViolation = 0
@@ -161,6 +161,7 @@ sqlstateTag SqlLargeObjectStored = 10
 sqlstateTag SqlGateRefused = 11
 sqlstateTag SqlLockShareExceeded = 12
 sqlstateTag SqlInvalidRegularExpression = 13
+sqlstateTag SqlOutcomeRefused = 14
 
 export
 Eq SqlState where
@@ -184,15 +185,16 @@ isRefusalState SqlLargeObjectStored = False
 isRefusalState SqlGateRefused = False
 isRefusalState SqlLockShareExceeded = False
 isRefusalState SqlInvalidRegularExpression = False
+isRefusalState SqlOutcomeRefused = False
 
 ||| Every SQLSTATE, by code (compiler/test/ir/golden/sqlstates.tsv prints them; packages/run's SqlStateCode is tested
-||| against it): fourteen entries, each constructor among them, so none twice.
+||| against it): fifteen entries, each constructor among them, so none twice.
 public export
 allSqlStates : List SqlState
 allSqlStates =
   [ SqlCardinalityViolation, SqlInvalidRegularExpression, SqlInvalidParameterValue, SqlForeignKeyViolation, SqlUniqueViolation, SqlCheckViolation
   , SqlExclusionViolation, SqlReadCommittedRequired, SqlFenceRefused, SqlTransitionRefused, SqlLargeObjectStored
-  , SqlGateRefused, SqlLockShareExceeded, SqlNoDataFound ]
+  , SqlGateRefused, SqlLockShareExceeded, SqlOutcomeRefused, SqlNoDataFound ]
 
 0 everyStateListed : (s : SqlState) -> Elem s Grizzle.Sql.Ast.allSqlStates
 everyStateListed SqlInvalidRegularExpression = There Here
@@ -208,10 +210,11 @@ everyStateListed SqlTransitionRefused = There (There (There (There (There (There
 everyStateListed SqlLargeObjectStored = There (There (There (There (There (There (There (There (There (There Here)))))))))
 everyStateListed SqlGateRefused = There (There (There (There (There (There (There (There (There (There (There Here))))))))))
 everyStateListed SqlLockShareExceeded = There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))
-everyStateListed SqlNoDataFound = There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))
+everyStateListed SqlOutcomeRefused = There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))
+everyStateListed SqlNoDataFound = There (There (There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))))
 
-0 fourteenStates : length Grizzle.Sql.Ast.allSqlStates = 14
-fourteenStates = Refl
+0 fifteenStates : length Grizzle.Sql.Ast.allSqlStates = 15
+fifteenStates = Refl
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Settings: the closed list of configuration parameters grizzle sets or reads. No isolation setting can be assigned,

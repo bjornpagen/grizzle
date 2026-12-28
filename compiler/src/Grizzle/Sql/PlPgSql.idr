@@ -82,6 +82,13 @@ data Capture : Type where
   ExactlyInto : List1 SqlIdent -> Capture
   ||| The rows the statement affected (`GET DIAGNOSTICS var = ROW_COUNT` right after it, unwrapped).
   RowCountInto : (var : SqlIdent) -> Capture
+  ||| A committed outcome arm's SELECT: if `armOut` is still NULL (for `armIx > 0`), opens cursor `__p`, fetches its
+  ||| single row into `__r`, sets `armOut := armIx` and assigns each `(label, outCol, ty)` scalar OUT parameter.
+  OutcomeArmInto : (armIx : Nat) -> (armOut : SqlIdent) -> (columns : List (SqlIdent, SqlIdent, SqlType)) -> Capture
+
+||| Whether a pre-state outcome arm check fires when its SELECT yields a row (`FireWhenPresent`) or yields none (`FireWhenAbsent`).
+public export
+data ArmFire = FireWhenPresent | FireWhenAbsent
 
 ||| Why a change by key refuses a submitted key: no stored row held it, or the call submitted it twice. Its statement
 ||| answers each refused key beside its reason's code (keyedFailureCode), and the call raises the reason's SQLSTATE.
@@ -107,10 +114,10 @@ keyedFailureCodeInjective KeyTwice KeyUnheld Refl impossible
 ||| change by key's refusal of a submitted key, by its reason, or a write-once group's key another transaction founded
 ||| (23503, foreign_key_violation: the key's rows are that transaction's, Lower.Founding).
 public export
-data CheckState = CheckViolation | KeyConflict | RangeConflict | KeyRefused KeyedFailure | KeyFoundedElsewhere
+data CheckState = CheckViolation | KeyConflict | RangeConflict | KeyRefused KeyedFailure | KeyFoundedElsewhere | OutcomeArmCheck ArmFire
 
 ||| The SQLSTATE a check raises: an unheld key P0002 (no_data_found), a key submitted twice 21000
-||| (cardinality_violation, as PostgreSQL raises for a row changed twice).
+||| (cardinality_violation, as PostgreSQL raises for a row changed twice), or a pre-state outcome arm GZ006.
 public export
 checkSqlstate : CheckState -> SqlState
 checkSqlstate CheckViolation = SqlCheckViolation
@@ -119,6 +126,7 @@ checkSqlstate RangeConflict = SqlExclusionViolation
 checkSqlstate (KeyRefused KeyUnheld) = SqlNoDataFound
 checkSqlstate (KeyRefused KeyTwice) = SqlCardinalityViolation
 checkSqlstate KeyFoundedElsewhere = SqlForeignKeyViolation
+checkSqlstate (OutcomeArmCheck _) = SqlOutcomeRefused
 
 ||| A set-wise check, run after the body's statements: when `violation` answers any row, the call raises its state's
 ||| SQLSTATE naming `constraint`, every violating row's `key` columns in DETAIL (one array literal of the keys' texts,
@@ -602,8 +610,23 @@ markOut = spell (OutColumn 0)
 export
 fnReturns : FnBody ev dp ar -> FnReturns
 fnReturns b = case result b of
-  ReturnsOut bs => ReturnsOuts ((markOut, TyBuiltin TXid8) ::: concatMap (\o => map (\(v, t) => (v, TyArray t)) (backOuts o)) bs)
+  ReturnsOut bs =>
+    let armOuts = concatMap armColsOf b.statements
+        armTag = case findArmOut b.statements of
+          Nothing => []
+          Just armCol => [(armCol, TyBuiltin TInt2)]
+        backCols = concatMap (\o => map (\(v, t) => (v, TyArray t)) (backOuts o)) bs in
+    ReturnsOuts ((markOut, TyBuiltin TXid8) ::: (armTag ++ armOuts ++ backCols))
   ReturnsTable cs _ _ => ReturnsTableOf cs
+  where
+    findArmOut : List (PlStmt ev ar) -> Maybe SqlIdent
+    findArmOut [] = Nothing
+    findArmOut (PlRun _ _ (OutcomeArmInto _ armCol _) :: _) = Just armCol
+    findArmOut (_ :: rest) = findArmOut rest
+
+    armColsOf : PlStmt ev ar -> List (SqlIdent, SqlType)
+    armColsOf (PlRun _ _ (OutcomeArmInto _ _ cs)) = map (\(_, v, t) => (v, TyArray t)) cs
+    armColsOf _ = []
 
 ||| The columns a function's one call answers, each its name and type, in order: a write's OUT parameters, a load
 ||| apply's table columns.

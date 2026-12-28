@@ -301,9 +301,25 @@ A refusal or error carries `{ _tag, ... }`:
 | 400 | `RequestRefused` `input` | the body is not UTF-8, no JSON text, or holds a key twice in an object |
 | 400 | `InputRefused` | the endpoint's decoder or the program's encoder refused the input, with the member's path |
 | 409 | `Refused` | the write's constraint refused it, with its counterexample |
+| 403 / 404 / 409 / 412 / 422 | `ExpectedRefusal` | a declared expected schema constraint arm refused the write: `{ "_tag": "ExpectedRefusal", "code": "<arm>", "constraint": "<constraint>" }` |
+| 403 / 404 / 409 / 412 / 422 | `OutcomeRefusal` | a pre-state refused outcome arm (`GZ006`) refused the write: `{ "_tag": "OutcomeRefusal", "code": "<arm>" }` |
 | 503 | `Stale` | the installation does not serve this binding |
 | 503 | `Unavailable` | nothing committed; a retry is safe |
 | 500 | `CommitUnknown` | a write was sent and no answer came; never retry blindly |
+
+Write outcome arms and `onCommit`:
+
+- **Pre-state refused arms** (`g.refuseWhen`, `g.refuseUnless`, status `403 | 404 | 409 | 412 | 422`) roll back with
+  `GZ006`, answer their declared 4xx status with `{ "_tag": "OutcomeRefusal", "code": "<arm>" }`, ring no Den wakes,
+  and do not fire `onCommit`.
+- **Pre-state unchanged arms** (`g.unchangedWhen`, `g.unchangedUnless`, status `200`) roll back with `GZ006`, answer
+  HTTP `200` with `{ "tag": "<arm>" }`, ring no Den wakes, and do not fire `onCommit`.
+- **Committed arms** (`g.outcomeArm`) answer the route's success status with `{ "tag": "<arm>", ...fields, "row": ... }`,
+  ring the write's `wakes`, and fire `onCommit` once (`writeCommitted` checks `program.commitTags` when present, and
+  `"committed"` for plain writes carrying `expected` arms).
+- Generated OpenAPI documents emit a discriminated `oneOf` response schema (`discriminator.propertyName = "tag"`) for
+  armed writes and `{ "_tag": "OutcomeRefusal", "code": "<arm>" }` per 4xx status; generated browser clients emit
+  `OutcomeRefusal<Code>` when at least one route declares a 4xx pre-state refused arm.
 
 The order is fixed: route, method, token, claims, body, input, run. The body is read only after the session is
 verified, and only up to its bound.

@@ -358,9 +358,10 @@ writesWithin s cs v ir =
       (letClaims, letsRead) = letsReading s eq v ir.lets
       changesRead = mapOutcome joinAll (gatherAll (changeRead eq letClaims) (writeChanges ir))
       backsRead = mapOutcome joinAll (gatherAll (\(MkReadBack _ _ p) => nestedReading s eq v letClaims [] p) (readBacks ir))
+      preRead = mapOutcome joinAll (gatherAll (\a => termReadingWith s eq (readGrant v) (insertGrant v) [] [] a.preRel) ir.preState)
       armsRead = mapOutcome joinAll (gatherAll (\a => termReadingWith s eq (readGrant v) (insertGrant v) [] [] a.armRel) (answerArms ir.outcome))
-      totalRead = andThen (mapOutcome (\(a, (b, (c, d))) => joinReading a (joinReading b (joinReading c d)))
-                             (both letsRead (both changesRead (both backsRead armsRead))))
+      totalRead = andThen (mapOutcome (\(a, (b, (c, (d, e)))) => joinReading a (joinReading b (joinReading c (joinReading d e))))
+                             (both letsRead (both changesRead (both backsRead (both preRead armsRead)))))
                           (finishReading s) in
   mapOutcome (\(r, ts) => WritesProved MkReadsWithin MkChangesWithin (MkWritePlan (reportOf r) (concat ts)))
     (both totalRead (gatherAll (changeWithin s cs v letClaims) (writeChanges ir)))

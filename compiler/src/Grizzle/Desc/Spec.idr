@@ -502,6 +502,48 @@ expectedStatusWords =
        ExpectedUnprocessable => Refl
     )
 
+||| ArmPolarity's words.
+public export
+armPolarityWords : Words ArmPolarity
+armPolarityWords =
+  MkWords
+    (descTs "ArmPolarity"
+      [ "When a pre-state outcome arm fires: \"present\" when its body yields a tuple, \"absent\" when it yields none." ])
+    (descTsName "armPolarities")
+    [WhenPresent, WhenAbsent]
+    (\x => case x of
+       WhenPresent => "present"
+       WhenAbsent => "absent"
+    )
+    (\x => case x of
+       WhenPresent => Refl
+       WhenAbsent => Refl
+    )
+
+||| RefusalStatus's words.
+public export
+refusalStatusWords : Words RefusalStatus
+refusalStatusWords =
+  MkWords
+    (descTs "RefusalStatus"
+      [ "The HTTP 4xx refusal status a refused outcome arm answers on an endpoint." ])
+    (descTsName "refusalStatuses")
+    [RefusalForbidden, RefusalNotFound, RefusalConflict, RefusalPreconditionFailed, RefusalUnprocessable]
+    (\x => case x of
+       RefusalForbidden => "403"
+       RefusalNotFound => "404"
+       RefusalConflict => "409"
+       RefusalPreconditionFailed => "412"
+       RefusalUnprocessable => "422"
+    )
+    (\x => case x of
+       RefusalForbidden => Refl
+       RefusalNotFound => Refl
+       RefusalConflict => Refl
+       RefusalPreconditionFailed => Refl
+       RefusalUnprocessable => Refl
+    )
+
 ||| Visibility's words.
 public export
 visibilityWords : Words Visibility
@@ -2869,15 +2911,47 @@ expectedObj = recordObj expectedTs
   (\[a, c, s] => MkExpected c a s) (\(MkExpected c a s) => [a, c, s]) (\[_, _, _] => Refl) (\(MkExpected _ _ _) => Refl) Refl
 
 public export
+outcomeArmKindTs : DescTsDecl
+outcomeArmKindTs = descTs "OutcomeArmKind"
+  [ "Whether an outcome arm is a post-state committed arm, a pre-state 4xx refused arm, or a pre-state 200 unchanged arm." ]
+
+public export
+outcomeArmKindArms : Arms Outer OutcomeArmKindDesc [[], [ArmPolarity, RefusalStatus], [ArmPolarity]]
+outcomeArmKindArms =
+  ACons (arm "committed" (kind none) (\[] => ArmCommitted))
+  $ ACons (arm "refused" (kind $ member "polarity" (word armPolarityWords) $ member "status" (word refusalStatusWords) none) (\[p, s] => ArmRefused p s))
+  $ ALast (arm "unchanged" (kind $ member "polarity" (word armPolarityWords) none) (\[p] => ArmUnchanged p))
+
+public export
+outcomeArmKindFrom : OutcomeArmKindDesc -> Choice [[], [ArmPolarity, RefusalStatus], [ArmPolarity]]
+outcomeArmKindFrom ArmCommitted = Here []
+outcomeArmKindFrom (ArmRefused p s) = There (Here [p, s])
+outcomeArmKindFrom (ArmUnchanged p) = There (There (Here [p]))
+
+public export
+0 outcomeArmKindInj : (c : Choice [[], [ArmPolarity, RefusalStatus], [ArmPolarity]]) -> outcomeArmKindFrom (injectArms outcomeArmKindArms c) = c
+outcomeArmKindInj (Here []) = Refl
+outcomeArmKindInj (There (Here [_, _])) = Refl
+outcomeArmKindInj (There (There (Here [_]))) = Refl
+
+public export
+0 outcomeArmKindCovers : (x : OutcomeArmKindDesc) -> injectArms outcomeArmKindArms (outcomeArmKindFrom x) = x
+outcomeArmKindCovers ArmCommitted = Refl
+outcomeArmKindCovers (ArmRefused _ _) = Refl
+outcomeArmKindCovers (ArmUnchanged _) = Refl
+
+public export
 outcomeArmTs : DescTsDecl
 outcomeArmTs = descTs "OutcomeArm"
-  [ "One arm of an update program's outcome: its name, and its body, read in the call's final state, of at most one"
-  , "tuple." ]
+  [ "One arm of an update program's outcome: its name, its body, and its kind (committed, refused, or unchanged)." ]
 
 public export
 outcomeArmObj : Obj OutcomeArmDesc
-outcomeArmObj = recordObj outcomeArmTs (member "arm" nameS $ member "body" (knot KRelation) none)
-  (\[a, b] => MkOutcomeArm a b) (\(MkOutcomeArm a b) => [a, b]) (\[_, _] => Refl) (\(MkOutcomeArm _ _) => Refl) Refl
+outcomeArmObj =
+  recordObj outcomeArmTs
+    (member "arm" nameS $ member "body" (knot KRelation) $
+     member "form" (obj (sumObj outcomeArmKindTs outcomeArmKindArms outcomeArmKindFrom outcomeArmKindInj outcomeArmKindCovers Refl)) none)
+    (\[a, b, k] => MkOutcomeArm a b k) (\(MkOutcomeArm a b k) => [a, b, k]) (\[_, _, _] => Refl) (\(MkOutcomeArm _ _ _) => Refl) Refl
 
 public export
 updateProgramObj : Obj UpdateProgramDesc

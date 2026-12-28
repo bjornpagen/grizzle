@@ -92,10 +92,14 @@ claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
 export
 moduleTypes : List (ProgramSpec ev) -> List LoginSpec -> Outcome (List TsDecl)
 moduleTypes ps ls =
-  if any (\p => fieldsShadowTag (inputFields (input p)) || fieldsShadowTag (output p)) ps
+  if any (\p => fieldsShadowTag (inputFields (input p)) || fieldsShadowTag (output p) || caseShadowsTag (shape p)) ps
     then Internal (MkIce InEmitDts (TwoWhereOne TwiceTagField WholeInstallation))
     else declared
   where
+    caseShadowsTag : CaseSpec ev k -> Bool
+    caseShadowsTag (WriteCase _ _ _ _ cs _) = commitShapeShadowsTag cs
+    caseShadowsTag _ = False
+
     declared : Outcome (List TsDecl)
     declared =
       andThen (moduleRefinements ps ls) (\refs =>

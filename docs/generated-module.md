@@ -88,7 +88,7 @@ type NonEmpty<A> = [A, ...A[]]
 |---|---|---|
 | `Read` | `tag: "Read"`, `name`, `roles`, `prepared.statement`, `cardinality: "One" \| "Many"` | `prepared.encode`, `decode` |
 | `Page` | `tag: "Page"`, `name`, `roles`, `form` (below) | each statement's `encode`, `decode`, `cursorOf` |
-| `Write` | `tag: "Write"`, `name`, `roles`, `calls` (keyed by role: `{ [role]: { statement } }`), `refusals[]`, `wakes[]` | `calls[role].encode`, `outcome`, violating codecs |
+| `Write` | `tag: "Write"`, `name`, `roles`, `calls` (keyed by role: `{ [role]: { statement } }`), `expected[]`, `commitTags` (on armed writes), `refusals[]`, `wakes[]` | `calls[role].encode`, `outcome`, violating codecs |
 | `Load` | `tag: "Load"`, `name`, `roles`, `stagingTables` (non-empty: `copy`, `columns`), `calls` (keyed by role), `expected[]`, `refusals[]`, `wakes[]` | `stagingTables[].encode`, `calls[role].encode`, violating codecs |
 | `Watch` | `tag: "Watch"`, `name`, `roles`, `snapshot.statement`, `live` (`relation`, `key`, `refresh.statement`) | `snapshot.encode`, `live.refresh.encode`, `decode`, `keyOf` |
 
@@ -100,8 +100,31 @@ type NonEmpty<A> = [A, ...A[]]
   `SELECT * FROM "__grizzle_<root>".w_<52 base32>($1, …)`, owned by the role's writer role `w_<role>` (with
   `SET search_path = pg_catalog`, `row_security = on`, `grizzle_w.claims = ''`). Its locks, strata, maintenance of
   stored derived relations, set-wise constraint checks, per-statement `SET LOCAL pg_plan_advice.advice` and
-  `SET CONSTRAINTS ALL IMMEDIATE` are inside it; its one row is the read-back, a content-addressed composite holding
-  the outcome and the commit mark (`pg_current_xact_id()`). There is no other write form.
+  `SET CONSTRAINTS ALL IMMEDIATE` are inside it; its one row carries the commit mark (`OUT o__0 xid8`,
+  `pg_current_xact_id()`), any committed outcome arm columns, and the read-back arrays. There is no other write form.
+- **Outcome arms and `expected[]`.** `g.updateProgram`'s seventh argument `(q) => [...]` declares outcome arms in three
+  kinds, evaluated in declared order (every pre-state arm precedes every committed arm; out-of-order lists are refused
+  `GZ0607`, and outcome arms on `g.load` are refused `GZ0090`):
+  - **Refused arm** (`g.refuseWhen(arm, status, body)` / `g.refuseUnless(arm, status, body)`, `status` in
+    `403 | 404 | 409 | 412 | 422`): read before the program's first change under its locks; fires when `body` yields a
+    tuple (`When`) or none (`Unless`), raising `GZ006` with `CONSTRAINT = <arm>`, rolling back the transaction, and
+    answering `{ tag: "<arm>" }` on `R.write` and `R.measureWrite` (zero Den wakes, zero `onCommit`).
+  - **Unchanged arm** (`g.unchangedWhen(arm, body)` / `g.unchangedUnless(arm, body)`): same pre-state evaluation and
+    `GZ006` rollback; answers `{ tag: "<arm>" }` with HTTP status `200` (zero Den wakes, zero `onCommit`).
+  - **Committed arm** (`g.outcomeArm(arm, body)`): read in the call's final state after all changes and checks (at most
+    one tuple, last committed arm total; fields `tag` and `row` are reserved, `GZ0604`). The first hit wins.
+  - Each entry of `expected[]` is either a constraint-backed arm (`{ constraint, sqlstate, arm, status, answer }`) or a
+    pre-state outcome arm (`{ sqlstate: "GZ006", arm, status, answer }`).
+  - A write with no expected or outcome arms answers its bare read-back row. A write with expected or pre-state arms
+    and no committed arms answers `{ tag: "committed", row }` on commit and `{ tag: "<arm>" }` on a rolled-back arm.
+  - A write with committed arms (an armed write, `R.ArmedWrite`) exports `commitTags: NonEmpty<string>` (the committed
+    arm names in declared order). Its function returns `OUT o__0 xid8`, `OUT o__1 int2` (0-based index of the winning
+    arm), `OUT o__2 .. o__(1 + totalArmCols)` each typed `T[]` (one element for the winning arm and `'{}'` for every
+    non-winning arm, enforced by a single `coalesce(o__k, '{}')` epilogue before the sole `RETURN;`, so no cell is ever
+    `NULL`), followed by read-back arrays from `o__(2 + totalArmCols)`. `outcome(rows)` decodes each winning arm field
+    with `R.kit.armCell(r, c)` and answers `{ tag: "<arm>", ...fields, row }`. Den (`den.bind`, `den.bindExpected`) and
+    `wakes` treat a call as committed iff it returned a committed row (a tag in `commitTags` for an armed write, or
+    `"committed"` / bare row for a plain write).
 - **Load.** `stagingTables` is non-empty by type (a program that fills no staging table is a Write). Each is an installed
   `UNLOGGED` staging table `st_…` filled by `copy` (`COPY "__grizzle_<root>".st_… (cols) FROM STDIN (FORMAT binary)`);
   each of `calls` (one per role) calls the load's apply function `a_…`, binding the load's scalars (`<Prog>$Params`)
@@ -213,7 +236,7 @@ verifier.cases[i].verdictOf(mode, explain: string): PlanVerdict // from EXPLAIN 
   which the runtime reports as a defect. PGCOPY streams use `R.wire.copyStream` with `R.wire.write*` fields.
 - `role.claims` takes the verified payload as `@bjornpagen/grizzle-text/json`'s `JsonObject` (strict: numbers kept as
   their text, no duplicate keys, JSON null its own arm), as the edge reads it.
-- **The kit** (`R.kit`, packages/run/src/kit.ts): `at`, `narrow`, `one`, `sum` and `sha256` for decoders;
+- **The kit** (`R.kit`, packages/run/src/kit.ts): `at`, `armCell`, `narrow`, `one`, `sum` and `sha256` for decoders;
   `encode(maxBytes, (c) => params)` whose `Check` writes each scalar's parameter text under its shape check (NFC,
   byte bounds, integer ranges, uuid shape) and the input's byte budget, plus `record`, `array`, `sum`, `sumOf`,
   `rows`, `limit` and `after`; `copy(rows, maxBytes, (row, c) => cells)` whose `CopyCheck` writes the same scalars in

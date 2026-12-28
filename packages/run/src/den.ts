@@ -954,25 +954,64 @@ const keysOf = (a: Attempt): AttemptKeys => ({
 	holder: a.holder
 })
 
+/** Whether `tag` names a committed arm of `program`: one of `program.commitTags` when declared, else `"committed"`. */
+const isCommitTag = <
+	I,
+	O,
+	Ks extends RefusalKeys,
+	L extends string,
+	R extends string,
+	W extends ReadonlyArray<string>
+>(
+	program: Write<I, O, Ks, L, R, W>,
+	tag: string
+): boolean =>
+	"commitTags" in program ? Arr.contains(program.commitTags, tag) : tag === "committed"
+
 /** One end program's call with its input, bound where the generated module states their types. */
 export const bind =
 	<I, Ks extends RefusalKeys, L extends string, R extends string, W extends ReadonlyArray<string>>(
-		program: Write<I, HolderEndRow, Ks, L, R, W>,
+		program: Write<
+			I,
+			HolderEndRow | { readonly tag: string; readonly row: HolderEndRow },
+			Ks,
+			L,
+			R,
+			W
+		>,
 		input: I
 	): Bound<L, R, WakeService<W>> =>
 	(who) =>
-		Effect.map(write(program, input, who), holderEnded)
+		Effect.flatMap(write(program, input, who), (answer) =>
+			"row" in answer
+				? isCommitTag(program, answer.tag)
+					? Effect.succeed(holderEnded(answer.row))
+					: Effect.die(
+							wire.unreadable(`write ${program.name} answered non-committed tag ${answer.tag}`)
+						)
+				: Effect.succeed(holderEnded(answer))
+		)
 
-/** Narrows a write outcome with expected conflict arms to its committed arm. */
-const isWriteCommitted = <Row extends HolderEndRow, A extends { readonly tag: string }>(
-	answer: { readonly tag: "committed"; readonly row: Row } | A
-): answer is { readonly tag: "committed"; readonly row: Row } =>
-	answer.tag === "committed" && "row" in answer
+/** Narrows a write outcome with expected arms to its committed arm. */
+const isWriteCommitted = <
+	I,
+	Row extends HolderEndRow,
+	A extends { readonly tag: string },
+	Ks extends RefusalKeys,
+	L extends string,
+	R extends string,
+	W extends ReadonlyArray<string>
+>(
+	program: Write<I, { readonly tag: string; readonly row: Row } | A, Ks, L, R, W>,
+	answer: { readonly tag: string; readonly row: Row } | A
+): answer is { readonly tag: string; readonly row: Row } =>
+	isCommitTag(program, answer.tag) && "row" in answer
 
 /**
- * One end program with expected conflicts (a commit through an app write that expects keys), bound with its input:
- * a committed call reads its end back as `bind` does; a met expected conflict rolled the call back whole and runs
- * `onExpected` (den's own done end without the app's rows, or the kind's fail end).
+ * One end program with expected conflicts or pre-state outcome arms (a commit through an app write that expects keys
+ * or guards pre-state arms), bound with its input: a committed call (whose tag is in `program.commitTags` when
+ * declared, else `"committed"`) reads its end back as `bind` does; a met expected or pre-state arm rolled the call
+ * back whole and runs `onExpected` (den's own done end without the app's rows, or the kind's fail end).
  */
 export const bindExpected =
 	<
@@ -985,13 +1024,15 @@ export const bindExpected =
 		W extends ReadonlyArray<string>,
 		EWake
 	>(
-		program: Write<I, { readonly tag: "committed"; readonly row: Row } | A, Ks, L, R, W>,
+		program: Write<I, { readonly tag: string; readonly row: Row } | A, Ks, L, R, W>,
 		input: I,
 		onExpected: (answer: A) => Bound<L, R, EWake>
 	): Bound<L, R, WakeService<W> | EWake> =>
 	(who) =>
 		Effect.flatMap(write(program, input, who), (answer) =>
-			isWriteCommitted(answer) ? Effect.succeed(holderEnded(answer.row)) : onExpected(answer)(who)
+			isWriteCommitted(program, answer)
+				? Effect.succeed(holderEnded(answer.row))
+				: onExpected(answer)(who)
 		)
 
 /** The key an attempt's end is read by. */

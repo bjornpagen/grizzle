@@ -150,7 +150,7 @@ data RouteCase : CaseSpec ev k -> Type where
   RouteRead  : RouteCase (ReadCase c ps kids rs)
   RouteRoleRead : RouteCase (RoleReadCase c calls)
   RoutePage  : RouteCase (PageCase f kids rs)
-  RouteWrite : RouteCase (WriteCase rs bs fp es calls)
+  RouteWrite : RouteCase (WriteCase rs bs fp es cs calls)
   RouteSnapshot : RouteCase (SnapshotCase bs rs)
   RouteRoleSnapshot : RouteCase (RoleSnapshotCase sh calls)
 
@@ -433,7 +433,13 @@ outputSchemaOf p = case shape p of
                              , ("before", edgeSchema), ("after", edgeSchema) ])
         , ("required", JArray [JString "rows", JString "before", JString "after"])
         , ("additionalProperties", JBool False) ]
-  WriteCase _ _ _ arms@(_ :: _) _ =>
+  WriteCase _ _ _ arms (ArmedCommit cs) _ =>
+    let committed = map (\c => taggedSchema (identNameText c.arm) (propertySchemas c.output ++ [("row", objectSchema (output p))])) (forget cs)
+        ok = map (\arm => taggedSchema (identNameText arm) []) (uniqueArms (filter (\a => a.status == ExpectedOk) arms)) in
+    JObject [ ("type", JString "object")
+            , ("oneOf", JArray (committed ++ ok))
+            , ("discriminator", JObject [("propertyName", JString "tag")]) ]
+  WriteCase _ _ _ arms@(_ :: _) PlainCommit _ =>
     let committed = taggedSchema "committed" [("row", objectSchema (output p))] in
     case uniqueArms (filter (\a => a.status == ExpectedOk) arms) of
       [] => committed
@@ -751,6 +757,27 @@ authorizeOf refs l role p routable = go (shape p) routable
                                   (ERun JsonObject [EArray [EArray [EString "tag", EString (identNameText arm)]]])))
                       arms ) ])
 
+    ||| An armed write's output encoder: each committed arm (`{ tag, ...fields, row }`) and each expected non-committed arm
+    ||| (`{ tag }`), dispatched exhaustively via `R.json.sumOf`.
+    armedOut : List1 CommittedArmSpec -> List IdentName -> TsExpr
+    armedOut cs arms =
+      let committedEntry : CommittedArmSpec -> (PropKey, TsExpr)
+          committedEntry c =
+            ( propKey (identNameText c.arm)
+            , EArrow [paramFor (c.output ++ output p) PArm]
+                (ERun JsonObject [EArray (
+                  EArray [EString "tag", EString (identNameText c.arm)]
+                  :: jsonFields c.output (local PArm)
+                  ++ [EArray [EString "row", ERun JsonObject [EArray (jsonFields (output p) (EProp (local PArm) "row"))]]]
+                )]) )
+          expectedEntry : IdentName -> (PropKey, TsExpr)
+          expectedEntry arm =
+            ( propKey (identNameText arm)
+            , EArrow [unread PArm]
+                (ERun JsonObject [EArray [EArray [EString "tag", EString (identNameText arm)]]]) ) in
+      EArrow [param POut]
+        (ERun JsonSumOf [local POut, EObject (map committedEntry (forget cs) ++ map expectedEntry arms)])
+
     go : (c : CaseSpec ev k) -> (0 _ : RouteCase c) -> TsExpr
     go (ReadCase One _ kids _) RouteRead =
       ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), readOut kids]
@@ -775,10 +802,12 @@ authorizeOf refs l role p routable = go (shape p) routable
     go (PageCase f kids _) RoutePage =
       ERun AuthorizePage
         [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [readOut kids]]
-    go (WriteCase _ _ _ [] _) RouteWrite =
+    go (WriteCase _ _ _ [] PlainCommit _) RouteWrite =
       ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
-    go (WriteCase _ _ _ arms@(_ :: _) _) RouteWrite =
+    go (WriteCase _ _ _ arms@(_ :: _) PlainCommit _) RouteWrite =
       ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), expectedOut (uniqueArms arms)]
+    go (WriteCase _ _ _ arms (ArmedCommit cs) _) RouteWrite =
+      ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), armedOut cs (uniqueArms arms)]
     go (SnapshotCase bs _) RouteSnapshot =
       ERun AuthorizeSnapshot [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), snapshotJsonEncoder (map bodyShape bs)]
     go (RoleSnapshotCase sh _) RouteRoleSnapshot =
@@ -1010,8 +1039,8 @@ routeDocs l es = mapOutcome (map doc) (checkedRoutes l es)
   where
     expectedRefusalsOf : ProgramSpec ev -> List ExpectedArmSpec
     expectedRefusalsOf p = case shape p of
-      WriteCase _ _ _ arms _ =>
-        nubBy (\a, b => a.status == b.status && a.arm == b.arm && a.constraint == b.constraint)
+      WriteCase _ _ _ arms _ _ =>
+        nubBy (\a, b => a.status == b.status && a.arm == b.arm && sameRefusalOrigin a.origin b.origin)
               (filter (\a => a.status /= ExpectedOk) arms)
       _ => []
 
