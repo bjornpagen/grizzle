@@ -247,6 +247,7 @@ take_snapshot() {
 	if [ "$name" = grizzle.ipkg ] && [ -f "$snap/src/Grizzle/Compile/EngineIdentity.idr" ]; then
 		local eid
 		eid=$(compiler_source_digest "$snap")
+		rm -f "$snap/src/Grizzle/Compile/EngineIdentity.idr"
 		cat > "$snap/src/Grizzle/Compile/EngineIdentity.idr" <<EOF
 ||| Compiler source identity stamped into the build snapshot (\`compiler/test/snapshot.sh\`), recorded in
 ||| every \`reports/<root>/build.json\` (\`engine\` and \`bundle\`) and in the engine artifact's \`engine.json\` (\`identity\`).
