@@ -14,6 +14,7 @@ import {
 	safeInteger,
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
+import { regex } from "arkregex"
 import {
 	Array as Arr,
 	Context,
@@ -46,7 +47,12 @@ import {
 	type Runs
 } from "#edge-test/qti.endpoints.ts"
 import { authorize, callerOf, type Caller, type Query } from "#edge/authorize.ts"
-import { type ClerkApi, type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
+import {
+	type AttestedOrganization,
+	type ClerkApi,
+	type ClerkConfig,
+	clerkCrypto
+} from "#edge/clerk.ts"
 import type { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { type DirectRoute, handlerOf, providing, webResponse } from "#edge/host.ts"
@@ -87,6 +93,10 @@ export const resources: McpResources = {
 
 /** The Organization every caller's attestation reads, and the Clerk instance's Backend API. */
 export const staffOrganization = "org_staff"
+const staffAttested = {
+	id: staffOrganization,
+	role: "held"
+} as const satisfies AttestedOrganization
 const clerkApi = { apiUrl: "https://api.clerk.example", secretKey: "sk_test_fixture" } as const
 
 /** What Clerk's Backend API holds of one opaque OAuth access token, as its verify answers it. */
@@ -221,8 +231,20 @@ function asMembers(json: Json): ReadonlyArray<readonly [string, Json]> {
  */
 const staffMembers: ReadonlyMap<string, string> = new Map([["user_2abc", "org:admin"]])
 
+const membershipsPath = regex("^/v1/users/(?<user>[^/]+)/organization_memberships$")
+
+/** The user whose memberships a Backend API request's path asks (`GET /v1/users/{user_id}/organization_memberships`). */
+export const userAsked = (url: URL): string | undefined => {
+	const user = membershipsPath.exec(url.pathname)?.groups.user
+	return user === undefined ? undefined : decodeURIComponent(user)
+}
+
 /** A JSON answer of `status`. */
-const clerkAnswer = (request: HttpClientRequest.HttpClientRequest, status: number, body: Json) =>
+export const clerkAnswer = (
+	request: HttpClientRequest.HttpClientRequest,
+	status: number,
+	body: Json
+) =>
 	HttpClientResponse.fromWeb(
 		request,
 		new Response(writeJson(body), { status, headers: { "content-type": "application/json" } })
@@ -231,8 +253,8 @@ const clerkAnswer = (request: HttpClientRequest.HttpClientRequest, status: numbe
 /**
  * A model of the instance's Backend API, as Clerk answers the edge's two reads: a request not bearing the secret key is
  * refused 401; `POST /v1/oauth_applications/access_tokens/verify` answers the held grant of its body's
- * `access_token`, 404 for none; `GET /v1/organizations/org_staff/memberships?user_id=` answers the user's one
- * membership, or none.
+ * `access_token`, 404 for none; `GET /v1/users/{user_id}/organization_memberships` answers the user's one membership,
+ * or none.
  */
 export const clerkBackend: HttpClient.HttpClient = HttpClient.make((request, url) =>
 	Effect.gen(function* () {
@@ -255,11 +277,8 @@ export const clerkBackend: HttpClient.HttpClient = HttpClient.make((request, url
 				? clerkAnswer(request, 404, jsonObject([["errors", jsonArray([])]]))
 				: clerkAnswer(request, held[0], held[1])
 		}
-		if (
-			url.pathname === `/v1/organizations/${staffOrganization}/memberships` &&
-			request.method === "GET"
-		) {
-			const asked = url.searchParams.get("user_id") ?? ""
+		const asked = userAsked(url)
+		if (asked !== undefined && request.method === "GET") {
 			const user = asked === "user_2leak" ? "user_2abc" : asked
 			const role = staffMembers.get(user)
 			return clerkAnswer(
@@ -456,7 +475,7 @@ const worker =
 					authorizedParties: [appOrigin],
 					tokenLifetimeSeconds: lifetime
 				},
-				backend: { tag: "Api", ...clerkApi, organizations: [staffOrganization] }
+				backend: { tag: "Api", ...clerkApi, organizations: [staffAttested] }
 			}),
 			authorizedParties: [appOrigin],
 			provide: (self, slaMillis) =>
@@ -1421,7 +1440,7 @@ const fixtureSources = (pem: string, backend: FixtureBackend): ClerkSources => (
 					tag: "Api",
 					apiUrl: clerkApi.apiUrl,
 					secretKey: backend.secretKey,
-					organizations: [staffOrganization]
+					organizations: [staffAttested]
 				}
 })
 
@@ -2898,7 +2917,7 @@ export const elicitCommitRun = (c: ElicitCommitCase): Effect.Effect<ElicitCommit
 						authorizedParties: [appOrigin],
 						tokenLifetimeSeconds: farFuture
 					},
-					backend: { tag: "Api", ...clerkApi, organizations: [staffOrganization] }
+					backend: { tag: "Api", ...clerkApi, organizations: [staffAttested] }
 				}),
 				authorizedParties: [appOrigin],
 				provide: (self, slaMillis) =>
@@ -2935,7 +2954,7 @@ export const elicitCommitRun = (c: ElicitCommitCase): Effect.Effect<ElicitCommit
  */
 const staffClerk: ClerkConfig<Env> & ClerkApi<Env> = {
 	...fixtureClerk,
-	backend: { ...fixtureClerk.backend, organizations: [staffOrganization] }
+	backend: { ...fixtureClerk.backend, organizations: [staffAttested] }
 }
 
 /**
@@ -2958,7 +2977,7 @@ export type StatedBackend =
 	| {
 			readonly tag: "Api"
 			readonly apiUrl: string
-			readonly organizations: ReadonlyArray<string>
+			readonly organizations: ReadonlyArray<AttestedOrganization>
 	  }
 	| { readonly tag: "None" }
 

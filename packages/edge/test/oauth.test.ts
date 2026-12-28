@@ -23,7 +23,7 @@ import {
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
-import { element, finite, type Gen, int } from "@bjornpagen/testing/gen"
+import { element, finite, type Gen, int, uniqueKeys, weighted } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Clock, DateTime, Effect, Layer, Result, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
@@ -33,6 +33,7 @@ import {
 	type ClerkConfiguration,
 	callerPrincipalWithSessionOnlyClient,
 	callerPrincipalWithStaffClient,
+	clerkAnswer,
 	clerkApi,
 	clerkBackend,
 	clerkStating,
@@ -51,15 +52,16 @@ import {
 	type StatedBackend,
 	tokenOnlyModuleFixture,
 	unservedMountRefused,
+	userAsked,
 	workerAnswer,
 	staffOrganization
 } from "#edge-test/edge.fixtures.ts"
 import { callerOf } from "#edge/authorize.ts"
-import { clerkCrypto } from "#edge/clerk.ts"
+import { type AttestedOrganization, clerkCrypto } from "#edge/clerk.ts"
 import type { RefusalKind } from "#edge/errors.ts"
 import { providing } from "#edge/host.ts"
 import { backendFault } from "#edge/mount.ts"
-import { principalPayload } from "#edge/oauth/attest.ts"
+import { attestedMemberships, principalPayload } from "#edge/oauth/attest.ts"
 import { grantClaims, verifyGrant } from "#edge/oauth/grant.ts"
 import {
 	type McpResources,
@@ -413,8 +415,8 @@ export const anMcpEndpointIsAnOAuthProtectedResource = property.exhaust(
 			},
 			{
 				file: "packages/edge/src/oauth/attest.ts",
-				original: 'publicUser.members.get("user_id") === user &&',
-				replacement: "",
+				original: "(named === undefined || named === user)",
+				replacement: "true",
 				why: "A Clerk answering another member's membership attests their role to the caller: the leak case answers 200 as admin."
 			},
 			{
@@ -689,7 +691,11 @@ const backendConfigs: ReadonlyArray<{
 }> = [
 	{
 		name: "Clerk's",
-		backend: { tag: "Api", apiUrl: "https://api.clerk.com", organizations: [staffOrganization] },
+		backend: {
+			tag: "Api",
+			apiUrl: "https://api.clerk.com",
+			organizations: [{ id: staffOrganization, role: "held" }]
+		},
 		mounts: { served: true, unserved: true }
 	},
 	{
@@ -717,18 +723,29 @@ const backendConfigs: ReadonlyArray<{
 		backend: {
 			tag: "Api",
 			apiUrl: "https://api.clerk.com",
-			organizations: [staffOrganization, staffOrganization]
+			organizations: [
+				{ id: staffOrganization, role: "held" },
+				{ id: staffOrganization, role: "member" }
+			]
 		},
 		mounts: { served: false, unserved: false }
 	},
 	{
 		name: "a path segment for an Organization",
-		backend: { tag: "Api", apiUrl: "https://api.clerk.com", organizations: [".."] },
+		backend: {
+			tag: "Api",
+			apiUrl: "https://api.clerk.com",
+			organizations: [{ id: "..", role: "held" }]
+		},
 		mounts: { served: false, unserved: false }
 	},
 	{
 		name: "an empty Organization",
-		backend: { tag: "Api", apiUrl: "https://api.clerk.com", organizations: [""] },
+		backend: {
+			tag: "Api",
+			apiUrl: "https://api.clerk.com",
+			organizations: [{ id: "", role: "held" }]
+		},
 		mounts: { served: false, unserved: false }
 	},
 	{
@@ -917,12 +934,6 @@ export const aGrantsPayloadIsItsClaimsAndItsAttestation = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "packages/edge/src/oauth/attest.ts",
-				original: 'query: [["user_id", user]],',
-				replacement: "query: [],",
-				why: "The membership read names no user, so Clerk answers the Organization's first member: a visitor is attested another's role."
-			},
-			{
 				file: "packages/edge/src/sessions.ts",
 				original: "return yield* noBackend",
 				replacement: "return principalPayload(token, [])",
@@ -1070,6 +1081,287 @@ export const callerOfDecodesAttestedMembershipsFromPrincipalPayload = property.e
 		]
 	}
 )
+
+/** The Organizations a drawn deployment may state; `org_gone` is one Clerk does not hold, so no one is its member. */
+const statable = [staffOrganization, "org_engineering", "org_learning", "org_gone"] as const
+
+/** The Organizations a drawn user may be a member of, one of them (`org_elsewhere`) stated by no deployment. */
+const joinable = [staffOrganization, "org_engineering", "org_learning", "org_elsewhere"] as const
+
+const roleKeys = ["org:admin", "org:member", "org:viewer"] as const
+
+/**
+ * How an item of Clerk's answer names its user: as the one asked, by no `public_user_data` or a null one, neither of
+ * which its description forbids, or as another user.
+ */
+const namings = ["asked", "absent", "null", "another"] as const
+
+/** One membership Clerk holds of the drawn user, its role (none, where Clerk states no text), and how it names the user. */
+interface HeldMembership {
+	readonly organization: (typeof joinable)[number]
+	readonly role: (typeof roleKeys)[number] | "none"
+	readonly naming: (typeof namings)[number]
+}
+
+/** What Clerk answers a read of the drawn user's memberships: them all, some of them, one twice, or no list. */
+const answerings = [
+	"whole",
+	"cutShort",
+	"twice",
+	"noSuchUser",
+	"elsewhere404",
+	"refusedKey"
+] as const
+
+interface AttestationCase {
+	readonly stated: ReadonlyArray<AttestedOrganization>
+	readonly held: ReadonlyArray<HeldMembership>
+	readonly answering: (typeof answerings)[number]
+}
+
+const mostly = <A>(usual: A, rare: Arr.NonEmptyReadonlyArray<A> & Readonly<{ 0: A }>): Gen<A> =>
+	weighted([
+		[12, () => usual],
+		[1, element(rare)]
+	])
+
+const attestationGen: Gen<AttestationCase> = (source) => {
+	const least = source.draw(mostly(2, [0]))
+	const stated = source.draw(uniqueKeys(element(statable), { min: least, max: statable.length }))
+	const held = source.draw(uniqueKeys(element(joinable), { min: least, max: joinable.length }))
+	return {
+		stated: Arr.map(stated, (id) => ({
+			id,
+			role: source.draw(element<AttestedOrganization["role"]>(["held", "member"]))
+		})),
+		held: Arr.map(held, (organization) => ({
+			organization,
+			role: source.draw(mostly<HeldMembership["role"]>(source.draw(element(roleKeys)), ["none"])),
+			naming: source.draw(
+				mostly<HeldMembership["naming"]>(source.draw(element(["asked", "absent", "null"])), [
+					"another"
+				])
+			)
+		})),
+		answering: source.draw(
+			weighted<AttestationCase["answering"]>([
+				[4, () => "whole"],
+				[2, () => "twice"],
+				[2, element(answerings)]
+			])
+		)
+	}
+}
+
+const askedUser = "user_2asked"
+
+const membershipItem = (held: HeldMembership): Json => {
+	const naming: ReadonlyArray<readonly [string, Json]> =
+		held.naming === "absent"
+			? []
+			: [
+					[
+						"public_user_data",
+						held.naming === "null"
+							? jsonNull
+							: jsonObject([["user_id", held.naming === "asked" ? askedUser : "user_2other"]])
+					]
+				]
+	return jsonObject([
+		["object", "organization_membership"],
+		["role", held.role === "none" ? jsonNull : held.role],
+		["organization", jsonObject([["id", held.organization]])],
+		...naming
+	])
+}
+
+/** What the drawn Clerk answers a read of the asked user's memberships: its status and body. */
+const membershipsAnswer = (value: AttestationCase): readonly [number, Json] => {
+	const items = Arr.map(value.held, membershipItem)
+	const listing = (data: ReadonlyArray<Json>, total: number): readonly [number, Json] => [
+		200,
+		jsonObject([
+			["data", jsonArray(data)],
+			["total_count", jsonNumber(String(total))]
+		])
+	]
+	switch (value.answering) {
+		case "whole":
+			return listing(items, items.length)
+		case "cutShort":
+			return listing(items, items.length + 1)
+		case "twice":
+			return listing([...items, ...items], items.length * 2)
+		case "noSuchUser":
+			return [
+				404,
+				jsonObject([["errors", jsonArray([jsonObject([["code", "resource_not_found"]])])]])
+			]
+		case "elsewhere404":
+			return [404, jsonObject([["message", "no route"]])]
+		case "refusedKey":
+			return [
+				401,
+				jsonObject([["errors", jsonArray([jsonObject([["code", "clerk_key_invalid"]])])]])
+			]
+	}
+}
+
+type Attestation =
+	| {
+			readonly kind: "attested"
+			readonly memberships: ReadonlyArray<{ readonly organization: string; readonly role: string }>
+	  }
+	| { readonly kind: "unavailable" }
+
+/**
+ * The specification's attestation: none asked of Clerk where no Organization is stated; the verifier unavailable where
+ * Clerk's answer is no whole list of this user's memberships, or a stated Organization's membership states no one role;
+ * otherwise each stated Organization the user is a member of, in the order stated, with Clerk's role or `org:member`.
+ */
+const attestationOf = (value: AttestationCase): Attestation => {
+	if (value.stated.length === 0 || value.answering === "noSuchUser") {
+		return { kind: "attested", memberships: [] }
+	}
+	if (value.answering !== "whole" && value.answering !== "twice") {
+		return { kind: "unavailable" }
+	}
+	const attests = Arr.filter(value.held, (held) =>
+		Arr.some(value.stated, (organization) => organization.id === held.organization)
+	)
+	if (
+		Arr.some(value.held, (held) => held.naming === "another") ||
+		(value.answering === "twice" && attests.length > 0) ||
+		Arr.some(attests, (held) => held.role === "none")
+	) {
+		return { kind: "unavailable" }
+	}
+	return {
+		kind: "attested",
+		memberships: Arr.flatMap(value.stated, (organization) =>
+			Arr.map(
+				Arr.filter(attests, (held) => held.organization === organization.id),
+				(held) => ({
+					organization: organization.id,
+					role: organization.role === "member" ? "org:member" : held.role
+				})
+			)
+		)
+	}
+}
+
+/**
+ * A caller's attested memberships over drawn deployments and drawn answers of Clerk: exactly one Backend API request
+ * whenever an Organization is stated, however many are, for the memberships of the user asked; each stated Organization
+ * attests its own membership alone, an Organization Clerk does not hold none, and one stated `member` never
+ * `org:admin`; and the caller is the first stated membership its role admits.
+ */
+export const oneRequestAttestsEveryStatedOrganization = property.explore(attestationGen, {
+	needs: {},
+	situations: [],
+	check: () => (value) =>
+		Effect.gen(function* () {
+			const asked: Array<string> = []
+			const client = HttpClient.make((request, url) => {
+				asked.push(`${request.method} ${userAsked(url)} ${url.searchParams.get("limit")}`)
+				const [status, body] = membershipsAnswer(value)
+				return Effect.succeed(clerkAnswer(request, status, body))
+			})
+			const read = yield* attestedMemberships(clerkApi, value.stated, askedUser).pipe(
+				Effect.provideService(HttpClient.HttpClient, client),
+				Effect.result
+			)
+			assert.deepEqual(
+				asked,
+				value.stated.length === 0 ? [] : [`GET ${askedUser} 500`],
+				"the Backend API requests"
+			)
+			const expected = attestationOf(value)
+			if (expected.kind === "unavailable") {
+				assert.equal(Result.isFailure(read) ? read.failure.kind : "attested", "verifierUnavailable")
+				return
+			}
+			assert.ok(Result.isSuccess(read), "the memberships attested")
+			if (Result.isSuccess(read)) {
+				assert.deepEqual(read.success, expected.memberships)
+				const caller = callerOf(
+					staffRoleFixture,
+					principalPayload(jsonObject([["sub", askedUser]]), read.success)
+				)
+				const admitted = Arr.findFirst(
+					expected.memberships,
+					(membership) => membership.role !== "org:viewer"
+				)
+				const called: ReadonlyArray<{ readonly organization: string; readonly role: string }> =
+					caller.tag === "Encoded"
+						? [
+								{
+									organization: caller.value.claims.StaffMembership__organization,
+									role: caller.value.claims.StaffMembership__role
+								}
+							]
+						: []
+				assert.deepEqual(called, Arr.fromOption(admitted), "the caller's one membership")
+			}
+		}),
+	show: (value) =>
+		`${value.answering} stated=${Arr.join(
+			Arr.map(value.stated, (o) => `${o.id}:${o.role}`),
+			","
+		)} held=${Arr.join(
+			Arr.map(value.held, (h) => `${h.organization}:${h.role}:${h.naming}`),
+			","
+		)}`,
+	oracle: {
+		kind: "specification",
+		name: "Clerk Backend API bapi/2026-11-18.yml UsersGetOrganizationMemberships (limit, data, total_count, OrganizationMembership's required properties); clerk.ts AttestedOrganization"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/edge/src/oauth/attest.ts",
+			original: 'role: organization.role === "held" ? role : memberRole',
+			replacement: "role",
+			why: "An admin of an Organization that attests members alone is attested org:admin, and may do what the staff's admins do."
+		},
+		{
+			file: "packages/edge/src/oauth/attest.ts",
+			original: "(named === undefined || named === user)",
+			replacement: "named === user",
+			why: "An item that names no user, as Clerk's description allows, is refused: every caller of every deployment is answered 503."
+		},
+		{
+			file: "packages/edge/src/oauth/attest.ts",
+			original: "(named === undefined || named === user)",
+			replacement: "true",
+			why: "Another user's membership in Clerk's answer is attested to the caller."
+		},
+		{
+			file: "packages/edge/src/oauth/attest.ts",
+			original: "if (data.items.length < total) {",
+			replacement: "if (total < 0) {",
+			why: "A list cut short is read as whole: a member of a stated Organization is refused as a member of none."
+		},
+		{
+			file: "packages/edge/src/oauth/attest.ts",
+			original: "if (answer.status === 404 && notFound(answer.body)) {",
+			replacement: "if (answer.status === 404) {",
+			why: "An API URL that is not Clerk's answers every caller as a member of nothing, a refusal of the person where the deployment is wrong."
+		},
+		{
+			file: "packages/edge/src/oauth/attest.ts",
+			original: 'query: [["limit", String(membershipsListed)]],',
+			replacement: "query: [],",
+			why: "Clerk lists ten memberships by default, so a member of an eleventh Organization is refused."
+		},
+		{
+			file: "packages/edge/src/oauth/attest.ts",
+			original: "if (others.length > 0 ||",
+			replacement: "if (others.length < 0 ||",
+			why: "Of two memberships of one Organization the first one listed is taken, whichever role it holds."
+		}
+	]
+})
 
 /** Whether `text` is a `user_` Clerk subject id. */
 const isUserSub = (text: string): boolean => Str.startsWith("user_")(text) && text.length > 5

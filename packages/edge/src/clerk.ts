@@ -33,6 +33,18 @@ export interface ClerkConfig<Env> {
 }
 
 /**
+ * An Organization whose memberships a deployment attests: its Clerk id, and which role a membership of it attests:
+ *
+ * - `held`: Clerk's role key as Clerk holds it, so whoever Clerk makes an admin there is attested `org:admin`;
+ * - `member`: `org:member`, Clerk's default role for a member, whatever role Clerk holds, so no membership of the
+ *   Organization, an admin's included, is ever attested `org:admin`, and no configuration can state it so.
+ */
+export interface AttestedOrganization {
+	readonly id: string
+	readonly role: "held" | "member"
+}
+
+/**
  * Whether a deployment reaches its Clerk instance's Backend API, one of two:
  *
  * - `None`: it reaches none and holds no secret key. Its callers are session tokens of roles that read `token` claims
@@ -41,7 +53,8 @@ export interface ClerkConfig<Env> {
  * - `Api`: `apiUrl`, the Backend API (`https://api.clerk.com`), and `secretKey`, the Worker's secret holding the
  *   instance's secret key (Clerk's `CLERK_SECRET_KEY`), by which an MCP endpoint's grants are verified and callers
  *   attested (oauth/backend.ts); `organizations`, the Organizations whose memberships every caller's attestation
- *   states (oauth/attest.ts), each once; none, and no caller is attested any.
+ *   states (oauth/attest.ts), each once, the first one a caller's role admits being the one it is called as
+ *   (authorize.ts callerOf); none, and no caller is attested any.
  */
 export type ClerkBackendConfig<Env> =
 	| { readonly tag: "None" }
@@ -49,7 +62,7 @@ export type ClerkBackendConfig<Env> =
 			readonly tag: "Api"
 			readonly apiUrl: string
 			readonly secretKey: (env: Env) => string
-			readonly organizations: ReadonlyArray<string>
+			readonly organizations: ReadonlyArray<AttestedOrganization>
 	  }
 
 /** The tag of a Clerk Backend API configuration: `None` or `Api`. */

@@ -3,6 +3,7 @@ import { type Json, readJson, writeJson } from "@bjornpagen/grizzle-text/json"
 import { regex } from "arkregex"
 import { Array as Arr, Clock, Duration, Effect, Option, Result } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
+import type { AttestedOrganization } from "#edge/clerk.ts"
 import { RequestRefused } from "#edge/errors.ts"
 import { canonicalOrigin } from "#edge/oauth/resource.ts"
 
@@ -18,8 +19,8 @@ export interface ClerkBackend {
 }
 
 /**
- * A Clerk Organization's id as the Backend API names it: `org_` and letters and digits, so it stands in a request's path
- * as a segment of its own (no `.`, `..` or `/`).
+ * A Clerk Organization's id as the Backend API names it: `org_` and letters and digits, so a deployment that states a
+ * slug, a name or a list in one text fails when it mounts, never by attesting no one.
  */
 const organizationId = regex("^org_[A-Za-z0-9]+$")
 
@@ -30,21 +31,17 @@ const organizationId = regex("^org_[A-Za-z0-9]+$")
  */
 export const backendConfig = (
 	apiUrl: string,
-	organizations: ReadonlyArray<string>
+	organizations: ReadonlyArray<AttestedOrganization>
 ): Result.Result<void, string> =>
 	Result.gen(function* () {
 		yield* canonicalOrigin(apiUrl)
-		const malformed = Arr.filter(
-			organizations,
-			(organization) => !organizationId.test(organization)
-		)
+		const ids = Arr.map(organizations, (organization) => organization.id)
+		const malformed = Arr.filter(ids, (id) => !organizationId.test(id))
 		if (malformed.length > 0) {
 			return yield* Result.fail(`${Arr.join(malformed, ", ")} is no Clerk Organization id`)
 		}
-		if (Arr.dedupe(organizations).length !== organizations.length) {
-			return yield* Result.fail(
-				`an Organization of ${Arr.join(organizations, ", ")} is stated twice`
-			)
+		if (Arr.dedupe(ids).length !== ids.length) {
+			return yield* Result.fail(`an Organization of ${Arr.join(ids, ", ")} is stated twice`)
 		}
 	})
 

@@ -5,7 +5,12 @@ import { Effect, Result, String as Str } from "effect"
 import type { Signature } from "effect/crypto"
 import type { HttpClient } from "effect/http"
 import { tryTokenOnly } from "#edge/authorize.ts"
-import { bearerToken, type ClerkKeys, verifyClerkSession } from "#edge/clerk.ts"
+import {
+	type AttestedOrganization,
+	bearerToken,
+	type ClerkKeys,
+	verifyClerkSession
+} from "#edge/clerk.ts"
 import { RequestRefused } from "#edge/errors.ts"
 import { attestedMemberships, principalPayload } from "#edge/oauth/attest.ts"
 import type { ClerkBackend } from "#edge/oauth/backend.ts"
@@ -36,7 +41,7 @@ export interface Sessions<R> {
 /** The Backend API as one request reaches it, and the Organizations it attests (clerk.ts ClerkBackendConfig `Api`). */
 interface ApiSources extends ClerkBackend {
 	readonly tag: "Api"
-	readonly organizations: ReadonlyArray<string>
+	readonly organizations: ReadonlyArray<AttestedOrganization>
 }
 
 /**

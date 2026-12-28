@@ -227,7 +227,31 @@ is not the role's session (403).
 | `backend` | Carries | The deployment |
 |---|---|---|
 | `{ tag: "None" }` | nothing: no secret key, no Organization | verifies session tokens alone for roles that read `token` claims alone (`readsAttestation: false`), and makes no call to Clerk. It verifies no grant and attests no membership: its `mcp` is `Unserved`, every mounted module states `readsAttestation: false`, and its `callerPrincipal` admits `{ kind: "sessions" }` for token-only roles alone |
-| `{ tag: "Api", apiUrl, secretKey, organizations }` | the Backend API's origin (`https://api.clerk.com`), the Worker's secret holding the instance's secret key, and the Organizations whose memberships every caller's attestation states (none, and no caller is attested any) | also verifies an MCP endpoint's grants, and attests the memberships of a caller whose role reads them, by the Backend API on every such call |
+| `{ tag: "Api", apiUrl, secretKey, organizations }` | the Backend API's origin (`https://api.clerk.com`), the Worker's secret holding the instance's secret key, and the Organizations whose memberships every caller's attestation states, each `{ id, role }` (none, and no caller is attested any) | also verifies an MCP endpoint's grants, and attests the memberships of a caller whose role reads them, by the Backend API on every such call where it states any Organization |
+
+An attestation is one request, however many Organizations the deployment states (none where it states none): `GET
+/v1/users/{user_id}/organization_memberships` with `limit=500`, the most Clerk lists [clerk-bapi], which answers every
+membership of the caller. Each stated Organization's `role` states what a membership of it attests:
+
+- `"held"`: Clerk's role key as Clerk holds it (`org:admin`, `org:member` or a custom role's);
+- `"member"`: `org:member`, whatever role Clerk holds, so no one is ever attested `org:admin` by that Organization, its
+  own admins included.
+
+```ts
+organizations: [
+  { id: "org_staff", role: "held" },
+  { id: "org_authors", role: "member" },
+]
+```
+
+The memberships stand in the order the Organizations are stated, and a caller is called as the first one its role
+admits, so a person of several keeps what the first gives; the database sees that one membership. A membership of any
+other Organization is not attested. An Organization Clerk does not hold attests no one, and changes nothing for the
+members of the others. The answer is this user's or none: the request's path names the user, an item naming another
+user is refused, and one naming none (Clerk's description does not require `public_user_data`) is the path's. A user
+Clerk does not hold (its 404 `resource_not_found`), deleted since the credential was issued, is a member of nothing.
+Any other answer is 503 `verifierUnavailable`, a list shorter than its `total_count` included, so a caller of more than
+500 Organizations is refused, never attested in part.
 
 A grant is verified and a membership attested by the Backend API alone, so `Served` MCP endpoints over `None`, a mounted
 module whose endpoints read attested memberships (`readsAttestation: true`) over `None`, and `callerPrincipal` admitting
@@ -332,6 +356,7 @@ streams progress). It speaks MCP 2026-07-28 statelessly and, for plain tool call
 - [clerk-manual] https://clerk.com/docs/backend-requests/manual-jwt
 - [clerk-verify] https://clerk.com/docs/references/backend/verify-token
 - [clerk-session] https://clerk.com/docs/backend-requests/resources/session-tokens
+- [clerk-bapi] https://github.com/clerk/openapi-specs/blob/main/bapi/2026-11-18.yml (UsersGetOrganizationMemberships)
 - [mcp-transport] https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
 - [mcp-versioning] https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning
 - [mcp-discover] https://modelcontextprotocol.io/specification/2026-07-28/server/discover

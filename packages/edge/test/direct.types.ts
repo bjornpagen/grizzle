@@ -55,7 +55,7 @@ const apiClerk = {
 		tag: "Api",
 		apiUrl: "https://api.clerk.com",
 		secretKey: (e: Env) => e.CLERK_SECRET_KEY,
-		organizations: ["org_staff"]
+		organizations: [{ id: "org_staff", role: "held" }]
 	}
 } as const satisfies ClerkConfig<Env>
 

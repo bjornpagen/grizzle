@@ -10,7 +10,13 @@ export {
 	type Query,
 	type WakingQuery
 } from "#edge/authorize.ts"
-export type { ClerkApi, ClerkBackendConfig, ClerkBackendTag, ClerkConfig } from "#edge/clerk.ts"
+export type {
+	AttestedOrganization,
+	ClerkApi,
+	ClerkBackendConfig,
+	ClerkBackendTag,
+	ClerkConfig
+} from "#edge/clerk.ts"
 export {
 	type CommitHook,
 	type CommitSink,
