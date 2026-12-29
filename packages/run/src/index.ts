@@ -26,7 +26,7 @@ export {
 	type WriteBufferState
 } from "#run/layers.ts"
 export type { GateReach } from "#run/gate.ts"
-export type { Host } from "#run/lessor.ts"
+export { type Host, type MaxIdle, maxIdleOf } from "#run/lessor.ts"
 export {
 	type BranchId,
 	branchIdOf,

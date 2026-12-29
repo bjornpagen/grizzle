@@ -18,16 +18,25 @@ import {
 	Array as Arr,
 	Clock,
 	Context,
+	Deferred,
 	Duration,
 	Effect,
 	Exit,
 	Fiber,
 	Number as Num,
+	Result,
 	Scheduler
 } from "effect"
 import { TestClock } from "effect/testing"
 import { idlePolicyOf } from "#run/layers.ts"
-import { type Acquired, type Host, type IdlePolicy, lessorOf } from "#run/lessor.ts"
+import {
+	type Acquired,
+	backgroundOf,
+	type Host,
+	type IdlePolicy,
+	lessorOf,
+	maxIdleOf
+} from "#run/lessor.ts"
 import type { LeaseOrigin } from "#run/session.ts"
 import { SqlStateCode } from "#run/sqlstate.ts"
 
@@ -126,6 +135,227 @@ export const idlePolicyMatchesHostKindAndBoundedFraction = property.exhaust(
 				original: "const longLivedIdleMillis = 15_000",
 				replacement: "const longLivedIdleMillis = 60_000",
 				why: "Idle sessions would stay parked far past the 15 s eviction window."
+			}
+		]
+	}
+)
+
+/** `maxIdleOf` admits positive safe integers (`>= 1`) and refuses zero, negatives, fractions, NaN and infinities. */
+export const maxIdleOfValidatesPositiveSafeIntegers = property.exhaust(
+	finite((source) =>
+		source.draw(
+			element([
+				Number.NEGATIVE_INFINITY,
+				-1,
+				0,
+				0.5,
+				1,
+				1.5,
+				2,
+				2.9,
+				4,
+				8,
+				16,
+				Number.MAX_SAFE_INTEGER,
+				Number.MAX_SAFE_INTEGER + 1,
+				Number.NaN,
+				Number.POSITIVE_INFINITY
+			] as const)
+		)
+	),
+	{
+		needs: {},
+		situations: [],
+		check: () => (count) =>
+			Effect.sync(() => {
+				const parsed = maxIdleOf(count)
+				if (Number.isSafeInteger(count) && count >= 1) {
+					assert.ok(Result.isSuccess(parsed), `maxIdleOf(${String(count)}) succeeds`)
+					if (Result.isSuccess(parsed)) {
+						assert.equal<number>(
+							parsed.success,
+							count,
+							`maxIdleOf(${String(count)}) preserves count`
+						)
+					}
+					return
+				}
+				assert.ok(Result.isFailure(parsed), `maxIdleOf(${String(count)}) refuses invalid count`)
+				if (Result.isFailure(parsed)) {
+					assert.equal(
+						parsed.failure,
+						"notPositiveInteger",
+						`maxIdleOf(${String(count)}) fails with notPositiveInteger`
+					)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "maxIdleOf(n) succeeds with n iff Number.isSafeInteger(n) && n >= 1, else fails with notPositiveInteger"
+		},
+		box: "15 candidate counts covering negatives, zero, fractions, safe integers, unsafe integer, NaN and infinities",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/lessor.ts",
+				original:
+					"const isMaxIdle = (count: number): count is MaxIdle => Number.isSafeInteger(count) && count >= 1",
+				replacement:
+					"const isMaxIdle = (count: number): count is MaxIdle => Number.isFinite(count) && count >= 1",
+				why: "Fractional or unsafe-integer maxIdle values would be accepted instead of refused."
+			},
+			{
+				file: "packages/run/src/lessor.ts",
+				original:
+					"const isMaxIdle = (count: number): count is MaxIdle => Number.isSafeInteger(count) && count >= 1",
+				replacement:
+					"const isMaxIdle = (count: number): count is MaxIdle => Number.isSafeInteger(count) && count >= 0",
+				why: "maxIdle = 0 would be accepted on LongLivedBounded."
+			}
+		]
+	}
+)
+
+/** `LongLivedBounded` retains up to `min(maxIdle, floor(connections))` clean sessions and never exceeds budget. */
+export const longLivedBoundedIdlePolicyClampsToLoginBudget = property.exhaust(
+	finite((source) => ({
+		maxIdle: source.draw(element([1, 2, 4, 8, 16] as const)),
+		connections: source.draw(
+			element([
+				Number.NEGATIVE_INFINITY,
+				-1,
+				0,
+				0.5,
+				1,
+				2,
+				2.5,
+				4,
+				16,
+				Number.NaN,
+				Number.POSITIVE_INFINITY
+			] as const)
+		)
+	})),
+	{
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ maxIdle, connections }) =>
+				Effect.sync(() => {
+					const parsed = maxIdleOf(maxIdle)
+					assert.ok(Result.isSuccess(parsed), `maxIdleOf(${String(maxIdle)}) succeeds`)
+					if (!Result.isSuccess(parsed)) {
+						return
+					}
+					const policy = idlePolicyOf(
+						{ tag: "LongLivedBounded", maxIdle: parsed.success },
+						connections
+					)
+					const budget = Number.isFinite(connections) ? Math.floor(connections) : 0
+					if (budget < 1) {
+						assert.deepEqual(
+							policy,
+							{ kind: "none" },
+							`LongLivedBounded(maxIdle=${String(maxIdle)}, connections=${String(connections)}) retains no idle sessions`
+						)
+						return
+					}
+					assert.deepEqual(
+						policy,
+						{ kind: "bounded", maxIdle: Math.min(maxIdle, budget), idleMillis: 15_000 },
+						`LongLivedBounded(maxIdle=${String(maxIdle)}, connections=${String(connections)}) clamps to budget`
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "LongLivedBounded -> none when connections is non-finite or floor(connections) < 1, else bounded(min(maxIdle, floor(connections)), 15_000 ms)"
+		},
+		box: "5 valid maxIdle bounds × 11 connection budgets (negative, zero, fractional, finite, NaN, infinite)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/layers.ts",
+				original: "maxIdle: Math.min(host.maxIdle, budget),",
+				replacement: "maxIdle: host.maxIdle,",
+				why: "LongLivedBounded could retain more idle sessions than the login's connection budget."
+			},
+			{
+				file: "packages/run/src/layers.ts",
+				original: "const budget = Number.isFinite(connections) ? Math.floor(connections) : 0",
+				replacement: "const budget = connections",
+				why: "Non-finite or fractional connections could produce NaN, Infinity or fractional maxIdle."
+			}
+		]
+	}
+)
+
+/** `backgroundOf` runs detached background work and absorbs defects identically on `LongLived` and `LongLivedBounded`. */
+export const backgroundOfRunsDetachedOnLongLivedBounded = property.exhaust(
+	finite((source) => ({
+		hostKind: source.draw(element(["LongLived", "LongLivedBounded", "Freezable"] as const)),
+		outcome: source.draw(element(["succeed", "die"] as const))
+	})),
+	{
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ hostKind, outcome }) =>
+				Effect.gen(function* () {
+					const waited: Array<Promise<unknown>> = []
+					const parsed = maxIdleOf(2)
+					assert.ok(Result.isSuccess(parsed), "maxIdleOf(2) succeeds")
+					if (!Result.isSuccess(parsed)) {
+						return
+					}
+					const host: Host =
+						hostKind === "LongLived"
+							? { tag: "LongLived" }
+							: hostKind === "LongLivedBounded"
+								? { tag: "LongLivedBounded", maxIdle: parsed.success }
+								: {
+										tag: "Freezable",
+										waitUntil: (promise) => {
+											waited.push(promise)
+										}
+									}
+					const done = yield* Deferred.make<void>()
+					const work = Effect.gen(function* () {
+						yield* Deferred.succeed(done, undefined)
+						if (outcome === "die") {
+							return yield* Effect.die(new Error("expected background defect"))
+						}
+					})
+					yield* backgroundOf(host)(work)
+					yield* Deferred.await(done)
+					if (hostKind === "Freezable") {
+						assert.equal(waited.length, 1, "Freezable hands one promise to waitUntil")
+						const settled = yield* Effect.promise(() =>
+							Arr.getUnsafe(waited, 0).then(
+								() => "fulfilled" as const,
+								() => "rejected" as const
+							)
+						)
+						assert.equal(settled, "fulfilled", "Freezable waitUntil promise never rejects")
+					} else {
+						assert.equal(waited.length, 0, `${hostKind} forks detached work without waitUntil`)
+					}
+				}),
+		oracle: {
+			kind: "specification",
+			name: "LongLived and LongLivedBounded execute work in a detached fiber and absorb defects; Freezable hands a non-rejecting promise to waitUntil"
+		},
+		box: "3 host variants × 2 work outcomes (succeed, die)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/lessor.ts",
+				original:
+					'\t\t\tcase "LongLived":\n\t\t\tcase "LongLivedBounded":\n\t\t\t\treturn guarded.pipe(Effect.forkDetach, Effect.asVoid)',
+				replacement:
+					'\t\t\tcase "LongLived":\n\t\t\t\treturn guarded.pipe(Effect.forkDetach, Effect.asVoid)\n\t\t\tcase "LongLivedBounded":\n\t\t\t\treturn Effect.void',
+				why: "LongLivedBounded background work (idle eviction / session close) would be silently dropped."
 			}
 		]
 	}

@@ -34,6 +34,7 @@ import {
 	Effect,
 	type Fiber,
 	Random,
+	Result,
 	Scheduler
 } from "effect"
 import { Unavailable } from "#run/errors.ts"
@@ -42,14 +43,33 @@ import { SecretUnavailable } from "#run/reach.ts"
 import type { LeaseOrigin } from "#run/session.ts"
 import { SqlStateCode } from "#run/sqlstate.ts"
 
+declare const maxIdleBrand: unique symbol
+
 /**
- * Where a deployment's instances run: `LongLived`, a process that runs until it is stopped (a container, a VM, a
- * daemon), its background work a detached fiber and its clean sessions retained under a bounded idle policy;
- * `Freezable`, an instance the platform may freeze between requests (a Vercel Fluid function, a Cloudflare Worker
- * isolate), its background work handed to the platform's `waitUntil` and zero sessions held idle between calls.
+ * A validated positive safe-integer bound (`>= 1`) on warm idle sessions retained per login on a `LongLivedBounded`
+ * host. Minted only by {@link maxIdleOf}, so `0`, negatives, fractions, `NaN`, and infinities are unrepresentable.
+ */
+export type MaxIdle = number & { readonly [maxIdleBrand]: true }
+
+const isMaxIdle = (count: number): count is MaxIdle => Number.isSafeInteger(count) && count >= 1
+
+/** Validates `count` as a positive safe integer (`>= 1`) for a `LongLivedBounded` host, or refuses it. */
+export const maxIdleOf = (count: number): Result.Result<MaxIdle, "notPositiveInteger"> =>
+	isMaxIdle(count) ? Result.succeed(count) : Result.fail("notPositiveInteger")
+
+/**
+ * Where a deployment's instances run:
+ * - `LongLived`: a process that runs until it is stopped (a container, a VM, a daemon), its background work a
+ *   detached fiber and its clean sessions retained under a bounded idle policy derived from the login's budget;
+ * - `LongLivedBounded`: a long-lived process (such as an isolated per-worker test stand or single-instance daemon)
+ *   whose caller supplies a validated positive safe-integer {@link MaxIdle} bound on warm sessions retained per login
+ *   (clamped to the login's `connections`, or `none` if `connections < 1`);
+ * - `Freezable`: an instance the platform may freeze between requests (a Vercel Fluid function, a Cloudflare Worker
+ *   isolate), its background work handed to the platform's `waitUntil` and zero sessions held idle between calls.
  */
 export type Host =
 	| { readonly tag: "LongLived" }
+	| { readonly tag: "LongLivedBounded"; readonly maxIdle: MaxIdle }
 	| { readonly tag: "Freezable"; readonly waitUntil: (promise: Promise<unknown>) => void }
 
 /**
@@ -74,6 +94,7 @@ export const backgroundOf =
 		)
 		switch (host.tag) {
 			case "LongLived":
+			case "LongLivedBounded":
 				return guarded.pipe(Effect.forkDetach, Effect.asVoid)
 			case "Freezable":
 				return Effect.sync(() =>

@@ -251,7 +251,9 @@ const longLivedIdleMillis = 15_000
 
 /**
  * The idle retention policy for `host` and a login's declared `connections`: `Freezable` always uses `none` (zero idle
- * sessions, zero timers), while `LongLived` retains a small bounded LIFO set when `connections > 0`.
+ * sessions, zero timers), `LongLived` retains a small bounded LIFO set derived from `connections`, and
+ * `LongLivedBounded` retains up to `min(host.maxIdle, floor(connections))` clean sessions (or `none` when
+ * `connections` is non-finite or below 1).
  */
 export const idlePolicyOf = (host: Host, connections: number): IdlePolicy => {
 	switch (host.tag) {
@@ -266,6 +268,17 @@ export const idlePolicyOf = (host: Host, connections: number): IdlePolicy => {
 				maximum: longLivedMaxIdleCeiling
 			})
 			return { kind: "bounded", maxIdle, idleMillis: longLivedIdleMillis }
+		}
+		case "LongLivedBounded": {
+			const budget = Number.isFinite(connections) ? Math.floor(connections) : 0
+			if (budget < 1) {
+				return { kind: "none" }
+			}
+			return {
+				kind: "bounded",
+				maxIdle: Math.min(host.maxIdle, budget),
+				idleMillis: longLivedIdleMillis
+			}
 		}
 	}
 }
