@@ -716,6 +716,8 @@ data UnsafeStatement : Type where
   OpValidatesUnadded : (op : Bits32) -> UnsafeStatement
   OpLeavesNotValid : (op : Bits32) -> UnsafeStatement
   OpGuardAfterNonAtomicCommit : (op : Bits32) -> UnsafeStatement
+  MultipleExclusiveTables : (firstTable : List String) -> (firstOp : Bits32) -> (secondTable : List String) -> (secondOp : Bits32) -> UnsafeStatement
+  OpValidateNotIsolated : (table : List String) -> (op : Bits32) -> UnsafeStatement
 
 ||| Why a new generation's write functions cannot serve beside the committed ones: a dangerous cycle through a
 ||| counterflow link on a relation, or row locks taken in a cycle over relations.

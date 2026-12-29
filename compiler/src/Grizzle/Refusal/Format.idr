@@ -976,6 +976,15 @@ unimplementedDoc (StatementOutsideTransaction (OpLeavesNotValid k)) =
 unimplementedDoc (StatementOutsideTransaction (OpGuardAfterNonAtomicCommit k)) =
   "a migration statement outside one transaction (op " <+> numBits k
     <+> " runs a live-data guard after a non-atomic pre-final commit)"
+unimplementedDoc (StatementOutsideTransaction (MultipleExclusiveTables t1 op1 t2 op2)) =
+  "a migration statement outside one transaction (op " <+> numBits op1 <+> " on "
+    <+> joinDocs "." (map (Quote . QName) t1) <+> " and op " <+> numBits op2 <+> " on "
+    <+> joinDocs "." (map (Quote . QName) t2)
+    <+> " both take ACCESS EXCLUSIVE on live tables in one transaction)"
+unimplementedDoc (StatementOutsideTransaction (OpValidateNotIsolated t op)) =
+  "a migration statement outside one transaction (op " <+> numBits op <+> " on "
+    <+> joinDocs "." (map (Quote . QName) t)
+    <+> " shares a transaction with another table's VALIDATE or a non-VALIDATE statement)"
 unimplementedDoc (DenSeatFieldUnheld r n) =
   "den root " <+> Quote (QName r.text) <+> "'s exclusive seat over " <+> Quote (QName n.text)
     <+> ", a field its request does not hold (a derived root's seat reads its key fields)"

@@ -1834,9 +1834,11 @@ unsafeStatement (SubjectNotNamed k _)               = OpNamesNoLockSubject (ddlO
 unsafeStatement (DomainHoldersUnknown k)            = OpLocksUnknownDomainHolders (ddlOpNumber k)
 unsafeStatement (DropsForeignKeyAsConstraint t)     = ForeignKeyDroppedAsConstraint (keyParts t)
 unsafeStatement (StopsTrafficWhileTouchingRows _ _) = StopsTrafficTouchingRows
-unsafeStatement (ValidatesUnadded k)                = OpValidatesUnadded (ddlOpNumber k)
-unsafeStatement (LeftNotValid k)                    = OpLeavesNotValid (ddlOpNumber k)
-unsafeStatement (GuardAfterNonAtomicCommit k)       = OpGuardAfterNonAtomicCommit (ddlOpNumber k)
+unsafeStatement (ValidatesUnadded k)                    = OpValidatesUnadded (ddlOpNumber k)
+unsafeStatement (LeftNotValid k)                        = OpLeavesNotValid (ddlOpNumber k)
+unsafeStatement (GuardAfterNonAtomicCommit k)           = OpGuardAfterNonAtomicCommit (ddlOpNumber k)
+unsafeStatement (MultipleExclusiveTables t1 op1 t2 op2) = MultipleExclusiveTables (keyParts t1) (ddlOpNumber op1) (keyParts t2) (ddlOpNumber op2)
+unsafeStatement (ValidateNotIsolated t op)              = OpValidateNotIsolated (keyParts t) (ddlOpNumber op)
 
 -- How one created object enters the plan: created by its own CREATE, an index built plainly when its table is created
 -- in the same folder or CONCURRENTLY outside a transaction when its table already exists, a foreign key added and
@@ -1980,6 +1982,107 @@ touchesExistingStep creating (CheckLaw l) = any (\t => not (memberMap (typeRelKe
 touchesExistingStep _ (CallProgram _ _ _ _ _) = True
 touchesExistingStep _ _ = False
 
+-- Partition table `ValidateConstraint` statements into one segment per target table, preserving first-seen table order
+-- and statement order within each table so each table's validation stands alone in its own segment.
+splitValidatesByTable : List (DdlChange ev) -> List (List (DdlChange ev))
+splitValidatesByTable cs =
+  let (orderRev, grouped, othersRev) = foldl step ([], the (TotalMap ObjKey (List (DdlChange ev))) emptyMap, []) cs in
+  map (\k => reverse (lookupList k grouped)) (reverse orderRev)
+    ++ (if null othersRev then [] else [reverse othersRev])
+  where
+    step : (List ObjKey, TotalMap ObjKey (List (DdlChange ev)), List (DdlChange ev))
+        -> DdlChange ev
+        -> (List ObjKey, TotalMap ObjKey (List (DdlChange ev)), List (DdlChange ev))
+    step (ord, grp, oth) c@(ValidateConstraint a) =
+      let k = typeRelKey (addedTable a)
+          ord' = if memberMap k grp then ord else k :: ord
+          grp' = insertMap k (c :: lookupList k grp) grp in
+      (ord', grp', oth)
+    step (ord, grp, oth) c = (ord, grp, c :: oth)
+
+-- Whether a non-table-locking statement should not ride inside a preceding live-table ACCESS EXCLUSIVE transaction
+-- (so creating/replacing functions or grants never holds ACCESS EXCLUSIVE on a live table across RTTs).
+isQuietTrailingOp : DdlChange ev -> Bool
+isQuietTrailingOp (Create (DbFunction _) _)      = True
+isQuietTrailingOp (Create (DbWriteFunction _) _) = True
+isQuietTrailingOp (Create (DbGrant _ _) _)       = True
+isQuietTrailingOp (Create (DbPublicRevoke _ _) _) = True
+isQuietTrailingOp (ReplaceFunction _)            = True
+isQuietTrailingOp (ReplaceGrant _)               = True
+isQuietTrailingOp (RevokeExecute _ _)            = True
+isQuietTrailingOp _                              = False
+
+-- Split any transactional segment across `-- grizzle: new-transaction` boundaries so each emitted transaction acquires
+-- ACCESS EXCLUSIVE on at most one live (existing, non-view) table, while keeping live-data guards (`GZ010`, validated
+-- domain narrowing) intact in TX 0 and keeping each created table's `CreatedSet` accurate per transaction (matching
+-- `Migrate.Gate.planWalk`).
+splitExclusiveSegments : (olds, news : List StoredObject) -> List (List (DdlChange ev)) -> List (List (DdlChange ev))
+splitExclusiveSegments olds news segs =
+  let fks = filter (\o => case o.kind of { KForeignKey => True; _ => False }) olds
+      doms = concatMap (\o => case o.kind of { KDomain => [o.key]; _ => [] }) (olds ++ news)
+      dh = domainHoldersOf olds news
+      p0 = MkPrefix (concatMap storedFk fks) [] [] doms dh in
+  goSegs True [] p0 segs
+  where
+    lastGuardIndex : List ObjKey -> Nat -> Maybe Nat -> List (DdlChange ev) -> Maybe Nat
+    lastGuardIndex _ _ best [] = best
+    lastGuardIndex cleared idx best (c :: rest) =
+      let best' = if isUnclearLiveDataGuard cleared c then Just idx else best in
+      lastGuardIndex cleared (S idx) best' rest
+
+    hasHeld : ExclusiveHold -> Bool
+    hasHeld NoExclusive = False
+    hasHeld (HeldExclusive _ _) = True
+
+    conflictsHold : ExclusiveHold -> List ObjKey -> Bool
+    conflictsHold NoExclusive _ = False
+    conflictsHold (HeldExclusive _ (MkNonEmpty t0 ts0)) ae =
+      any (\t => not (any (== t) (t0 :: ts0))) ae
+
+    extendHold : ExclusiveHold -> DdlOpKind -> List ObjKey -> ExclusiveHold
+    extendHold h _ [] = h
+    extendHold NoExclusive k (t0 :: ts0) = HeldExclusive k (MkNonEmpty t0 ts0)
+    extendHold (HeldExclusive firstOp (MkNonEmpty t0 ts0)) _ ae =
+      let extra = filter (\t => not (any (== t) (t0 :: ts0))) ae in
+      HeldExclusive firstOp (MkNonEmpty t0 (ts0 ++ extra))
+
+    splitOne : Maybe Nat -> Nat -> CreatedSet -> ExclusiveHold -> Prefix -> List (DdlChange ev) -> List (List (DdlChange ev))
+            -> List (DdlChange ev) -> (List (List (DdlChange ev)), Prefix)
+    splitOne _ _ _ _ p curRev accRev [] =
+      let finalAcc = if null curRev then accRev else reverse curRev :: accRev in
+      (reverse finalAcc, p)
+    splitOne guardEnd idx created held p curRev accRev (c :: rest) =
+      case changeTxMode c of
+        ChangeOutsideTx _ =>
+          let acc1 = if null curRev then accRev else reverse curRev :: accRev in
+          splitOne guardEnd (S idx) NoCreated NoExclusive (advance p c) [] ([c] :: acc1) rest
+        ChangeInTx _ =>
+          let createdFor = withCreated c created
+              ae = exclusiveLiveTables p createdFor c
+              canSplit = (not (null curRev)) && (case guardEnd of { Nothing => True; Just gi => idx > gi })
+              needSplit = canSplit && (conflictsHold held ae || (hasHeld held && null ae && isQuietTrailingOp c)) in
+          if needSplit
+            then
+              let acc1 = reverse curRev :: accRev
+                  createdFor' = withCreated c NoCreated
+                  ae' = exclusiveLiveTables p createdFor' c
+                  held' = extendHold NoExclusive (opKindOf c) ae' in
+              splitOne guardEnd (S idx) (afterCreated c createdFor') held' (advance p c) [c] acc1 rest
+            else
+              let held' = extendHold held (opKindOf c) ae in
+              splitOne guardEnd (S idx) (afterCreated c createdFor) held' (advance p c) (c :: curRev) accRev rest
+
+    goSegs : Bool -> List ObjKey -> Prefix -> List (List (DdlChange ev)) -> List (List (DdlChange ev))
+    goSegs _ _ _ [] = []
+    goSegs isFirst cleared p (seg :: rest) =
+      if null seg
+        then goSegs isFirst cleared p rest
+        else
+          let guardEnd = if isFirst then lastGuardIndex cleared 0 Nothing seg else Nothing
+              (emitted, p') = splitOne guardEnd 0 NoCreated NoExclusive p [] [] seg
+              cleared' = cleared ++ concatMap clearedByChange seg in
+          emitted ++ goSegs False cleared' p' rest
+
 -- How one created object enters a catalog-only segment when non-empty-child foreign keys use NOT VALID.
 createChangeOnlineFk : TotalMap ObjKey () -> TotalMap ObjKey () -> DbObject ev -> DdlChange ev
 createChangeOnlineFk creating creatingWritten (DbForeignKey fk) =
@@ -2017,7 +2120,7 @@ changeSegments existing creating drops creates alters steps =
       onlinePrefix = map (createChange creating) onlineIndexes ++ onlineIndexDrops
       earlyFkSegs = the (List (List (DdlChange ev))) (case earlyFks of
         [] => []
-        fks => [map (AddNotValid . ForeignKeyAdd) fks, map (ValidateConstraint . ForeignKeyAdd) fks])
+        fks => map (AddNotValid . ForeignKeyAdd) fks :: splitValidatesByTable (map (ValidateConstraint . ForeignKeyAdd) fks))
       isLateOnlineIndex = \o : DbObject ev => case o of
         DbIndex i => not (memberMap (typeRelKey i.table) creating)
         _ => False
@@ -2069,9 +2172,9 @@ changeSegments existing creating drops creates alters steps =
         else if not hasLateRowTouch then
           [ earlyChecks
           , map (createChangeOnlineFk creating creatingWritten) restInTx ++ postCreateLaws
-          , map (createChange creating) lateOnlineIndexes
-          , map (ValidateConstraint . ForeignKeyAdd) lateNotValidFks
-          , alters ++ tailDrops ]
+          , map (createChange creating) lateOnlineIndexes ]
+          ++ splitValidatesByTable (map (ValidateConstraint . ForeignKeyAdd) lateNotValidFks)
+          ++ [ alters ++ tailDrops ]
         else if hasDataSteps then
           -- Partition reverse-topologically-sorted `txDrops` into `preStepDrops` (every traffic-stopping drop plus
           -- every drop that transitively depends on one, which runs in the pre-step catalog-only transaction after
@@ -2096,8 +2199,9 @@ changeSegments existing creating drops creates alters steps =
                      , dataSteps ++ lawSteps ++ finalDrops ]
             else
               [ map (createChangeOnlineFk creating creatingWritten) restInTx ++ alters ++ preStepDrops
-              , map (createChange creating) lateOnlineIndexes
-              , dataSteps ++ map (ValidateConstraint . ForeignKeyAdd) lateNotValidFks ++ lawSteps ++ finalDrops ]
+              , map (createChange creating) lateOnlineIndexes ]
+              ++ splitValidatesByTable (map (ValidateConstraint . ForeignKeyAdd) lateNotValidFks)
+              ++ [ dataSteps ++ lawSteps ++ finalDrops ]
           else
             let isDeferredFk = \o : DbObject ev => isLateNotValidFk o || isEmptyChildToExistingFk o
                 (deferredObjs, mainCreates) = partition (\o => isDeferredFk o || isExistingRls creating o) restInTx
@@ -2109,8 +2213,9 @@ changeSegments existing creating drops creates alters steps =
             else
               [ map (createChange creating) mainCreates
               , map (createChange creating) lateOnlineIndexes
-              , catalogGate
-              , dataSteps ++ map (ValidateConstraint . ForeignKeyAdd) deferredFks ++ lawSteps ++ finalDrops ]
+              , catalogGate ]
+              ++ splitValidatesByTable (map (ValidateConstraint . ForeignKeyAdd) deferredFks)
+              ++ [ dataSteps ++ lawSteps ++ finalDrops ]
         else
           let isDeferredFk = \o : DbObject ev => isLateNotValidFk o || isEmptyChildToExistingFk o
               (deferredObjs, mainCreates) = partition (\o => isDeferredFk o || isExistingRls creating o) restInTx
@@ -2135,8 +2240,8 @@ changeSegments existing creating drops creates alters steps =
           else
             [ earlyChecks ++ map (createChange creating) mainCreates ++ postCreateLaws
             , map (createChange creating) lateOnlineIndexes
-            , map (createChange creating) deferredRls ++ map (AddNotValid . ForeignKeyAdd) deferredFks
-            , map (ValidateConstraint . ForeignKeyAdd) deferredFks ]
+            , map (createChange creating) deferredRls ++ map (AddNotValid . ForeignKeyAdd) deferredFks ]
+            ++ splitValidatesByTable (map (ValidateConstraint . ForeignKeyAdd) deferredFks)
             ++ alterAndDropSegs)) in
   case earlyFkSegs of
     [] => case tailSegs of
@@ -2388,18 +2493,40 @@ onlineAlterSegments creating drops creates ap steps =
                      ++ ap.tablePre
                      ++ ap.tableReshapes
                      ++ ap.domainPostTablePre
+      hasDomainPostGuard = any (isUnclearLiveDataGuard []) ap.domainPostTablePre
+      rebuiltDropKeys = mapFromList (map (\o => (o.key, ())) ap.rebuiltDrops)
+      reshapedPreDropSet =
+        foldr (\o, s =>
+          if memberMap o.key rebuiltDropKeys
+               || any (\d => memberMap d reshapedTables || memberMap d s) o.deps
+            then insertMap o.key () s
+            else s) (the (TotalMap ObjKey ()) emptyMap) preAlterDrops
+      (reshapedPreDrops, otherPreDrops) = partition (\o => memberMap o.key reshapedPreDropSet) preAlterDrops
+      preCatSegs =
+        if hasDomainPostGuard
+          then [seg3PreCat]
+          else if not (null ap.tableReshapes)
+            then [ map DropStored reshapedPreDrops
+                     ++ map (createChange creating) preAlterCreates
+                     ++ ap.domainPre
+                     ++ ap.tableReshapes
+                 , map DropStored otherPreDrops
+                 , ap.tablePre ++ ap.domainPostTablePre ]
+            else [ map DropStored preAlterDrops
+                 , map (createChange creating) preAlterCreates ++ ap.domainPre
+                 , ap.tablePre ++ ap.domainPostTablePre ]
       seg4NoTx = ap.uniqueBuild ++ map CreateIndexOnline onlineCreateIndexes ++ postCreateIndexDrops
+      domainValSegs = map (\c => [c]) ap.domainValidates
       seg5PostCat = ap.uniqueAttach
-                      ++ ap.domainValidates
                       ++ map (createChangeOnlineFk creating creatingWritten) catPostCreates
                       ++ map (AddNotValid . ForeignKeyAdd) ap.reboundFks
                       ++ catInPlace
                       ++ map DropStored catPostDrops
-      hasRowTouch = not (null ap.checkValidates && null postNotValidFks && null ap.reboundFks
-                           && null ap.refills && null newFilledAndDepsK && null steps)
-      seg6Prefix = ap.checkValidates
-                     ++ map (ValidateConstraint . ForeignKeyAdd) (postNotValidFks ++ ap.reboundFks)
-                     ++ map (createChange creating) quietPostCreates
+      allTableValidates = ap.checkValidates
+                            ++ map (ValidateConstraint . ForeignKeyAdd) (postNotValidFks ++ ap.reboundFks)
+      validateSegs = splitValidatesByTable allTableValidates
+      hasRowTouch = not (null allTableValidates && null ap.refills && null newFilledAndDepsK && null steps)
+      seg6Prefix = map (createChange creating) quietPostCreates
                      ++ quietInPlace
                      ++ orderedRefillsAndFilled
       seg6Final = seg6Prefix
@@ -2408,14 +2535,17 @@ onlineAlterSegments creating drops creates ap steps =
       tailSegs =
         if hasRefillCatPostDrop
           then [seg6Prefix ++ map DropStored quietPostDrops, map DropStored refillPostDrops, steps]
-          else [seg6Final] in
-  if not hasRowTouch
-    then if null seg4NoTx && null ap.domainValidates
-           then [seg1Clear, seg2DropIdx, seg3PreCat ++ seg5PostCat ++ seg6Final]
-           else [seg1Clear, seg2DropIdx, seg3PreCat, seg4NoTx, seg5PostCat ++ seg6Final]
-    else if null seg4NoTx && null ap.domainValidates
-           then [seg1Clear, seg2DropIdx, seg3PreCat ++ seg5PostCat] ++ tailSegs
-           else [seg1Clear, seg2DropIdx, seg3PreCat, seg4NoTx, seg5PostCat] ++ tailSegs
+          else [seg6Final]
+      canStaySingleTx = not hasRowTouch
+                          && null seg4NoTx
+                          && null ap.domainValidates
+                          && null seg5PostCat
+                          && null preAlterDrops
+                          && null ap.tablePre
+                          && null ap.tableReshapes in
+  if canStaySingleTx
+    then [seg1Clear, seg2DropIdx, seg3PreCat ++ seg6Final]
+    else [seg1Clear, seg2DropIdx] ++ preCatSegs ++ [seg4NoTx] ++ domainValSegs ++ [seg5PostCat] ++ validateSegs ++ tailSegs
   where
     splitOnlineDrops : List StoredObject -> (List (DdlChange ev), List StoredObject)
     splitOnlineDrops [] = ([], [])
@@ -2657,8 +2787,9 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
               rawSegs =
                 if isLegacyAltersOnly apDedup && not hasDroppedFkOnAltered
                   then changeSegments existingKeys creating (reverse dropOrder) createOrder (apDedup.inPlaceOthers ++ apDedup.tablePre) (steps ++ lawSteps)
-                  else onlineAlterSegments creating (reverse dropOrder) createOrderK apDedup (steps ++ lawSteps) in
-          case filter (not . null) rawSegs of
+                  else onlineAlterSegments creating (reverse dropOrder) createOrderK apDedup (steps ++ lawSteps)
+              splitSegs = splitExclusiveSegments olds news (filter (not . null) rawSegs) in
+          case splitSegs of
             [] => case sequenced {ev} (previousObjects previous) nextObjs [] of
               EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
               EffectsInOrder settled =>

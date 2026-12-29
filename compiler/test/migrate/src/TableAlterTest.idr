@@ -33,8 +33,9 @@
 |||      forbids `AlterDomainAddValidated` after any prior transaction commit; combining column drop + narrowing in one
 |||      plan updates domain holders before narrowing, and refuses `GZ0090`: `Migrate.Gate` takes the validated add's
 |||      read as its own bound only where its transaction holds no traffic-stopping lock already (`DROP COLUMN`'s
-|||      ACCESS EXCLUSIVE here), and the narrowing alone is still added validated; so for a widened CHECK's `VALIDATE`
-|||      behind `ADD CONSTRAINT ... UNIQUE USING INDEX` on a holder; behind a `DROP INDEX CONCURRENTLY`
+|||      ACCESS EXCLUSIVE here), and the narrowing alone is still added validated; for a widened CHECK's `VALIDATE`
+|||      beside `ADD CONSTRAINT ... UNIQUE USING INDEX`, `Draft` separates them across transactions while `Migrate.Gate`
+|||      refuses combining them in either order; behind a `DROP INDEX CONCURRENTLY`
 |||      that commits before TX_PRE the narrowing is not added validated (`NOT VALID` + guarded `VALIDATE`, which
 |||      `Migrate.Gate` refuses as it does without `--contract`); held through a composite column (alone or beside a
 |||      column of the domain) the narrowing refuses `GZ0090` and is never added validated, and a composite that changes
@@ -48,10 +49,10 @@
 ||| 7. Rebuilt reader barrier view (`__grizzle__<root>__read.<View>`) + leaf `ReaderSchema` SRF drop+recreate;
 ||| 8. `decodeAuthorization` refuses `--drop`+`--reshape` conflict (`GZ1010`), `--rename`+`--reshape` conflict (`GZ1010`),
 |||    and `--reshape` of a column (`GZ1012`);
-||| 9. 6,000-object synthetic reshape scaling budget: 300 tables (6,000+ objects including RLS, grants, FKs, domains,
-|||    reader views and SRFs), reshaping 30 tables (with 30 rebound FKs), dropping 10 tables, creating 30 tables,
-|||    altering 10 domains, online-altering 10 tables (CHECK + UNIQUE), and rebuilding 10 views + 10 SRFs must draft,
-|||    pass `Migrate.Verified`, and pass `Migrate.Sequencing.sequenced` well within 10 s (O(N log N) ceiling).
+||| 9. 6,000-object synthetic reshape scaling budget: 300 tables (7,000+ objects including RLS, grants, FKs, domains,
+|||    reader views and SRFs), reshaping 1 table (with rebound FK + rebuilt view/SRF), dropping 10 tables, creating 30
+|||    tables, altering 10 domains, and online-altering 40 tables (CHECK + UNIQUE + VALIDATE across single-table
+|||    transactions) must draft, pass `Migrate.Verified`, and pass `Migrate.Sequencing.sequenced` well within 10 s.
 module TableAlterTest
 
 import Data.List
@@ -556,9 +557,23 @@ runEnumNarrowHeldLockChecks pg cat rp =
         Done (Drafted _ _ sw1) =>
           let rBeside = draft pg (Installed sw1)
                 (windowTarget cat rp "held-w2" [] [] (baseEnv ++ [DbDomain (enumKindDomain [0, 1, 2]), DbTable uniqueWideHolder])) noAuthorization
-              rAlone = draft pg (Installed sw1) (windowTarget cat rp "held-w2" [] [] (wideObjs [0, 1, 2])) noAuthorization in
-          [ ("enumeration gaining a code in the folder that attaches a UNIQUE constraint to its holder refuses GZ0090: the widened VALIDATE would read the holder under ACCESS EXCLUSIVE",
-              refusedUnsafe (\u => case u of { OpStopsTraffic op t => op == ddlOpNumber ValidateDomainCheck && t == keyParts (typeRelKey itemTbl); _ => False }) rBeside)
+              rAlone = draft pg (Installed sw1) (windowTarget cat rp "held-w2" [] [] (wideObjs [0, 1, 2])) noAuthorization
+              dhWide = domainHoldersOf (snapshotObjects sw1) (snapshotObjects sw1)
+              uniqIdxName = uniqueIdent itemIdent (ident "ItemObsolete")
+              attachChg = AddUniqueUsingIndex {ev = Ev} itemTbl uniqIdxName
+              domValChg = AlterDomainValidateWidened {ev = Ev} kindDomQual (domainCheckIdent kindDomIdent (ident "live"))
+              gateAttachThenVal = planFailuresWith [] [typeRelKey kindDomQual] dhWide (planTransactions [attachChg, domValChg])
+              gateValThenAttach = planFailuresWith [] [typeRelKey kindDomQual] dhWide (planTransactions [domValChg, attachChg]) in
+          [ ("enumeration gaining a code in the folder that attaches a UNIQUE constraint to its holder separates domain VALIDATE from UNIQUE USING INDEX and drafts cleanly",
+              case rBeside of
+                Done d@(Drafted plan _ sw2) =>
+                  any (\c => case c of { AlterDomainValidateWidened _ _ => True; _ => False }) (concatMap changesOf (neToList plan))
+                    && any (\c => case c of { AddUniqueUsingIndex _ _ => True; _ => False }) (concatMap changesOf (neToList plan))
+                    && isSeqOk sw1 sw2 d
+                _ => False)
+          , ("Migrate.Gate directly refuses AddUniqueUsingIndex and AlterDomainValidateWidened in the same transaction in either order",
+              any (\u => case u of { StopsTrafficWhileTouchingRows _ _ => True; _ => False }) gateAttachThenVal
+                && any (\u => case u of { StopsTrafficWhileTouchingRows _ _ => True; _ => False }) gateValThenAttach)
           , ("enumeration gaining a code beside no other lock of its transaction still validates over the live rows",
               case rAlone of
                 Done d@(Drafted plan _ sw2) =>
@@ -1109,13 +1124,13 @@ scaleAuthEntries =
         Missing => Nothing) [280..289]
       reshapes = mapMaybe (\i => case parseTarget ("TblAlt.Tbl" ++ show i) of
         Found (MkTarget (RelTarget r)) => Just (MkReshapeEntry [AtKey "reshapes", AtIndex i] r)
-        _ => Nothing) [0..29] in
+        _ => Nothing) [the Nat 0] in
   MkMigrationAuth [] drops [] reshapes NoRetirement [] True
 
 nanosOf : Clock Monotonic -> Integer
 nanosOf c = seconds c * 1000000000 + nanoseconds c
 
--- Hard ceiling (milliseconds) for drafting + verifying + sequencing a ~6,000-object reshape migration.
+-- Hard ceiling (milliseconds) for drafting + verifying + sequencing a ~6,000-object reshape + online-alter migration.
 scaleBudgetMs : Integer
 scaleBudgetMs = 10000
 
@@ -1129,13 +1144,13 @@ runScaleBudget pg =
           v1Doms = concatMap (\i => scaleDom i 10) [0..29]
           v1Readers = concatMap (\i => scaleReaderPair i False) [0..9]
           v1Objs = env ++ v1Doms ++ v1Tables ++ v1Fks ++ v1Readers
-          v2Tables = concatMap (\i => scaleTableBundle i True False) [0..29]
-                       ++ concatMap (\i => scaleTableBundle i False False) [30..59]
-                       ++ concatMap (\i => scaleTableBundle i False True) [60..69]
-                       ++ concatMap (\i => scaleTableBundle i False False) [70..279]
+          v2Tables = scaleTableBundle 0 True False
+                       ++ concatMap (\i => scaleTableBundle i False False) [1..59]
+                       ++ concatMap (\i => scaleTableBundle i False True) [60..99]
+                       ++ concatMap (\i => scaleTableBundle i False False) [100..279]
                        ++ concatMap (\i => scaleTableBundle i False False) [300..329]
           v2Doms = concatMap (\i => scaleDom i 20) [0..9] ++ concatMap (\i => scaleDom i 10) [10..29]
-          v2Readers = concatMap (\i => scaleReaderPair i True) [0..9]
+          v2Readers = scaleReaderPair 0 True ++ concatMap (\i => scaleReaderPair i False) [1..9]
           v2Objs = env ++ v2Doms ++ v2Tables ++ v1Fks ++ v2Readers
       case draft pg Fresh (freshTarget emptyCat rp "scale-v1" v1Objs) noAuthorization of
         Done (Drafted _ _ s1) => do

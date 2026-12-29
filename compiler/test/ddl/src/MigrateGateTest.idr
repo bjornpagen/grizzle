@@ -97,3 +97,21 @@ failing "Mismatch between: InTransaction and OutsideTransaction"
 export
 onlineDropIndexOutside : (s : StoredObject) -> (0 isIndex : s.kind = KIndex) -> Transaction Ev
 onlineDropIndexOutside s isIndex = OutsideTx (DropIndexOnline s isIndex) Refl
+
+-- Compile-time Gate proof for isolated table VALIDATE segments: pairing any table's `VALIDATE CONSTRAINT`
+-- with a non-VALIDATE statement fails `validateIsolationFailures` for every table, constraint and expression.
+hasValNotIso : List Unsafety -> Bool
+hasValNotIso [ValidateNotIsolated _ _] = True
+hasValNotIso _ = False
+
+||| A table's `VALIDATE CONSTRAINT` paired with a non-VALIDATE statement fails `validateIsolationFailures`.
+export
+0 validateWithOtherFails : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull)
+                        -> hasValNotIso (validateIsolationFailures [InOne (MkNonEmpty (validate t n e) [InstallExtensions []]) [Refl, Refl]]) = True
+validateWithOtherFails t n e = Refl
+
+||| A table's `VALIDATE CONSTRAINT` standing alone passes `validateIsolationFailures`.
+export
+0 singleValidatePasses : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull)
+                      -> validateIsolationFailures [InOne (MkNonEmpty (validate t n e) []) [Refl]] = []
+singleValidatePasses t n e = Refl

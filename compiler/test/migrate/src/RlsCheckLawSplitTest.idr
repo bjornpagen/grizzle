@@ -344,7 +344,8 @@ checksWith pg catE rpE catB rpB =
         , DbRlsEnable itemTbl
         , writer1ItemPolicy ]
 
-      -- 1. CreatePolicy + EnableRowSecurity on existing tables alongside early CheckLaw over existing tables
+      -- 1. CreatePolicy + EnableRowSecurity on two existing tables alongside early CheckLaw over existing tables:
+      --    CheckLaw runs first, then each live table's ACCESS EXCLUSIVE RLS/policy work runs in its own transaction.
       case1 : (String, Bool)
       case1 =
         let ok = case draft pg Fresh (freshTarget catE rpE "v1" v1Objs) noAuthorization of
@@ -353,7 +354,7 @@ checksWith pg catE rpE catB rpB =
                 case draft pg (Installed s1) (nextTarget catE rpE "v2-rls-early" v2Objs [existingLaw]) noAuthorization of
                   Done d@(Drafted txs _ s2) =>
                     let sql = concatMap folderFileText (draftFiles d) in
-                    length (neToList txs) == 2
+                    length (neToList txs) >= 3
                       && isSequenced s1 s2 d
                       && isInfixOf "ItemTagLaw" sql
                       && isInfixOf "ENABLE ROW LEVEL SECURITY" sql
@@ -362,7 +363,7 @@ checksWith pg catE rpE catB rpB =
                       && appearsBefore "-- grizzle: new-transaction\n" "CREATE POLICY" sql
                   _ => False
               _ => False in
-        ("1. CreatePolicy + EnableRowSecurity on existing tables + early CheckLaw drafts verified 2-TX split", ok)
+        ("1. CreatePolicy + EnableRowSecurity on two existing tables + early CheckLaw splits CheckLaw and each live table across transactions", ok)
 
       -- 2. CreatePolicy on existing table alongside late CheckLaw joining new Written table + existing table
       case2 : (String, Bool)

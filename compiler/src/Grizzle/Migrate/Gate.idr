@@ -735,6 +735,13 @@ data Unsafety : Type where
   ||| an earlier transaction or `-- grizzle: no-transaction` statement already committed, so a refusal on populated
   ||| tables would leave the folder half-applied.
   GuardAfterNonAtomicCommit : DdlOpKind -> Unsafety
+  ||| The transaction acquires ACCESS EXCLUSIVE on more than one live (existing, non-view) table across its statements:
+  ||| holding ACCESS EXCLUSIVE on one live table while waiting for another deadlocks against concurrent readers or
+  ||| writers (`40P01`). Each live table's ACCESS EXCLUSIVE catalog work must run in its own transaction.
+  MultipleExclusiveTables : (firstTable : ObjKey) -> (firstOp : DdlOpKind) -> (secondTable : ObjKey) -> (secondOp : DdlOpKind) -> Unsafety
+  ||| A table's `VALIDATE CONSTRAINT` shares a transaction with another table's `VALIDATE CONSTRAINT` or with a
+  ||| non-`VALIDATE` statement. Each table's `VALIDATE CONSTRAINT` must stand in its own segment.
+  ValidateNotIsolated : (table : ObjKey) -> (op : DdlOpKind) -> Unsafety
 
 public export
 requiredSubject : DdlOpKind -> LockSubject -> Bool
@@ -1053,14 +1060,75 @@ public export
 segmentTransactions : List (List (DdlChange ev)) -> List (Transaction ev)
 segmentTransactions = concatMap planTransactions
 
+||| Whether a DDL operation targets a view rather than a base or stored table.
+public export
+isViewOp : DdlOpKind -> Bool
+isViewOp CreateView  = True
+isViewOp ReplaceView = True
+isViewOp DropView    = True
+isViewOp _           = False
+
+||| The existing (live) tables a statement locks in ACCESS EXCLUSIVE mode, read directly off `Migrate.Axioms` and
+||| `allSubjects` (excluding views, and excluding tables created earlier in the same transaction).
+public export
+exclusiveLiveTables : Prefix -> CreatedSet -> DdlChange ev -> List ObjKey
+exclusiveLiveTables p created c =
+  let k = opKindOf c in
+  if isViewOp k
+    then []
+    else
+      let row = axiomOf k
+          guardedEmpty = case c of { AlterDomainValidateEmpty _ _ hs => map typeRelKey hs; _ => [] }
+          needsScan = any (\e => case e.subject of
+                                   TablesUsingDomain => not (null guardedEmpty)
+                                   _ => lockModeNumber e.mode == lockModeNumber AccessExclusive) row.effects in
+      if not needsScan
+        then []
+        else
+          let ts = allSubjects p c in
+          dedupAppend [] (concatMap (\e =>
+            let eff' = effectiveEffect created k ts e in
+            case eff'.subject of
+              TablesUsingDomain =>
+                concatMap (\st => case st of
+                  ExistingTable tbl => if any (== tbl) guardedEmpty then [tbl] else []
+                  _ => []) (subjectTables created ts TablesUsingDomain)
+              s =>
+                if lockModeNumber eff'.mode == lockModeNumber AccessExclusive
+                  then concatMap (\st => case st of { ExistingTable tbl => [tbl]; _ => [] }) (subjectTables created ts s)
+                  else []) row.effects)
+  where
+    dedupAppend : List ObjKey -> List ObjKey -> List ObjKey
+    dedupAppend acc [] = acc
+    dedupAppend acc (x :: xs) = dedupAppend (if any (== x) acc then acc else acc ++ [x]) xs
+
+||| The live table(s) already holding ACCESS EXCLUSIVE in the current transaction (none yet, or the first statement's
+||| op and table set).
+public export
+data ExclusiveHold = NoExclusive | HeldExclusive DdlOpKind (NonEmpty ObjKey)
+
+public export
+exclusiveStep : ExclusiveHold -> DdlOpKind -> List ObjKey -> (ExclusiveHold, List Unsafety)
+exclusiveStep aeHeld _ [] = (aeHeld, [])
+exclusiveStep NoExclusive k (t0 :: ts0) = (HeldExclusive k (MkNonEmpty t0 ts0), [])
+exclusiveStep (HeldExclusive firstOp (MkNonEmpty t0 ts0)) k ae =
+  let extra = filter (\t => not (any (== t) (t0 :: ts0))) ae in
+  case extra of
+    [] => (HeldExclusive firstOp (MkNonEmpty t0 ts0), [])
+    _  => (HeldExclusive firstOp (MkNonEmpty t0 (ts0 ++ extra)), map (\t2 => MultipleExclusiveTables t0 firstOp t2 k) extra)
+
 ||| A transaction's statements, each checked with the relations created before it in the transaction and the plan
 ||| before it; the result carries the transaction's first traffic-stopping lock and first row touch (PostgreSQL keeps
-||| every lock to COMMIT, so the two together fail the whole transaction whatever their order).
+||| every lock to COMMIT, so the two together fail the whole transaction whatever their order), plus any accepted
+||| domain-validation row scan and any non-domain-validation traffic stop (so the two never share a transaction in
+||| either order).
 public export
 record Walk where
   constructor MkWalk
-  verdict : Verdict
-  after   : Prefix
+  verdict   : Verdict
+  ownScan   : RowTouch
+  otherStop : TrafficStop
+  after     : Prefix
 
 ||| The traffic stop a transaction keeps after a statement, as the accepted reads behind it meet it: the first lock
 ||| that is not online on an existing table, taken by a statement other than an accepted read (whose SHARE lock is its
@@ -1071,23 +1139,52 @@ heldAfter (FirstStop s) _ _ = FirstStop s
 heldAfter NoStop c v = if acceptsOwnScan c then NoStop else v.hazard.stop
 
 public export
-walk : (held : TrafficStop) -> CreatedSet -> Prefix -> List (DdlChange ev) -> Gate.Walk
-walk _ _ p [] = MkWalk (MkVerdict [] quiet) p
-walk held created p (c :: rest) =
+ownScanOf : DdlChange ev -> Verdict -> RowTouch
+ownScanOf c v =
+  if acceptsOwnScan c
+    then case v.hazard.stop of
+      FirstStop s => FirstTouch (MkTouchEvidence s.table s.op ({ cost := ScanRows } s.effect))
+      NoStop => NoTouch
+    else NoTouch
+
+public export
+otherStopOf : DdlChange ev -> Verdict -> TrafficStop
+otherStopOf c v = if acceptsOwnScan c then NoStop else v.hazard.stop
+
+public export
+firstTouch : RowTouch -> RowTouch -> RowTouch
+firstTouch (FirstTouch t) _ = FirstTouch t
+firstTouch NoTouch t = t
+
+public export
+firstStop : TrafficStop -> TrafficStop -> TrafficStop
+firstStop (FirstStop s) _ = FirstStop s
+firstStop NoStop s = s
+
+public export
+walk : (held : TrafficStop) -> (aeHeld : ExclusiveHold) -> CreatedSet -> Prefix -> List (DdlChange ev) -> Gate.Walk
+walk _ _ _ p [] = MkWalk (MkVerdict [] quiet) NoTouch NoStop p
+walk held aeHeld created p (c :: rest) =
   let createdFor = withCreated c created
       v = statementVerdict held createdFor p c
-      w = walk (heldAfter held c v) (afterCreated c createdFor) (advance p c) rest in
-  MkWalk (alongside v w.verdict) w.after
+      ae = exclusiveLiveTables p createdFor c
+      (aeNext, aeErrs) = exclusiveStep aeHeld (opKindOf c) ae
+      v' = { failures $= (++ aeErrs) } v
+      w = walk (heldAfter held c v) aeNext (afterCreated c createdFor) (advance p c) rest in
+  MkWalk (alongside v' w.verdict) (firstTouch (ownScanOf c v) w.ownScan) (firstStop (otherStopOf c v) w.otherStop) w.after
 
 public export
 planWalk : Prefix -> List (Transaction ev) -> List Unsafety
 planWalk _ [] = []
 planWalk p (t :: ts) =
-  let w = walk NoStop NoCreated p (changesOf t) in
-  w.verdict.failures
-  ++ (case w.verdict.hazard of
+  let w = walk NoStop NoExclusive NoCreated p (changesOf t)
+      txHazard = case w.verdict.hazard of
         MkHazard (FirstStop s) (FirstTouch touch) => [StopsTrafficWhileTouchingRows s touch]
-        _ => [])
+        _ => case (w.otherStop, w.ownScan) of
+               (FirstStop s, FirstTouch touch) => [StopsTrafficWhileTouchingRows s touch]
+               _ => [] in
+  w.verdict.failures
+  ++ txHazard
   ++ planWalk w.after ts
 
 ||| Every lock and precondition failure of a plan's transactions, in order, given the previous snapshot's
@@ -1170,6 +1267,7 @@ validationFailures = validationWalk []
 
 ||| Tables cleared by `ClearStoredTable` within a transaction (so their emptiness is established by this migration
 ||| itself, rather than being an unproved assumption over live user rows).
+public export
 clearedByChange : DdlChange ev -> List ObjKey
 clearedByChange (ClearStoredTable t _) = [typeRelKey t]
 clearedByChange _ = []
@@ -1204,15 +1302,39 @@ public export
 guardOrderFailures : List (Transaction ev) -> List Unsafety
 guardOrderFailures = guardOrderWalk False []
 
+||| Each table's `VALIDATE CONSTRAINT` runs in its own transaction segment: no transaction mixes two tables'
+||| validations or places any non-`VALIDATE` statement beside a table validation.
+public export
+validateIsolationOf : Transaction ev -> List Unsafety
+validateIsolationOf t = go Nothing False (changesOf t)
+  where
+    go : Maybe ObjKey -> (seenOther : Bool) -> List (DdlChange ev) -> List Unsafety
+    go _ _ [] = []
+    go Nothing seenOther (ValidateConstraint a :: rest) =
+      let tbl = typeRelKey (addedTable a)
+          err = if seenOther then [ValidateNotIsolated tbl (validateKind a)] else [] in
+      err ++ go (Just tbl) seenOther rest
+    go (Just tbl0) seenOther (ValidateConstraint a :: rest) =
+      let tbl = typeRelKey (addedTable a)
+          err = if tbl /= tbl0 then [ValidateNotIsolated tbl (validateKind a)] else [] in
+      err ++ go (Just tbl0) seenOther rest
+    go Nothing _ (_ :: rest) = go Nothing True rest
+    go (Just tbl0) _ (c :: rest) = ValidateNotIsolated tbl0 (opKindOf c) :: go (Just tbl0) True rest
+
+public export
+validateIsolationFailures : List (Transaction ev) -> List Unsafety
+validateIsolationFailures = concatMap validateIsolationOf
+
 ||| The proof term that a plan passes the gate: no lock or precondition failure given the previous
 ||| snapshot's foreign keys and the domains, every NOT VALID constraint validated in a later transaction of it,
-||| and no live-data guard scheduled after a non-atomic pre-final commit.
+||| no live-data guard scheduled after a non-atomic pre-final commit, and every table's `VALIDATE CONSTRAINT`
+||| isolated in its own transaction segment.
 ||| Its constructor is private: `decidePlan` is the one way to make it, under the erased DDL axiom.
 export
 data PlanSafe : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> (holders : DomainHolders)
              -> List (Transaction ev) -> Type where
   MkPlanSafe : (0 table : Holds AxDdlLockTable)
-            -> (0 safe : planFailuresWith fks ds dh txs ++ validationFailures txs ++ guardOrderFailures txs = [])
+            -> (0 safe : planFailuresWith fks ds dh txs ++ validationFailures txs ++ guardOrderFailures txs ++ validateIsolationFailures txs = [])
             -> PlanSafe fks ds dh txs
 
 public export
@@ -1225,6 +1347,6 @@ data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List
 export
 decidePlan : (0 table : Holds AxDdlLockTable) -> (fks : List StoredObject) -> (ds : List ObjKey)
           -> (dh : DomainHolders) -> (txs : List (Transaction ev)) -> PlanDecision fks ds dh txs
-decidePlan table fks ds dh txs with (planFailuresWith fks ds dh txs ++ validationFailures txs ++ guardOrderFailures txs) proof p
+decidePlan table fks ds dh txs with (planFailuresWith fks ds dh txs ++ validationFailures txs ++ guardOrderFailures txs ++ validateIsolationFailures txs) proof p
   _ | []        = PlanPasses (MkPlanSafe table p)
   _ | (f :: fs) = PlanFails (MkNonEmpty f fs)
