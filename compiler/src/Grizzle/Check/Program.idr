@@ -5005,25 +5005,20 @@ paramsRead ch = concatMap (\b => tuplesRead b.tuples) (neToList ch.branches)
 
 -- A change's input, at `tuples` (`at`), over the program's lets (`renv`, each read by name through envLets): a relation
 -- parameter's rows, refused when the program declares no such relation parameter; a let's rows (a name the program
--- binds no let of is no let read yet); or, for an insert or a delete, any relation expression of the slice built at its
--- `body` (rules over relations bound by parameters or earlier atoms, over a relation parameter, a let, or none; their
--- selections and heads the program's terms), each head typed at the attribute of its name of the relation it inserts
--- into (`into`), whose heading the assignment matches to the relation's attributes by name and type. An update's input
--- is a relation parameter's or a let's rows.
-inputOf : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (at : JsonPath) -> (into : (Heading (rosterOf (envOf s)))) -> ChangeKind -> TuplesDesc -> Outcome (RelOut {r = rosterOf (envOf s)} renv [])
-inputOf env _ at _ _ (TuplesParam p) = rowsOf env at p
-inputOf env renv at _ _ (TuplesLet l) = case lookupAssoc (AuthoredLet l) env.envLets of
+-- binds no let of is no let read yet); or any relation expression of the slice built at its `body` (rules over relations
+-- bound by parameters or earlier atoms, over a relation parameter, a let, or none; their selections and heads the
+-- program's terms), each head typed at the attribute of its name of the target relation (`into`), whose heading the
+-- assignment matches to the relation's attributes by name and type.
+inputOf : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (at : JsonPath) -> (into : (Heading (rosterOf (envOf s)))) -> TuplesDesc -> Outcome (RelOut {r = rosterOf (envOf s)} renv [])
+inputOf env _ at _ (TuplesParam p) = rowsOf env at p
+inputOf env renv at _ (TuplesLet l) = case lookupAssoc (AuthoredLet l) env.envLets of
   Found (p, _) => case lookupRow renv p of
     RowFound h (MkRowIx q prf) => Done (MkRelOut h (mkJoin h (AtomsSnoc AtomsNil (AtomLet h (MkLetIx q prf))) [] (identityProj {ctx = []} h) BagHead))
     RowMissing => ice (Missed (LookupMember MRow (SubjectNode at)))
   Missing => Refused (MkNonEmpty (notYetAt at LetRead) [])
-inputOf env renv at into InsertingChange (TuplesExpr e) =
+inputOf env renv at into (TuplesExpr e) =
   andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) renv []
             (Into (OfLocal (envLayer env) "input") into) e) flatRel
-inputOf env renv at into DeletingChange (TuplesExpr e) =
-  andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) renv []
-            (Into (OfLocal (envLayer env) "input") into) e) flatRel
-inputOf _ _ at _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at UpdateOfExpression) [])
 
 -- A change's guards, at `guards`: none, or one semijoin of a stored relation on fields of the submitted row, built as
 -- a row predicate over the input at the guard's node.
@@ -5283,17 +5278,17 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
     -- the union of their rules, one relation of one statement, each branch first checked at its own node and every
     -- two proved disjoint by their selections (or identical beyond the primary key), so no two branches write
     -- conflicting rows for one key in one call.
-    inputFor : Decl (envOf c) KRelation -> ChangeKind -> Outcome (RelOut {r = rosterOf (envOf c)} ls [])
-    inputFor d kind = case branches of
-      MkNonEmpty (MkBranchDesc t _) [] => inputOf env ls tuplesAt (heading (envOf c) d) kind t
+    inputFor : Decl (envOf c) KRelation -> Outcome (RelOut {r = rosterOf (envOf c)} ls [])
+    inputFor d = case branches of
+      MkNonEmpty (MkBranchDesc t _) [] => inputOf env ls tuplesAt (heading (envOf c) d) t
       MkNonEmpty b0 (b1 :: bs) =>
         let numbered = indexed (b0 :: b1 :: bs)
             shaped = map branchRules numbered
             ruled = concatMap ruledOf shaped in
         closeWith (refusing (concatMap refusedOf shaped)) (
-          andThen (gatherAll (\(j, b) => inputOf env ls (branchAtOf j ++ [AtKey "tuples"]) (heading (envOf c) d) kind b.tuples) numbered) (\_ =>
+          andThen (gatherAll (\(j, b) => inputOf env ls (branchAtOf j ++ [AtKey "tuples"]) (heading (envOf c) d) b.tuples) numbered) (\_ =>
             closeWith (refusing (overlaps d ruled)) (case concatMap (neToList . snd) ruled of
-              (x :: xs) => inputOf env ls tuplesAt (heading (envOf c) d) kind (TuplesExpr (RelRules (MkNonEmpty x xs)))
+              (x :: xs) => inputOf env ls tuplesAt (heading (envOf c) d) (TuplesExpr (RelRules (MkNonEmpty x xs)))
               [] => notYet env ChangeBranches)))
 
     notMutable : Decl (envOf c) KRelation -> Outcome a
@@ -5374,7 +5369,7 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
     change d =
       let guarded = guardsOf env (branchAt ++ [AtKey "guards"]) in
       andThen (gates d) (\kind =>
-        andThen (both (inputFor d kind) (columnModes c d)) (\(MkRelOut ih irel, modes) =>
+        andThen (both (inputFor d) (columnModes c d)) (\(MkRelOut ih irel, modes) =>
           let key = map (Authored . columnName c) (neToList (primaryKey c d))
               given = map attributeName (attributes ih)
               lead = takeWhile (\k => elem k given) key

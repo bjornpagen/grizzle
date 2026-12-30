@@ -931,7 +931,6 @@ data Unimplemented : Type where
   SnapshotBodiesOfOneName : Unimplemented
   ComparisonOfPredicates : Unimplemented
   NestedDisjunctionOfTests : Unimplemented
-  UpdateOfExpression : Unimplemented
   ExpressionUnchecked : Unimplemented
   AtomOverOther : Unimplemented
   BindingToPredicate : Unimplemented
@@ -1017,7 +1016,6 @@ data Unimplemented : Type where
   PlanUpdate : Unimplemented
   PlanDelete : Unimplemented
   PlanGuardedUpdateOrDelete : Unimplemented
-  PlanUpdateOrDeleteBeyondOneRegion : Unimplemented
   PlanUpdateSettingNothing : Unimplemented
   PlanProbeOverSeveralInserts : Unimplemented
   PlanLockingProbe : Unimplemented

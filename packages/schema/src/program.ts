@@ -1113,8 +1113,7 @@ export interface Update<N extends string, P> {
 	 * `const g = u.guard((r) => r.atom(Standing, ...).select(r.antijoin(Frozen, ...)))`: returns a guarded `Update`
 	 * handle whose every change (`insert`, `insertEach`, `put`, `update`, `delete`) conjoins the guard's atoms and
 	 * selections ahead of its rule body (lifting relation-parameter and literal-tuple changes into guarded rules).
-	 * Guards compose (`u.guard(a).guard(b)`) without mutating `u`; `readBack` stays unguarded. A guarded `update` is an
-	 * update of a relation expression, which the compiler does not admit yet: it refuses the program by that name.
+	 * Guards compose (`u.guard(a).guard(b)`) without mutating `u`; `readBack` stays unguarded.
 	 * What a guard guarantees: where it holds no tuple, the change writes none. A change whose rule projects only
 	 * counts and sums and no grouping term would write its one tuple of zeros all the same, so it is refused GZ0101
 	 * (`unstopped`): project a term beside them, or read them through a relation parameter bound to a query (`t.bind`).

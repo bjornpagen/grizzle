@@ -2286,28 +2286,43 @@ allAssignedFrom _ = Missing
 updateArrivals : (cs : CheckedSchema) -> (child : Decl (envOf cs) KRelation) -> JsonPath -> DeclPath
               -> (orig, c : Change (rosterOf (envOf cs)) [])
               -> Outcome (Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) child))
-updateArrivals cs child at path orig c = case (orig.guards, c.input) of
-  (_ :: _, _) => refuseAt at (NotImplemented PlanGuardedUpdateOrDelete)
-  ([], Join _ atoms sel proj _ _) =>
-    let through = throughHead atoms proj in
-    case decEq c.targetHeading (heading (envOf cs) child) of
-      No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation (declName (envOf cs) child)))))
-      Yes same => case allAssignedFrom (replace {p = \h => Assignment {r = rosterOf (envOf cs)} [c.inputHeading] (attributes h)} same c.assignment) of
-        Found full => Done (mkJoin (heading (envOf cs) child) atoms sel (substProj through full) BagHead)
-        Missing =>
-          let pkCols = neToList (primaryKey cs child)
-              inPos : Column cs child -> Lookup (Nat, Nat)
-              inPos col = mapLookup (\i => (i, columnPos col))
-                            (indexWhere (\a => a.attributeName == Authored (columnName cs col)) (attributes c.inputHeading)) in
-          case everyFound inPos pkCols of
-            Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectDecl path))))
-            Found pkPairs => case pairedWith CmpEq (heading (envOf cs) child) c.inputHeading pkPairs of
-              Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
-              Found conds =>
+updateArrivals cs child at path orig c = case orig.guards of
+  (_ :: _) => refuseAt at (NotImplemented PlanGuardedUpdateOrDelete)
+  [] => case decEq c.targetHeading (heading (envOf cs) child) of
+    No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation (declName (envOf cs) child)))))
+    Yes same =>
+      let asg = replace {p = \h => Assignment {r = rosterOf (envOf cs)} [c.inputHeading] (attributes h)} same c.assignment in
+      case c.input of
+        Join _ atoms sel proj _ _ =>
+          let through = throughHead atoms proj in
+          case allAssignedFrom asg of
+            Found full => Done (mkJoin (heading (envOf cs) child) atoms sel (substProj through full) BagHead)
+            Missing =>
+              andThen childPkConds $ \conds =>
                 Done (mkJoin (heading (envOf cs) child) (AtomsSnoc atoms (AtomRel (relRef cs child)))
                         (map (thinExpr (Drop ThinId)) sel ++ map (substExpr (SubstKeep through)) conds)
                         (identityProj (heading (envOf cs) child)) BagHead)
-  ([], _) => refuseAt at (NotImplemented PlanUpdateOrDeleteBeyondOneRegion)
+        other =>
+          case allAssignedFrom asg of
+            Found full =>
+              Done (mkLet other (mkJoin (heading (envOf cs) child) (AtomsSnoc AtomsNil (AtomLet c.inputHeading (MkLetIx 0 Refl))) [] full BagHead))
+            Missing =>
+              andThen childPkConds $ \conds =>
+                Done (mkLet other (mkJoin (heading (envOf cs) child)
+                        (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet c.inputHeading (MkLetIx 0 Refl))) (AtomRel (relRef cs child)))
+                        conds (identityProj (heading (envOf cs) child)) BagHead))
+  where
+    childPkConds : Outcome (List (Expr {r = rosterOf (envOf cs)} [heading (envOf cs) child, c.inputHeading] TyBool))
+    childPkConds =
+      let pkCols = neToList (primaryKey cs child)
+          inPos : Column cs child -> Lookup (Nat, Nat)
+          inPos col = mapLookup (\i => (i, columnPos col))
+                        (indexWhere (\a => a.attributeName == Authored (columnName cs col)) (attributes c.inputHeading)) in
+      case everyFound inPos pkCols of
+        Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectDecl path))))
+        Found pkPairs => case pairedWith CmpEq (heading (envOf cs) child) c.inputHeading pkPairs of
+          Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
+          Found conds => Done conds
 
 -- A change made ready to plan as an insert of its input's rows, or its refusal: this slice plans an insert that
 -- refuses a key conflict, of one match region (a relation parameter's rows, its parameters, or a join), unguarded.
@@ -2971,11 +2986,13 @@ loadChangeOf cs at i c =
       AtCommit => Done []
     inclusion (SetWise _) = Done []
 
--- An update or delete by key made ready: its input region over its relation parameter, unguarded, ordered by the key
--- columns (named alike in the input, Check.Program), the columns an update sets (from its input, by name).
+-- An update or delete by key made ready: its input term (parameter rows, split read, or unsplit relation expression),
+-- unguarded, ordered by the target key columns ascending (named alike in the input, Check.Program), and the columns an
+-- update sets (from its input, by name).
 keyedReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) []) -> KeyedKindOf -> Outcome (KeyedReady {r = rosterOf (envOf cs)} cs)
-keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
-  ([], input@(Join _ _ _ _ _ _)) =>
+keyedReady deps sc cs facts at path i fact c op = case c.guards of
+  (_ :: _) => refuseAt at (NotImplemented PlanGuardedUpdateOrDelete)
+  [] =>
     let MkNonEmpty key _ = relRefKeys c.target in
     -- a delete under a key reaches its rows by the key's lead, the input's columns
     let reach = case op of { DeleteUnderOf => take (length (attributes c.inputHeading)) (neToList key); _ => neToList key } in
@@ -2988,14 +3005,17 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
                                   ColFound t ix => Found (MkOrderKey (ECol (MkRowIx 0 Refl) ix) Asc)
                                   ColMissing => Missing) (forget names) of
           Found (o :: os) =>
-            let term = mkOrderLimit input (ExactOrder (MkOrderBy o os) Unlimited) in
+            let orderedInput = case c.input of
+                  OrderLimit _ _ _ => mkLet c.input (mkJoin c.inputHeading (AtomsSnoc AtomsNil (AtomLet c.inputHeading (MkLetIx 0 Refl))) [] (identityProj {ctx = []} c.inputHeading) BagHead)
+                  Fix _ _ _ => mkLet c.input (mkJoin c.inputHeading (AtomsSnoc AtomsNil (AtomLet c.inputHeading (MkLetIx 0 Refl))) [] (identityProj {ctx = []} c.inputHeading) BagHead)
+                  DJoin DMark _ _ _ _ => mkLet c.input (mkJoin c.inputHeading (AtomsSnoc AtomsNil (AtomLet c.inputHeading (MkLetIx 0 Refl))) [] (identityProj {ctx = []} c.inputHeading) BagHead)
+                  _ => c.input
+                term = mkOrderLimit orderedInput (ExactOrder (MkOrderBy o os) Unlimited) in
             andThen (kindOf names) $ \kind =>
-            andThen (removeOf input) $ \remove =>
+            andThen (removeOf c.input) $ \remove =>
             mapOutcome (\query => MkKeyedReady i (relRefName c.target) c.inputHeading query names kind fact remove)
               (writeTerm cs facts deps sc path at term)
           _ => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectDecl path))))
-  (_ :: _, _) => refuseAt at (NotImplemented PlanGuardedUpdateOrDelete)
-  _ => refuseAt at (NotImplemented PlanUpdateOrDeleteBeyondOneRegion)
   where
     -- For each counted family, find the stored members
     -- of the submitted keys (the input semijoin the relation, by its key) the owners it locks and undoes, each count

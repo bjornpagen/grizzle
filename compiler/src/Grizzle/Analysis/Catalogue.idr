@@ -1196,6 +1196,22 @@ projCols : Proj {r} ctx fs -> List (Nat, Nat)
 projCols ProjNil = []
 projCols (ProjCons e rest) = exprCols e ++ projCols rest
 
+-- Every (row, column) of earlier atoms that a set-returning builtin's arguments read (sum-arm matches, text splits,
+-- series bounds), shifted into the enclosing region's full atom context.
+builtinCols : Builtin {r} ctx f -> List (Nat, Nat)
+builtinCols (BRest a b) = exprCols a ++ exprCols b
+builtinCols (BSplit a _) = exprCols a
+builtinCols (BSplitLast a _) = exprCols a
+builtinCols (BTokens a) = exprCols a
+builtinCols (BSeries a b) = exprCols a ++ exprCols b
+builtinCols (BSumArm _ c _ _) = exprCols c
+
+atomsCols : Nat -> Atoms {r} renv cenv out -> List (Nat, Nat)
+atomsCols _ AtomsNil = []
+atomsCols shift (AtomsSnoc rest _) = atomsCols (S shift) rest
+atomsCols shift (AtomsBuiltin rest b _) =
+  map (\(row, col) => (S shift + row, col)) (builtinCols b) ++ atomsCols (S shift) rest
+
 -- What a program's terms read: each catalogue relation with the heading positions read of it, or the function a term
 -- calls (whose body's reads are not known).
 data Reads : Type where
@@ -1233,7 +1249,7 @@ mutual
   ||| derived relations through `defs`), with the positions its region's selection and projection read at it.
   relReadsFuel : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> Nat -> Definitions r -> Rel {r} renv cenv h -> Reads
   relReadsFuel fuel defs (Join _ atoms sel proj _ _) =
-    regionReads fuel defs Z (atomRows atoms) (concatMap exprCols sel ++ projCols proj)
+    regionReads fuel defs Z (atomRows atoms) (atomsCols Z atoms ++ concatMap exprCols sel ++ projCols proj)
   relReadsFuel fuel defs (GroupBy _ input _ _) = relReadsFuel fuel defs input
   relReadsFuel fuel defs (OrderLimit input _ _) = relReadsFuel fuel defs input
   relReadsFuel fuel defs (FacetUnion a b rest _) =
