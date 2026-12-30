@@ -492,6 +492,22 @@ erasureDoc (InclusionIntoGroup c g) =
     <+> " from outside it or off its key; include a relation of the group, equating the group's key"
 erasureDoc (IdentityWidened g) =
   "a term widens the identity of the erasable lock group " <+> qual g <+> " to its base type; compare it as itself"
+erasureDoc (LinkGroupNotErasable c g) =
+  "the erasable link " <+> qual c <+> " names the lock group " <+> qual g <+> ", which is kept, not erasable; name an erasable lock group"
+erasureDoc (LinkNotBaseRelation c r) =
+  "the erasable link " <+> qual c <+> " names " <+> qual r <+> ", which is not a base relation; link only a base relation"
+erasureDoc (LinkAlreadyInGroup c r g) =
+  "the erasable link " <+> qual c <+> " names " <+> qual r <+> ", which already belongs to the erasable lock group " <+> qual g <+> "; remove the redundant link"
+erasureDoc (LinkWriteOnceGroup c r g) =
+  "the erasable link " <+> qual c <+> " names " <+> qual r <+> ", which is written under the write-once lock group " <+> qual g <+> "; erasing its rows would break write-once"
+erasureDoc (LinkDeclaredTwice c r) =
+  "the erasable link " <+> qual c <+> " links " <+> qual r <+> " more than once; declare one erasable link per relation"
+erasureDoc (LinkKeyMismatch c r g) =
+  "the erasable link " <+> qual c <+> " on " <+> qual r <+> " does not match the key of the erasable lock group " <+> qual g <+> " in length and type; name one attribute per key column in the group's key order"
+erasureDoc (GuardGroupNotErasable c g) =
+  "the erase guard " <+> qual c <+> " names the lock group " <+> qual g <+> ", which is kept, not erasable; name an erasable lock group"
+erasureDoc (GuardKeyMismatch c r g) =
+  "the erase guard " <+> qual c <+> " on " <+> qual r <+> " does not match the key of the erasable lock group " <+> qual g <+> " in length and type; name one plain attribute per key column in the group's key order"
 
 ||| Why an endpoint's MCP surface is refused, naming the endpoint.
 public export

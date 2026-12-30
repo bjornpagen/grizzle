@@ -70,6 +70,14 @@ data OnKeyConflict : Type where
   ||| The stored row stands and is the one read back (a first-writer-wins key).
   FirstWriterWins : OnKeyConflict
 
+||| How a delete under a partial or secondary key reaches its target rows: by a leading prefix of the primary key
+||| (`UnderPrimaryLead`, rows scanned in primary-key order via the primary key index), or by declared secondary-key
+||| columns (`UnderSecondaryCols cols`, rows scanned via a covering B-tree index in scan order, as an erasable link).
+public export
+data DeleteUnderKind : Type where
+  UnderPrimaryLead : DeleteUnderKind
+  UnderSecondaryCols : (columns : NonEmpty Nat) -> DeleteUnderKind
+
 ||| The four operations. `Put` inserts a row or replaces the stored row of its key.
 public export
 data ChangeOp : Type where
@@ -77,9 +85,9 @@ data ChangeOp : Type where
   PutOp : ChangeOp
   UpdateOp : ChangeOp
   DeleteOp : ChangeOp
-  ||| A delete of every row whose key leads with the input row (its attributes a proper lead of the key): every row
-  ||| under one key of a lock group, as an erasable group's erase program deletes its members.
-  DeleteUnderOp : ChangeOp
+  ||| A delete of every row matching the input row under a leading prefix of the primary key or a declared erasable
+  ||| link's secondary-key columns, as an erasable group's erase program deletes its members and links.
+  DeleteUnderOp : DeleteUnderKind -> ChangeOp
 
 ||| A stamp's clock, by name: a lock group's (every stamped column of its relations), or an own stamp's child (its
 ||| relation and column).
@@ -353,6 +361,19 @@ record ExpectedConflict (0 r : Roster) (0 w : Writer) where
   status : Desc.ExpectedStatus
   sites : NonEmpty Nat
 
+||| A pre-delete erase guard checked under the erase program's locks before any delete runs: when `violation` answers
+||| any row, the erase refuses with `constraint` (SQLSTATE 23514) naming the blocked group key in DETAIL and rolls back
+||| without touching any row.
+public export
+record EraseGuard (0 r : Roster) where
+  constructor MkEraseGuard
+  constraint : QualName
+  group : QualName
+  blocker : QualName
+  blockerCols : NonEmpty Nat
+  head : Heading r
+  violation : Rel {r} [] [] head
+
 ||| An update program's logical IR.
 public export
 record WriteIR (0 r : Roster) where
@@ -371,6 +392,8 @@ record WriteIR (0 r : Roster) where
   ||| relation is no term of the empty context they are typed in, so a gate cannot read one). A call failing any is
   ||| refused NotPermitted before its lock is taken.
   gates : List (Expr {r} [] TyBool)
+  ||| Pre-delete erase guards on an erasable lock group's generated erase program (none for any other write).
+  eraseGuards : List (EraseGuard r)
   ||| The conflicts it answers as outcomes, never as refusals (every other conflict it can meet stays a refusal of its
   ||| own, its constraint named): each arm with the key or inclusion it answers and the changes that can meet it.
   ||| Who wrote it: what names its arms.
@@ -465,7 +488,7 @@ siteOf (MkChange op th tref _ _ _ asg) = case op of
   PutOp => PutSite (relRefName tref) (keyNames th tref) (putSetNames (attributes th) asg (primaryPositions tref))
   UpdateOp => UpdateSite (relRefName tref) (setNames (attributes th) asg (primaryPositions tref)) CountUnused
   DeleteOp => DeleteSite (relRefName tref) CountUnused
-  DeleteUnderOp => DeleteSite (relRefName tref) CountUnused
+  DeleteUnderOp _ => DeleteSite (relRefName tref) CountUnused
 
 export
 writeSites : (WriteIR r) -> List WriteSite

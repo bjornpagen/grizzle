@@ -1275,9 +1275,13 @@ plStmtOf root advice at writers binds fps cap (ChangeStmt _ access st checks) =
         andThen (fkRefusal {rp} root advice at writers binds fps c) (\(r, js0) =>
         mapOutcome (\rs => (PlNative st.sql (byPlan st.advice st.advised) cap (r ::: map fst rs), js0 ++ concatMap snd rs))
           (traverseO (fkRefusal {rp} root advice at writers binds fps) cs)))))
-plStmtOf _ _ _ _ _ _ _ (GuardBeforeEffects v st) =
-  mapOutcome (\pk => ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], []))
-    (probeKeys st)
+plStmtOf root advice at writers binds fps _ (GuardBeforeEffects v st) =
+  andThen (probeKeys st) $ \pk => case v.ref of
+    ViolatesConstraint (ConstraintDecl _) => case (probeLocalReads st, probeImportReads st) of
+      ([], []) => Done ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
+      _ => mapOutcome (\(call, jfn) => ([PlJudgeCheck [] CheckViolation v.name call], [jfn], []))
+             (mintJudgeStmt root advice at writers binds fps st pk)
+    _ => Done ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
 -- a family append's statements: its owners' lock and advance run for their effect, its positions' check raises 23514
 -- under the sequence's name with the members it refuses
 plStmtOf _ _ _ _ _ _ _ (AppendRun _ st) = Done ([PlRun st.sql (byPlan st.advice st.advised) NoCapture], [], [])
@@ -1598,6 +1602,8 @@ refusalsOf cs changes env sts probes founded =
           Found d => case constraintRole cs d of
             DenialOf hd _ _ => andThen (denialColumn hd cq l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
                                  (traverseO (denialColumn hd cq) ls))
+            EraseGuardOf _ _ _ _ hd _ => andThen (denialColumn hd cq l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
+                                           (traverseO (denialColumn hd cq) ls))
             _ => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
           Missing => ice (Missed (LookupDecl (MkDeclPath DeclConstraint cq)))
         _ => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner))))
@@ -1608,7 +1614,7 @@ refusalsOf cs changes env sts probes founded =
     writes : QualName -> Write.Change (rosterOf (envOf cs)) ls -> Bool
     writes q c = case c.op of
       DeleteOp => False
-      DeleteUnderOp => False
+      DeleteUnderOp _ => False
       _ => q == relRefName c.target
     written : Decl (envOf cs) KRelation -> Bool
     written r = any (writes (declName (envOf cs) r)) changes
@@ -1647,7 +1653,7 @@ refusalsOf cs changes env sts probes founded =
         PutOp => child || parent
         UpdateOp => child || parent
         DeleteOp => parent
-        DeleteUnderOp => parent
+        DeleteUnderOp _ => parent
     reachable : PeriodReference cs -> Bool
     reachable ref = any (affects ref) changes
     period : PeriodReference cs -> Outcome (RefusalSpec ev k)
@@ -2039,6 +2045,8 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
       ProvedTupleOf _ => []
       ProvedDenialOf => []
       FoldOf _ => []
+      ErasableLinkOf _ _ _ => []
+      EraseGuardOf _ _ _ _ _ _ => [SqlCheckViolation]
 
     expectedArmOf : {0 wr : Writer} -> ExpectedConflict (rosterOf (envOf cs)) wr -> Outcome (QualName, List ExpectedArmSpec)
     expectedArmOf e =

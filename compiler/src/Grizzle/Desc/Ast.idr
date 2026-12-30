@@ -1095,6 +1095,14 @@ data ConstraintRuleDesc : Type where
   ||| accumulated from 0. A fold over it combines its members in any order: its monoid commutes, and it names no
   ||| running pair.
   RuleCounted : (member : SideDesc) -> (slots : SlotsDesc) -> ConstraintRuleDesc
+  ||| An erasable link: admits a base relation outside the erasable lock group `lockGroup` (such as a `scopeThrough`
+  ||| mapping relation keyed by another identity) into `lockGroup`'s generated erase program. `columns` is a sequence of
+  ||| attributes of `relation` matching `lockGroup`'s key in order and type.
+  RuleErasableLink : (lockGroup : Name) -> (relation : Name) -> (columns : NonEmpty Name) -> ConstraintRuleDesc
+  ||| An erase guard on the erasable lock group `lockGroup`: checked under the group's locks before any delete runs in
+  ||| `erase<lockGroup>`. When `blocker` holds any tuple matching the erased key, the erase refuses with this named
+  ||| constraint (`23514`) and rolls back cleanly.
+  RuleEraseGuard : (lockGroup : Name) -> (blocker : SideDesc) -> ConstraintRuleDesc
 
 ||| Whether a write the constraint refuses may disclose that a tuple its caller cannot read exists: `Disclosed` is the
 ||| author's declaration; `Hidden` the engine proves of every write.

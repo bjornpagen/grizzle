@@ -309,6 +309,11 @@ export
 keyedInputAlias : PlannedRel {r} ip h -> SqlIdent
 keyedInputAlias pr = let (_, _, _, i, _) = keyedNamesOfRel pr in aliasIdent i
 
+||| The target relation's occurrence id in `DmlKeyed`.
+export
+keyedTargetOcc : PlannedRel {r} ip h -> OccId
+keyedTargetOcc pr = fst (keyedNamesOfRel pr)
+
 -- An owner update fed by its members' rows grouped per owner key, in key order (DmlLockOwners, DmlAdvance): the source
 -- the materialized CTE q_s of the plan's rows, the grouped q_d, its sets over the owner `g` and q_d, its aggregates.
 appendProjection : (StatementSpelling r) ar -> QualIdent -> List1 (SqlIdent, SqlIdent) -> PlannedRel {r} ip h

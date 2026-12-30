@@ -221,3 +221,5 @@ setWiseChecks s = mapOutcome concat (gatherAll one (declarations (envOf s) KCons
       -- a hierarchy's two laws, each over its one relation: its members' parents present, their positions gapless
       HierarchyOf q => andThen (fromSetWise s k q.relation q.relation q.parentLaw) (\pl =>
                          mapOutcome (\gl => [pl, gl]) (fromSetWise s k q.relation q.relation q.gapless))
+      ErasableLinkOf _ _ _ => Done []
+      EraseGuardOf _ _ _ _ _ _ => Done []

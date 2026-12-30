@@ -785,6 +785,11 @@ outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))) (FS (FS FZ
 outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))) (FS (FS (FS FZ))) = \[e, f, m, s] => ruleFoldStep {e} {f} {m} {s}
 outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))) FZ = \[m, s] => ruleCountedMember {m} {s}
 outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))) (FS FZ) = \[m, s] => ruleCountedSlots {m} {s}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))) FZ = \[c, g, r] => ruleErasableLinkColumns {c} {g} {r}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))) (FS FZ) = \[c, g, r] => ruleErasableLinkLockGroup {c} {g} {r}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))) (FS (FS FZ)) = \[c, g, r] => ruleErasableLinkRelation {c} {g} {r}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))) FZ = \[b, g] => ruleEraseGuardBlocker {b} {g}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))) (FS FZ) = \[b, g] => ruleEraseGuardLockGroup {b} {g}
 outerSteps OConstraint FZ FZ = \[d, n, r] => constraintDisclosure {c = MkConstraint n d r}
 outerSteps OConstraint FZ (FS FZ) = \[d, n, r] => constraintName {c = MkConstraint n d r}
 outerSteps OConstraint FZ (FS (FS FZ)) = \[d, n, r] => constraintRuleAt {c = MkConstraint n d r}
@@ -1182,7 +1187,7 @@ outerReach ORelation = ((ODefinition ** Refl), ((), ()))
 outerReach OTerm = (((), ()), (((), ()), (((), ()), ((), ((), ((), ()))))))
 outerReach OSide = ((), ((OTerm ** Refl), ((), ())))
 outerReach OSlots = ((), ((), ()))
-outerReach OConstraintRule = (((OSide ** Refl), ()), (((OSide ** Refl), ((OSide ** Refl), ())), (((), ((), ())), (((), ()), (((), ()), (((), ((), ((OSequenceWriting ** Refl), ()))), (((OSide ** Refl), ((OSlots ** Refl), ((OSequenceWriting ** Refl), ()))), (((OSide ** Refl), ((), ((OSlots ** Refl), ((OSequenceWriting ** Refl), ())))), (((OSide ** Refl), ((), ((), ((OSide ** Refl), ())))), ((OSide ** Refl), ((OSlots ** Refl), ())))))))))))
+outerReach OConstraintRule = (((OSide ** Refl), ()), (((OSide ** Refl), ((OSide ** Refl), ())), (((), ((), ())), (((), ()), (((), ()), (((), ((), ((OSequenceWriting ** Refl), ()))), (((OSide ** Refl), ((OSlots ** Refl), ((OSequenceWriting ** Refl), ()))), (((OSide ** Refl), ((), ((OSlots ** Refl), ((OSequenceWriting ** Refl), ())))), (((OSide ** Refl), ((), ((), ((OSide ** Refl), ())))), (((OSide ** Refl), ((OSlots ** Refl), ())), (((), ((), ((), ()))), ((OSide ** Refl), ((), ())))))))))))))
 outerReach OConstraint = ((), ((), ((OConstraintRule ** Refl), ())))
 outerReach OLocking = ((), ((), ()))
 outerReach ORetention = ((), ((), ((), ())))

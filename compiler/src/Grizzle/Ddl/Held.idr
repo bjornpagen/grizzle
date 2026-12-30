@@ -516,6 +516,7 @@ mutual
     andThen (checkPlStmts ix role stmtDoc hs) (\_ =>
     andThen (checkExpr ix role stmtDoc test) (\_ => checkPlStmts ix role stmtDoc tail)))
   checkPlStmt ix role stmtDoc (PlMaintainCall call) = checkExpr ix role stmtDoc call
+  checkPlStmt ix role stmtDoc (PlJudgeCheck _ _ _ call) = checkExpr ix role stmtDoc call
 
   checkPlStmts : HeldIndex -> SqlIdent -> Doc -> List (PlStmt ev ar) -> Outcome ()
   checkPlStmts _ _ _ [] = Done ()

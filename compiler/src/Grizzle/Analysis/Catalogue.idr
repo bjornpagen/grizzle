@@ -1364,6 +1364,8 @@ nativeAtCommit k = case constraintRole s (checkPath k) of
   SequenceOf _ => True
   FoldOf _ => False
   HierarchyOf _ => False
+  ErasableLinkOf _ _ _ => False
+  EraseGuardOf _ _ _ _ _ _ => False
 
 ||| A schema's set-wise checks in the catalogue's order: the native ones checked at commit, then the set-wise ones. Read
 ||| once per installation: the catalogue and the planner take the same list, so a write's probes are one derivation.
@@ -1436,6 +1438,8 @@ constraintsOfSchema s d checks denials =
       -- a hierarchy holds its slots' key natively (a partial unique index) and its row law as a CHECK; its set-wise laws are
       -- its checks'
       HierarchyOf _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeKey ::), tuple $= (MkConstraintFacts (declaredRef s k) NativeTuple ::) } gs
+      ErasableLinkOf _ _ _ => gs
+      EraseGuardOf _ _ _ _ _ _ => gs
 
 -- Writes ----------------------------------------------------------------------------------------------------------
 
@@ -1706,7 +1710,7 @@ parentBindings s keyings rows c = case c.op of
   PutOp => Done []
   UpdateOp => Done []
   DeleteOp => Done []
-  DeleteUnderOp => Done []
+  DeleteUnderOp _ => Done []
   where
     one : (ConstraintRef, NonEmpty TypeSpelling, NonEmpty Nat) -> Outcome (List GroupBinding)
     one (ref, tys, cs) = mapOutcome (keyBinding ref) (keyAt s rows c tys cs)
@@ -1945,7 +1949,9 @@ targetAccesses s checks r bs c =
        UpdateOp => MkNonEmpty (one (KeyUpd rows reach (attrsAt c.targetHeading (neToList pk)) (attrsAt c.targetHeading set))) []
        DeleteOp => MkNonEmpty (one (KeyDel rows)) []
        -- every row under the input's lead: a predicate delete over the lead's columns, under the group's lock
-       DeleteUnderOp => MkNonEmpty (one (PredDel KeyOrder (attrsAt c.targetHeading (take (length (attributes c.inputHeading)) (neToList pk))))) []
+       DeleteUnderOp UnderPrimaryLead => MkNonEmpty (one (PredDel KeyOrder (attrsAt c.targetHeading (take (length (attributes c.inputHeading)) (neToList pk))))) []
+       -- every row matching a declared erasable link's secondary columns: scanned via a non-primary index, so heap row locks arrive in scan order
+       DeleteUnderOp (UnderSecondaryCols cols) => MkNonEmpty (one (PredDel ScanOrder (attrsAt c.targetHeading (neToList cols)))) []
 
 -- What a change does to its relation, as the delta calculus reads a program's effects.
 changeEffects : Write.Change r ls -> List WriteEffect
@@ -1954,7 +1960,7 @@ changeEffects c = case c.op of
   PutOp => Inserts :: updates
   UpdateOp => updates
   DeleteOp => [Deletes]
-  DeleteUnderOp => [Deletes]
+  DeleteUnderOp _ => [Deletes]
   where
     updates : List WriteEffect
     updates = case setPositions c of
@@ -2013,7 +2019,7 @@ splitEffectsWith accMap changes =
       InsertOp _ => True
       PutOp => True
       DeleteOp => True
-      DeleteUnderOp => True
+      DeleteUnderOp _ => True
       UpdateOp => False
     addAdv : TotalMap QualName (List (NonEmpty Nat)) -> Write.Change r ls -> TotalMap QualName (List (NonEmpty Nat))
     addAdv m c = if movesMembers c
@@ -3033,7 +3039,9 @@ arrivesOnlyRel : Nat -> (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) 
 arrivesOnlyRel Z _ _ _ = False
 arrivesOnlyRel (S fuel) s d q = case relationNamed s q of
   Found r => case definition s r of
-    BaseInsertOnly _ => True
+    BaseInsertOnly _ => case erasableGroupOf s r of
+      Missing => True
+      Found _ => False
     -- An imported relation read by a law is proved closed (BaseInsertOnly + non-erasable) by Check.Published.
     ImportedFrom _ => True
     DerivedBody _ => case lookupMap q d of
@@ -3113,7 +3121,7 @@ foreignKeyChecks s r c = concatMap check (inclusionsOut s r)
       PutOp => True
       UpdateOp => any (\p => elem p ps) (setPositions c)
       DeleteOp => False
-      DeleteUnderOp => False
+      DeleteUnderOp _ => False
     native : ResolvedInclusion s -> List Access
     native i =
       let cps = map (\pr => columnPos pr.childColumn) (neToList (nativePairs i))
@@ -3173,13 +3181,15 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
   andThen (gatherAll (childKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\childKeys =>
   andThen (gatherAll (leaverKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\leaverKeys =>
   andThen (gatherAll (probeBinds (zip (map rowsOf [0 .. length changes]) changes)) lockeds) (\lockedBinds =>
+  andThen eraseGuardStatements (\guardLeads =>
     let probes = concatMap (probeStatement defs (readerBinds (concat childKeys)) (leaverBinds (concat leaverKeys)) (lockedArriveOf lockedBinds) (lockedLeaveOf lockedBinds)) (commitProbesWith cache defs denials (foundedBy s w) w)
         splits = zip [0 .. length changes] readsPer
         preBodies = map (\st => MkStratumBody [] (MkNonEmpty st [])) preSt in
-    andThen (loadLawStatements (zip (map rowsOf [0 .. length changes]) changes) probes) (\loadLeads =>
+    andThen (loadLawStatements (zip (map rowsOf [0 .. length changes]) changes) probes) (\rawLoadLeads =>
+    let loadLeads = guardLeads ++ rawLoadLeads in
     case preBodies ++ bodiesOf 0 0 fills splits loadLeads interMaint stmts (strata w) of
       (b :: bs) => Done (MkProgramFacts w.path (WriteBody (MkNonEmpty b bs) (closingOf (closingMaint ++ probes) armSts rb)))
-      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path))))))))))))))
+      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path)))))))))))))))
   where
     -- Pre-state refused and unchanged outcome arms' reads at position 0 (before any split read, change, or maintenance),
     -- carrying declared lock-group bindings whenever every occurrence of a grouped relation binds the group's key from
@@ -3357,6 +3367,52 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
         (x :: xs) => MkStratumBody (mine ++ own) (MkNonEmpty x xs) :: bodiesOf (S k) (i + here) fills (drop here splits) [] interMaint (drop here stmts) rest
         [] => bodiesOf (S k) (i + here) fills (drop here splits) [] interMaint (drop here stmts) rest
 
+    -- Pre-delete erase guards run after the write's lock statement (at lock point 0) and before any DELETE. Recording
+    -- every table each guard reads (unfolding derived blockers through `defs`) as ProgramAccess PredSel/KeySel exposes
+    -- every rw-conflict with concurrent writers to SummaryGraph so the lock plan protects all guard tables before any
+    -- guard runs. When a guard directly reads a keyed mutable base relation of the erased group by its leading group
+    -- key, it binds that keyed lock group; any other table falls back to a whole-relation lock. neHead is a read
+    -- (opWrites = False), so Plan.WriteFacts skips it.
+    eraseGuardStatements : Outcome (List Statement)
+    eraseGuardStatements = case w.eraseGuards of
+      [] => Done []
+      egs@(_ :: _) => mapOutcome concat (gatherAll oneGuard egs)
+      where
+        paramGroupKey : List (Attribute (rosterOf (envOf s))) -> Lookup GroupKey
+        paramGroupKey [] = Missing
+        paramGroupKey (a :: as) =
+          let k0 = spellTy (envOf s) a.attributeTy
+              (ks ** kt) = go as in
+          Found (MkGroupKey (MkNonEmpty k0 ks) (KeyParam (attrNameText a.attributeName) :& kt))
+          where
+            go : List (Attribute (rosterOf (envOf s))) -> (ts : List TypeSpelling ** KeyTuple ts)
+            go [] = ([] ** KNil)
+            go (b :: bs) =
+              let (ts ** rest) = go bs in
+              (spellTy (envOf s) b.attributeTy :: ts ** KeyParam (attrNameText b.attributeName) :& rest)
+
+        guardBinds : EraseGuard (rosterOf (envOf s)) -> QualName -> List GroupBinding
+        guardBinds eg q =
+          if q /= eg.blocker then []
+          else case relationNamed s q of
+            Found r => case definition s r of
+              BaseMutable g lead =>
+                if declName (envOf s) g == eg.group && map columnPos (neToList lead) == neToList eg.blockerCols
+                  then case (lockGroupEntry s g).locking of
+                    ByKey => case paramGroupKey (attributes eg.head) of
+                      Found gk => [MkGroupBinding (Declared eg.group) gk]
+                      Missing => []
+                    ByGrain _ => []
+                  else []
+              _ => []
+            Missing => []
+
+        oneGuard : EraseGuard (rosterOf (envOf s)) -> Outcome (List Statement)
+        oneGuard eg = mapOutcome (\rs => case map (\ra => let a = readAccess ra in { binds := guardBinds eg a.rel.relName } a) rs of
+                                           [] => []
+                                           (a :: as) => [MkStatement (MkNonEmpty a as)])
+                        (readAccesses w.at (relReads defs eg.violation))
+
     -- A LoadMode program's apply function judges its staged laws over user tables (target tables for key replay /
     -- secondary unique keys, foreign-key parent tables, and commit-time probe tables) using plain unlocked SELECTs
     -- before calling the per-call write function. Recording them as ProgramAccess PredSel right after stratum 0's split
@@ -3522,7 +3578,7 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
         isInsert PutOp = False
         isInsert UpdateOp = False
         isInsert DeleteOp = False
-        isInsert DeleteUnderOp = False
+        isInsert (DeleteUnderOp _) = False
         -- the relations the child reads positively: an insert into one makes child rows arrive
         childReads : List QualName
         childReads = map fst (filter (\(_, how) => how == ReadsPositively) (sideReadsOf defs k.child))
@@ -3585,7 +3641,7 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
         mayArrive _ = False
         mayLeave : Write.ChangeOp -> Bool
         mayLeave DeleteOp = True
-        mayLeave DeleteUnderOp = True
+        mayLeave (DeleteUnderOp _) = True
         mayLeave PutOp = True
         mayLeave _ = False
         childPairFor : Write.ChangeOp -> Decl (envOf s) KRelation -> Nat -> Lookup Nat
@@ -3626,7 +3682,7 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
       InsertOp _ => True
       PutOp => True
       DeleteOp => True
-      DeleteUnderOp => True
+      DeleteUnderOp _ => True
       UpdateOp => False
 
     appendsBefore : Write.Change (rosterOf (envOf s)) w.letEnv -> List Statement

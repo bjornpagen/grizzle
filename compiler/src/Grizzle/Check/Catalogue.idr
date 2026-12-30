@@ -597,6 +597,17 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
        -> RawStep (index member rels) monoid plane -> Maybe (TupleCheck (index member rels).heading)
        -> RawPair (index member rels) plane -> PlaneSlot (index owner rels) plane
        -> RawConstraint h rels us
+  ||| An erasable link: a base relation outside the erasable lock group `group`, erased by its secondary-key `columns`
+  ||| inside `erase<group>`.
+  RErasableLink : (group : Fin h.roster.counts.nLockGroups) -> (relation : Fin h.roster.counts.nRelations)
+               -> (columns : NonEmpty (Fin (Arity (index relation rels).heading))) -> RawConstraint h rels us
+  ||| An erase guard on the erasable lock group `group`: checked under the group's locks before any delete runs in
+  ||| `erase<group>`, refusing with this constraint's name and `keyHeading` in DETAIL when `blocker` holds a matching row.
+  REraseGuard : (group : Fin h.roster.counts.nLockGroups) -> (blocker : Fin h.roster.counts.nRelations)
+             -> (columns : NonEmpty (Fin (Arity (index blocker rels).heading)))
+             -> (wherePred : Maybe (TupleCheck (index blocker rels).heading))
+             -> (keyHeading : Heading h.roster) -> (0 authored : AllAuthored (attributes keyHeading))
+             -> RawConstraint h rels us
 
 record ConstraintEntry (h : EnvBase) (rels : Vect h.roster.counts.nRelations (RelEntry h)) (us : PerRel h rels) where
   constructor MkConstraintEntry
@@ -803,6 +814,8 @@ record CheckedSchema where
   hierarchySlots : List (Fin envBase.roster.counts.nConstraints)
   importRefSlots : List (Fin envBase.roster.counts.nConstraints)
   periodRefSlots : List (Fin envBase.roster.counts.nConstraints)
+  erasableLinkSlots : List (Fin envBase.roster.counts.nConstraints)
+  eraseGuardSlots : List (Fin envBase.roster.counts.nConstraints)
   firstWriterRels : TotalMap Nat ()
   inclusionsOutByRel : TotalMap Nat (List (Fin envBase.roster.counts.nConstraints))
   inclusionsInByRel : TotalMap Nat (List (Fin envBase.roster.counts.nConstraints))
@@ -1284,18 +1297,30 @@ lockGroupRetention : (s : CheckedSchema) -> Decl (envOf s) KLockGroup -> GroupRe
 lockGroupRetention s g = (lockGroupEntry s g).retention
 
 ||| The erasable group a relation belongs to: the group it is written under (mutable, or clocked under it), when that
-||| group is erasable. Check.Catalogue refuses every other relation holding an erasable group's identity (GZ0408).
+||| group is erasable, or the erasable group it is declared an erasable link of. Check.Catalogue refuses every other
+||| relation holding an erasable group's identity (GZ0408).
 export
 erasableGroupOf : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Lookup (Decl (envOf s) KLockGroup)
-erasableGroupOf s r = case definition s r of
-  BaseMutable g _ => erasable g
-  BaseInsertOnly (ClockedUnder g _) => erasable g
-  _ => Missing
+erasableGroupOf s r = case memberGroup of
+  Found g => Found g
+  Missing => linkGroup s.erasableLinkSlots
   where
     erasable : Decl (envOf s) KLockGroup -> Lookup (Decl (envOf s) KLockGroup)
     erasable g = case lockGroupRetention s g of
       GroupErasable _ _ _ => Found g
       GroupKept => Missing
+
+    memberGroup : Lookup (Decl (envOf s) KLockGroup)
+    memberGroup = case definition s r of
+      BaseMutable g _ => erasable g
+      BaseInsertOnly (ClockedUnder g _) => erasable g
+      _ => Missing
+
+    linkGroup : List (Fin s.envBase.roster.counts.nConstraints) -> Lookup (Decl (envOf s) KLockGroup)
+    linkGroup [] = Missing
+    linkGroup (k :: ks) = case (ftAt s.fastConstraints k).role of
+      RErasableLink g r' _ => if finToNat r' == finToNat (slotIn r) then Found (slotDecl g) else linkGroup ks
+      _ => linkGroup ks
 
 ||| The principal an erasable group's erase program serves.
 export
@@ -1607,6 +1632,15 @@ data ConstraintRole : CheckedSchema -> Type where
   HierarchyOf : CheckedHierarchy s -> ConstraintRole s
   ||| A fold, written by the program appending its family's members.
   FoldOf : CheckedFold s -> ConstraintRole s
+  ||| An erasable link: a base relation outside `group` deleted by its secondary-key `columns` inside `erase<group>`.
+  ErasableLinkOf : (group : Decl (envOf s) KLockGroup) -> (relation : Decl (envOf s) KRelation)
+                -> NonEmpty (Column s relation) -> ConstraintRole s
+  ||| An erase guard on `group`: checked under the group's locks before any delete runs in `erase<group>`, refusing with
+  ||| this constraint's name and `keyHeading` in DETAIL when `blocker` holds a matching row.
+  EraseGuardOf : (group : Decl (envOf s) KLockGroup) -> (blocker : Decl (envOf s) KRelation)
+              -> NonEmpty (Column s blocker) -> Maybe (TupleCheck (heading (envOf s) blocker))
+              -> (keyHeading : Heading (rosterOf (envOf s))) -> (0 authored : AllAuthored (attributes keyHeading))
+              -> ConstraintRole s
 
 ||| An inclusion into an imported relation's key as its constraint declares it: the constraint, its child, its import
 ||| and each child column with the key column it names (the bundle lays it as a foreign key onto the publisher's key).
@@ -1676,6 +1710,58 @@ constraintRole s d = case (ftAt s.fastConstraints (slotIn d)).role of
     HierarchyOf (MkCheckedHierarchy (slotDecl r) (tupleAtIndex s r rows) (neMap (colOfIndex s r) sl)
                   (tupleAtIndex s r mem) (pairsOfIndex s r r grp) (colOfIndex s r pos.slot)
                   (colOfIndex s r cnt.slot) pl gl)
+  RErasableLink g r cs => ErasableLinkOf (slotDecl g) (slotDecl r) (neMap (colOfIndex s r) cs)
+  REraseGuard g r cs wp hd auth => EraseGuardOf (slotDecl g) (slotDecl r) (neMap (colOfIndex s r) cs) (map (tupleAtIndex s r) wp) hd auth
+
+||| A declared erasable link: its constraint, erasable lock group, base relation, and matching secondary-key columns.
+public export
+record CheckedErasableLink (s : CheckedSchema) where
+  constructor MkCheckedErasableLink
+  constraint : Decl (envOf s) KConstraint
+  group : Decl (envOf s) KLockGroup
+  relation : Decl (envOf s) KRelation
+  columns : NonEmpty (Column s relation)
+
+||| A declared erase guard: its constraint, erasable lock group, blocking relation (base or derived), matching columns,
+||| optional row-local predicate, and the group's key heading.
+public export
+record CheckedEraseGuard (s : CheckedSchema) where
+  constructor MkCheckedEraseGuard
+  constraint : Decl (envOf s) KConstraint
+  group : Decl (envOf s) KLockGroup
+  blocker : Decl (envOf s) KRelation
+  columns : NonEmpty (Column s blocker)
+  wherePred : Maybe (TupleCheck (heading (envOf s) blocker))
+  keyHeading : Heading (rosterOf (envOf s))
+  0 keyAuthored : AllAuthored (attributes keyHeading)
+
+||| Every declared erasable link of the catalogue, in declaration order.
+export
+erasableLinks : (s : CheckedSchema) -> List (CheckedErasableLink s)
+erasableLinks s = concatMap one s.erasableLinkSlots
+  where
+    one : Fin s.envBase.roster.counts.nConstraints -> List (CheckedErasableLink s)
+    one k = case (ftAt s.fastConstraints k).role of
+      RErasableLink g r cs => [MkCheckedErasableLink (slotDecl k) (slotDecl g) (slotDecl r) (neMap (colOfIndex s r) cs)]
+      _ => []
+
+||| The declared erasable link for relation `r`, if any.
+export
+erasableLinkFor : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Lookup (CheckedErasableLink s)
+erasableLinkFor s r = findFirst (\lk => case decEqDecl lk.relation r of { Yes _ => True; No _ => False }) (erasableLinks s)
+
+||| Every declared erase guard of the erasable lock group `g`, in declaration order.
+export
+eraseGuardsOf : (s : CheckedSchema) -> Decl (envOf s) KLockGroup -> List (CheckedEraseGuard s)
+eraseGuardsOf s g = concatMap one s.eraseGuardSlots
+  where
+    one : Fin s.envBase.roster.counts.nConstraints -> List (CheckedEraseGuard s)
+    one k = case (ftAt s.fastConstraints k).role of
+      REraseGuard lg r cs wp hd auth =>
+        if finToNat lg == finToNat (slotIn g)
+          then [MkCheckedEraseGuard (slotDecl k) (slotDecl lg) (slotDecl r) (neMap (colOfIndex s r) cs) (map (tupleAtIndex s r) wp) hd auth]
+          else []
+      _ => []
 
 ||| A constraint's disclosure (whether its violation is disclosed to the writer).
 export
@@ -1706,6 +1792,8 @@ allInclusions s = concatMap one (toList (zip (allFinsLinear s.envBase.roster.cou
       RDenial _ _ _ _ => []
       RSequence m o _ _ pairs t e => [(m, o, inclusionOf s k (RNative m o pairs t e))]
       RFold _ _ _ _ _ _ _ _ _ _ => []
+      RErasableLink _ _ _ => []
+      REraseGuard _ _ _ _ _ _ => []
       -- a hierarchy's two set-wise laws, each over its one relation
       RHierarchy r _ _ _ _ _ _ pl gl => [(r, r, inclusionOf s k (RSetWise r r pl)), (r, r, inclusionOf s k (RSetWise r r gl))]
 
@@ -1837,6 +1925,8 @@ uniqueIndexesOf s r =
       DenialOf _ _ _ => []
       SequenceOf _ => []
       FoldOf _ => []
+      ErasableLinkOf _ _ _ => []
+      EraseGuardOf _ _ _ _ _ _ => []
 
 ||| Where an accumulated column stands: an owner's (a sequence's count or a fold's end), which an insert of the owner
 ||| writes as its monoid's identity, the value over no member; or a member's running value (a fold's before or after),
@@ -3335,6 +3425,12 @@ relationSlot h ds n = case lookupKind DeclRelation n.name.userNameText ds of
   Found d => finOf h.roster.counts.nRelations d.dSlot
   Missing => ice (Missed (LookupKind DeclRelation))
 
+-- A lock group's slot by its name.
+lockGroupSlot : (h : EnvBase) -> Declarations -> QualName -> Outcome (Fin h.roster.counts.nLockGroups)
+lockGroupSlot h ds n = case lookupKind DeclLockGroup n.name.userNameText ds of
+  Found d => finOf h.roster.counts.nLockGroups d.dSlot
+  Missing => ice (Missed (LookupKind DeclLockGroup))
+
 -- What a derived body reads, resolved: each relation it reads to its slot.
 bodyReadsAt : (h : EnvBase) -> Declarations -> JsonPath -> List BodyRead -> Outcome (List (RawBodyRead h.roster.counts))
 bodyReadsAt h ds root = outcomes . concatMap one
@@ -3356,14 +3452,17 @@ attributeRefusals rel p attrs =
           IsSystemColumn c => [refuseAt at (ReservedName (SystemColumn c))]
           NoSystemColumn => [])) (indexed attrs)
 
--- An erasable group as the relation check reads it: its name, its identity refinement and the key column it types.
+-- An erasable group as the relation check reads it: its name, its identity refinement, the key column it types (and
+-- its position in the group's key), and the group key's names and types.
 record ErasableGroup where
   constructor MkErasableGroup
   group : QualName
   groupName : Name
   identity : QualName
   identityColumn : Name
+  identityPos : Nat
   groupKeyNames : NonEmpty Name
+  groupKeyTypes : NonEmpty TypeDesc
 
 -- Every erasable group of the installation whose identity names a declared refinement typing one key column (a group
 -- breaking that is refused at the group, lockGroupOf).
@@ -3379,10 +3478,75 @@ erasableGroups sc = concatMap one
       RetentionKept => []
       RetentionErasable identity _ => case lookupKind DeclRefinement identity.text sc.declared of
         Missing => []
-        Found d => case List.filter (\a : AttributeDesc => typeHolds identity a.type) (neToList g.key) of
-          [a] => [MkErasableGroup (MkQualName layer lname) g.name (declaredQual d) a.name (neMap (.name) g.key)]
+        Found d => case List.filter (\(_, a) => typeHolds identity a.type) (indexed (neToList g.key)) of
+          [(pos, a)] => [MkErasableGroup (MkQualName layer lname) g.name (declaredQual d) a.name pos (neMap (.name) g.key) (neMap (.type) g.key)]
           _ => []
 
+-- A valid declared erasable link as the relation and inclusion checks read it: the erasable group, the linked base
+-- relation, its declared key columns, and the column at the group's identity position.
+record ErasableLinkInfo where
+  constructor MkErasableLinkInfo
+  group : QualName
+  relation : QualName
+  relationName : Name
+  columns : NonEmpty Name
+  identityColumn : Name
+
+-- Whether a write mode writes under the group named `g`.
+writtenUnderGroup : Name -> WriteModeDesc -> Bool
+writtenUnderGroup g (WriteMutable h) = h.text == g.text
+writtenUnderGroup g (WriteInsertOnly (ClockUnderGroup h)) = h.text == g.text
+writtenUnderGroup _ (WriteInsertOnly ClockOwnRows) = False
+
+-- The lock group name a write mode writes under, if any.
+writeModeGroup : WriteModeDesc -> Lookup Name
+writeModeGroup (WriteMutable h) = Found h
+writeModeGroup (WriteInsertOnly (ClockUnderGroup h)) = Found h
+writeModeGroup (WriteInsertOnly ClockOwnRows) = Missing
+
+-- Every valid declared erasable link across the installation's constraints, deduplicated by relation (malformed or
+-- duplicate links are refused at their constraint node in checkConstraints).
+erasableLinkInfos : List ErasableGroup -> List (Layered LockGroupDesc) -> (Name -> Lookup (Layered RelationDesc))
+                 -> List (Layered ConstraintDesc) -> List ErasableLinkInfo
+erasableLinkInfos groups lGroups relAt cons = dedup [] (concatMap one cons)
+  where
+    isWriteOnce : WriteModeDesc -> Bool
+    isWriteOnce mode = case writeModeGroup mode of
+      Missing => False
+      Found gn => case findFirst (\lg => lg.lDesc.name.text == gn.text) lGroups of
+        Found lg => case lg.lDesc.firstInsert of
+          FirstInsertWriteOnce => True
+          FirstInsertAny => False
+        Missing => False
+
+    matchesTypes : List BaseAttributeDesc -> List Name -> List TypeDesc -> Bool
+    matchesTypes _ [] [] = True
+    matchesTypes attrs (c :: cs) (t :: ts) = case findFirst (\a => a.name.text == c.text) attrs of
+      Found a => typeEq a.type t && matchesTypes attrs cs ts
+      Missing => False
+    matchesTypes _ _ _ = False
+
+    one : Layered ConstraintDesc -> List ErasableLinkInfo
+    one lc = case lc.lDesc.rule of
+      RuleErasableLink lg rel cols =>
+        case (findFirst (\e => e.groupName.text == lg.text) groups, relAt rel) of
+          (Found e, Found r) => case r.lDesc.definition of
+            DefinitionBase _ mode attrs =>
+              let colList = neToList cols
+                  distinctCols = length (nub (map (.text) colList)) == length colList in
+              if writtenUnderGroup e.groupName mode || isWriteOnce mode || not distinctCols
+                 || not (matchesTypes (neToList attrs) colList (neToList e.groupKeyTypes))
+                then []
+                else case indexList e.identityPos colList of
+                  Found idCol => [MkErasableLinkInfo e.group (lQual r) r.lDesc.name cols idCol]
+                  Missing => []
+            _ => []
+          _ => []
+      _ => []
+
+    dedup : List QualName -> List ErasableLinkInfo -> List ErasableLinkInfo
+    dedup _ [] = []
+    dedup seen (x :: xs) = if elem x.relation seen then dedup seen xs else x :: dedup (x.relation :: seen) xs
 
 -- Whether a declared type is an erasable group's identity refinement.
 heldBy : TypeNames r -> TypeDesc -> ErasableGroup -> Bool
@@ -3404,22 +3568,32 @@ groupErasureRefusals sc ls =
                                                  then [refuseAt (l.lPath ++ [AtKey "key", AtIndex k]) (ErasureRefused (GroupKeyHoldsIdentity g e.group))]
                                                  else []) es) (indexed (neToList l.lDesc.key))) ls
 
--- An inclusion into a relation of an erasable group comes from a relation of the group and equates the group's key:
--- each of the child's leading group-key columns paired with the parent's at its position, so an erase of a key removes
--- every child of its parents with them (a child of another key, or outside the group, would dangle).
-inclusionErasureRefusals : TypeNames r -> List ErasableGroup -> List (Layered RelationDesc) -> List (Layered ConstraintDesc)
+-- An inclusion into a relation of an erasable group (a member or a declared erasable link) comes from a relation of
+-- the same group (a member or a declared link) and equates the group's key: each of the child's group-key columns paired
+-- with the parent's at its position, so an erase of a key removes every child of its parents with them (a child of
+-- another key, or outside the group, would dangle).
+inclusionErasureRefusals : TypeNames r -> List ErasableGroup -> List ErasableLinkInfo -> List (Layered RelationDesc) -> List (Layered ConstraintDesc)
                         -> List Refusal
-inclusionErasureRefusals sc groups rels cons = concatMap one cons
+inclusionErasureRefusals sc groups links rels cons = concatMap one cons
   where
-    baseOf : Name -> Lookup (NonEmpty Name, NonEmpty BaseAttributeDesc)
+    baseOf : Name -> Lookup (NonEmpty Name, WriteModeDesc, NonEmpty BaseAttributeDesc)
     baseOf n = case findFirst (\r => r.lDesc.name.text == n.text) rels of
       Found r => case r.lDesc.definition of
-        DefinitionBase key _ attrs => Found (key, attrs)
+        DefinitionBase key mode attrs => Found (key, mode, attrs)
         _ => Missing
       Missing => Missing
 
     groupOf : NonEmpty BaseAttributeDesc -> List ErasableGroup
     groupOf attrs = filter (\e => any (\a => heldBy sc a.type e) (neToList attrs)) groups
+
+    groupKeyCols : ErasableGroup -> Name -> NonEmpty Name -> WriteModeDesc -> Lookup (List Name)
+    groupKeyCols e relName rkey rmode =
+      case findFirst (\lk => lk.group == e.group && lk.relationName.text == relName.text) links of
+        Found lk => Found (neToList lk.columns)
+        Missing =>
+          if writtenUnderGroup e.groupName rmode
+            then Found (take (length (neToList e.groupKeyNames)) (neToList rkey))
+            else Missing
 
     names : NonEmpty TermDesc -> List Name
     names ts = map (\t => case t of { TermAttribute n => n; TermOverlap n => n; TermPred n => n; TermSumField n _ _ => n }) (neToList ts)
@@ -3427,22 +3601,25 @@ inclusionErasureRefusals sc groups rels cons = concatMap one cons
     one : Layered ConstraintDesc -> List Refusal
     one (MkLayered layer p c lname) = case c.rule of
       RuleInclusion from to => case (baseOf from.relation, baseOf to.relation) of
-        (Found (ckey, cattrs), Found (pkey, pattrs)) => concatMap (\e =>
-            let n = length (neToList e.groupKeyNames)
-                pairs = zip (names from.terms) (names to.terms)
-                equated = all (\(c, pk) => elem (c, pk) pairs) (zip (take n (neToList ckey)) (take n (neToList pkey))) in
-            if any (\g => g.group == e.group) (groupOf cattrs) && equated then []
-            else [refuseAt (p ++ [AtKey "rule"]) (ErasureRefused (InclusionIntoGroup (MkQualName layer lname) e.group))])
+        (Found (ckey, cmode, _), Found (pkey, pmode, pattrs)) => concatMap (\e =>
+            let pairs = zip (names from.terms) (names to.terms) in
+            case (groupKeyCols e from.relation ckey cmode, groupKeyCols e to.relation pkey pmode) of
+              (Found ccols, Found pcols) =>
+                if length ccols == length pcols && all (\(ck, pk) => elem (ck, pk) pairs) (zip ccols pcols)
+                  then []
+                  else [refuseAt (p ++ [AtKey "rule"]) (ErasureRefused (InclusionIntoGroup (MkQualName layer lname) e.group))]
+              _ => [refuseAt (p ++ [AtKey "rule"]) (ErasureRefused (InclusionIntoGroup (MkQualName layer lname) e.group))])
           (groupOf pattrs)
         _ => []
       _ => []
 
--- A base relation holding an erasable group's identity belongs to the group: written under it (mutable, or clocked
--- under it), its key led by the group's key (lockGroupRefusals checks the lead), and the identity held by the lead's
--- identity column alone. A relation holding two groups' identities is refused.
-erasureRefusals : TypeNames r -> List ErasableGroup -> QualName -> JsonPath -> WriteModeDesc -> List BaseAttributeDesc
+-- A base relation holding an erasable group's identity belongs to the group: either written under it (mutable, or clocked
+-- under it) with its key led by the group's key and the identity held by that lead column alone, or declared an erasable
+-- link of the group with the identity held by the link's identity column alone. A relation holding two groups' identities
+-- is refused.
+erasureRefusals : TypeNames r -> List ErasableGroup -> List ErasableLinkInfo -> QualName -> JsonPath -> WriteModeDesc -> List BaseAttributeDesc
                -> NonEmpty Name -> List Refusal
-erasureRefusals sc groups rel p mode attrs key =
+erasureRefusals sc groups links rel p mode attrs key =
   case nubBy (\a, b => a.group == b.group) (map snd held) of
     [] => []
     [e] => concatMap (\(j, a) => if belongs e a.name then [] else [outside j e]) (filter (\(_, a) => heldBy sc a.type e) (indexed attrs))
@@ -3451,15 +3628,11 @@ erasureRefusals sc groups rel p mode attrs key =
     held : List ((Nat, BaseAttributeDesc), ErasableGroup)
     held = concatMap (\ja => map (\e => (ja, e)) (filter (heldBy sc (snd ja).type) groups)) (indexed attrs)
 
-    underGroup : ErasableGroup -> Bool
-    underGroup e = case mode of
-      WriteMutable g => g.text == e.groupName.text
-      WriteInsertOnly (ClockUnderGroup g) => g.text == e.groupName.text
-      WriteInsertOnly ClockOwnRows => False
-
-    -- the attribute is the key column at the group's identity position (the key leads with the group's key by name)
+    -- the attribute is the key column at the group's identity position, or the declared link's identity column
     belongs : ErasableGroup -> Name -> Bool
-    belongs e a = underGroup e && elem a (neToList key) && a == e.identityColumn
+    belongs e a =
+      (writtenUnderGroup e.groupName mode && elem a (neToList key) && a == e.identityColumn)
+        || any (\lk => lk.relation == rel && lk.group == e.group && lk.identityColumn == a) links
 
     outside : Nat -> ErasableGroup -> Refusal
     outside j e = refuseAt (p ++ [AtKey "definition", AtKey "attributes", AtIndex j]) (ErasureRefused (HeldOutsideGroup rel e.group))
@@ -3931,7 +4104,9 @@ checkRelation h cx (MkLayered layer p r lname) =
                                              Missing => Missing)) key)
           first = refusing (attributeRefusals rel p as) <+> concatMap gathered typed
           writings = concatMap (writingRefusals rs rel p) (indexed as)
-          groupRefusals = erasureRefusals cx.typeNames (erasableGroups cx.typeNames cx.lockGroups) rel p mode as key ++ case mode of
+          es = erasableGroups cx.typeNames cx.lockGroups
+          links = erasableLinkInfos es cx.lockGroups cx.relationsAt cx.constraints
+          groupRefusals = erasureRefusals cx.typeNames es links rel p mode as key ++ case mode of
                             WriteInsertOnly ClockOwnRows => []
                             WriteInsertOnly (ClockUnderGroup g) =>
                               lockGroupRefusals cx.lockGroups rel kp (p ++ [AtKey "definition", AtKey "writeMode", AtKey "clock", AtKey "lockGroup"]) as key g
@@ -4144,6 +4319,13 @@ data Decided : (0 r : Roster) -> Type where
   DHierarchy : HierarchyAt -> (Decided r)
   ||| A fold over a sequence of its layer.
   DFold : (FoldAt r) -> (Decided r)
+  ||| A declared erasable link: its erasable lock group, linked base relation, and matching secondary-key column names.
+  DErasableLink : (group : QualName) -> (relation : QualName) -> (columns : NonEmpty Name) -> (Decided r)
+  ||| A declared erase guard: its erasable lock group, blocking relation, matching column names, constraint name, optional
+  ||| row-local selection conjuncts, and the group key's authored heading.
+  DEraseGuard : (group : QualName) -> (blocker : QualName) -> (columns : NonEmpty Name) -> (constraint : QualName)
+             -> (selection : Maybe (JsonPath, NonEmpty ExprDesc))
+             -> (keyHeading : Heading r) -> (0 authored : AllAuthored (attributes keyHeading)) -> (Decided r)
 
 -- A list of at least two as its first ones and its last, or a list of one.
 data LastSplit a = SplitAt (NonEmpty a) a | NoSplit
@@ -4394,9 +4576,9 @@ bothVerdicts (Declined (MkNonEmpty r rs)) (Declined (MkNonEmpty q qs)) = Decline
 -- - its count, which each insert of T advances past its greatest new position (Plan.Catalogue's growth): its slots
 --   unique and gapless, a parent's children are exactly 0 .. c - 1.
 -- O(k log n) for k rows written, never a scan.
-checkHierarchy : (0 kl : KeyLimits) -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> QualName
+checkHierarchy : (0 kl : KeyLimits) -> (isErasable : QualName -> Bool) -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> QualName
               -> JsonPath -> SideDesc -> SlotsDesc -> NonEmpty Name -> SequenceWritingDesc -> Outcome (Decided r)
-checkHierarchy kl declared layers refs c p m slots root w =
+checkHierarchy kl isErasable declared layers refs c p m slots root w =
   case w of
     SequencePosition _ => refuse (rp ++ [AtKey "writing"]) (NotImplemented HierarchyPositionWritten)
     SequenceCaller => case relationIn layers m.relation of
@@ -4441,7 +4623,7 @@ checkHierarchy kl declared layers refs c p m slots root w =
     setWise : SetWiseLaw -> SideDesc -> SideDesc -> Verdict SetWiseInclusion
     setWise law f t = case (sideCheck declared layers c memberAt f, sideCheck declared layers c memberAt t) of
       (SideOk fs, SideOk ts) => case sidesAlignRefusals refs memberAt fs ts of
-        [] => checkSetWise kl (MkDeclPath DeclConstraint c) law refs memberAt fs ts
+        [] => checkSetWise kl isErasable (MkDeclPath DeclConstraint c) law refs memberAt fs ts
         (x :: xs) => Declined (MkNonEmpty x xs)
       (x, y) => case sideRefusals x ++ sideRefusals y of
         (r0 :: more) => Declined (MkNonEmpty r0 more)
@@ -4519,11 +4701,12 @@ importReference refs layers rp f t = case relationIn layers t.relation of
         _ => Missing
 
 -- Every constraint but a declared key, given every admitted declared key.
-checkConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> List (Decided r)
+checkConstraint : (0 kl : KeyLimits) -> (isErasable : QualName -> Bool) -> TypeNames r -> List (Layered LockGroupDesc) -> List (Layered ConstraintDesc)
+               -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> List (Decided r)
                -> (inferDenial : QualName -> JsonPath -> RelationExprDesc -> Outcome (AuthoredHeading r))
                -> (sequences : SchemaName -> List (String, Lookup SequenceAt)) -> SchemaName -> UserName -> JsonPath -> ConstraintDesc
                -> Outcome (Decided r)
-checkConstraint kl keys declared layers refs keyed inferDenial sequences l cn p k =
+checkConstraint kl isErasable sc lGroups allCons keys declared layers refs keyed inferDenial sequences l cn p k =
   let rp = p ++ [AtKey "rule"]
       refuse : List Refusal -> Outcome (Decided r)
       refuse rs = case rs of { (x :: xs) => Refused (MkNonEmpty x xs); [] => ice (WasEmpty NoRefusal (SubjectNode p)) }
@@ -4545,7 +4728,7 @@ checkConstraint kl keys declared layers refs keyed inferDenial sequences l cn p 
                 -- into a constant parent: the child's own CHECK (its members known at compile time), no probe
                 [] => case memberOfConstant fs ts of
                   Found member => Done (DTuple fs.relation (MkQualName l cn) rp member)
-                  Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l cn)) SoleLaw refs rp fs ts of
+                  Missing => case checkSetWise kl isErasable (MkDeclPath DeclConstraint (MkQualName l cn)) SoleLaw refs rp fs ts of
                     Accepted sw => Done (DSetWise fs.relation ts.relation sw)
                     Declined rs => Refused rs
                 rs => refuse rs
@@ -4603,7 +4786,7 @@ checkConstraint kl keys declared layers refs keyed inferDenial sequences l cn p 
                        child = MkResolvedSide rel rd (MkNonEmpty number []) AllRows
                                  (WithPredecessor (MkPredecessorSide (MkNonEmpty (ReadsPredecessor a.text pos) []) Refl))
                        parent = MkResolvedSide rel rd (MkNonEmpty number []) AllRows AttributesOnly
-                   in case checkSetWise kl (MkDeclPath DeclConstraint c) SoleLaw refs rp child parent of
+                   in case checkSetWise kl isErasable (MkDeclPath DeclConstraint c) SoleLaw refs rp child parent of
                         Accepted sw => Done (DSetWise rel rel sw)
                         Declined rs => Refused rs
         _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented DenseSequenceOverDerivedOrImported)]
@@ -4617,12 +4800,112 @@ checkConstraint kl keys declared layers refs keyed inferDenial sequences l cn p 
       case checkFold declared layers (sequences l) (MkQualName l cn) rp family monoid step end of
         Accepted fd => Done (DFold fd)
         Declined rs => Refused rs
-    RuleHierarchy m slots root w => checkHierarchy kl declared layers refs (MkQualName l cn) p m slots root w
+    RuleHierarchy m slots root w => checkHierarchy kl isErasable declared layers refs (MkQualName l cn) p m slots root w
     RuleFirstWriterWinsKey r => case relationIn layers r of
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
       Found (rel, rd) => case rd.definition of
         DefinitionBase _ (WriteInsertOnly _) _ => Done (DFirstWriter rel)
         _ => refuse [refuseAt rp (NotImplemented PlanFirstWriterWins)]
+    RuleErasableLink lg rel cols =>
+      let c = MkQualName l cn in
+      case findFirst (\g => g.lDesc.name.text == lg.text) lGroups of
+        Missing => refuse [refuseAt (rp ++ [AtKey "lockGroup"]) (UnknownDeclaration DeclLockGroup lg.text NoNearest)]
+        Found g =>
+          let gq = lQual g in
+          case g.lDesc.retention of
+            RetentionKept => refuse [refuseAt (rp ++ [AtKey "lockGroup"]) (ErasureRefused (LinkGroupNotErasable c gq))]
+            RetentionErasable _ _ => case relationIn layers rel of
+              Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation rel.text NoNearest)]
+              Found (rq, rd) => case rd.definition of
+                DefinitionBase _ mode attrs =>
+                  let as = neToList attrs
+                      cs = neToList cols
+                      priorLinks = takeWhile (\x => x.lPath /= p) allCons
+                      twiceRel = any (\x => case x.lDesc.rule of
+                                              RuleErasableLink _ r' _ => r'.text == rel.text
+                                              _ => False) priorLinks
+                      writeOnceOf = case writeModeGroup mode of
+                        Missing => Missing
+                        Found gn => case findFirst (\o => o.lDesc.name.text == gn.text) lGroups of
+                          Found o => case o.lDesc.firstInsert of
+                            FirstInsertWriteOnce => Found (lQual o)
+                            FirstInsertAny => Missing
+                          Missing => Missing in
+                  if writtenUnderGroup g.lDesc.name mode then
+                    refuse [refuseAt (rp ++ [AtKey "relation"]) (ErasureRefused (LinkAlreadyInGroup c rq gq))]
+                  else case writeOnceOf of
+                    Found wq => refuse [refuseAt (rp ++ [AtKey "relation"]) (ErasureRefused (LinkWriteOnceGroup c rq wq))]
+                    Missing =>
+                      if twiceRel then
+                        refuse [refuseAt (rp ++ [AtKey "relation"]) (ErasureRefused (LinkDeclaredTwice c rq))]
+                      else
+                        let unknownCols : List Refusal
+                            unknownCols = concatMap (\(j, col) =>
+                              if any (\a => a.name.text == col.text) as then []
+                              else [refuseAt (rp ++ [AtKey "columns", AtIndex j]) (UnknownAttribute (OfDecl rq) col.text NoNearest)]) (indexed cs)
+                            dupCols : List Refusal
+                            dupCols = concatMap (\(j, col) =>
+                              if any (\o => o.text == col.text) (take j cs)
+                                then [refuseAt (rp ++ [AtKey "columns", AtIndex j]) (DuplicateAttribute rq col.text)]
+                                else []) (indexed cs) in
+                        case unknownCols ++ dupCols of
+                          rs@(_ :: _) => refuse rs
+                          [] =>
+                            let gkey = neToList g.lDesc.key
+                                typesMatch = length cs == length gkey && all (\(col, ga) =>
+                                  case findFirst (\a => a.name.text == col.text) as of
+                                    Found a => typeEq a.type ga.type
+                                    Missing => False) (zip cs gkey) in
+                            if typesMatch then Done (DErasableLink gq rq cols)
+                            else refuse [refuseAt (rp ++ [AtKey "columns"]) (ErasureRefused (LinkKeyMismatch c rq gq))]
+                _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (ErasureRefused (LinkNotBaseRelation c rq))]
+    RuleEraseGuard lg blocker =>
+      let c = MkQualName l cn in
+      case findFirst (\g => g.lDesc.name.text == lg.text) lGroups of
+        Missing => refuse [refuseAt (rp ++ [AtKey "lockGroup"]) (UnknownDeclaration DeclLockGroup lg.text NoNearest)]
+        Found g =>
+          let gq = lQual g in
+          case g.lDesc.retention of
+            RetentionKept => refuse [refuseAt (rp ++ [AtKey "lockGroup"]) (ErasureRefused (GuardGroupNotErasable c gq))]
+            RetentionErasable _ _ => case relationIn layers blocker.relation of
+              Missing => refuse [refuseAt (rp ++ [AtKey "blocker", AtKey "relation"]) (UnknownDeclaration DeclRelation blocker.relation.text NoNearest)]
+              Found (rq, rd) =>
+                let hd = headingIn rd
+                    plainTerms : List TermDesc -> Lookup (List Name)
+                    plainTerms [] = Found []
+                    plainTerms (TermAttribute n :: rest) = mapLookup (n ::) (plainTerms rest)
+                    plainTerms (_ :: _) = Missing in
+                case plainTerms (neToList blocker.terms) of
+                  Missing => refuse [refuseAt (rp ++ [AtKey "blocker", AtKey "terms"]) (ErasureRefused (GuardKeyMismatch c rq gq))]
+                  Found [] => refuse [refuseAt (rp ++ [AtKey "blocker", AtKey "terms"]) (ErasureRefused (GuardKeyMismatch c rq gq))]
+                  Found (c0 :: cs) =>
+                    let cols = MkNonEmpty c0 cs
+                        colList = c0 :: cs
+                        unknownCols : List Refusal
+                        unknownCols = concatMap (\(j, col) =>
+                          if any (\(a, _) => a.text == col.text) hd then []
+                          else [refuseAt (rp ++ [AtKey "blocker", AtKey "terms", AtIndex j]) (UnknownAttribute (OfDecl rq) col.text NoNearest)]) (indexed colList)
+                        whereAt = rp ++ [AtKey "blocker", AtKey "where"]
+                        whereRefusals : List Refusal
+                        whereRefusals = concatMap (\(j, e) => rowLocalRefusals declared c rq (map (\(a, _) => a.text) hd) (whereAt ++ [AtIndex j]) e)
+                                          (indexed blocker.whereConjuncts) in
+                    case unknownCols ++ whereRefusals of
+                      rs@(_ :: _) => refuse rs
+                      [] =>
+                        let gkey = neToList g.lDesc.key
+                            typesMatch = length colList == length gkey && all (\(col, ga) =>
+                              case findFirst (\(a, _) => a.text == col.text) hd of
+                                Found (_, ty) => typeEq ty ga.type
+                                Missing => False) (zip colList gkey) in
+                        if not typesMatch then
+                          refuse [refuseAt (rp ++ [AtKey "blocker", AtKey "terms"]) (ErasureRefused (GuardKeyMismatch c rq gq))]
+                        else
+                          let sel = case blocker.whereConjuncts of
+                                [] => Nothing
+                                (w0 :: ws) => Just (whereAt, MkNonEmpty w0 ws) in
+                          andThen (outcomes (map (\(j, a) => mapOutcome (\t => (a.name, t.ty)) (typeOf sc (g.lPath ++ [AtKey "key", AtIndex j, AtKey "type"]) a.type)) (indexed gkey))) (\ktys =>
+                          andThen (headingFrom c ktys) (\(MkAuthoredHeading kh kauth) =>
+                            Done (DEraseGuard gq rq cols c sel kh kauth)))
 
 -- The relations a constraint's rule names, each at its node under the rule.
 -- The relations a constraint's rule names on its sides, each at its node under the rule (a denial's body is refused
@@ -4638,6 +4921,8 @@ ruleRelations (RuleSequence m _ _) = [([AtKey "member", AtKey "relation"], m.rel
 ruleRelations (RuleHierarchy m _ _ _) = [([AtKey "member", AtKey "relation"], m.relation)]
 ruleRelations (RuleFold _ _ s e) = [([AtKey "step", AtKey "relation"], s.relation), ([AtKey "end", AtKey "relation"], e.relation)]
 ruleRelations (RuleCounted m _) = [([AtKey "member", AtKey "relation"], m.relation)]
+ruleRelations (RuleErasableLink _ r _) = [([AtKey "relation"], r)]
+ruleRelations (RuleEraseGuard _ b) = [([AtKey "blocker", AtKey "relation"], b.relation)]
 
 -- One side of a constraint naming an imported relation, refused there.
 importSide : List (Nat, SchemaDesc) -> JsonPath -> (JsonPath, Name) -> List Refusal
@@ -4657,10 +4942,10 @@ importSideRefusals layers p rule = concatMap (importSide layers p) (ruleRelation
 
 -- Every constraint, in declaration order: one over an imported relation refused at its sides, its declared keys first
 -- decided (Keys), then every other constraint given the admitted ones.
-checkConstraints : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes
+checkConstraints : (0 kl : KeyLimits) -> (isErasable : QualName -> Bool) -> TypeNames r -> List (Layered LockGroupDesc) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes
                 -> (inferDenial : QualName -> JsonPath -> RelationExprDesc -> Outcome (AuthoredHeading r))
                 -> List (Layered ConstraintDesc) -> List (Outcome (Decided r))
-checkConstraints kl keys declared layers refs inferDenial cs =
+checkConstraints kl isErasable sc lGroups keys declared layers refs inferDenial cs =
   let firstPass = map (\c => case importSideRefusals layers c.lPath c.lDesc.rule of
                          (x :: xs) => Left (Refused (MkNonEmpty x xs))
                          [] => case c.lDesc.rule of
@@ -4684,7 +4969,7 @@ checkConstraints kl keys declared layers refs inferDenial cs =
                       _ => []) cs
   in map (\x => case x of
              Left o => o
-             Right c => checkConstraint kl keys declared layers refs keyed inferDenial sequences c.lLayer c.lName c.lPath c.lDesc) firstPass
+             Right c => checkConstraint kl isErasable sc lGroups cs keys declared layers refs keyed inferDenial sequences c.lLayer c.lName c.lPath c.lDesc) firstPass
 
 --------------------------------------------------------------------------------
 -- Assembly: the header, then the relations over it, then their keys, uniques and inclusions over the relations
@@ -4864,6 +5149,8 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DPartialKey _ _ _ _ _ => []
       DFold _ => []
       DHierarchy _ => []
+      DErasableLink _ _ _ => []
+      DEraseGuard _ _ _ _ _ _ _ => []
       -- a sequence's member group onto its owner's primary key: a native inclusion onto a key
       DSequence sq =>
         [andThen (relationSlot h ds sq.member) (\ci => andThen (relationSlot h ds sq.owner) (\pi =>
@@ -5006,6 +5293,22 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
           andThen (pairAt (index mi rels) fd.plane fd.pair) (\pr =>
           mapOutcome (\e => MkConstraintEntry (RFold fi mi oi fd.monoid fd.plane fd.admits st flt pr e) x.disclosure)
             (planeSlot (index oi rels) fd.plane fd.end.text)))))))
+      DErasableLink g r cols =>
+        andThen (lockGroupSlot h ds g) (\gi =>
+        andThen (relationSlot h ds r) (\ri =>
+        mapOutcome (\cs' => MkConstraintEntry (RErasableLink gi ri cs') x.disclosure)
+          (slotsOfNames (index ri rels).heading cols)))
+      DEraseGuard g r cols c sel hd auth =>
+        andThen (lockGroupSlot h ds g) (\gi =>
+        andThen (relationSlot h ds r) (\ri =>
+        andThen (slotsOfNames (index ri rels).heading cols) (\cs' =>
+        mapOutcome (\wp => MkConstraintEntry (REraseGuard gi ri cs' wp hd auth) x.disclosure)
+          (case sel of
+             Nothing => Done Nothing
+             Just (at, ws) =>
+               let faults = MkTermFaults (\a => UnknownAttribute (OfDecl (relQ ri)) a NoNearest) (TupleNotRowLocal c) in
+               mapOutcome Just (typeRowPredicate res faults (relQ ri) (index ri rels).heading
+                                  (MkDeclPath DeclConstraint c) (ConjunctArray at ws))))))
 --------------------------------------------------------------------------------
 -- The other tables
 --------------------------------------------------------------------------------
@@ -5458,6 +5761,8 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
                     , List (Fin h.roster.counts.nConstraints)
                     , List (Fin h.roster.counts.nConstraints)
                     , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
                     , TotalMap Nat ()
                     , TotalMap Nat (List (Fin h.roster.counts.nConstraints))
                     , TotalMap Nat (List (Fin h.roster.counts.nConstraints)) )
@@ -5469,32 +5774,36 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
                     , List (Fin h.roster.counts.nConstraints)
                     , List (Fin h.roster.counts.nConstraints)
                     , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
                     , TotalMap Nat ()
                     , TotalMap Nat (List (Fin h.roster.counts.nConstraints))
                     , TotalMap Nat (List (Fin h.roster.counts.nConstraints)) )
-            stepC (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin) (k, ce) = case ce.role of
-              RPartialKey r _ _ => (addTo (finToNat r) k pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
-              RTuple r _ _ => (pu, addTo (finToNat r) k tu, sq, fl, hr, ir, pr, fw, iout, iin)
-              RSequence m o _ _ _ _ _ => (pu, tu, k :: sq, fl, hr, ir, pr, fw, addTo (finToNat m) k iout, addTo (finToNat o) k iin)
-              RFold _ _ _ _ _ _ _ _ _ _ => (pu, tu, sq, k :: fl, hr, ir, pr, fw, iout, iin)
+            stepC (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin) (k, ce) = case ce.role of
+              RPartialKey r _ _ => (addTo (finToNat r) k pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
+              RTuple r _ _ => (pu, addTo (finToNat r) k tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
+              RSequence m o _ _ _ _ _ => (pu, tu, k :: sq, fl, hr, ir, pr, el, eg, fw, addTo (finToNat m) k iout, addTo (finToNat o) k iin)
+              RFold _ _ _ _ _ _ _ _ _ _ => (pu, tu, sq, k :: fl, hr, ir, pr, el, eg, fw, iout, iin)
               RHierarchy r _ _ _ _ _ _ _ _ =>
-                (addTo (finToNat r) k pu, addTo (finToNat r) k tu, sq, fl, k :: hr, ir, pr, fw, addTo (finToNat r) k iout, addTo (finToNat r) k iin)
-              RImportReference _ _ _ => (pu, tu, sq, fl, hr, k :: ir, pr, fw, iout, iin)
-              RPeriodReference _ _ _ _ => (pu, tu, sq, fl, hr, ir, k :: pr, fw, iout, iin)
-              RFirstWriter r => (pu, tu, sq, fl, hr, ir, pr, insertMap (finToNat r) () fw, iout, iin)
-              RInclusion (RNative c p _ _ _) => (pu, tu, sq, fl, hr, ir, pr, fw, addTo (finToNat c) k iout, addTo (finToNat p) k iin)
-              RInclusion (RSetWise c p _) => (pu, tu, sq, fl, hr, ir, pr, fw, addTo (finToNat c) k iout, addTo (finToNat p) k iin)
-              RKey _ _ _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
-              ROverlapKey _ _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
-              RAccumulatedTuple _ _ _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
-              RDenseSequence _ _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
-              RProvedTuple _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
-              RProbedTuple _ _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
-              RProvedDenial => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
-              RDenial _ _ _ _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin) in
-        case foldl stepC (emptyMap, emptyMap, [], [], [], [], [], emptyMap, emptyMap, emptyMap)
+                (addTo (finToNat r) k pu, addTo (finToNat r) k tu, sq, fl, k :: hr, ir, pr, el, eg, fw, addTo (finToNat r) k iout, addTo (finToNat r) k iin)
+              RImportReference _ _ _ => (pu, tu, sq, fl, hr, k :: ir, pr, el, eg, fw, iout, iin)
+              RPeriodReference _ _ _ _ => (pu, tu, sq, fl, hr, ir, k :: pr, el, eg, fw, iout, iin)
+              RErasableLink _ _ _ => (pu, tu, sq, fl, hr, ir, pr, k :: el, eg, fw, iout, iin)
+              REraseGuard _ _ _ _ _ _ => (pu, tu, sq, fl, hr, ir, pr, el, k :: eg, fw, iout, iin)
+              RFirstWriter r => (pu, tu, sq, fl, hr, ir, pr, el, eg, insertMap (finToNat r) () fw, iout, iin)
+              RInclusion (RNative c p _ _ _) => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, addTo (finToNat c) k iout, addTo (finToNat p) k iin)
+              RInclusion (RSetWise c p _) => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, addTo (finToNat c) k iout, addTo (finToNat p) k iin)
+              RKey _ _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
+              ROverlapKey _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
+              RAccumulatedTuple _ _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
+              RDenseSequence _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
+              RProvedTuple _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
+              RProbedTuple _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
+              RProvedDenial => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
+              RDenial _ _ _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin) in
+        case foldl stepC (emptyMap, emptyMap, [], [], [], [], [], [], [], emptyMap, emptyMap, emptyMap)
                (toList (zip (allFinsLinear h.roster.counts.nConstraints) cs)) of
-          (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin) =>
+          (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin) =>
             let build : (sigs : Vect h.roster.counts.nRelations (RelSig h.roster)) -> (0 _ : sigs = map (relSigOf {h}) rels) -> CheckedSchema
                 build sigs sigEq =
                   MkCheckedSchema h facts checks sumFacts rels sigs sigEq us cs gs ps ls qs ws pv pins exported res refs
@@ -5503,7 +5812,7 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
                     (fastTable ps) (fastTable ls) (fastTable qs) (fastTable ws) (fastTable pv)
                     (fastTable pins.refinementPins) (fastTable pins.enumerationPins) (fastTable pins.sumPins)
                     emptyRelsOf (mapValues reverse pu) (mapValues reverse tu) (reverse sq) (reverse fl) (reverse hr)
-                    (reverse ir) (reverse pr) fw (mapValues reverse iout) (mapValues reverse iin) pg in
+                    (reverse ir) (reverse pr) (reverse el) (reverse eg) fw (mapValues reverse iout) (mapValues reverse iin) pg in
             Done (build (map relSigOf rels) Refl))))))))
 
 -- The admission token's nodes.
@@ -5626,7 +5935,15 @@ checkSchema pg input =
          inferDenial = \c, rp, body =>
                          andThen (inferredHeadAt "violations" cx (h.roster.counts.nRelations + h.roster.counts.nQueries) c rp emptyMap [] body)
                                  (headingFrom c)
-         constraints = checkConstraints (keyLimits pg) sourceKeys (declaredNameIn ds) resolvedLayers (MkKeyTypes refs (map (.lDesc) lSums)) inferDenial lCons
+         es = erasableGroups sc lGroups
+         eLinks = erasableLinkInfos es lGroups (\n => findFirst (\l => l.lDesc.name.text == n.text) resolvedRels) lCons
+         isErasable = \q => any (\lk => lk.relation == q) eLinks
+                              || (case findFirst (\r => lQual r == q) resolvedRels of
+                                    Found r => case r.lDesc.definition of
+                                      DefinitionBase _ mode _ => any (\e => writtenUnderGroup e.groupName mode) es
+                                      _ => False
+                                    Missing => False)
+         constraints = checkConstraints (keyLimits pg) isErasable sc lGroups sourceKeys (declaredNameIn ds) resolvedLayers (MkKeyTypes refs (map (.lDesc) lSums)) inferDenial lCons
          principals = map (principalOf h.roster.counts ds) lPrincipals
          logins = map (loginOf h.roster.counts ds) lLogins
          psqls = map (psqlLoginOf h.roster.counts ds) lPsqls
@@ -5638,7 +5955,7 @@ checkSchema pg input =
                    <+> refusing (importRefusals (boundName h.top) resolvedRels lPrincipals)
                    <+> concatMap gathered groups
                    <+> refusing (groupErasureRefusals sc lGroups)
-                   <+> refusing (inclusionErasureRefusals sc (erasableGroups sc lGroups) resolvedRels lCons)
+                   <+> refusing (inclusionErasureRefusals sc es eLinks resolvedRels lCons)
                    <+> concatMap gathered constraints
                    <+> refusing (derivedCycles (concatMap (\r => case r.lDesc.definition of
                          DefinitionDerived _ _ body _ => [MkDerivedReads r.lPath r.lDesc.name.text (derivedReads body)]
@@ -5881,6 +6198,8 @@ lawImportReads s =
         DenialOf _ _ _ =>
           let direct = concatMap (\b => case b of { ReadsRelationOf r => importsOfRel fuel r; _ => [] }) (denialReadsOf s k) in
           map (MkLawImportRead at) (nubDecls direct)
+        EraseGuardOf _ r _ _ _ _ =>
+          map (MkLawImportRead at) (nubDecls (importsOfRel fuel r))
         _ => []
 
 ||| The native PERIOD foreign keys, in declaration order. They establish coverage, never an equality join.

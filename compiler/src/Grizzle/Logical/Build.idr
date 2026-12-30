@@ -709,7 +709,8 @@ opKey (InsertOp FirstWriterWins) = "f"
 opKey PutOp = "p"
 opKey UpdateOp = "u"
 opKey DeleteOp = "d"
-opKey DeleteUnderOp = "du"
+opKey (DeleteUnderOp UnderPrimaryLead) = "du"
+opKey (DeleteUnderOp (UnderSecondaryCols cols)) = "dus" ++ fastConcat (map nk (neToList cols))
 
 changeKey : RosterSpell r -> (Change r ls) -> List String
 changeKey sp (MkChange op th tref ih input gs asg) =
@@ -731,7 +732,7 @@ readKey sp tag (MkReadIR p _ card ps _ plan pg gs _ _ _) =
 export
 programKey : RosterSpell r -> (LogicalProgram r) -> String
 programKey sp (ReadLogical r) = fastConcat (readKey sp "r" r)
-programKey sp (WriteLogical (MkWriteIR p _ md ps le lts strata rbs gs _ es pre ans)) = fastConcat
+programKey sp (WriteLogical (MkWriteIR p _ md ps le lts strata rbs gs egs _ es pre ans)) = fastConcat
   ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap (paramKey sp) ps
    -- a program of no let keys as before lets existed, so its digest (and every contract id over it) stands
    ++ (case letsInOrder lts of
@@ -741,6 +742,10 @@ programKey sp (WriteLogical (MkWriteIR p _ md ps le lts strata rbs gs _ es pre a
    ++ nk (length rbs) :: concatMap (\(MkReadBack n _ plan) => tk (identNameText n) :: planKey sp plan) rbs
    -- an ungated program's key is its key before gates existed, so its digest (and every contract id over it) stands
    ++ (case gs of { [] => []; (_ :: _) => "g" :: nk (length gs) :: map (tk . exprSpelling sp) gs })
+   -- a program with no erase guard keys as before erase guards existed, so its digest stands
+   ++ (case egs of
+         [] => []
+         (_ :: _) => "eg" :: nk (length egs) :: concatMap (\eg => tk (qualNameKey eg.constraint) :: tk (headingKey sp eg.head) :: relKey sp eg.violation) egs)
    -- a program expecting no conflict keys as before expected conflicts existed
    ++ (case es of
          [] => []

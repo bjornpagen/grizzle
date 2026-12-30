@@ -337,6 +337,8 @@ record PlannedWrite {0 r : Roster} {0 s : CheckedSchema} (0 views : (PolicyViews
   proved : NonEmpty (WriteProof views ref)
   params : List (StmtParam r)
   decision : Decision {r} plan rp ix (length params)
+  ||| Pre-delete erase guards planned before any change statement, checked under the lock statement.
+  eraseGuards : List (PlannedProbe {r} plan (length params))
   ||| The stored rows each split change writes from, in change order.
   splitReads : List (SplitRead {r} plan (length params))
   statements : List (PlannedStmt {r} plan (length params))
@@ -368,9 +370,11 @@ writeParams = (.params)
 
 export
 writeStatements : (w : PlannedWrite {r} v p c rp) -> List (PlannedStmt {r} p (length (writeParams w)))
-writeStatements w = case w.decision of
-  Direct => w.statements
-  Require _ _ v s => GuardBeforeEffects v s :: w.statements
+writeStatements w =
+  map (\eg => GuardBeforeEffects eg.violation eg.probe) w.eraseGuards
+  ++ (case w.decision of
+        Direct => w.statements
+        Require _ _ v s => GuardBeforeEffects v s :: w.statements)
 
 ||| The write's split reads, in change order (each `SplitColumn n` parameter names the n-th).
 export
@@ -477,7 +481,7 @@ rewriteReadInstalledFns f (MkPlannedRead ref ir proved params stmt adv advised p
 export
 rewriteWriteMaintainCalls : (ObjRef -> ObjRef) -> PlannedWrite {r} v p c rp -> PlannedWrite {r} v p c rp
 rewriteWriteMaintainCalls f w =
-  MkPlannedWrite w.ref w.ir w.ix w.proved w.params w.decision w.splitReads (map one w.statements) w.probes w.readBacks w.preState w.arms
+  MkPlannedWrite w.ref w.ir w.ix w.proved w.params w.decision w.eraseGuards w.splitReads (map one w.statements) w.probes w.readBacks w.preState w.arms
   where
     one : PlannedStmt {r} p ar -> PlannedStmt {r} p ar
     one (MaintainCall q (MkStmt sql adv advised occs binds)) =
@@ -732,7 +736,8 @@ plannedStmtIndexes (ExclusionCheck _ _ st) = stmtIndexes st
 
 writeIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedWrite {r} v p c rp -> List (Index s)
 writeIndexes w =
-  decisionIndexes w.decision ++ concatMap (\sr => stmtIndexes sr.stmt) w.splitReads ++ concatMap plannedStmtIndexes w.statements
+  decisionIndexes w.decision ++ concatMap (\eg => stmtIndexes eg.probe) w.eraseGuards
+    ++ concatMap (\sr => stmtIndexes sr.stmt) w.splitReads ++ concatMap plannedStmtIndexes w.statements
     ++ concatMap (\pr => stmtIndexes pr.probe) w.probes ++ concatMap (\rb => occurrenceIndexes rb.occurrences ++ childrenIndexes rb.children) (w.readBacks ++ w.preState ++ w.arms)
   where
     decisionIndexes : Decision {r} p rp' ix ar -> List (Index s)
@@ -2222,11 +2227,13 @@ record KeyedSet (0 r : Roster) (0 ih : Heading r) where
   value : AnyExpr {r} [ih]
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets these non-key columns (each with its typed
-||| expression over the input row), or deletes them.
-data KeyedKind : {0 r : Roster} -> (0 ih : Heading r) -> Type where
-  SetColumns : List1 (KeyedSet r ih) -> KeyedKind {r} ih
-  DeleteRows : KeyedKind {r} ih
-  DeleteUnderRows : KeyedKind {r} ih
+||| expression over the input row), or deletes them (by full primary key, primary-key prefix, or a declared secondary
+||| index seek for an erasable link).
+data KeyedKind : {0 r : Roster} -> (0 s : CheckedSchema) -> (0 ih : Heading r) -> Type where
+  SetColumns : List1 (KeyedSet r ih) -> KeyedKind {r} s ih
+  DeleteRows : KeyedKind {r} s ih
+  DeleteUnderRows : KeyedKind {r} s ih
+  DeleteUnderIndexRows : (seek : SeekDemand s) -> KeyedKind {r} s ih
 
 -- The non-key columns an update sets, each paired with its typed value expression over the input row `[ih]`:
 -- caller-given columns (`AssignFrom`, including any numeric widening cast), `g.transactionTime(g.timestamp)`
@@ -2250,7 +2257,7 @@ keyedSetsOf (_ :: fs) (AssignKept rest) key = keyedSetsOf fs rest key
 ||| stored rows are reached and row-locked in), the key's columns (named alike in the input and the relation), and what
 ||| it does to them.
 -- Which keyed operation a change is.
-data KeyedKindOf = UpdateOf | DeleteOf | DeleteUnderOf
+data KeyedKindOf = UpdateOf | DeleteOf | DeleteUnderOf DeleteUnderKind
 
 record KeyedReady {0 r : Roster} (0 s : CheckedSchema) where
   constructor MkKeyedReady
@@ -2259,7 +2266,7 @@ record KeyedReady {0 r : Roster} (0 s : CheckedSchema) where
   input : (Heading r)
   query : WriteTerm {r} s input
   key : List1 AttrName
-  kind : KeyedKind {r} input
+  kind : KeyedKind {r} s input
   fact : ChangeFact
   ||| The family its member relation removes from, if any: its owners locked and their counts undone before the delete.
   remove : List (AppendReady {r} s)
@@ -2338,7 +2345,7 @@ insertReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> OptFacts 
 insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) of
   (UpdateOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Update) (SubjectDecl path)))
   (DeleteOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
-  (DeleteUnderOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
+  (DeleteUnderOp _, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
   -- an insert, or a put (INSERT ... ON CONFLICT (key) DO UPDATE, its guarded write's decision taken before it)
   (_, [], Join _ atoms sel proj sob _) =>
     let q = relRefName c.target
@@ -3001,8 +3008,11 @@ keyedReady deps sc cs facts at path i fact c op = case c.guards of
   (_ :: _) => refuseAt at (NotImplemented PlanGuardedUpdateOrDelete)
   [] =>
     let MkNonEmpty key _ = relRefKeys c.target in
-    -- a delete under a key reaches its rows by the key's lead, the input's columns
-    let reach = case op of { DeleteUnderOf => take (length (attributes c.inputHeading)) (neToList key); _ => neToList key } in
+    -- a delete under a key reaches its rows by the key's lead, or by an erasable link's declared secondary columns
+    let reach = case op of
+          DeleteUnderOf UnderPrimaryLead => take (length (attributes c.inputHeading)) (neToList key)
+          DeleteUnderOf (UnderSecondaryCols cols) => neToList cols
+          _ => neToList key in
     case everyFound (\p => indexList p (attributes c.targetHeading)) reach of
       Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
       Found [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MColumn) (SubjectRelation (relRefName c.target))))
@@ -3122,10 +3132,15 @@ keyedReady deps sc cs facts at path i fact c op = case c.guards of
             touchesOverlap k = any (\col => any (isAuthored (columnName cs col)) sets) (k.period :: k.equal) in
         if any touches (uniqueIndexesOf cs rg) || any touchesOverlap (overlapKeys cs rg)
           then refuseAt at (NotImplemented UpdateBesideUniqueIndex) else Done ()
-    kindOf : List1 AttrName -> Outcome (KeyedKind {r = rosterOf (envOf cs)} c.inputHeading)
+    kindOf : List1 AttrName -> Outcome (KeyedKind {r = rosterOf (envOf cs)} cs c.inputHeading)
     kindOf names = case op of
       DeleteOf => Done DeleteRows
-      DeleteUnderOf => Done DeleteUnderRows
+      DeleteUnderOf UnderPrimaryLead => Done DeleteUnderRows
+      DeleteUnderOf (UnderSecondaryCols cols) => case relationNamed cs (relRefName c.target) of
+        Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
+        Found rg =>
+          mapOutcome (\eqs => DeleteUnderIndexRows (MkSeekDemand rg eqs NoRange [] TargetRow path at [] BtreeSeek))
+            (columnsAt cs rg (sort (nub (map cast (neToList cols)))))
       UpdateOf => case keyedSetsOf (attributes c.targetHeading) c.assignment (forget names) of
         (s :: ss) => andThen (meetsNoUnique (map (.attr) (s :: ss))) (\() => Done (SetColumns (s ::: ss)))
         [] => refuseAt at (NotImplemented PlanUpdateSettingNothing)
@@ -3135,7 +3150,7 @@ changeReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> OptFacts 
 changeReady deps sc cs facts at path i fact c = case c.op of
   UpdateOp => mapOutcome KeyedChange (keyedReady deps sc cs facts at path i fact c UpdateOf)
   DeleteOp => mapOutcome KeyedChange (keyedReady deps sc cs facts at path i fact c DeleteOf)
-  DeleteUnderOp => mapOutcome KeyedChange (keyedReady deps sc cs facts at path i fact c DeleteUnderOf)
+  DeleteUnderOp k => mapOutcome KeyedChange (keyedReady deps sc cs facts at path i fact c (DeleteUnderOf k))
   _ => mapOutcome InsertChange (insertReady deps sc cs facts at path i fact c)
 
 insertsOf : List (ChangeReady {r} cs) -> List (InsertReady {r} cs)
@@ -5161,7 +5176,7 @@ lockedLeavers deps ls facts w irs paired k lock =
   case filter (\(_, c) => not (inserting c.op)) touching of
     [(orig, c)] => case (c.op, orig.guards) of
       (DeleteOp, []) => deleteProbe c pairs parentSeek childRows parentRows
-      (DeleteUnderOp, []) => deleteProbe c pairs parentSeek childRows parentRows
+      (DeleteUnderOp _, []) => deleteProbe c pairs parentSeek childRows parentRows
       (PutOp, []) => putProbe pairs childRows parentRows
       _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
     _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
@@ -6035,7 +6050,7 @@ movesMembersOp : Grizzle.Logical.Write.ChangeOp -> Bool
 movesMembersOp (InsertOp _) = True
 movesMembersOp PutOp = True
 movesMembersOp DeleteOp = True
-movesMembersOp DeleteUnderOp = True
+movesMembersOp (DeleteUnderOp _) = True
 movesMembersOp UpdateOp = False
 
 ||| Keyed probes for a derived tuple constraint gaining rows otherwise than by a plain positive insert
@@ -6175,7 +6190,7 @@ tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects re
                 let arrTerms = arrivalsThrough d t (heading (envOf (schemaOf ls)) trg) postRows body in
                 mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) arrTerms)
             DeleteOp => Done []
-            DeleteUnderOp => Done []
+            DeleteUnderOp _ => Done []
           negOut : Outcome (List (Bool, List (Rel {r = R} [] [] kh)))
           negOut = if not hasNeg then Done [] else case ch.op of
             InsertOp _ => Done []
@@ -6205,7 +6220,7 @@ tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects re
                 case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX DeltaLeaves) (unionArms body)) of
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
                   Found gained => mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
-            DeleteUnderOp => case orig.guards of
+            DeleteUnderOp _ => case orig.guards of
               (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
               [] =>
                 let tColToX = inputColMap ch.targetHeading ch.inputHeading [] in
@@ -6459,7 +6474,7 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
               Found trg => mapOutcome (\postRows => arrivalsThrough d t (heading (envOf (schemaOf ls)) trg) postRows body)
                                       (updateArrivals (schemaOf ls) trg w.at w.path orig ch)
             DeleteOp => Done []
-            DeleteUnderOp => Done []
+            DeleteUnderOp _ => Done []
           negOut : Outcome (List (Rel {r = R} [] [] h))
           negOut = if not (orB hasNeg hasOpq) then Done [] else case ch.op of
             InsertOp _ =>
@@ -6495,7 +6510,7 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
                 case mapLookup concat (everyFound (unblockArmTerms d h t ch.inputHeading ch.input tColToX DeltaLeaves) (unionArms body)) of
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
                   Found ts => Done ts
-            DeleteUnderOp => case orig.guards of
+            DeleteUnderOp _ => case orig.guards of
               (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
               [] =>
                 let tColToX = inputColMap ch.targetHeading ch.inputHeading [] in
@@ -6586,7 +6601,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
             PutOp => Done []
             UpdateOp => mapOutcome (\r => [ownArrivals r]) (updateArrivals (schemaOf ls) (checkChild k) w.at w.path orig c)
             DeleteOp => Done []
-            DeleteUnderOp => Done []
+            DeleteUnderOp _ => Done []
         Found _ =>
           let hasPos = any (\(r', how) => andB (r' == t) (how == ReadsPositively)) cReads
               hasNeg = any (\(r', how) => andB (r' == t) (how == ReadsNegatively)) cReads
@@ -6602,7 +6617,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                          andThen (updateArrivals (schemaOf ls) trg w.at w.path orig c) $ \postRows =>
                          mapOutcome concat (gatherAll (toArrivalLets CH) (arrivalsThrough d t (heading (envOf (schemaOf ls)) trg) postRows cBody))
                      DeleteOp => Done []
-                     DeleteUnderOp => Done []
+                     DeleteUnderOp _ => Done []
                    negOut : Outcome (List (ArrivalLets {r = R} CH))
                    negOut = if not (orB hasNeg hasOpq) then Done [] else case c.op of
                      InsertOp _ =>
@@ -6640,7 +6655,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                          case mapLookup concat (everyFound (unblockArmTerms d CH t c.inputHeading c.input tColToX DeltaLeaves) (unionArms cBody)) of
                            Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                            Found ts => mapOutcome concat (gatherAll (toArrivalLets CH) ts)
-                     DeleteUnderOp => case orig.guards of
+                     DeleteUnderOp _ => case orig.guards of
                        (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                        [] =>
                          let tColToX = inputColMap c.targetHeading c.inputHeading [] in
@@ -6683,7 +6698,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                 case pins of
                   [] => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                   (_ :: _) => Done [MkLeaverSource c.inputHeading c.input pins]
-            DeleteUnderOp => case orig.guards of
+            DeleteUnderOp _ => case orig.guards of
               (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
               [] =>
                 let tColToX = inputColMap c.targetHeading c.inputHeading []
@@ -6724,7 +6739,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                          case positiveLeaverSources d ph pCols t c.inputHeading c.input tColToX pBody of
                            Found ss => Done ss
                            Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
-                     DeleteUnderOp => case orig.guards of
+                     DeleteUnderOp _ => case orig.guards of
                        (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                        [] =>
                          let tColToX = inputColMap c.targetHeading c.inputHeading [] in
@@ -6763,7 +6778,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                        case leaverSourcesWith d ph pCols t c.inputHeading c.input tColToX False DeltaLeaves pBody of
                          Found ss => Done ss
                          Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
-                     DeleteUnderOp =>
+                     DeleteUnderOp _ =>
                        let tColToX = inputColMap c.targetHeading c.inputHeading [] in
                        case leaverSourcesWith d ph pCols t c.inputHeading c.input tColToX False DeltaLeaves pBody of
                          Found ss => Done ss
@@ -6887,7 +6902,7 @@ accumulatedTupleProbes deps ls facts w irs paired c =
                         case inPos of
                           Missing => refuseAt w.at (NotImplemented ChangingValuedFoldMember)
                           Found ps => mapOutcome (\t => [t]) (keysFrom kh ch.inputHeading ch.input ps)
-                    DeleteUnderOp => refuseAt w.at (NotImplemented ChangingValuedFoldMember)
+                    DeleteUnderOp _ => refuseAt w.at (NotImplemented ChangingValuedFoldMember)
                     _ => Done []) paired)
       _ => Done []
 
@@ -8374,12 +8389,19 @@ readBackDemands : List (ReadBackReady {r} cs) -> List (SeekDemand cs) -> List (S
 readBackDemands [] ws = ws
 readBackDemands (rb :: rbs) ws = backDemands rb ++ readBackDemands rbs ws
 
--- A proved write made ready: the post-lock decision, its changes, then the commit-time probes, and its verified
+||| A pre-delete erase guard made ready: its named guard constraint and its optimized violation probe term.
+record EraseGuardReady {0 r : Roster} (0 s : CheckedSchema) where
+  constructor MkEraseGuardReady
+  constraint : QualName
+  guardProbe : ProbeTerm {r} s
+
+-- A proved write made ready: the post-lock decision, its erase guards, its changes, then the commit-time probes, and its verified
 -- post-Opt logical-IR read touches carried forward to `Access.Privileges` before physical planning or SQL projection.
 record WriteReady {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r)) where
   constructor MkWriteReady
   proved : ProvedWrite views
   admission : (GuardReady {r} s)
+  eraseGuards : List (EraseGuardReady {r} s)
   splits : List (SplitReady {r} s)
   changes : List (ChangeReady {r} s)
   ||| Its calls of its stored relations' maintenance, run after each stratum whose stored outputs a later stratum reads, and after the final stratum before its probes.
@@ -8509,13 +8531,16 @@ writeReady pcache deps ls catCache v inst cat pw =
       andThen (gatherAll (\(i, (f, c)) => changeReady deps noScans (schemaOf ls) wf w.at w.path i f c)
                          (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
       andThen (callsReady deps ls internalFacts (storagePlanOf ls) w irs) $ \calls =>
+      andThen (gatherAll (\eg => mapOutcome (\q => MkEraseGuardReady eg.constraint (MkProbeTerm eg.head q))
+                                   (writeTerm (schemaOf ls) internalFacts deps noScans w.path w.at (readyTerm (definitionsOf ls) eg.violation)))
+                         w.eraseGuards) $ \egs =>
       -- its probes run in InternalsRole judges; its read-backs, pre-state arms, and committed arms run as the writer role under `wf`
       andThen (both (mapOutcome concat (gatherAll (probeReady pcache deps ls internalFacts w (insertsOf irs) (zip closed changes)) (AC.commitProbesWith catCache (definitionsOf ls) (denialsIR ls) (foundedBy (schemaOf ls) w) w)))
                 (both (gatherAll (readBackReady deps (schemaOf ls) wf w ns) w.readBacks)
                   (both (gatherAll (preStateReady deps (schemaOf ls) wf w) w.preState)
                         (gatherAll (armReady deps (schemaOf ls) wf w) (indexed (answerArms w.outcome)))))) $ \(prs, (rbs, (pre, arms))) =>
       case gatherAll (verifyWriteFor AsEmitted w ns admission ordered irs rbs (pre ++ arms)) principals of
-        Done touches => Done (MkWriteReady pw admission ordered irs calls prs rbs pre arms touches)
+        Done touches => Done (MkWriteReady pw admission egs ordered irs calls prs rbs pre arms touches)
         Internal ice => Internal ice
         Refused rs => case fuel of
           S next => if not (isNil wf.inclusions)
@@ -8542,13 +8567,21 @@ conflictDemands (ReplaceProbe _ p) ws = p.query.demands ++ ws
 oneInsertDemands : (InsertReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append (growthDemands ir.growth (uniqueDemands ir.uniques ws)))))
 
+keyedKindDemands : KeyedKind {r} cs ih -> List (SeekDemand cs) -> List (SeekDemand cs)
+keyedKindDemands (DeleteUnderIndexRows sk) ws = sk :: ws
+keyedKindDemands _ ws = ws
+
 oneChangeDemands : (ChangeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 oneChangeDemands (InsertChange ir) ws = oneInsertDemands ir ws
-oneChangeDemands (KeyedChange kr) ws = kr.query.demands ++ appendDemands kr.remove ws
+oneChangeDemands (KeyedChange kr) ws = keyedKindDemands kr.kind (kr.query.demands ++ appendDemands kr.remove ws)
 
 insertDemands : List (ChangeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 insertDemands [] ws = ws
 insertDemands (ir :: irs) ws = oneChangeDemands ir (insertDemands irs ws)
+
+eraseGuardDemands : List (EraseGuardReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+eraseGuardDemands [] ws = ws
+eraseGuardDemands (eg :: egs) ws = eg.guardProbe.query.demands ++ eraseGuardDemands egs ws
 
 probeDemands : List (ProbeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 probeDemands [] ws = ws
@@ -8580,8 +8613,8 @@ preStateSources cat wr =
 -- a write the planner refuses leaves every other write its seeks.
 ownDemands : (WriteReady {r} cs) v -> List (SeekDemand cs)
 ownDemands wr =
-  guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (callDemands (map (.call) wr.maintenance) (probeDemands wr.probes
-    (readBackDemands wr.readBacks (readBackDemands wr.preState (readBackDemands wr.arms [])))))))
+  guardDemands wr.admission (eraseGuardDemands wr.eraseGuards (splitDemands wr.splits (insertDemands wr.changes (callDemands (map (.call) wr.maintenance) (probeDemands wr.probes
+    (readBackDemands wr.readBacks (readBackDemands wr.preState (readBackDemands wr.arms []))))))))
 
 writesDemands : List ((WriteReady {r} cs) v) -> List (SeekDemand cs) -> List (SeekDemand cs)
 writesDemands [] ws = ws
@@ -8880,24 +8913,45 @@ planInsert names sp imports probeImports lawImports sz w params ir ss =
     columnsOf [] = Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MColumn) (SubjectRelation ir.target)))
     columnsOf (a :: as) = Done (catAttribute sp.catalogue a.attributeName ::: map (\b => catAttribute sp.catalogue b.attributeName) as)
 
+splitTargetSeek : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {ih : Heading (rosterOf (envOf cs))} -> {ws : List (SeekDemand cs)}
+               -> (k : KeyedKind {r = rosterOf (envOf cs)} cs ih) -> Seeks ixp (keyedKindDemands k ws)
+               -> (Maybe (d : SeekDemand cs ** PlannedSeek ixp d), Seeks ixp ws)
+splitTargetSeek (DeleteUnderIndexRows sk) (psk :: rest) = (Just (sk ** psk), rest)
+splitTargetSeek (DeleteUnderIndexRows _) (Lost rest) = (Nothing, rest)
+splitTargetSeek (SetColumns _) ss = (Nothing, ss)
+splitTargetSeek DeleteRows ss = (Nothing, ss)
+splitTargetSeek DeleteUnderRows ss = (Nothing, ss)
+
 -- An update or delete by key planned as ONE statement, one snapshot (Plan.Dml's DmlKeyed prints it and its advice):
--- its input rows in their key's order, the change reaching each stored row by the relation's key index, and the
--- submitted keys no stored row held or submitted twice, its rows (the lowering refuses the call on any). The target's
--- alias is the statement's next free number.
+-- its input rows in their key's order, the change reaching each stored row by the relation's key index (or the planned
+-- covering B-tree index for an erasable link's secondary-key delete), and the submitted keys no stored row held or
+-- submitted twice, its rows (the lowering refuses the call on any). The target's alias is the statement's next free number.
 planKeyed : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
-         -> (kr : (KeyedReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (kr.query.demands ++ appendDemands kr.remove ws)
+         -> (kr : (KeyedReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (keyedKindDemands kr.kind (kr.query.demands ++ appendDemands kr.remove ws))
          -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
 planKeyed names sp imports sz w params kr ss =
-  let (seeks, afterKeyed) = splitSeeks {xs = kr.query.demands} ss
+  let (targetPsk, ss0) = splitTargetSeek kr.kind ss
+      (seeks, afterKeyed) = splitSeeks {xs = kr.query.demands} ss0
       statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs (Val cs) w.path noScans kr.query.demands seeks (topSizes sz)
                  sp.catalogue (nameAt names) 0 WholeResult imports [] 0 [] KeepDeclaredRows in
   andThen (planned w.at (planRel inputs (planTerm kr.query))) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (planAppend names sp imports sz w params kr.change Removing kr.remove afterKeyed) $ \(removes, rest) =>
-  case keyIndexIn cs kr.target ixp.indexes of
+  let targetIndex : Lookup (ix : Index cs ** (Elem ix ixp.indexes, List (Occurrence {r = rosterOf (envOf cs)} ixp)))
+      targetIndex = case (kr.kind, targetPsk) of
+        (DeleteUnderIndexRows _, Just (_ ** psk)) =>
+          let sh = case serving psk of { KeyPrefix => KeySeek; ExactPrefix => PrefixSeek }
+              occ = MkOccurrence (keyedTargetOcc pr)
+                      (OwnRelation kr.target (catTable sp.catalogue kr.target))
+                      (IndexSeek (seekIndex psk) (seekMember psk) (nameAt names (seekIndex psk) (seekMember psk)) sh)
+                      Update [] in
+          Found (seekIndex psk ** (seekMember psk, [occ]))
+        (DeleteUnderIndexRows _, Nothing) => Missing
+        _ => mapLookup (\(ix ** m) => (ix ** (m, []))) (keyIndexIn cs kr.target ixp.indexes) in
+  case targetIndex of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation kr.target))))
-    Found (ix ** member) =>
+    Found (ix ** (member, extraOccs)) =>
       let col = \n => catAttribute sp.catalogue n
           qsIn = keyedInputAlias pr
           rowCol : Nat -> Nat -> Outcome (SqlExpr (length params) NotNull)
@@ -8911,10 +8965,11 @@ planKeyed names sp imports sz w params kr ss =
           setAssign (MkKeyedSet a (MkAnyExpr _ e)) = mapOutcome (MkSetAssign (col a)) (exprSql setRender e)
           changeO : Outcome (KeyedChange (length params))
           changeO = case kr.kind of
-            SetColumns (s ::: ss) =>
-              andThen (setAssign s) (\s' => mapOutcome (\ss' => SetKeyed (s' ::: ss')) (gatherAll setAssign ss))
+            SetColumns (s ::: ss') =>
+              andThen (setAssign s) (\s' => mapOutcome (\ss'' => SetKeyed (s' ::: ss'')) (gatherAll setAssign ss'))
             DeleteRows => Done DeleteKeyed
             DeleteUnderRows => Done DeleteUnderKeyed
+            DeleteUnderIndexRows _ => Done DeleteUnderKeyed
           keyRef = PrimaryKeyOf kr.target in
       andThen changeO $ \change =>
       andThen (sp.constraintIdent keyRef) $ \keyName =>
@@ -8924,10 +8979,11 @@ planKeyed names sp imports sz w params kr ss =
           access = case kr.kind of
             SetColumns _ => UpdateByKey arity NonKeyColumns refusals
             DeleteRows => DeleteByKey arity refusals
-            DeleteUnderRows => DeleteByKey arity refusals in
+            DeleteUnderRows => DeleteByKey arity refusals
+            DeleteUnderIndexRows _ => DeleteByKey arity refusals in
       case projectDml sp.watched statement (DmlKeyed (catTable sp.catalogue kr.target) ix (nameAt names ix member)
                                           member (map col kr.key) change) pr of
-        DmlProjected stmt advice adv => Done (removes ++ [ChangeStmt kr.change access (MkStmt stmt advice adv occs kr.fact.binds) []], rest)
+        DmlProjected stmt advice adv => Done (removes ++ [ChangeStmt kr.change access (MkStmt stmt advice adv (extraOccs ++ occs) kr.fact.binds) []], rest)
         DmlFailed (TermRefused rs) => Refused rs
         DmlFailed (TermInternal ice) => Internal ice
         DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
@@ -9343,6 +9399,26 @@ planMaintenances names sp sz fns (m :: ms) ss =
      mapOutcome (\(ps, left) => (planned :: ps, left)) (planMaintenances names sp sz ((m.relation, name) :: fns) ms rest)
     _ => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation m.relation)))
 
+planEraseGuardMemo : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> PlanMemo -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
+                  -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
+                  -> (eg : EraseGuardReady {r = rosterOf (envOf cs)} cs) -> Seeks ixp eg.guardProbe.query.demands
+                  -> Outcome (PlannedProbe {r = rosterOf (envOf cs)} ixp (length params), PlanMemo)
+planEraseGuardMemo memo names sp imports sz w params eg ss =
+  let ref = ConstraintDecl eg.constraint in
+  andThen (sp.constraintIdent ref) $ \name =>
+  mapOutcome (\(st, m1) => (MkPlannedProbe (MkViolation (ViolatesConstraint ref) name eg.constraint) st, m1))
+    (planProbeStmtMemo memo names sp imports sz w params AsPlanned eg.guardProbe ss)
+
+planEraseGuards : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> PlanMemo -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
+               -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
+               -> (egs : List (EraseGuardReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
+               -> Seeks ixp (eraseGuardDemands egs ws) -> Outcome (List (PlannedProbe {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws, PlanMemo)
+planEraseGuards memo _ _ _ _ _ _ [] ss = Done ([], ss, memo)
+planEraseGuards memo names sp imports sz w params (eg :: egs) ss =
+  let (mine, rest) = splitSeeks {xs = eg.guardProbe.query.demands} ss in
+  andThen (planEraseGuardMemo memo names sp imports sz w params eg mine) $ \(p, m1) =>
+  mapOutcome (\(ps, left, m2) => (p :: ps, left, m2)) (planEraseGuards m1 names sp imports sz w params egs rest)
+
 planGuard : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> (ix : ProgramIx cat dp)
          -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
          -> (g : (GuardReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (guardDemands g ws)
@@ -9442,14 +9518,15 @@ planWriteMemo rp memo names sp iv sz fns wr ss =
     planFor m0 w params ix imports lawImports proved =
       let probeImports = foldl (\acc, (q, t) => insertMap q t acc) imports (mapToList lawImports) in
       andThen (planGuard rp ix names sp imports sz w params wr.admission ss) $ \(decision, afterDecision) =>
-      andThen (planSplits m0 names sp imports sz w params wr.splits afterDecision) $ \(splits, afterSplits, m1) =>
+      andThen (planEraseGuards m0 names sp probeImports sz w params wr.eraseGuards afterDecision) $ \(eraseGuards, afterGuards, m0') =>
+      andThen (planSplits m0' names sp imports sz w params wr.splits afterGuards) $ \(splits, afterSplits, m1) =>
       andThen (planInserts names sp imports probeImports lawImports sz w params wr.changes afterSplits) $ \(sts, afterInserts) =>
       andThen (mapOutcome (\(xs, left) => (zip (map (.afterStratum) wr.maintenance) (map (\(q, st) => MaintainCall q st) xs), left))
                  (planCallStmts names sp imports sz (MkPlanSite w.path noScans w.at) params fns (map (.call) wr.maintenance) afterInserts)) $ \(maintained, afterMaintenance) =>
       andThen (planProbes m1 names sp probeImports sz w params wr.probes afterMaintenance) $ \(probes, afterProbes, m2) =>
       andThen (planReadBacks m2 names sp imports w params wr.readBacks afterProbes) $ \(backs, afterBacks, m3) =>
       andThen (planReadBacks m3 names sp imports w params wr.preState afterBacks) $ \(pre, afterPre, m4) =>
-      mapOutcome (\(arms, _, m5) => (MkPlannedWrite (provedWriteRef wr.proved) w ix proved params decision splits (interleaveMaintenance w.strata sts maintained) probes backs pre arms, m5))
+      mapOutcome (\(arms, _, m5) => (MkPlannedWrite (provedWriteRef wr.proved) w ix proved params decision eraseGuards splits (interleaveMaintenance w.strata sts maintained) probes backs pre arms, m5))
         (planReadBacks m4 names sp imports w params wr.arms afterPre)
 
     -- the lead attributes of a change into a write-once group's member (Analysis.Catalogue.foundingOf), in the group
@@ -9932,22 +10009,24 @@ liftPlannedMaintenance remap (MkPlannedMaintenance rel ks ps locks sts cascs nm 
 liftPlannedWrite : {0 cs : CheckedSchema} -> {0 ixp, pruned : IndexPlan cs}
                 -> IndexRemap cs ixp pruned -> SeekLifter ixp pruned
                 -> PlannedWrite {r} v ixp cat rp -> Lookup (PlannedWrite {r} v pruned cat rp)
-liftPlannedWrite remap lifter (MkPlannedWrite ref ir ix prov ps dec splits stmts probes backs pre arms) =
+liftPlannedWrite remap lifter (MkPlannedWrite ref ir ix prov ps dec egs splits stmts probes backs pre arms) =
   case liftDecision remap dec of
     Missing => Missing
-    Found dec' => case traverseLookup (liftSplitRead remap) splits of
+    Found dec' => case traverseLookup (liftPlannedProbe remap) egs of
       Missing => Missing
-      Found splits' => case traverseLookup (liftPlannedStmt remap) stmts of
+      Found egs' => case traverseLookup (liftSplitRead remap) splits of
         Missing => Missing
-        Found stmts' => case traverseLookup (liftPlannedProbe remap) probes of
+        Found splits' => case traverseLookup (liftPlannedStmt remap) stmts of
           Missing => Missing
-          Found probes' => case traverseLookup (liftPlannedReadBack remap lifter) backs of
+          Found stmts' => case traverseLookup (liftPlannedProbe remap) probes of
             Missing => Missing
-            Found backs' => case traverseLookup (liftPlannedReadBack remap lifter) pre of
+            Found probes' => case traverseLookup (liftPlannedReadBack remap lifter) backs of
               Missing => Missing
-              Found pre' =>
-                mapLookup (MkPlannedWrite ref ir ix prov ps dec' splits' stmts' probes' backs' pre')
-                  (traverseLookup (liftPlannedReadBack remap lifter) arms)
+              Found backs' => case traverseLookup (liftPlannedReadBack remap lifter) pre of
+                Missing => Missing
+                Found pre' =>
+                  mapLookup (MkPlannedWrite ref ir ix prov ps dec' egs' splits' stmts' probes' backs' pre')
+                    (traverseLookup (liftPlannedReadBack remap lifter) arms)
 
 -- Lockstep seek comparisons over compound demand lists (avoiding list-append reassociation proofs).
 sameForeignKeyDemands : {0 cs : CheckedSchema} -> {0 p1, p2 : IndexPlan cs}
@@ -10021,6 +10100,18 @@ sameUniqueDemands (u :: us) s1 s2 =
       (ok, t1, t2) = sameUniqueDemands us r1 r2
    in (sameSeeks a1 a2 && ok, t1, t2)
 
+sameKeyedKindDemands : {0 cs : CheckedSchema} -> {0 p1, p2 : IndexPlan cs} -> {0 ih : Heading r}
+                    -> (k : KeyedKind {r} cs ih) -> {ws : List (SeekDemand cs)}
+                    -> Seeks p1 (keyedKindDemands k ws) -> Seeks p2 (keyedKindDemands k ws)
+                    -> (Bool, Seeks p1 ws, Seeks p2 ws)
+sameKeyedKindDemands (DeleteUnderIndexRows sk) s1 s2 =
+  let (a1, r1) = splitSeeks {xs = [sk]} s1
+      (a2, r2) = splitSeeks {xs = [sk]} s2
+   in (sameSeeks a1 a2, r1, r2)
+sameKeyedKindDemands (SetColumns _) s1 s2 = (True, s1, s2)
+sameKeyedKindDemands DeleteRows s1 s2 = (True, s1, s2)
+sameKeyedKindDemands DeleteUnderRows s1 s2 = (True, s1, s2)
+
 sameInsertDemands : {0 cs : CheckedSchema} -> {0 p1, p2 : IndexPlan cs}
                  -> (chs : List (ChangeReady {r} cs)) -> {ws : List (SeekDemand cs)}
                  -> Seeks p1 (insertDemands chs ws) -> Seeks p2 (insertDemands chs ws)
@@ -10038,11 +10129,12 @@ sameInsertDemands (InsertChange ir :: rest) s1 s2 =
       (okRest, t1, t2) = sameInsertDemands rest g1 g2
    in (sameSeeks q1 q2 && okFk && okCr && okIc && okAp && okGr && okUn && okRest, t1, t2)
 sameInsertDemands (KeyedChange kr :: rest) s1 s2 =
-  let (q1, a1) = splitSeeks {xs = kr.query.demands} s1
-      (q2, a2) = splitSeeks {xs = kr.query.demands} s2
+  let (okTk, k1, k2) = sameKeyedKindDemands kr.kind s1 s2
+      (q1, a1) = splitSeeks {xs = kr.query.demands} k1
+      (q2, a2) = splitSeeks {xs = kr.query.demands} k2
       (okAp, b1, b2) = sameAppendDemands kr.remove a1 a2
       (okRest, t1, t2) = sameInsertDemands rest b1 b2
-   in (sameSeeks q1 q2 && okAp && okRest, t1, t2)
+   in (okTk && sameSeeks q1 q2 && okAp && okRest, t1, t2)
 
 sameMaintainDemands : {0 cs : CheckedSchema} -> {0 p1, p2 : IndexPlan cs}
                    -> (ks : List (KernelReady {r} cs)) -> {ws : List (SeekDemand cs)}
@@ -10361,17 +10453,39 @@ planReadBacksPruned memo remap names sp imports w params (rb :: rbs) prev s1 s2 
    in andThen one $ \(prb', m1) =>
       mapOutcome (\(bs, l1, l2, m2) => (prb' :: bs, l1, l2, m2)) (planReadBacksPruned m1 remap names sp imports w params rbs prevRest r1 r2)
 
+planEraseGuardsPruned : {cs : CheckedSchema} -> {ixp, pruned : IndexPlan cs}
+                     -> PlanMemo -> IndexRemap cs ixp pruned -> IndexNames pruned.indexes -> Spelling (rosterOf (envOf cs))
+                     -> TotalMap QualName ImportTarget -> SizeEnv -> WriteIR (rosterOf (envOf cs)) -> (params : List (StmtParam (rosterOf (envOf cs))))
+                     -> (egs : List (EraseGuardReady {r = rosterOf (envOf cs)} cs)) -> List (PlannedProbe {r = rosterOf (envOf cs)} ixp (length params))
+                     -> {ws : List (SeekDemand cs)} -> Seeks ixp (eraseGuardDemands egs ws) -> Seeks pruned (eraseGuardDemands egs ws)
+                     -> Outcome (List (PlannedProbe {r = rosterOf (envOf cs)} pruned (length params)), Seeks ixp ws, Seeks pruned ws, PlanMemo)
+planEraseGuardsPruned memo _ _ _ _ _ _ _ [] _ s1 s2 = Done ([], s1, s2, memo)
+planEraseGuardsPruned memo remap names sp imports sz w params (eg :: egs) prev s1 s2 =
+  let (a1, r1) = splitSeeks {xs = eg.guardProbe.query.demands} s1
+      (a2, r2) = splitSeeks {xs = eg.guardProbe.query.demands} s2
+      (prevHere, prevRest) = case prev of { (x :: xs) => (Just x, xs); [] => (Nothing, []) }
+      one = case prevHere of
+        Just pp => if sameSeeks a1 a2
+                     then case liftPlannedProbe remap pp of
+                       Found pp' => Done (pp', memo)
+                       Missing => planEraseGuardMemo memo names sp imports sz w params eg a2
+                     else planEraseGuardMemo memo names sp imports sz w params eg a2
+        Nothing => planEraseGuardMemo memo names sp imports sz w params eg a2
+   in andThen one $ \(pp', m1) =>
+      mapOutcome (\(pps, l1, l2, m2) => (pp' :: pps, l1, l2, m2)) (planEraseGuardsPruned m1 remap names sp imports sz w params egs prevRest r1 r2)
+
 planWriteSubPruned : {cs : CheckedSchema} -> {ixp, pruned : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat)
                   -> PlanMemo -> IndexRemap cs ixp pruned -> IndexNames pruned.indexes -> Spelling (rosterOf (envOf cs)) -> ImportViews -> SizeEnv
                   -> Bool -> List (QualName, Obj) -> (wr : WriteReady {r = rosterOf (envOf cs)} cs v)
                   -> PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp
                   -> Seeks ixp (ownDemands wr) -> Seeks pruned (ownDemands wr)
                   -> Outcome (PlannedWrite {r = rosterOf (envOf cs)} v pruned cat rp, PlanMemo)
-planWriteSubPruned rp memo remap names sp iv sz sameFns fns wr (MkPlannedWrite ref w ix prov params dec prevSplits prevStmts prevProbes prevBacks prevPre prevArms) s1 s2 =
+planWriteSubPruned rp memo remap names sp iv sz sameFns fns wr (MkPlannedWrite ref w ix prov params dec prevEgs prevSplits prevStmts prevProbes prevBacks prevPre prevArms) s1 s2 =
   let lawImports = lawImportTargets iv
       (prevSts, prevMaintained) = partition (\st => case st of { MaintainCall _ _ => False; _ => True }) prevStmts in
   andThen (planGuardPruned rp ix remap names sp emptyMap sz w params wr.admission dec s1 s2) $ \(decision, d1, d2) =>
-  andThen (planSplitsPruned memo remap names sp emptyMap sz w params wr.splits prevSplits d1 d2) $ \(splits, sp1, sp2, m1) =>
+  andThen (planEraseGuardsPruned memo remap names sp lawImports sz w params wr.eraseGuards prevEgs d1 d2) $ \(eraseGuards, eg1, eg2, m0') =>
+  andThen (planSplitsPruned m0' remap names sp emptyMap sz w params wr.splits prevSplits eg1 eg2) $ \(splits, sp1, sp2, m1) =>
   let (okIns, ins1, ins2) = sameInsertDemands wr.changes sp1 sp2 in
   andThen (if okIns
              then case traverseLookup (liftPlannedStmt remap) prevSts of
@@ -10382,7 +10496,7 @@ planWriteSubPruned rp memo remap names sp iv sz sameFns fns wr (MkPlannedWrite r
   andThen (planProbesPruned m1 remap names sp lawImports sz w params wr.probes prevProbes c1 c2) $ \(probes, p1, p2, m2) =>
   andThen (planReadBacksPruned m2 remap names sp emptyMap w params wr.readBacks prevBacks p1 p2) $ \(backs, b1, b2, m3) =>
   andThen (planReadBacksPruned m3 remap names sp emptyMap w params wr.preState prevPre b1 b2) $ \(pre, pr1, pr2, m4) =>
-  mapOutcome (\(arms, _, _, m5) => (MkPlannedWrite ref w ix prov params decision splits (interleaveMaintenance w.strata sts (zip (map (.afterStratum) wr.maintenance) maintained)) probes backs pre arms, m5))
+  mapOutcome (\(arms, _, _, m5) => (MkPlannedWrite ref w ix prov params decision eraseGuards splits (interleaveMaintenance w.strata sts (zip (map (.afterStratum) wr.maintenance) maintained)) probes backs pre arms, m5))
     (planReadBacksPruned m4 remap names sp emptyMap w params wr.arms prevArms pr1 pr2)
 
 planWritesPruned : {cs : CheckedSchema} -> {ixp, pruned : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat)

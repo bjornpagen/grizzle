@@ -26,6 +26,7 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Encoding.Text
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Erase
 import Grizzle.Roster
 import Grizzle.Schema.Env
 import Grizzle.Types
@@ -473,7 +474,7 @@ generatedOf priorSumsFor b ks (MkChecked i hist c den origin) =
   -- every refusal of a node den added (a lowering's, an emitter's) stands at its flow, as a check's does
   fromOrigin origin (andThen (both (loweredOfWithHistory idxHist priorSumsFor i.installer i.advice ks c) (wakesOf (installationLogical c) den)) (\((pub, lw), wakes) =>
   mapOutcome (\(ms, (admin, (cls, (docs, ())))) => (pub, MkEmitted root ms admin cls docs (pinsOf c)))
-    (both (modulesOf i.input.emit.exports den wakes lw)
+    (both (modulesOf (i.input.emit.exports ++ eraseExports (layerList i.input.description) i.input.emit.exports) den wakes lw)
           (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b))) (both (clientsOf root lw) (both (documentsOf root lw) (exportsComputed c lw)))))))
 
 -- A draft's answer: its folder's files by name, the snapshot after it, and its exported `grizzle.interface` v1 record

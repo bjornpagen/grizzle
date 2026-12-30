@@ -1824,6 +1824,72 @@ export const firstWriterWinsKey = (
 		always((l) => ({ kind: "firstWriterWinsKey", relation: l.ref(target) }))
 	)
 
+/**
+ * `g.erasableLink("clerkAccountLink", StudentUnit, ClerkAccount, (a) => [a.studentId])`: admits a base relation
+ * outside the erasable lock group `group` (such as a `g.scopeThrough` mapping table keyed by another identity) into
+ * `group`'s generated erase program. Its attributes `columns` match `group`'s key in order and type; `erase<group>`
+ * deletes every matching row via a covering B-tree index under `LockOrder` before deleting `group`'s parent rows.
+ */
+export const erasableLink = <H extends Heading>(
+	name: string,
+	group: LockGroup,
+	target: Relation<string, H, "insertOnly" | "mutable">,
+	columns: (row: Row<H>) => D.NonEmpty<Field<Ty, keyof H & string>>
+): Constraint => {
+	const span = here()
+	const fs = columns(target.row)
+	const named = attributesNamed(target.row, fs, span, `erasable link ${name}`)
+	const cols = nonEmptyOf(named.attributes)
+	return constraintValue(
+		name,
+		hidden,
+		span,
+		[
+			...named.refusals,
+			...refusedWhen(
+				cols.kind === "empty",
+				"GZ0101",
+				span,
+				`erasable link ${name} names no attribute`
+			)
+		],
+		cols.kind === "nonEmpty"
+			? ((items: D.NonEmpty<string>) =>
+					always((l) => ({
+						kind: "erasableLink",
+						lockGroup: l.ref(group),
+						relation: l.ref(target),
+						columns: items
+					})))(cols.items)
+			: { kind: "refused" }
+	)
+}
+
+/**
+ * `g.eraseGuard("studentExemptionActive", g.disclosed, StudentUnit, g.on(StudentExemption, (e) => [e.studentId]))`:
+ * declares a pre-delete guard on the erasable lock group `group`. Its `blocker` side names a base or derived relation
+ * (optionally narrowed with `g.select(R, pred)`) and the attributes matching `group`'s key in order and type. Before
+ * any DELETE runs, `erase<group>` checks `blocker` under its lock statement; if any matching row exists for the erased
+ * key, the call refuses with this named constraint (`23514`) and rolls back cleanly.
+ */
+export const eraseGuard = (
+	name: string,
+	disclosure: Disclosure,
+	group: LockGroup,
+	blocker: AnySide
+): Constraint =>
+	constraintValue(
+		name,
+		disclosure,
+		here(),
+		blocker.refusals,
+		thenLower(sideLower(blocker), (_, b) => (l: Lower): D.ConstraintRule => ({
+			kind: "eraseGuard",
+			lockGroup: l.ref(group),
+			blocker: b(l)
+		}))
+	)
+
 /** How a migration that adds positions numbers the tuples it finds in each group: none may share one, or by an attribute. */
 export interface PositionOrder {
 	readonly order: D.PositionOrder

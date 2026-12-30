@@ -2135,6 +2135,8 @@ mutual
       ++ deeper (stmtLines mode isLocal fillGroup pr h ++ stmtsLines mode isLocal fillGroup pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines mode isLocal fillGroup pr t)
       ++ line (kws [KEnd, KLoop] <+> semi)
   stmtLines _ _ _ pr (PlMaintainCall call) = line (kw KPerform <~> exprSql pr call <+> semi)
+  stmtLines _ _ _ pr (PlJudgeCheck g st c call) =
+    guardedBy pr g (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c)
 
   stmtsLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> List (PlStmt ev ar) -> List Line
   stmtsLines _ _ _ _ [] = []

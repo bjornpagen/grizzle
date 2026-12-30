@@ -295,6 +295,8 @@ rq_constraint s c = mapOutcome (\ru => { rule := ru } c) (rule c.rule)
     rule (RuleHierarchy m sl rt w) = mapOutcome (\m' => RuleHierarchy m' sl rt w) (rq_side s m)
     rule (RuleFold fam mon st en) = lift2 (RuleFold fam mon) (rq_side s st) (rq_side s en)
     rule (RuleCounted m sl) = mapOutcome (\m' => RuleCounted m' sl) (rq_side s m)
+    rule r@(RuleErasableLink _ _ _) = Done r
+    rule (RuleEraseGuard g b) = mapOutcome (RuleEraseGuard g) (rq_side s b)
 
 rq_policy : Walk -> PolicyDesc -> Outcome PolicyDesc
 rq_policy s p = case p.rows of

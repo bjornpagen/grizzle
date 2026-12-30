@@ -52,6 +52,7 @@ import Grizzle.Logical.Write
 import Grizzle.Logical.Program
 import Grizzle.Logical.Scan
 import Grizzle.Logical.Typing
+import Grizzle.Logical.Tuple
 import Grizzle.Logical.Computed
 import Grizzle.Check.Claims
 import Grizzle.Check.Catalogue
@@ -5374,15 +5375,33 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
           let key = map (Authored . columnName c) (neToList (primaryKey c d))
               given = map attributeName (attributes ih)
               lead = takeWhile (\k => elem k given) key
+              -- a declared erasable link deleted inside its group's erase program reaches its rows by the link's
+              -- secondary-key columns rather than a primary-key prefix
+              linkDelete : Maybe (NonEmpty Nat, List AttrName)
+              linkDelete = case (kind, erasing, erasableLinkFor c d) of
+                (DeletingChange, Found g, Found lk) =>
+                  if (case decEqDecl lk.group g of { Yes _ => True; No _ => False })
+                    then let cols = neMap columnPos lk.columns
+                             names = map (Authored . columnName c) (neToList lk.columns) in
+                         if length given == length names && all (\n => elem n names) given
+                           then Just (cols, names)
+                           else Nothing
+                    else Nothing
+                _ => Nothing
               -- a delete whose input names a proper lead of the key, and nothing else, deletes every row under it; an
-              -- erase program's every delete is one (its group's whole key may be a member's whole key: nothing stored
-              -- under it is no refusal there)
+              -- erase program's every member delete is one (its group's whole key may be a member's whole key: nothing
+              -- stored under it is no refusal there)
               under = case kind of
                 DeletingChange => andB (not (null lead)) (andB (all (\n => elem n lead) given)
                                     (length lead < length key || isErasing))
                 _ => False
-              op' = if under then DeleteUnderOp else changeOpOf c d op in
-            (andThen (both (guarded ih guards) (assignmentAt (spellerOf (rosterNames (envOf c))) tuplesAt (declName (envOf c) d) kind (if under then lead else key) modes ih (attributes (heading (envOf c) d))))
+              op' = case linkDelete of
+                Just (cols, _) => DeleteUnderOp (UnderSecondaryCols cols)
+                Nothing => if under then DeleteUnderOp UnderPrimaryLead else changeOpOf c d op
+              matchCols = case linkDelete of
+                Just (_, names) => names
+                Nothing => if under then lead else key in
+            (andThen (both (guarded ih guards) (assignmentAt (spellerOf (rosterNames (envOf c))) tuplesAt (declName (envOf c) d) kind matchCols modes ih (attributes (heading (envOf c) d))))
               (\(gs, asg) => Done (MkChange op' (heading (envOf c) d) (relRef c d) ih irel gs asg)))))
 
 -- Changes in statement order: inserts and puts with every relation before the relations that include it, then
@@ -5455,7 +5474,7 @@ orderChanges (MkInclusionOrder incl) cs =
     isDelete : (Change r ls) -> Bool
     isDelete c = case op c of
       DeleteOp => True
-      DeleteUnderOp => True
+      DeleteUnderOp _ => True
       _ => False
     -- Whether c must wait for another change of the list: its relation includes another's relation.
     waits : TotalMap (QualName, QualName) () -> List (Change r ls) -> (Change r ls) -> Bool
@@ -5649,12 +5668,13 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
                         (outcomeArmsOf c nt wr (paramWires params'.specs params'.facts) env afterAll at (layerOf p) (map (.arm) expecteds) (map (.name) reads) arms))
                   (gatesOf c nt env at gates)) (\((backs, (preArms, ans, armWires)), gs) =>
       let strata' = map (\(MkNonEmpty x xs) => orderStratum order (MkNonEmpty (snd x) (map snd xs))) built
-          ordered = concatMap stratumChanges strata'
-          w0 = MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) gs wr [] preArms ans in
+          ordered = concatMap stratumChanges strata' in
+      andThen (eraseGuardsFor env) (\egs =>
+      let w0 = MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) gs egs wr [] preArms ans in
       andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap (\l => exprSources l.body) lets ++ concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads ++ concatMap (\a => exprSources a.body) arms)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
       closeWith (refusing (concatMap (\(k, b) => twice k (indexed (neToList b))) (indexed built)))
-        (Done (MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) (gs ++ igs) wr es preArms ans
-                 ** MkWriteFacts params'.facts (map snd backs) armWires)))))))
+        (Done (MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) (gs ++ igs) egs wr es preArms ans
+                 ** MkWriteFacts params'.facts (map snd backs) armWires))))))))
   where
     strataAt : Nat -> JsonPath
     strataAt k = at ++ [AtKey "strata", AtIndex k]
@@ -5677,7 +5697,7 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
     -- Whether a change can meet a constraint raised by inserting, putting or updating rows of a relation.
     writesRows : Logical.Write.ChangeOp -> Bool
     writesRows DeleteOp = False
-    writesRows DeleteUnderOp = False
+    writesRows (DeleteUnderOp _) = False
     writesRows _ = True
 
     -- Every base relation `r` reads, directly (itself if base) or transitively through derived relations.
@@ -5724,7 +5744,7 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
                 PutOp => q == cq || q == pq
                 UpdateOp => q == cq || q == pq
                 DeleteOp => q == pq
-                DeleteUnderOp => q == pq) (indexed cs)) in
+                DeleteUnderOp _ => q == pq) (indexed cs)) in
       case constraintRole c d of
         KeyOf r _ => Right (at' r writesRows)
         PartialKeyOf r _ _ => Right (at' r writesRows)
@@ -5745,6 +5765,12 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
         ProvedTupleOf _ => Left NoConflict
         ProvedDenialOf => Left NoConflict
         FoldOf _ => Left NoConflict
+        ErasableLinkOf _ _ _ => Left NoConflict
+        EraseGuardOf g _ _ _ _ _ => case findFirst (\lg => case eraserOf c lg of
+                                                             Found _ => "erase" ++ (declName (envOf c) lg).name.userNameText == name.text
+                                                             Missing => False) (declarations (envOf c) KLockGroup) of
+          Found eg => if (case decEqDecl g eg of { Yes _ => True; No _ => False }) then Right (map fst (indexed cs)) else Right []
+          Missing => Right []
 
     -- The program's expected constraints, each at its node `expected[j]`: its constraint resolved, the changes that
     -- can meet it (at least one), its arm and HTTP status; a constraint named twice, one proved never to raise, and an
@@ -5800,6 +5826,62 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
     erasing = findFirst (\g => case eraserOf c g of
                                   Found _ => "erase" ++ (declName (envOf c) g).name.userNameText == name.text
                                   Missing => False) (declarations (envOf c) KLockGroup)
+
+    -- Pre-delete erase guards for an erasable group's generated erase program (none for any other write): each guard
+    -- checks its blocker relation (base, stored derived, computed/elided derived, or constant) equated with the erase
+    -- program's parameters and narrowed by any declared row-local predicate, projecting the blocked group key.
+    eraseGuardsFor : Env c -> Outcome (List (EraseGuard (rosterOf (envOf c))))
+    eraseGuardsFor env = case erasing of
+      Missing => Done []
+      Found g => gatherAll buildGuard (eraseGuardsOf c g)
+      where
+        blockerAtom : (r : Decl (envOf c) KRelation) -> Outcome (Atom {r = rosterOf (envOf c)} [] [] (heading (envOf c) r))
+        blockerAtom r = case definition c r of
+          BaseInsertOnly _ => Done (AtomRel (relRef c r))
+          BaseMutable _ _ => Done (AtomRel (relRef c r))
+          ImportedFrom _ => Done (AtomRel (relRef c r))
+          DerivedBody dr => case (storageOf qs.storage (declName (envOf c) r), dr.body) of
+            (Found (Stored _), _) => Done (AtomRel (relRef c r))
+            (_, RelValues _ _ tuples) =>
+              mapOutcome (AtomValues (heading (envOf c) r))
+                (outcomeList (\t => litRowOf (attributes (heading (envOf c) r)) (vectList t)) tuples)
+            _ => Done (AtomDerived (MkDerivedRef (declName (envOf c) r) (heading (envOf c) r) (keyPositions c r)))
+
+        buildPairs : (bh : Heading (rosterOf (envOf c))) -> DeclPath
+                  -> List Nat -> (fs : List (Attribute (rosterOf (envOf c))))
+                  -> Outcome (List (Expr {r = rosterOf (envOf c)} [bh] TyBool), Proj {r = rosterOf (envOf c)} [bh] fs)
+        buildPairs _ _ [] [] = Done ([], ProjNil)
+        buildPairs bh cp (pos :: cols) (f :: fs) =
+          case lookupColAt bh pos of
+            ColMissing => ice (PastItsEnd MColumn (SubjectDecl cp))
+            ColFound cty cix => case decEq cty (attributeTy f) of
+              No _ => ice (Mistyping (TwoHeadings (SubjectDecl cp)))
+              Yes eq =>
+                let colE : Expr {r = rosterOf (envOf c)} [bh] cty
+                    colE = ECol (MkRowIx 0 Refl) cix
+                    paramE : Expr {r = rosterOf (envOf c)} [bh] cty
+                    paramE = EParam (attrNameText (attributeName f)) cty
+                    projE : Expr {r = rosterOf (envOf c)} [bh] (attributeTy f)
+                    projE = replace {p = \t => Expr {r = rosterOf (envOf c)} [bh] t} eq colE in
+                case applyFn (FnCompare CmpEq cty) [MkAnyExpr cty colE, MkAnyExpr cty paramE] of
+                  Missing => ice (Mistyping (TwoHeadings (SubjectDecl cp)))
+                  Found eqAny => case asTyped TyBool eqAny of
+                    NotTyped _ => ice (Mistyping (TwoHeadings (SubjectDecl cp)))
+                    IsTyped eqB =>
+                      mapOutcome (\(eqs, pr) => (eqB :: eqs, ProjCons projE pr)) (buildPairs bh cp cols fs)
+        buildPairs _ cp _ _ = ice (LengthsDiffer PairArguments (SubjectDecl cp))
+
+        buildGuard : CheckedEraseGuard c -> Outcome (EraseGuard (rosterOf (envOf c)))
+        buildGuard eg =
+          let cp = declPath (envOf c) eg.constraint
+              whereList = case eg.wherePred of
+                Nothing => []
+                Just tc => [tupleCheckPred tc] in
+          andThen (blockerAtom eg.blocker) (\atom =>
+          andThen (buildPairs (heading (envOf c) eg.blocker) cp (map columnPos (neToList eg.columns)) (attributes eg.keyHeading)) (\(eqs, proj) =>
+            let viol = mkJoin eg.keyHeading (AtomsSnoc AtomsNil atom) (eqs ++ whereList) proj BagHead in
+            Done (MkEraseGuard (declName (envOf c) eg.constraint) (declName (envOf c) eg.group)
+                    (declName (envOf c) eg.blocker) (neMap columnPos eg.columns) eg.keyHeading viol)))
 
     -- two changes of one relation in stratum k: refused at the first
     twice : Nat -> List (Nat, (Decl (envOf c) KRelation, (Change r ls))) -> List Refusal

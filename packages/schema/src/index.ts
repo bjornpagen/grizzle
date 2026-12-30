@@ -227,6 +227,8 @@ export {
 	disclosed,
 	enumeration,
 	erasable,
+	erasableLink,
+	eraseGuard,
 	firstWriterWinsKey,
 	fn,
 	fromToken,

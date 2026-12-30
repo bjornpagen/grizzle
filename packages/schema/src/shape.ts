@@ -115,7 +115,9 @@ const constraintRuleShape: Shape = sum({
 	sequence: { member: sideShape, slots: slotsShape, writing: sequenceWritingShape },
 	hierarchy: { member: sideShape, root: seq1(str), slots: slotsShape, writing: sequenceWritingShape },
 	fold: { end: sideShape, family: str, monoid: oneOf(monoids), step: sideShape },
-	counted: { member: sideShape, slots: slotsShape }
+	counted: { member: sideShape, slots: slotsShape },
+	erasableLink: { columns: seq1(str), lockGroup: str, relation: str },
+	eraseGuard: { blocker: sideShape, lockGroup: str }
 })
 
 const constraintShape: Shape = rec({ disclosure: oneOf(disclosures), name: str, rule: constraintRuleShape })

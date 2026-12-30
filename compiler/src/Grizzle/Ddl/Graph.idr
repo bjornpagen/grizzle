@@ -217,6 +217,7 @@ writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
       stmtRefs (PlFill f) a = selectRefs f.query a
       stmtRefs (PlLoop (h ::: hs) e t) a = stmtRefs h (stmtsRefs hs (exprRefs e.test (stmtsRefs t a)))
       stmtRefs (PlMaintainCall call) a = exprRefs call a
+      stmtRefs (PlJudgeCheck _ _ _ call) a = exprRefs call a
       stmtsRefs : List (PlStmt ev' ar) -> Acc
       stmtsRefs [] a = a
       stmtsRefs (x :: xs) a = stmtRefs x (stmtsRefs xs a)

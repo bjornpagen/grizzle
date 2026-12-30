@@ -1533,13 +1533,13 @@ writeDemands s w = mapOutcome concat (gatherAll keyProbe (writeChanges w))
     keyed PutOp = True
     keyed UpdateOp = True
     keyed DeleteOp = True
-    keyed DeleteUnderOp = True
+    keyed (DeleteUnderOp _) = True
 
     keyProbe : (Change r ls) -> Outcome (List (SeekDemand s))
     keyProbe c =
       if keyed c.op
         then case relRefKeys c.target of
-               -- a delete under a key seeks the target's key by its lead alone (the input row's columns)
+               -- a delete under a key seeks the target's key by its lead alone, or by its declared secondary columns
                MkNonEmpty pk _ =>
                  let q = relRefName c.target in
                  case relationNamed s q of
@@ -1549,7 +1549,8 @@ writeDemands s w = mapOutcome concat (gatherAll keyProbe (writeChanges w))
         else Done []
       where
         seekOf : ChangeOp -> List Nat -> List Nat
-        seekOf DeleteUnderOp pk = take (length (attributes c.inputHeading)) pk
+        seekOf (DeleteUnderOp UnderPrimaryLead) pk = take (length (attributes c.inputHeading)) pk
+        seekOf (DeleteUnderOp (UnderSecondaryCols cols)) _ = neToList cols
         seekOf _ pk = pk
 
 ||| A program's declared scans, each paid by one of its terms: one of the relations it covers (itself, or one its

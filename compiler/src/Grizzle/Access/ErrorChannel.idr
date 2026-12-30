@@ -112,6 +112,12 @@ entryKind e = channelKind e.channel
 data Reveal : (cs : CheckedSchema) -> Type where
   ||| Whether rows of `holder` agree with the written row on `cols` (each pinned as `pins` says).
   RowsOf : (holder : QualName) -> (cols : List String) -> (pins : List (Pin (rosterOf (envOf cs)))) -> Reveal cs
+  ||| Whether rows of `holder` agree with the erased group key on `cols` in a pre-delete erase guard: runs under
+  ||| SECURITY DEFINER before any change with caller-supplied group key parameters (no claim pins or write gates),
+  ||| so it is within view only when the principal reads every row of `holder` unconditionally. Carries the authored
+  ||| constraint's JSON path (`guardAt`) so any `ExistenceChannel` refusal points at the `g.eraseGuard` declaration
+  ||| rather than the synthesized `erase<G>` update program node.
+  GuardRows : (holder : QualName) -> (cols : List String) -> (guardAt : JsonPath) -> Reveal cs
   ||| The conflicting row itself, returned by ON CONFLICT DO SELECT, of the changed relation.
   SelectedRow : (holder : Decl (envOf cs) KRelation) -> (key : List String) -> (pins : List (Pin (rosterOf (envOf cs)))) -> Reveal cs
   ||| The rows of a dense sequence's group: the position the database fills counts them, so the written row itself
@@ -259,6 +265,8 @@ relationConstraints cs r =
       HierarchyOf q => if mine q.relation
         then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList q.slots)), TupleOf (path d)]
         else []
+      ErasableLinkOf _ _ _ => []
+      EraseGuardOf _ _ _ _ _ _ => []
 
 letsClaims : RefinementEq r -> (QualName -> InsertGrant r) -> Lets r ls -> List (List (Nat, Bound r))
 letsClaims _ _ NoLets = []
@@ -359,7 +367,14 @@ classify : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf 
 classify s cs v it = case it.reveal of
   OwnRowOnly => within
   ConflictKeyUnknown => Internal (MkIce InAccessErrorChannel (Missed (LookupMember MKey (SubjectRelation it.relation))))
-  RowsOf holder cols pins => if inView v it.relation holder cols pins then within else disclosed holder
+  RowsOf holder cols pins => if inView v it.relation holder cols pins then within else disclosed s holder
+  GuardRows holder _ guardAt =>
+    let allVisible = case readGrant v holder of
+          ReadGranted EveryRow => True
+          ReadThroughBody => True
+          ReadThroughImport => True
+          _ => False in
+    if allVisible then within else disclosed ({ siteAt := guardAt } s) holder
   GroupRows holder group pins => if inView v it.relation holder group pins then within else refuse s (ExistenceChannel it.constraint holder)
   SelectedRow holder key pins => case leading holder of
     Found lead =>
@@ -381,17 +396,38 @@ classify s cs v it = case it.reveal of
     revealed : Revealed
     revealed = case it.reveal of
       RowsOf holder cols _ => RowsAgreeing holder cols
+      GuardRows holder cols _ => RowsAgreeing holder cols
       GroupRows holder group _ => RowsAgreeing holder group
       SelectedRow holder key _ => ReturnedRow (declName (envOf cs) holder) key
       _ => OwnRow
     within : Outcome (ChannelEntry p)
     within = Done (MkChannelEntry it.constraint revealed (WithinView MkViolWithinView))
-    disclosed : QualName -> Outcome (ChannelEntry p)
-    disclosed holder = case it.disclosure of
+    disclosed : Site -> QualName -> Outcome (ChannelEntry p)
+    disclosed atSite holder = case it.disclosure of
       Disclosed => Done (MkChannelEntry it.constraint revealed (Disclosed MkDeclaredChannel))
-      Hidden => refuse s (ExistenceChannel it.constraint holder)
+      Hidden => refuse atSite (ExistenceChannel it.constraint holder)
 
-||| Proves a write's error channel over the constraints its changes can violate, every refusal gathered.
+||| Error-channel items for a write's pre-delete erase guards: each guard probes its blocker relation under
+||| SECURITY DEFINER before any DELETE, revealing whether matching blocker rows exist unless the eraser can read every
+||| row of the blocker unconditionally or the guard declares `disclosed`.
+eraseGuardItems : (cs : CheckedSchema) -> List (EraseGuard (rosterOf (envOf cs))) -> Outcome (List (Item cs))
+eraseGuardItems cs = gatherAll one
+  where
+    attrAt : Nat -> List (Attribute r) -> Lookup String
+    attrAt _ [] = Missing
+    attrAt Z (a :: _) = Found (attrNameText a.attributeName)
+    attrAt (S k) (_ :: rest) = attrAt k rest
+
+    one : EraseGuard (rosterOf (envOf cs)) -> Outcome (Item cs)
+    one eg = case (constraintNamed cs eg.constraint, relationNamed cs eg.blocker) of
+      (Found d, Found r) =>
+        let as = attributes (heading (envOf cs) r)
+            cols = concatMap (\pos => case attrAt pos as of { Found n => [n]; Missing => [] }) (neToList eg.blockerCols) in
+        Done (MkItem (declPath (envOf cs) d) (constraintDisclosure cs d) eg.blocker (GuardRows eg.blocker cols (declAt (envOf cs) d)))
+      (Missing, _) => Internal (MkIce InAccessErrorChannel (Missed (LookupDecl (MkDeclPath DeclConstraint eg.constraint))))
+      (_, Missing) => Internal (MkIce InAccessErrorChannel (Missed (LookupDecl (MkDeclPath DeclRelation eg.blocker))))
+
+||| Proves a write's error channel over the constraints its changes and pre-delete erase guards can violate, every refusal gathered.
 export
 errorChannelWithin : Site -> (cs : CheckedSchema) -> {0 views : PolicyViews (rosterOf (envOf cs))} -> ViewsFor views principal -> (ir : WriteIR (rosterOf (envOf cs))) ->
                      Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (spellerOf (rosterNames (envOf cs))) (WriteLogical ir)))
@@ -400,4 +436,5 @@ errorChannelWithin s cs v ir =
       ins = insertGrant v
       letClaims = letsClaims eq ins ir.lets in
   mapOutcome (ChannelsProved MkErrorChannelWithin)
-    (andThen (mapOutcome concat (gatherAll (itemsOf cs ins letClaims) (writeChanges ir))) (gatherAll (classify s cs v)))
+    (andThen (both (mapOutcome concat (gatherAll (itemsOf cs ins letClaims) (writeChanges ir))) (eraseGuardItems cs ir.eraseGuards))
+             (\(cs', gs) => gatherAll (classify s cs v) (cs' ++ gs)))

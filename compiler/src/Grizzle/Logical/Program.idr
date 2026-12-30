@@ -144,14 +144,17 @@ traverseReadRels f (MkReadIR p at card ps ty plan pg gs sc pr cv) = mapOutcome (
 export
 traverseProgramRels : VisitAll r a -> (LogicalProgram r) -> Outcome ((LogicalProgram r), List a)
 traverseProgramRels f (ReadLogical r) = mapOutcome (\(r', l) => (ReadLogical r', l)) (traverseReadRels (\q => f q) r)
-traverseProgramRels f (WriteLogical (MkWriteIR p at md ps le lts sts rbs gs wr es pre o)) =
+traverseProgramRels f (WriteLogical (MkWriteIR p at md ps le lts sts rbs gs egs wr es pre o)) =
   andThen (travLets lts) (\(lts', l0) =>
   andThen (travList stratum sts) (\(sts', l1) =>
   andThen (travList readBack rbs) (\(rbs', l2) =>
-  andThen (travList preArm pre) (\(pre', l3) =>
-    mapOutcome (\(o', l4) => (WriteLogical (MkWriteIR p at md ps le lts' sts' rbs' gs wr es pre' o'), l0 ++ l1 ++ l2 ++ l3 ++ l4))
-      (answer o)))))
+  andThen (travList eraseGuard egs) (\(egs', l3) =>
+  andThen (travList preArm pre) (\(pre', l4) =>
+    mapOutcome (\(o', l5) => (WriteLogical (MkWriteIR p at md ps le lts' sts' rbs' gs egs' wr es pre' o'), l0 ++ l1 ++ l2 ++ l3 ++ l4 ++ l5))
+      (answer o))))))
   where
+    eraseGuard : EraseGuard r -> Outcome (EraseGuard r, List a)
+    eraseGuard (MkEraseGuard c g b bc h v) = mapOutcome (\(v', ls) => (MkEraseGuard c g b bc h v', ls)) (f v)
     travLets : Lets r ls -> Outcome (Lets r ls, List a)
     travLets NoLets = Done (NoLets, [])
     travLets (LetThen rest k lat h body) = andThen (travLets rest) (\(rest', l1) =>

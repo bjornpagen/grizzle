@@ -2683,7 +2683,7 @@ ConstraintRuleArms : List (List Type)
 ConstraintRuleArms =
   [ [SideDesc], [SideDesc, SideDesc], [ExprDesc, Name], [RelationExprDesc], [Name], [Name, Name, SequenceWritingDesc]
   , [SideDesc, SlotsDesc, SequenceWritingDesc], [SideDesc, NonEmpty Name, SlotsDesc, SequenceWritingDesc]
-  , [SideDesc, Name, MonoidDesc, SideDesc], [SideDesc, SlotsDesc] ]
+  , [SideDesc, Name, MonoidDesc, SideDesc], [SideDesc, SlotsDesc], [NonEmpty Name, Name, Name], [SideDesc, Name] ]
 
 public export
 constraintRuleArms : Arms Outer ConstraintRuleDesc ConstraintRuleArms
@@ -2703,7 +2703,10 @@ constraintRuleArms =
   $ ACons (arm "fold" (member "end" (obj sideObj) $ member "family" nameS $ kind $ member "monoid" (word monoidWords) $
                        member "step" (obj sideObj) none)
             (\[e, f, m, s] => RuleFold f m s e))
-  $ ALast (arm "counted" (kind $ member "member" (obj sideObj) $ member "slots" (obj slotsObj) none) (\[m, s] => RuleCounted m s))
+  $ ACons (arm "counted" (kind $ member "member" (obj sideObj) $ member "slots" (obj slotsObj) none) (\[m, s] => RuleCounted m s))
+  $ ACons (arm "erasableLink" (member "columns" (seq1 nameS) $ kind $ member "lockGroup" nameS $ member "relation" nameS none)
+            (\[c, g, r] => RuleErasableLink g r c))
+  $ ALast (arm "eraseGuard" (member "blocker" (obj sideObj) $ kind $ member "lockGroup" nameS none) (\[b, g] => RuleEraseGuard g b))
 
 public export
 constraintRuleFrom : ConstraintRuleDesc -> Choice ConstraintRuleArms
@@ -2717,6 +2720,8 @@ constraintRuleFrom (RuleSequence m s w) = There (There (There (There (There (The
 constraintRuleFrom (RuleHierarchy m s r w) = There (There (There (There (There (There (There (Here [m, r, s, w])))))))
 constraintRuleFrom (RuleFold f m s e) = There (There (There (There (There (There (There (There (Here [e, f, m, s]))))))))
 constraintRuleFrom (RuleCounted m s) = There (There (There (There (There (There (There (There (There (Here [m, s])))))))))
+constraintRuleFrom (RuleErasableLink g r c) = There (There (There (There (There (There (There (There (There (There (Here [c, g, r]))))))))))
+constraintRuleFrom (RuleEraseGuard g b) = There (There (There (There (There (There (There (There (There (There (There (Here [b, g])))))))))))
 
 0 constraintRuleInj : (c : Choice ConstraintRuleArms) -> constraintRuleFrom (injectArms constraintRuleArms c) = c
 constraintRuleInj (Here [_]) = Refl
@@ -2729,6 +2734,8 @@ constraintRuleInj (There (There (There (There (There (There (Here [_, _, _])))))
 constraintRuleInj (There (There (There (There (There (There (There (Here [_, _, _, _])))))))) = Refl
 constraintRuleInj (There (There (There (There (There (There (There (There (Here [_, _, _, _]))))))))) = Refl
 constraintRuleInj (There (There (There (There (There (There (There (There (There (Here [_, _])))))))))) = Refl
+constraintRuleInj (There (There (There (There (There (There (There (There (There (There (Here [_, _, _]))))))))))) = Refl
+constraintRuleInj (There (There (There (There (There (There (There (There (There (There (There (Here [_, _])))))))))))) = Refl
 
 0 constraintRuleCovers : (x : ConstraintRuleDesc) -> injectArms constraintRuleArms (constraintRuleFrom x) = x
 constraintRuleCovers (RuleKey _) = Refl
@@ -2741,6 +2748,8 @@ constraintRuleCovers (RuleSequence _ _ _) = Refl
 constraintRuleCovers (RuleHierarchy _ _ _ _) = Refl
 constraintRuleCovers (RuleFold _ _ _ _) = Refl
 constraintRuleCovers (RuleCounted _ _) = Refl
+constraintRuleCovers (RuleErasableLink _ _ _) = Refl
+constraintRuleCovers (RuleEraseGuard _ _) = Refl
 
 public export
 constraintObj : Obj ConstraintDesc

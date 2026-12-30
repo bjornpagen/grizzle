@@ -2091,15 +2091,48 @@ export
 ruleCountedMember : {m : SideDesc} -> {s : SlotsDesc} -> At (RuleCounted m s) -> At m
 ruleCountedMember = shapeStep (Sum constraintRuleArms)
   (There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [m, s])
-  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
    MKind MHere)
 
 export
 ruleCountedSlots : {m : SideDesc} -> {s : SlotsDesc} -> At (RuleCounted m s) -> At s
 ruleCountedSlots = shapeStep (Sum constraintRuleArms)
   (There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [m, s])
-  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
    MKind $ MThere MHere)
+
+export
+ruleErasableLinkColumns : {g, r : Name} -> {c : NonEmpty Name} -> At (RuleErasableLink g r c) -> At c
+ruleErasableLinkColumns = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [c, g, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
+
+export
+ruleErasableLinkLockGroup : {g, r : Name} -> {c : NonEmpty Name} -> At (RuleErasableLink g r c) -> At g
+ruleErasableLinkLockGroup = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [c, g, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MThere $ MKind MHere)
+
+export
+ruleErasableLinkRelation : {g, r : Name} -> {c : NonEmpty Name} -> At (RuleErasableLink g r c) -> At r
+ruleErasableLinkRelation = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [c, g, r])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MThere $ MKind $ MThere MHere)
+
+export
+ruleEraseGuardBlocker : {g : Name} -> {b : SideDesc} -> At (RuleEraseGuard g b) -> At b
+ruleEraseGuardBlocker = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [b, g])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast MHere)
+
+export
+ruleEraseGuardLockGroup : {g : Name} -> {b : SideDesc} -> At (RuleEraseGuard g b) -> At g
+ruleEraseGuardLockGroup = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [b, g])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $
+   MThere $ MKind MHere)
 
 export
 ruleFoldEnd : {f : Name} -> {m : MonoidDesc} -> {s, e : SideDesc} -> At (RuleFold f m s e) -> At e

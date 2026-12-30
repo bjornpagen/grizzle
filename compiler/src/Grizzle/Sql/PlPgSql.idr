@@ -426,6 +426,10 @@ data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| maintenance run as the internals role under `row_security = on` with its own `USING (true)` policies, never
   ||| under the writer's privileges or RLS.
   PlMaintainCall : (call : SqlExpr ar NotNull) -> PlStmt ev ar
+  ||| A pre-effect check judged through an internals-owned helper (`j__*`, Ddl.Function.mintJudge) right where it
+  ||| stands (used by pre-delete erase guards so they run under the lock statement before any DELETE and never depend
+  ||| on caller RLS).
+  PlJudgeCheck : (guard : List (Fin ar)) -> (state : CheckState) -> (constraint : SqlIdent) -> (call : SqlExpr ar NotNull) -> PlStmt ev ar
 
 ||| The lock statement every write and apply function has, with its erased proof. `ev.locks` is fixed by the pipeline
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a
@@ -936,6 +940,7 @@ mutual
   carryStmt c (PlFill fill) = PlFill (carryFill c fill)
   carryStmt c (PlLoop (h ::: hs) x t) = PlLoop (carryStmt c h ::: carryStmts c hs) x (carryStmts c t)
   carryStmt _ (PlMaintainCall call) = PlMaintainCall call
+  carryStmt _ (PlJudgeCheck g st k call) = PlJudgeCheck g st k call
 
   carryStmts : (0 c : Carry a b) -> List (PlStmt a ar) -> List (PlStmt b ar)
   carryStmts _ [] = []

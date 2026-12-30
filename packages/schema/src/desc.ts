@@ -366,6 +366,13 @@ export type ConstraintRule =
 			readonly step: Side
 	  }
 	| { readonly kind: "counted"; readonly member: Side; readonly slots: Slots }
+	| {
+			readonly kind: "erasableLink"
+			readonly columns: NonEmpty<string>
+			readonly lockGroup: string
+			readonly relation: string
+	  }
+	| { readonly kind: "eraseGuard"; readonly blocker: Side; readonly lockGroup: string }
 
 /** One side of a key or inclusion dependency: a relation's terms, over its tuples meeting every `where` conjunct. */
 export interface Side {

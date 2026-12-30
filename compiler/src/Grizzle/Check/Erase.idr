@@ -49,12 +49,61 @@ memberDelete groupKey r = case baseOf r of
     Found (oneBranch ChangeDelete r.name (TuplesExpr (RelRules (MkNonEmpty rule []))) [])
   Missing => Missing
 
+-- The delete of every row of a declared erasable link under the group's key: its input one row, projecting the link's
+-- declared key columns from the program's parameters positionally (Check.Program reads it as a secondary-key delete).
+linkDelete : NonEmpty AttributeDesc -> NonEmpty Name -> Name -> Lookup ChangeDesc
+linkDelete groupKey cols rel = case zipHead (neToList groupKey) (neToList cols) of
+  Found (h :: hs) =>
+    let rule = MkRule [] [] (MkNonEmpty h hs) in
+    Found (oneBranch ChangeDelete rel (TuplesExpr (RelRules (MkNonEmpty rule []))) [])
+  _ => Missing
+  where
+    zipHead : List AttributeDesc -> List Name -> Lookup (List ProjectedDesc)
+    zipHead [] [] = Found []
+    zipHead (g :: gs) (c :: cs) =
+      mapLookup (MkProjected c (HeadTerm (ExprParam g.name)) ::) (zipHead gs cs)
+    zipHead _ _ = Missing
+
 -- Every member of the group `g` among the installation's relations.
 membersOf : Name -> List SchemaDesc -> List RelationDesc
 membersOf g = concatMap (\s => filter (\r => case baseOf r of { Found (_, m) => under g m; Missing => False }) s.relations)
 
--- What one erasable group adds to its layer: its program, `by`'s policies on its members (every row), and the program's
--- name among `by`'s updates.
+-- Every valid declared erasable link of the group `g` across the installation's layers: base relation outside `g`,
+-- matching the group key's arity, every named column present on the relation, deduplicated by relation name.
+-- Malformed links are skipped here and refused at their constraint by Check.Catalogue.
+linksOf : Name -> NonEmpty AttributeDesc -> List SchemaDesc -> List (Name, NonEmpty Name)
+linksOf g groupKey schemas = dedup [] (concatMap (\s => concatMap one s.constraints) schemas)
+  where
+    keyLen : Nat
+    keyLen = length (neToList groupKey)
+
+    baseRel : Name -> Lookup (WriteModeDesc, List Name)
+    baseRel n = case findFirst (\r => r.name.text == n.text) (concatMap (.relations) schemas) of
+      Found r => case r.definition of
+        DefinitionBase _ m attrs => Found (m, map (.name) (neToList attrs))
+        _ => Missing
+      Missing => Missing
+
+    one : ConstraintDesc -> List (Name, NonEmpty Name)
+    one c = case c.rule of
+      RuleErasableLink lg rel cols =>
+        if lg.text /= g.text then []
+        else if length (neToList cols) /= keyLen then []
+        else case baseRel rel of
+          Found (m, attrs) =>
+            if under g m || not (all (\col => any (\a => a.text == col.text) attrs) (neToList cols))
+              then []
+              else [(rel, cols)]
+          Missing => []
+      _ => []
+
+    dedup : List String -> List (Name, NonEmpty Name) -> List (Name, NonEmpty Name)
+    dedup _ [] = []
+    dedup seen ((r, cs) :: rest) =
+      if elem r.text seen then dedup seen rest else (r, cs) :: dedup (r.text :: seen) rest
+
+-- What one erasable group adds to its layer: its program, `by`'s policies on its members and links (every row), and
+-- the program's name among `by`'s updates.
 record Added where
   constructor MkAdded
   program : UpdateProgramDesc
@@ -64,40 +113,73 @@ record Added where
 addedOf : List SchemaDesc -> LockGroupDesc -> Lookup Added
 addedOf all g = case g.retention of
   RetentionKept => Missing
-  RetentionErasable _ by => case (eraseName g.name, membersOf g.name all) of
-    (Found n, ms@(_ :: _)) => case everyDelete ms of
-      Found (c :: cs) =>
-        let params = map (\a => MkParam a.name (ParamScalar a.type)) (neToList g.key) in
-        Found (MkAdded (oneStratumProgram n ModeCall params (MkNonEmpty c cs) [] [] [])
-                       (map (\m => MkPolicy by m.name PolicyAll) ms) by)
+  RetentionErasable _ by =>
+    let ms = membersOf g.name all
+        ls = linksOf g.name g.key all
+        targets = map (.name) ms ++ map fst ls in
+    case (eraseName g.name, targets) of
+      (Found n, _ :: _) => case (everyMember ms, everyLink ls) of
+        (Found mcs, Found lcs) => case mcs ++ lcs of
+          (c :: cs) =>
+            let params = map (\a => MkParam a.name (ParamScalar a.type)) (neToList g.key) in
+            Found (MkAdded (oneStratumProgram n ModeCall params (MkNonEmpty c cs) [] [] [])
+                           (map (\t => MkPolicy by t PolicyAll) targets) by)
+          [] => Missing
+        _ => Missing
       _ => Missing
-    _ => Missing
   where
-    everyDelete : List RelationDesc -> Lookup (List ChangeDesc)
-    everyDelete [] = Found []
-    everyDelete (r :: rs) = case (memberDelete g.key r, everyDelete rs) of
+    everyMember : List RelationDesc -> Lookup (List ChangeDesc)
+    everyMember [] = Found []
+    everyMember (r :: rs) = case (memberDelete g.key r, everyMember rs) of
       (Found c, Found cs) => Found (c :: cs)
       _ => Missing
 
--- A layer with its groups' erase programs, policies and grants added (a principal of the layer named `by` gains each
--- program among its updates).
-expandLayer : List SchemaDesc -> SchemaDesc -> SchemaDesc
-expandLayer all s =
-  let adds = concatMap (\g => case addedOf all g of { Found a => [a]; Missing => [] }) s.lockGroups in
-  { updatePrograms := s.updatePrograms ++ map (.program) adds
-  , policies := s.policies ++ filter (not . declared) (concatMap (.policies) adds)
-  , principals := map (grant adds) s.principals } s
+    everyLink : List (Name, NonEmpty Name) -> Lookup (List ChangeDesc)
+    everyLink [] = Found []
+    everyLink ((r, cols) :: rs) = case (linkDelete g.key cols r, everyLink rs) of
+      (Found c, Found cs) => Found (c :: cs)
+      _ => Missing
+
+-- A layer with its groups' erase programs and policies added, and every principal of the layer named as an eraser of
+-- any layer's erasable group granted those erase programs among its updates. `seenPolicies` threads every already-declared
+-- or already-synthesized `(principal, relation)` pair across layers so multi-layer schemas never emit a duplicate policy.
+expandLayer : List SchemaDesc -> List Added -> List (String, String) -> SchemaDesc -> (List (String, String), SchemaDesc)
+expandLayer all allAdds seenPolicies s =
+  let adds = concatMap (\g => case addedOf all g of { Found a => [a]; Missing => [] }) s.lockGroups
+      (seen', addedPolicies) = dedupPolicies seenPolicies (concatMap (.policies) adds) in
+  ( seen'
+  , { updatePrograms := s.updatePrograms ++ map (.program) adds
+    , policies := s.policies ++ addedPolicies
+    , principals := map (grant allAdds) s.principals } s )
   where
-    -- a policy of `by` over a member the layer already states: its rows stand, and the erase program deletes under them
-    declared : PolicyDesc -> Bool
-    declared p = any (\q => q.principal.text == p.principal.text && q.relation.text == p.relation.text) s.policies
+    dedupPolicies : List (String, String) -> List PolicyDesc -> (List (String, String), List PolicyDesc)
+    dedupPolicies seen [] = (seen, [])
+    dedupPolicies seen (p :: ps) =
+      let k = (p.principal.text, p.relation.text) in
+      if elem k seen then dedupPolicies seen ps
+      else let (seen', rest) = dedupPolicies (k :: seen) ps in (seen', p :: rest)
     grant : List Added -> PrincipalDesc -> PrincipalDesc
-    grant adds p = { updates := p.updates ++ map (\a => a.program.name) (filter (\a => a.by.text == p.name.text) adds) } p
+    grant adds p =
+      let extra = filter (\n => not (any (\u => u.text == n.text) p.updates))
+                    (map (\a => a.program.name) (filter (\a => a.by.text == p.name.text) adds)) in
+      { updates := p.updates ++ extra } p
 
 ||| The description's layers with every erasable group's erase program added to the group's layer.
 export
 expandErasures : NonEmpty SchemaDesc -> NonEmpty SchemaDesc
-expandErasures ls = neMap (expandLayer (neToList ls)) ls
+expandErasures ls =
+  let all = neToList ls
+      allAdds = concatMap (\s => concatMap (\g => case addedOf all g of { Found a => [a]; Missing => [] }) s.lockGroups) all
+      initialSeen = concatMap (\s => map (\p => (p.principal.text, p.relation.text)) s.policies) all
+      MkNonEmpty s0 ss = ls
+      (seen1, s0') = expandLayer all allAdds initialSeen s0 in
+  MkNonEmpty s0' (expandRest all allAdds seen1 ss)
+  where
+    expandRest : List SchemaDesc -> List Added -> List (String, String) -> List SchemaDesc -> List SchemaDesc
+    expandRest _ _ _ [] = []
+    expandRest all allAdds seen (x :: xs) =
+      let (seen', x') = expandLayer all allAdds seen x in
+      x' :: expandRest all allAdds seen' xs
 
 ||| The erase programs' exports: each beside its group's own export, in the group's module.
 export

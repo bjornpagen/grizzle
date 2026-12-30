@@ -251,6 +251,22 @@ data ErasureFault : Type where
   InclusionIntoGroup : (constraint : QualName) -> (group : QualName) -> ErasureFault
   ||| A term widening the identity to its base type (its value would leave the group unerased).
   IdentityWidened : (group : QualName) -> ErasureFault
+  ||| An erasable link names a lock group whose retention is kept, not erasable.
+  LinkGroupNotErasable : (constraint : QualName) -> (group : QualName) -> ErasureFault
+  ||| An erasable link names a derived or imported relation rather than a base relation.
+  LinkNotBaseRelation : (constraint : QualName) -> (relation : QualName) -> ErasureFault
+  ||| An erasable link names a relation already written under the same erasable lock group.
+  LinkAlreadyInGroup : (constraint : QualName) -> (relation : QualName) -> (group : QualName) -> ErasureFault
+  ||| An erasable link names a relation written under a write-once lock group (erasing would break write-once).
+  LinkWriteOnceGroup : (constraint : QualName) -> (relation : QualName) -> (group : QualName) -> ErasureFault
+  ||| A relation is declared as an erasable link more than once.
+  LinkDeclaredTwice : (constraint : QualName) -> (relation : QualName) -> ErasureFault
+  ||| An erasable link's columns do not match its erasable lock group's key in length and type.
+  LinkKeyMismatch : (constraint : QualName) -> (relation : QualName) -> (group : QualName) -> ErasureFault
+  ||| An erase guard names a lock group whose retention is kept, not erasable.
+  GuardGroupNotErasable : (constraint : QualName) -> (group : QualName) -> ErasureFault
+  ||| An erase guard's blocker terms are not plain attributes matching its erasable lock group's key in length and type.
+  GuardKeyMismatch : (constraint : QualName) -> (relation : QualName) -> (group : QualName) -> ErasureFault
 
 ||| Where a locally checked term stands, which decides what it may read: one row of a relation (a tuple constraint's
 ||| table CHECK, a constraint side's selection), one stored row (a computed attribute, a generated column PostgreSQL

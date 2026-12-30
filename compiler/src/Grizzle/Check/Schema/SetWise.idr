@@ -234,12 +234,14 @@ holdsAccumulator s = case s.desc.definition of
     accumulated _ = False
 
 -- What the writes the schema allows can do to a side's rows; a derived side's, as its definition's relations change. An
--- insert-only side holding an accumulator among its columns moves with each append (AccumulatorMoves). An imported
--- parent side is verified closed (BaseInsertOnly + non-erasable) by Check.Published.checkBundle, so its rows only
--- arrive; an imported child side is refused before this check (and here too).
-rowChange : JsonPath -> ResolvedSide -> Verdict RowChange
-rowChange _ s = case s.desc.definition of
-  DefinitionBase _ (WriteInsertOnly _) _ => Accepted (if holdsAccumulator s then AccumulatorMoves else OnlyArrive)
+-- insert-only side holding an accumulator among its columns moves with each append (AccumulatorMoves); an insert-only
+-- side belonging to an erasable group (member or declared erasable link) can lose rows to `erase<G>` (ArriveAndLeave).
+-- An imported parent side is verified closed (BaseInsertOnly + non-erasable) by Check.Published.checkBundle, so its
+-- rows only arrive; an imported child side is refused before this check (and here too).
+rowChange : (isErasable : QualName -> Bool) -> JsonPath -> ResolvedSide -> Verdict RowChange
+rowChange isErasable _ s = case s.desc.definition of
+  DefinitionBase _ (WriteInsertOnly _) _ =>
+    Accepted (if holdsAccumulator s then AccumulatorMoves else if isErasable s.relation then ArriveAndLeave else OnlyArrive)
   DefinitionBase _ (WriteMutable _) _ => Accepted ArriveAndLeave
   DefinitionDerived _ _ _ _ => Accepted AsDefined
   DefinitionImported _ _ _ => Accepted OnlyArrive
@@ -350,12 +352,12 @@ readsAPredecessor rs = any (\r => case r of { AsPredecessor => True; _ => False 
 ||| A parent side holding an accumulator its family's appends move (AccumulatorMoves) is probed both ways (ProbeAdvances);
 ||| a child side holding one is refused (AccumulatorOnChildSide).
 export
-checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> SetWiseLaw -> (keyTypes : KeyTypes) -> (rule : JsonPath) -> (from : ResolvedSide)
+checkSetWise : (0 kl : KeyLimits) -> (isErasable : QualName -> Bool) -> (constraint : DeclPath) -> SetWiseLaw -> (keyTypes : KeyTypes) -> (rule : JsonPath) -> (from : ResolvedSide)
             -> (to : ResolvedSide) -> Verdict SetWiseInclusion
-checkSetWise kl k law refs rule c p =
+checkSetWise kl isErasable k law refs rule c p =
   case c.desc.definition of
     DefinitionImported _ _ _ => declinedAt (rule ++ [AtKey "from", AtKey "relation"]) (ImportNotHeld c.relation Constrained)
-    _ => case both (rowChange rule c) (rowChange rule p) of
+    _ => case both (rowChange isErasable rule c) (rowChange isErasable rule p) of
       Declined (MkNonEmpty r _) => Declined (MkNonEmpty r [])
       Accepted (cc, pc) => case (sideReads c, sideReads p) of
         -- an overlap term first (the child's, then the parent's)
