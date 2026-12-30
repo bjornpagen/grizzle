@@ -167,6 +167,14 @@ sumCellOf s ns sl q tags armsNe@(MkNonEmpty a0 as) =
     fieldTy : Typed (rosterOf (envOf s)) -> SqlType
     fieldTy t = sumFieldSqlType s ns t.ty
 
+    logicalNamedType : QualName -> QualIdent
+    logicalNamedType qn = case (identName (schemaText qn.schema), identName qn.name.userNameText) of
+      (IsIdentName l, IsIdentName n) => spellIn (UserSchema l) (UserRelation n)
+      _ => ns.namedType qn
+
+    logicalFieldTy : Typed (rosterOf (envOf s)) -> SqlType
+    logicalFieldTy t = sumFieldSqlType s ({ namedType := logicalNamedType } ns) t.ty
+
     tagOf : Name -> Outcome ArmTag
     tagOf h = case ns.enumCode tags h.text of
       Found n => Done (MkArmTag h n)
@@ -194,7 +202,7 @@ sumCellOf s ns sl q tags armsNe@(MkNonEmpty a0 as) =
         _ => Nothing
       Found (_, Just oldSlot) => case (fs, findFirst (\ps => ps.slot == oldSlot) prior.slots) of
         (f :: fsRest, Found pSlot) =>
-          let curTypes = map (unpack . printType . fieldTy . snd) (f :: fsRest) in
+          let curTypes = map (unpack . printType . logicalFieldTy . snd) (f :: fsRest) in
           if curTypes == pSlot.colTypes
             then Just (Slotted t (MkArmSlot pSlot.slot pSlot.composite (MkNonEmpty f fsRest)))
             else Nothing
@@ -202,7 +210,7 @@ sumCellOf s ns sl q tags armsNe@(MkNonEmpty a0 as) =
       Missing => case fs of
         [] => Just (Fieldless t)
         (f :: fsRest) =>
-          let curTypes = map (unpack . printType . fieldTy . snd) (f :: fsRest) in
+          let curTypes = map (unpack . printType . logicalFieldTy . snd) (f :: fsRest) in
           case findFirst (\ps => ps.colTypes == curTypes) prior.slots of
             Found pSlot => Just (Slotted t (MkArmSlot pSlot.slot pSlot.composite (MkNonEmpty f fsRest)))
             Missing => Nothing

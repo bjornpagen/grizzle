@@ -74,7 +74,7 @@ idOf = contractId . serving
 -- An installation's objects: its own schema, `extra` beside it when its schema grows.
 target : RobustPlan (MkCatalogue [] []) -> Committed -> RootName -> String -> Target Ev
 target rp cm r contract =
-  MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] (MkCatalogue [] []) rp cm emptyCodebook [] []
+  MkTarget r testDesc testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] (MkCatalogue [] []) rp cm emptyCodebook [] []
 
 grown : RobustPlan (MkCatalogue [] []) -> Committed -> RootName -> String -> Target Ev
 grown rp cm r contract =
@@ -208,7 +208,7 @@ overlapMatrix pg rp cm q a m who =
     service r label = singleContract (MkMember (catalogName (spell (LoginRole r who))) (sha256Utf8 label))
 
     serve : RootName -> InstallationContract -> List InstallationContract -> Target Ev
-    serve r c held = MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] (MkCatalogue [] []) rp cm emptyCodebook [] []
+    serve r c held = MkTarget r testDesc testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] (MkCatalogue [] []) rp cm emptyCodebook [] []
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
     expectedOf (_, title, _, usesTitle, alsoOld, switch) =
@@ -278,7 +278,7 @@ survivingMemberMatrix pg rp cm q a m who other =
                   ::: [MkMember (catalogName (spell (LoginRole a other))) (sha256Utf8 l2)])
 
     serve : RootName -> InstallationContract -> Target Ev
-    serve r c = MkTarget r testDesc AdviceOff c [] [DbSchema (spell (UserSchema r))] (MkCatalogue [] []) rp cm emptyCodebook [] []
+    serve r c = MkTarget r testDesc testDesc AdviceOff c [] [DbSchema (spell (UserSchema r))] (MkCatalogue [] []) rp cm emptyCodebook [] []
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool) -> (Bool, Bool)
     expectedOf (title, _, usesTitle, alsoOld, switch) =

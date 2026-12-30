@@ -185,11 +185,11 @@ sourceChangedObjects flag =
 
 mkTarget : (cat : Catalogue) -> RobustPlan cat -> RootName -> String -> List (DbObject Ev) -> List ObjKey -> Target Ev
 mkTarget cat rp r label objs readByOthers =
-  MkTarget r emptyDesc AdviceOff (contractOf r label) [] objs cat rp (CommittedPlan [] readByOthers emptyMap) emptyCodebook [] []
+  MkTarget r emptyDesc emptyDesc AdviceOff (contractOf r label) [] objs cat rp (CommittedPlan [] readByOthers emptyMap) emptyCodebook [] []
 
 freshTarget : (cat : Catalogue) -> RobustPlan cat -> RootName -> String -> List (DbObject Ev) -> Target Ev
 freshTarget cat rp r label objs =
-  MkTarget r emptyDesc AdviceOff (contractOf r label) [] objs cat rp NothingCommitted emptyCodebook [] []
+  MkTarget r emptyDesc emptyDesc AdviceOff (contractOf r label) [] objs cat rp NothingCommitted emptyCodebook [] []
 
 isReplaceView : DdlChange Ev -> Bool
 isReplaceView (ReplaceView _) = True

@@ -100,17 +100,20 @@ export
 rankShapeOf : JsonPath -> (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> RankDemand -> Outcome RankShape
 rankShapeOf at cs cr d = case relationNamed cs d.relation of
   Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation d.relation))))
-  Found rel =>
-    -- only the scope's and the order's columns are sized: the rank holds no other
-    let cols = neToList (columns cs rel) in
-    case (traverseL (\p => indexList p cols) d.scope, traverseL (\p => indexList p cols) (forget d.order)) of
-         (Found scope, Found (o :: os)) =>
-           andThen (gatherAll (rankColumn cs cr) scope) $ \sc =>
-           andThen (gatherAll (rankColumn cs cr) (o :: os)) $ \ord =>
-           case ord of
-             (x :: xs) => Done (rankShape cr.sqlNames.root (cr.catTable d.relation) sc (x ::: xs))
-             [] => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation d.relation)))
-         _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation d.relation)))
+  Found rel => case identName d.relation.schema.schemaText of
+    NotIdentName _ => Internal (MkIce InPlanCatalogue (Unadmitted (AdmittedName (SubjectRelation d.relation))))
+    IsIdentName logicalLayer =>
+      -- only the scope's and the order's columns are sized: the rank holds no other
+      let cols = neToList (columns cs rel)
+          logicalQual = spellIn (UserSchema logicalLayer) (UserRelation (declIdent (envOf cs) rel)) in
+      case (traverseL (\p => indexList p cols) d.scope, traverseL (\p => indexList p cols) (forget d.order)) of
+           (Found scope, Found (o :: os)) =>
+             andThen (gatherAll (rankColumn cs cr) scope) $ \sc =>
+             andThen (gatherAll (rankColumn cs cr) (o :: os)) $ \ord =>
+             case ord of
+               (x :: xs) => Done (rankShape cr.sqlNames.root logicalQual (cr.catTable d.relation) sc (x ::: xs))
+               [] => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation d.relation)))
+           _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation d.relation)))
   where
     traverseL : (a -> Lookup b) -> List a -> Lookup (List b)
     traverseL _ [] = Found []

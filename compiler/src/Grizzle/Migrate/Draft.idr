@@ -101,6 +101,7 @@ record Target (0 ev : Evidence) where
   constructor MkTarget
   root        : RootName
   description : SemanticDesc
+  expanded    : SemanticDesc
   adviceMode  : AdviceMode
   contract    : InstallationContract
   retained    : List InstallationContract
@@ -314,11 +315,54 @@ relocateParts substs (TableParts p cols pk cons fill) =
   TableParts p (neMap (relocateColumn substs) cols) (relocatePart substs pk) (map (relocateConstraint substs) cons) (relocateTableFill substs fill)
 relocateParts substs (DomainParts base checks) =
   DomainParts (replaceSqlAll substs base) (map (relocatePart substs) checks)
+relocateParts substs (FunctionParts ts cs) =
+  FunctionParts (map (replaceSqlAll substs) ts) cs
+relocateParts substs (WriteFunctionParts ts c) =
+  WriteFunctionParts (map (replaceSqlAll substs) ts) c
 relocateParts _ pts = pts
 
+-- Split a printed `CREATE FUNCTION ... AS E'...'` statement at the top-level ` AS E'` (or ` AS '`) boundary
+-- separating its OID-tracked signature/proconfig header from its raw-text `prosrc` body.
+splitFnHeaderBody : List Char -> Maybe (List Char, List Char)
+splitFnHeaderBody cs = go 0 False False False [] cs
+  where
+    go : Nat -> Bool -> Bool -> Bool -> List Char -> List Char -> Maybe (List Char, List Char)
+    go _ _ _ _ _ [] = Nothing
+    go d True sq esq acc ('"' :: '"' :: rest) = go d True sq esq ('"' :: '"' :: acc) rest
+    go d True sq esq acc ('"' :: rest) = go d False sq esq ('"' :: acc) rest
+    go d True sq esq acc (c :: rest) = go d True sq esq (c :: acc) rest
+    go d False True True acc ('\\' :: c :: rest) = go d False True True (c :: '\\' :: acc) rest
+    go d False True esq acc ('\'' :: '\'' :: rest) = go d False True esq ('\'' :: '\'' :: acc) rest
+    go d False True _ acc ('\'' :: rest) = go d False False False ('\'' :: acc) rest
+    go d False True esq acc (c :: rest) = go d False True esq (c :: acc) rest
+    go d False False _ acc ('"' :: rest) = go d True False False ('"' :: acc) rest
+    go d False False _ acc ('E' :: '\'' :: rest) = go d False True True ('\'' :: 'E' :: acc) rest
+    go d False False _ acc ('\'' :: rest) = go d False True False ('\'' :: acc) rest
+    go d False False _ acc ('(' :: rest) = go (S d) False False False ('(' :: acc) rest
+    go (S d) False False _ acc (')' :: rest) = go d False False False (')' :: acc) rest
+    go Z False False _ acc rest@(c :: tl) =
+      if isPrefixOf (unpack " AS E'") rest || isPrefixOf (unpack " AS '") rest
+        then Just (reverse acc, rest)
+        else go Z False False False (c :: acc) tl
+    go d False False _ acc (c :: rest) = go d False False False (c :: acc) rest
+
+-- Relocate OID-tracked type/schema spellings in a stored function statement (`CREATE FUNCTION` header and sibling
+-- `REVOKE`/`GRANT`/`ALTER FUNCTION` signature statements) while leaving the unparsed `prosrc` body (`AS E'...'`)
+-- untouched so any function whose body references a moved user schema still diffs as `Changed` and is replaced or
+-- recreated cleanly, while a function whose body touches only unmoved schemas matches unchanged with zero DDL.
+relocateFunctionStmt : List (List Char, List Char) -> String -> String
+relocateFunctionStmt substs stmt =
+  if isPrefixOf "CREATE FUNCTION " stmt
+    then case splitFnHeaderBody (unpack stmt) of
+      Just (hdr, body) => replaceSqlAll substs (pack hdr) ++ pack body
+      Nothing => stmt
+    else replaceSqlAll substs stmt
+
 ||| Compute the exact post-move image of `olds` after executing `moves` (`ALTER DOMAIN/TYPE/TABLE ... SET SCHEMA`),
-||| relocating keys, owners, deps, and OID-tracked SQL spellings on moved objects and their attached/dependent table
-||| and domain definitions while keeping views and functions un-rewritten so views refresh cleanly (`ReplaceView`).
+||| relocating keys, owners, deps, and OID-tracked SQL spellings on moved objects, their attached/dependent table and
+||| domain definitions, and function signatures (`proargtypes`/`prorettype`, `DROP FUNCTION`, `FunctionParts`) while
+||| keeping views and raw-text function bodies (`prosrc`) un-rewritten so views refresh (`ReplaceView`) and functions
+||| whose bodies reference moved schemas replace or recreate cleanly.
 applySchemaMoves : List SchemaMove -> List StoredObject -> List StoredObject
 applySchemaMoves [] olds = olds
 applySchemaMoves moves olds =
@@ -367,6 +411,11 @@ applySchemaMoves moves olds =
         KPolicy     => True
         _           => False
 
+    isFunctionKind : ObjKind -> Bool
+    isFunctionKind KFunction      = True
+    isFunctionKind KWriteFunction = True
+    isFunctionKind _              = False
+
     relocateOwner : {k : ObjKind} -> (ObjKey -> ObjKey) -> StoredOwner k -> StoredOwner k
     relocateOwner _ (OwnObject st) = OwnObject st
     relocateOwner rekey (OwnedBy att p) = OwnedBy att (rekey p)
@@ -396,9 +445,13 @@ applySchemaMoves moves olds =
           newDeps = sortDedupKeys newDeps0
           newOwn = relocateOwner rekey own
           rewriteSql = shouldRewriteSql keyMap kind k
-          newStmts = if rewriteSql then neMap (replaceSqlAll substs) stmts else stmts
-          newDrop = if rewriteSql then replaceSqlAll substs dropSql else dropSql
-          newParts = if rewriteSql then relocateParts substs parts else parts in
+          fnKind = isFunctionKind kind
+          newStmts =
+            if rewriteSql then neMap (replaceSqlAll substs) stmts
+            else if fnKind then neMap (relocateFunctionStmt substs) stmts
+            else stmts
+          newDrop = if rewriteSql || fnKind then replaceSqlAll substs dropSql else dropSql
+          newParts = if rewriteSql || fnKind then relocateParts substs parts else parts in
       rebuildStored (rekey k) kind newDeps newStmts newDrop newParts newOwn naming k prf
 
 ||| Whether an object confers authority: a grant or a role membership. Revocation is atomic with the change that
@@ -873,7 +926,7 @@ nextObjects : History Snapshot -> Target ev -> List StoredObject
 nextObjects prior goal =
   let next = map storedOf (targetObjects goal)
       olds0 = previousObjects prior
-      moves = detectSchemaMoves prior goal.description olds0 next
+      moves = detectSchemaMoves prior goal.expanded olds0 next
       olds = applySchemaMoves moves olds0
       sources = keptSourcesFrom olds next goal
       pool = retainedFrom olds (next ++ sources)
@@ -944,12 +997,12 @@ public export
 data Admitted : History Snapshot -> Target ev -> Type where
   ServesFirst : Admitted Fresh goal
   ServesBeside : (0 beside : RunsBeside (Installed s) goal)
-              -> (0 noMoves : schemaMoveConflicts s goal.description (snapshotObjects s) = [])
+              -> (0 noMoves : schemaMoveConflicts s goal.expanded (snapshotObjects s) = [])
               -> Admitted (Installed s) goal
   RetiresCommitted : (conflicts : NonEmpty ConflictReason) -> (0 apart : ApartFrom s goal conflicts)
                   -> Admitted (Installed s) goal
   RetiresForSchemaMove : (moves : NonEmpty BesideConflict)
-                      -> (0 moved : schemaMoveConflicts s goal.description (snapshotObjects s) = neToList moves)
+                      -> (0 moved : schemaMoveConflicts s goal.expanded (snapshotObjects s) = neToList moves)
                       -> Admitted (Installed s) goal
 
 ||| An admission as `grizzle plan` answers it (Migrate.Auth.GenerationVerdict): the committed generation is the prior
@@ -1185,11 +1238,25 @@ loginAltered goalByKey old@(MkStoredObject k KRole _ _ _ (RoleParts (PsqlSession
     _ => Missing
 loginAltered _ _ = Missing
 
+-- Extract a stored function's `CREATE FUNCTION <qual>(<params>) [RETURNS ...]` signature prefix (everything up to
+-- ` LANGUAGE `), used to check whether PostgreSQL's `CREATE OR REPLACE FUNCTION` can replace the function in place.
+functionSigOf : StoredObject -> Lookup (List Char)
+functionSigOf o =
+  mapLookup (beforeLang [] . unpack) (findFirst (isPrefixOf "CREATE FUNCTION ") (neToList o.statements))
+  where
+    beforeLang : List Char -> List Char -> List Char
+    beforeLang _ [] = []
+    beforeLang acc cs@(c :: rest) =
+      if isPrefixOf (unpack " LANGUAGE ") cs
+        then reverse acc
+        else beforeLang (c :: acc) rest
+
 -- A function whose CREATE FUNCTION definition is identical (or an internals function whose signature and RETURNS clause
--- match while only its proconfig/advice settings change, e.g. toggling `planAdvice` on `fence`/`diagnose`/`handshake`)
+-- match while its body/proconfig changes, e.g. toggling `planAdvice` or refreshing a moved-schema body reference)
 -- and whose callers only grew: replaced in place (`CREATE OR REPLACE FUNCTION` + `GRANT EXECUTE`), never losing OID or
--- dependents. A `ReaderSchema` SRF whose `RETURNS TABLE (...)` changed fails `sameSignature` and falls through to
--- `planFunctionChange`'s drop-and-recreate path (PostgreSQL refuses `CREATE OR REPLACE` on changed return types, 42P13).
+-- dependents. A `ReaderSchema` SRF or nominal `InternalsSchema` function whose signature or `RETURNS` clause changed
+-- fails `sameBody` and falls through to `planFunctionChange`'s drop-and-recreate path (PostgreSQL refuses
+-- `CREATE OR REPLACE` on changed return types, 42P13, and creates an overload on changed parameter types).
 functionAltered : TotalMap ObjKey (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
 functionAltered goalByKey old@(MkStoredObject k@(FunctionKey q) KFunction _ _ _ (FunctionParts _ oldCallers) _ _ _) =
   case lookupMap k goalByKey of
@@ -1198,9 +1265,11 @@ functionAltered goalByKey old@(MkStoredObject k@(FunctionKey q) KFunction _ _ _ 
           inInternals = case parse SchemaSpace (catalogText q.schema) of
             Found (InternalsSchema _) => True
             _ => False
+          sameSig = case (functionSigOf old, functionSigOf next) of
+            (Found s1, Found s2) => s1 == s2 && not (null s1)
+            _ => False
           sameBody = case (createStmtOf old, createStmtOf next) of
-            (Found a, Found b) =>
-              a == b || (inInternals && sigOf a == sigOf b && not (null (sigOf a)))
+            (Found a, Found b) => a == b || (inInternals && sameSig)
             _ => False
           keepsCallers = all (\r => any (\c => catalogName c == r) (fnCallers fn)) oldCallers in
       if sameBody && keepsCallers then Found (ReplaceFunction fn) else Missing
@@ -1208,16 +1277,6 @@ functionAltered goalByKey old@(MkStoredObject k@(FunctionKey q) KFunction _ _ _ 
   where
     createStmtOf : StoredObject -> Lookup (List Char)
     createStmtOf o = mapLookup unpack (findFirst (isPrefixOf "CREATE FUNCTION ") (neToList o.statements))
-
-    beforeLang : List Char -> List Char -> List Char
-    beforeLang _ [] = []
-    beforeLang acc cs@(c :: rest) =
-      if isPrefixOf (unpack " LANGUAGE ") cs
-        then reverse acc
-        else beforeLang (c :: acc) rest
-
-    sigOf : List Char -> List Char
-    sigOf = beforeLang []
 functionAltered _ _ = Missing
 
 -- A column SELECT grant on a reader-schema view whose key and deps match while its statement/drop spelling transitions
@@ -1563,10 +1622,12 @@ planViewChange ix old@(MkStoredObject k KView ds _ _ _ _ _ _) =
     _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
 planViewChange _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
 
--- Classify one changed KFunction: identical body with growing callers (ReplaceFunction), or leaf ReaderSchema
--- function (e.g. `bp__*` SRF whose RETURNS TABLE changed) dropped before table alters and recreated after.
+-- Classify one changed KFunction: identical body with growing callers or same-signature internals function
+-- (ReplaceFunction), leaf ReaderSchema function (e.g. `bp__*` SRF whose RETURNS TABLE changed), or leaf nominal
+-- InternalsSchema function whose signature changed (e.g. `watch_poll` or a future nominal internals function),
+-- dropped before alters (under `actingFor` owner) and recreated after.
 planFunctionChange : AlterIndex ev -> StoredObject -> AlterPlan ev
-planFunctionChange ix old@(MkStoredObject k@(FunctionKey q) KFunction ds _ _ _ _ _ _) =
+planFunctionChange ix old@(MkStoredObject k@(FunctionKey q) KFunction ds _ _ _ _ nm _) =
   case functionAltered ix.goalByKey old of
     Found c => { inPlaceOthers := [c], protectedOldDeps := ds } emptyAlterPlan
     Missing => case parse SchemaSpace (catalogText q.schema) of
@@ -1576,6 +1637,19 @@ planFunctionChange ix old@(MkStoredObject k@(FunctionKey q) KFunction ds _ _ _ _
             let hasRetainedDep = memberMap k ix.keptByDep
                 hasOtherDep = memberMap k ix.newsAllByDep in
             if hasRetainedDep || hasOtherDep
+              then { alterRefusals := [changedRefusal old] } emptyAlterPlan
+              else { rebuiltDrops := [old], rebuiltCreates := [DbFunction fn] } emptyAlterPlan
+          _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+      Found (InternalsSchema _) =>
+        case (nm, lookupMap k ix.goalByKey) of
+          (AuthorNamed, Found o@(DbFunction fn)) =>
+            let next = storedOf {ev} o
+                sigChanged = case (functionSigOf old, functionSigOf next) of
+                  (Found s1, Found s2) => s1 /= s2
+                  _ => False
+                hasRetainedDep = memberMap k ix.keptByDep
+                hasOtherDep = memberMap k ix.newsAllByDep in
+            if not sigChanged || hasRetainedDep || hasOtherDep
               then { alterRefusals := [changedRefusal old] } emptyAlterPlan
               else { rebuiltDrops := [old], rebuiltCreates := [DbFunction fn] } emptyAlterPlan
           _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
@@ -2978,9 +3052,9 @@ place (Installed s) t retires contract =
   where
     declared : Nat -> Bool -> Outcome (Keeps, Admitted (Installed s) t)
     declared n True = retireRefusal (RetireUnused n ServesCommittedContract)
-    declared n False = case schemaMoveConflicts s t.description (snapshotObjects s) of
+    declared n False = case schemaMoveConflicts s t.expanded (snapshotObjects s) of
       (m :: ms) =>
-        case checkEqList (schemaMoveConflicts s t.description (snapshotObjects s)) (m :: ms) of
+        case checkEqList (schemaMoveConflicts s t.expanded (snapshotObjects s)) (m :: ms) of
           Just moved => Done (KeepsAlone (AloneBreaking n), RetiresForSchemaMove (MkNonEmpty m ms) moved)
           Nothing => Internal (MkIce InMigrateDraft (Rejected WindowMisplaced WholeInstallation))
       [] => case across s t of
@@ -3007,7 +3081,7 @@ place (Installed s) t retires contract =
             _ => Nothing
         checkEqList _ _ = Nothing
     undeclared : Nat -> Bool -> Outcome (Keeps, Admitted (Installed s) t)
-    undeclared n same with (schemaMoveConflicts s t.description (snapshotObjects s)) proof mvEq
+    undeclared n same with (schemaMoveConflicts s t.expanded (snapshotObjects s)) proof mvEq
       undeclared n same | (m :: ms) = retireRefusal (RetireUndeclared n (MkNonEmpty m ms))
       undeclared n same | [] = case across s t of
         Together ok =>
@@ -3027,7 +3101,7 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
   let next = nextOf decided
       olds0 = previousObjects previous
       news = snapshotObjects next
-      moves = detectSchemaMoves previous target.description olds0 news
+      moves = detectSchemaMoves previous target.expanded olds0 news
       olds = applySchemaMoves moves olds0 in
   case diffStoredWith (not (null moves)) olds news of
     Malformed _ => Internal (MkIce InMigrateDraft (Rejected SnapshotsDoNotDiff WholeInstallation))

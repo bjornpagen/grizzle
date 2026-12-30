@@ -218,11 +218,11 @@ baseEnv =
 
 freshTarget : (cat : Catalogue) -> RobustPlan cat -> AdviceMode -> String -> List (DbObject Ev) -> Target Ev
 freshTarget cat rp mode label objs =
-  MkTarget rt emptyDesc mode (contractOf label) [] objs cat rp NothingCommitted emptyCodebook [] []
+  MkTarget rt emptyDesc emptyDesc mode (contractOf label) [] objs cat rp NothingCommitted emptyCodebook [] []
 
 windowTarget : (cat : Catalogue) -> RobustPlan cat -> AdviceMode -> String -> List InstallationContract -> List ObjKey -> List (DbObject Ev) -> Target Ev
 windowTarget cat rp mode label retained keptNames objs =
-  MkTarget rt emptyDesc mode (contractOf label) retained objs cat rp (CommittedPlan keptNames [] emptyMap) emptyCodebook [] []
+  MkTarget rt emptyDesc emptyDesc mode (contractOf label) retained objs cat rp (CommittedPlan keptNames [] emptyMap) emptyCodebook [] []
 
 contracting : MigrationAuth
 contracting = { contract := True } noAuthorization

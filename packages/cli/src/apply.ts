@@ -1451,11 +1451,12 @@ type LockedState =
 	| { readonly kind: "fresh"; readonly connectGrantability: ConnectGrantability }
 	| { readonly kind: "locked"; readonly snapshot: LockedSnapshot }
 
-/** One installation as `grizzle migrate` reads it: its root, admin module and committed folders. */
+/** One installation as `grizzle migrate` reads it: its root, admin module, committed folders, and final target schemas. */
 interface Loaded {
 	readonly root: string
 	readonly admin: Admin
 	readonly folders: ReadonlyArray<Folder>
+	readonly finalSchemas: ReadonlyArray<string>
 }
 
 /** The roles an installation's committed folders create, by name. */
@@ -3629,7 +3630,8 @@ const retiringSchemasForFolder = (
 
 /**
  * Schemas currently owned by locked installations in their currently-installed committed snapshots that are absent
- * from their final target snapshots (and therefore actively being dropped by pending folders of this migration run).
+ * from their final target snapshots (`l.finalSchemas`, preserved even when `runBundleV1Prefix` scopes `l.folders` to
+ * the v1 prefix before a v2 consolidation folder) and therefore actively being dropped by pending folders of this run.
  */
 const retiringSchemasOfLocked = (locked: ReadonlyArray<Locked>): ReadonlySet<string> => {
 	const retiring = new Set<string>()
@@ -3638,15 +3640,14 @@ const retiringSchemasOfLocked = (locked: ReadonlyArray<Locked>): ReadonlySet<str
 			continue
 		}
 		const appliedCount = l.state.snapshot.generations.length
-		if (appliedCount === 0 || appliedCount >= l.folders.length) {
+		if (appliedCount === 0) {
 			continue
 		}
 		const current = l.folders[appliedCount - 1]
-		const target = l.folders[l.folders.length - 1]
-		if (current === undefined || target === undefined) {
+		if (current === undefined) {
 			continue
 		}
-		const targetSchemas = new Set(target.stated.schemas)
+		const targetSchemas = new Set(l.finalSchemas)
 		for (const s of current.stated.schemas) {
 			if (!targetSchemas.has(s)) {
 				retiring.add(s)
@@ -6378,7 +6379,9 @@ const migrateWithCrossingConfig = (
 		for (const i of installations) {
 			const admin = yield* adminOf(project, i.root)
 			const folders = yield* foldersOf(project, i)
-			loaded.push({ root: i.root, admin, folders })
+			const lastFolder = Arr.last(folders)
+			const finalSchemas = Option.isSome(lastFolder) ? lastFolder.value.stated.schemas : []
+			loaded.push({ root: i.root, admin, folders, finalSchemas })
 		}
 		const byRoot = Arr.sort(
 			loaded,
@@ -7093,7 +7096,8 @@ const migrateWithCrossingConfig = (
 						v1Targets.push({
 							root: l.root,
 							admin: { ...l.admin, history: v1HistoryOf(l.admin) },
-							folders: Arr.take(l.folders, v1Count)
+							folders: Arr.take(l.folders, v1Count),
+							finalSchemas: l.finalSchemas
 						})
 						if (isFreshV1) {
 							v1FreshRoots.add(l.root)

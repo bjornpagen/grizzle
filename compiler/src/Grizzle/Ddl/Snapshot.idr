@@ -807,12 +807,12 @@ priorIndexesOfObjects : List StoredObject -> List PriorIndex
 priorIndexesOfObjects = concatMap (\o => case priorIndexOf o of { Found p => [p]; Missing => [] })
 
 ||| Every nominal non-unique, non-partial plain-column B-tree index recorded in a committed snapshot, remapping each
-||| physical PostgreSQL schema back to the owning logical layer name from `snapshotDesc s`.
+||| physical PostgreSQL schema back to the owning logical layer name from `desc` (the post-`expandFlows` description
+||| when available so Den-flow tables map back to their declaring logical layer).
 export
-snapshotPriorIndexes : Snapshot -> List PriorIndex
-snapshotPriorIndexes s =
-  let desc = snapshotDesc s
-      relLayer : TotalMap (String, String) SchemaName
+snapshotPriorIndexesWith : SemanticDesc -> Snapshot -> List PriorIndex
+snapshotPriorIndexesWith desc s =
+  let relLayer : TotalMap (String, String) SchemaName
       relLayer = foldl (\m, sc =>
         let pg = pgSchemaTextOf desc sc.name.text
             ln = MkSchemaName sc.name.text in
@@ -822,6 +822,12 @@ snapshotPriorIndexes s =
         Found ln => MkPriorIndex (MkQualName ln q.name) cols
         Missing => MkPriorIndex q cols in
   map remap (priorIndexesOfObjects (snapshotObjects s))
+
+||| Every nominal non-unique, non-partial plain-column B-tree index recorded in a committed snapshot, remapping each
+||| physical PostgreSQL schema back to the owning logical layer name from `snapshotDesc s`.
+export
+snapshotPriorIndexes : Snapshot -> List PriorIndex
+snapshotPriorIndexes s = snapshotPriorIndexesWith (snapshotDesc s) s
 
 -- Prior installed sum layouts -----------------------------------------------------------------------------------------
 
@@ -1062,14 +1068,41 @@ priorSumsOfObjects objs =
     addSum _ m _ = m
 
 ||| Lookup an installed sum's physical cell composite and slot layout from a committed snapshot, routing each logical
-||| layer through `snapshotDesc s`'s physical PostgreSQL schema mapping.
+||| layer through `desc`'s physical PostgreSQL schema mapping and normalizing physical slot field types back to their
+||| logical layer names so previously-expanded sums holding moved enum/sum/set fields preserve their slots across
+||| `SET SCHEMA`.
 export
-snapshotPriorSums : Snapshot -> QualName -> Lookup PriorSumLayout
-snapshotPriorSums s =
-  let desc = snapshotDesc s
-      layouts = priorSumsOfObjects (snapshotObjects s) in
+snapshotPriorSumsWith : SemanticDesc -> Snapshot -> QualName -> Lookup PriorSumLayout
+snapshotPriorSumsWith desc s =
+  let layouts = priorSumsOfObjects (snapshotObjects s)
+      typeLayer : TotalMap (String, String) String
+      typeLayer = foldl (\m, sc =>
+        let pg = pgSchemaTextOf desc sc.name.text
+            ln = sc.name.text
+            decls = map (.name.text) sc.enumerations ++ map (.name.text) sc.sums ++ map (.name.text) sc.refinements in
+        foldl (\m', d => insertMap (pg, d) ln m') m decls) emptyMap (neToList (layerList desc))
+      quoteSql : String -> List Char
+      quoteSql str = '"' :: concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack str) ++ ['"']
+      remapType : List Char -> List Char
+      remapType cs =
+        let (base, suf) = case stripSuffixChars (unpack "[]") cs of
+              Found b => (b, unpack "[]")
+              Missing => (cs, []) in
+        case parseQualSqlIdent base of
+          Found ((sch, nm), []) => case lookupMap (pack sch, pack nm) typeLayer of
+            Found ln => quoteSql ln ++ ('.' :: quoteSql (pack nm)) ++ suf
+            Missing => cs
+          _ => cs
+      remapLayout : PriorSumLayout -> PriorSumLayout
+      remapLayout l = { slots := map (\sl => { colTypes := map remapType sl.colTypes } sl) l.slots } l in
   \q =>
     let pgQ = MkQualName (MkSchemaName (pgSchemaTextOf desc q.schema.schemaText)) q.name in
     case lookupMap pgQ layouts of
-      Found l => Found l
-      Missing => lookupMap q layouts
+      Found l => Found (remapLayout l)
+      Missing => mapLookup remapLayout (lookupMap q layouts)
+
+||| Lookup an installed sum's physical cell composite and slot layout from a committed snapshot, routing each logical
+||| layer through `snapshotDesc s`'s physical PostgreSQL schema mapping.
+export
+snapshotPriorSums : Snapshot -> QualName -> Lookup PriorSumLayout
+snapshotPriorSums s = snapshotPriorSumsWith (snapshotDesc s) s

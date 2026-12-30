@@ -128,6 +128,78 @@ nApp = MkName "app" Refl
 nAppLogin : Name
 nAppLogin = MkName "app_login" Refl
 
+nTenantClock : Name
+nTenantClock = MkName "TenantClock" Refl
+
+nClockEvent : Name
+nClockEvent = MkName "ClockEvent" Refl
+
+nAt : Name
+nAt = MkName "at" Refl
+
+nRecordEvent : Name
+nRecordEvent = MkName "recordEvent" Refl
+
+nAllEvents : Name
+nAllEvents = MkName "allEvents" Refl
+
+nSess : Name
+nSess = MkName "Sess" Refl
+
+nArmA : Name
+nArmA = MkName "ArmA" Refl
+
+nArmB : Name
+nArmB = MkName "ArmB" Refl
+
+nArmEmail : Name
+nArmEmail = MkName "armEmail" Refl
+
+nArmNote : Name
+nArmNote = MkName "armNote" Refl
+
+nMember : Name
+nMember = MkName "Member" Refl
+
+nBucketMeta : Name
+nBucketMeta = MkName "BucketMeta" Refl
+
+nDirectNote : Name
+nDirectNote = MkName "DirectNote" Refl
+
+nLiveEntry : Name
+nLiveEntry = MkName "LiveEntry" Refl
+
+nCode : Name
+nCode = MkName "code" Refl
+
+nPagedEntries : Name
+nPagedEntries = MkName "pagedEntries" Refl
+
+nAddMembers : Name
+nAddMembers = MkName "addMembers" Refl
+
+nAddMetas : Name
+nAddMetas = MkName "addMetas" Refl
+
+nAddNotes : Name
+nAddNotes = MkName "addNotes" Refl
+
+nFlowLayer : Name
+nFlowLayer = MkName "FlowLayer" Refl
+
+nSweeps : Name
+nSweeps = MkName "Sweeps" Refl
+
+nSweep : Name
+nSweep = MkName "Sweep" Refl
+
+nFlowApp : Name
+nFlowApp = MkName "flowApp" Refl
+
+nArmReader : Name
+nArmReader = MkName "armReader" Refl
+
 pos4 : PositiveInt
 pos4 = MkPositiveInt 4 Refl
 
@@ -439,6 +511,230 @@ testByteIdenticalRegression pg = do
   (_, _, snap) <- extractFolder "regression-gen0" ans
   assertTrue "regression: snapshot JSON must not contain pgSchemas" (not (isInfixOf "\"pgSchemas\"" (printJson snap)))
 
+-- Extract every `rk__<hash>` table name from a snapshot's JSON text (each table key `["__grizzle__...","rk__..."]`).
+extractRankTableNames : Json -> List String
+extractRankTableNames (JObject ms) = case findFirst (\(k, _) => k == "objects") ms of
+  Found (_, JArray objs) => concatMap one objs
+  _ => []
+  where
+    one : Json -> List String
+    one (JObject oms) = case (findFirst (\(k, _) => k == "kind") oms, findFirst (\(k, _) => k == "key") oms) of
+      (Found (_, JString "table"), Found (_, JObject kms)) => case findFirst (\(k, _) => k == "parts") kms of
+        Found (_, JArray [JString _, JString tbl]) => if isPrefixOf "rk__" tbl then [tbl] else []
+        _ => []
+      _ => []
+    one _ = []
+extractRankTableNames _ = []
+
+assertUnchanged : String -> Answer -> Either String ()
+assertUnchanged _ (AnswerMigrations (MkNonEmpty (_, Unchanged) _)) = Right ()
+assertUnchanged tag (AnswerMigrations _) = Left (tag ++ ": expected Unchanged, got Folder")
+assertUnchanged tag (AnswerRefused rs) = Left (tag ++ ": unexpected refusals: " ++ show (map (\l => refusalCode l.refusal ++ " " ++ renderDoc (refusalDoc l.refusal.kind)) (neToList rs)))
+assertUnchanged tag (AnswerIce ice) = Left (tag ++ ": unexpected ICE: " ++ renderDoc (iceDoc ice))
+assertUnchanged tag (AnswerUnreadable u) = Left (tag ++ ": unreadable: " ++ u.message)
+assertUnchanged tag _ = Left (tag ++ ": unexpected answer")
+
+-- Test 5: Clocked lockGroup (`ks__*` taking moved domain `Email`) and partial-arm claim accessor (`cr__*` / `cw__*`
+-- casting moved domain `Email`) consolidating `OldA` -> `Root`.
+testConsolidateClockedLockGroup : (0 pg : Pg19Assumed) -> Either String ()
+testConsolidateClockedLockGroup pg = do
+  let clockGroup = MkLockGroup nTenantClock (MkNonEmpty (MkAttribute nEmailCol tEmail) []) FirstInsertAny LockingKeyed RetentionKept
+      clockRel = MkRelation nClockEvent
+                   (DefinitionBase (MkNonEmpty nEmailCol [nAt]) (WriteInsertOnly (ClockUnderGroup nTenantClock))
+                     (MkNonEmpty (MkBaseAttribute nEmailCol tEmail WritingCaller)
+                       [ MkBaseAttribute nStatusCol tStatus WritingCaller
+                       , MkBaseAttribute nAt tInt8 WritingStamp ]))
+      sessClaims = MkClaims nSess
+                     (MkNonEmpty (MkAttribute nArmEmail tStatus) [MkAttribute nArmNote tText64])
+                     (ClaimsSum (MkNonEmpty (MkClaimArm nArmA (MkNonEmpty nArmEmail []))
+                                            [MkClaimArm nArmB (MkNonEmpty nArmNote [])]))
+                     (SourceToken AtPayload)
+      qEvents = MkQuery nAllEvents Many []
+                  (RelRules (MkNonEmpty
+                    (MkRule [MkAtom (SourceRelation nClockEvent) []]
+                      [ExprCompare CompareEq (ExprAttribute (safeNat 0) nStatusCol) (ExprClaim nSess nArmEmail)]
+                      (MkNonEmpty (MkProjected nEmailCol (HeadTerm (ExprAttribute (safeNat 0) nEmailCol)))
+                        [MkProjected nAt (HeadTerm (ExprAttribute (safeNat 0) nAt))]))
+                    []))
+                  [] [] PremiseNone
+      uRecord = oneStratumProgram nRecordEvent ModeCall
+                  [MkParam nRows (ParamRelation (MkNonEmpty (MkAttribute nEmailCol tEmail) [MkAttribute nStatusCol tStatus]))]
+                  (MkNonEmpty (oneBranch ChangeInsert nClockEvent (TuplesParam nRows) []) [])
+                  [] [] []
+      oldA = MkSchema nOldA noNames [emailRef] [statusEnum] [] [clockRel] [] [clockGroup] [] [] [] [] [] [] [] [] [] [] [] [] []
+      rootL = MkSchema nRoot (nameSet [nOldA]) [] [] [] [] [] [] [] [sessClaims]
+                [ MkPolicy nApp nClockEvent PolicyAll
+                , MkPolicy nArmReader nClockEvent (PolicyWhere (ExprCompare CompareEq (ExprField nStatusCol) (ExprClaim nSess nArmEmail))) ]
+                [qEvents] [] [uRecord]
+                [ MkPrincipal nApp [] [] [nRecordEvent] [] [] [] [] []
+                , MkPrincipal nArmReader [nSess] [nAllEvents] [] [] [] [] [] [] ]
+                [MkLoginRole nAppLogin (MkNonEmpty nApp [nArmReader]) pos4 pos1000]
+                [] [] [] [] []
+  d0 <- buildDesc OwnPgSchemas (MkNonEmpty oldA [rootL])
+  ans0 <- runReq pg (migrateBytes "1_init" (JObject [("kind", JString "fresh")]) (JObject [("kind", JString "none")]) d0)
+  (_, sql0, snap0) <- extractFolder "clock-gen0" ans0
+  assertTrue "clock gen0: creates ks__g__OldA__TenantClock taking OldA.Email"
+    (isInfixOf "\"__grizzle__Root\".\"ks__g__OldA__TenantClock\"(p__0 timestamptz, p__1 \"OldA\".\"Email\")" sql0)
+  assertTrue "clock gen0: creates partial-arm claim accessor cr__Sess__armEmail casting OldA.Status"
+    (isInfixOf "\"__grizzle__Root\".\"cr__Sess__armEmail\"() RETURNS \"OldA\".\"Status\"" sql0)
+  let layout1 = MappedPgSchemas (MkNonEmpty (MkPgSchemaBinding nOldA nRoot) [])
+  d1 <- buildDesc layout1 (MkNonEmpty oldA [rootL])
+  ans1 <- runReq pg (migrateBytes "2_consolidate" (JObject [("kind", JString "installed"), ("snapshot", snap0)])
+                       (JObject [("kind", JString "predecessor"), ("ordinal", JInt 0)]) d1)
+  (_, sql1, snap1) <- extractFolder "clock-gen1" ans1
+  assertTrue "clock gen1: zero DROP TABLE" (not (isInfixOf "DROP TABLE" sql1))
+  assertTrue "clock gen1: zero CREATE TABLE" (not (isInfixOf "CREATE TABLE" sql1))
+  assertTrue "clock gen1: moves Email & Status domains and ClockEvent table"
+    (isInfixOf "ALTER DOMAIN \"OldA\".\"Email\" SET SCHEMA \"Root\"" sql1
+      && isInfixOf "ALTER DOMAIN \"OldA\".\"Status\" SET SCHEMA \"Root\"" sql1
+      && isInfixOf "ALTER TABLE \"OldA\".\"ClockEvent\" SET SCHEMA \"Root\"" sql1)
+  assertTrue "clock gen1: ZERO DDL emitted for ks__g__OldA__TenantClock (OID-tracked signature, unmoved body)"
+    (not (isInfixOf "CREATE FUNCTION \"__grizzle__Root\".\"ks__g__OldA__TenantClock\"" sql1)
+      && not (isInfixOf "CREATE OR REPLACE FUNCTION \"__grizzle__Root\".\"ks__g__OldA__TenantClock\"" sql1)
+      && not (isInfixOf "DROP FUNCTION \"__grizzle__Root\".\"ks__g__OldA__TenantClock\"" sql1))
+  assertTrue "clock gen1: replaces partial-arm cr__Sess__armEmail in place (body casts Root.Status, no DROP FUNCTION)"
+    (isInfixOf "CREATE OR REPLACE FUNCTION \"__grizzle__Root\".\"cr__Sess__armEmail\"() RETURNS \"Root\".\"Status\"" sql1
+      && not (isInfixOf "DROP FUNCTION \"__grizzle__Root\".\"cr__Sess__armEmail\"" sql1))
+  assertTrue "clock gen1: drops OldA schema" (isInfixOf "DROP SCHEMA \"OldA\"" sql1)
+  -- Re-drafting on post-consolidation snapshot must be Unchanged
+  ans2 <- runReq pg (migrateBytes "3_noop" (JObject [("kind", JString "following"), ("previous", snap0), ("snapshot", snap1)])
+                       (JObject [("kind", JString "none")]) d1)
+  assertUnchanged "clock-gen2-noop" ans2
+
+-- Test 6: Rank index (`rk__*` + `rf__*`) on a stored derived relation with a moved domain scope column consolidating
+-- `OldA` -> `Root`: 0 CREATE TABLE rk__*, 0 INSERT INTO rk__*, 0 DROP TABLE rk__*, byte-identical rk__* table name.
+testConsolidateRankIndex : (0 pg : Pg19Assumed) -> Either String ()
+testConsolidateRankIndex pg = do
+  let memberRel = MkRelation nMember
+                    (DefinitionBase (MkNonEmpty nEmailCol [nId]) (WriteInsertOnly ClockOwnRows)
+                      (MkNonEmpty (MkBaseAttribute nEmailCol tEmail WritingCaller)
+                        [MkBaseAttribute nId tInt8 WritingCaller]))
+      metaRel = MkRelation nBucketMeta
+                  (DefinitionBase (MkNonEmpty nEmailCol []) (WriteInsertOnly ClockOwnRows)
+                    (MkNonEmpty (MkBaseAttribute nEmailCol tEmail WritingCaller)
+                      [MkBaseAttribute nCode tInt8 WritingCaller]))
+      noteRel = MkRelation nDirectNote
+                  (DefinitionBase (MkNonEmpty nEmailCol [nId]) (WriteInsertOnly ClockOwnRows)
+                    (MkNonEmpty (MkBaseAttribute nEmailCol tEmail WritingCaller)
+                      [MkBaseAttribute nId tInt8 WritingCaller]))
+      liveEntryRel = MkRelation nLiveEntry
+                       (DefinitionDerived DerivedKeyInferred
+                         (MkNonEmpty (MkAttribute nEmailCol tEmail) [MkAttribute nId tInt8])
+                         (RelRules (MkNonEmpty
+                           (MkRule [ MkAtom (SourceRelation nMember) []
+                                   , MkAtom (SourceRelation nBucketMeta) [MkBinding nEmailCol (ExprAttribute (safeNat 0) nEmailCol)] ]
+                             []
+                             (MkNonEmpty (MkProjected nEmailCol (HeadTerm (ExprAttribute (safeNat 0) nEmailCol)))
+                               [MkProjected nId (HeadTerm (ExprAttribute (safeNat 0) nId))]))
+                           [ MkRule [MkAtom (SourceRelation nDirectNote) []] []
+                               (MkNonEmpty (MkProjected nEmailCol (HeadTerm (ExprAttribute (safeNat 0) nEmailCol)))
+                                 [MkProjected nId (HeadTerm (ExprAttribute (safeNat 0) nId))]) ]))
+                         [])
+      qPaged = MkQuery nPagedEntries Many [MkParam nEmailCol (ParamScalar tEmail)]
+                 (RelPage
+                   (RelRules (MkNonEmpty
+                     (MkRule [MkAtom (SourceRelation nLiveEntry) [MkBinding nEmailCol (ExprParam nEmailCol)]] []
+                       (MkNonEmpty (MkProjected nEmailCol (HeadTerm (ExprParam nEmailCol)))
+                         [MkProjected nId (HeadTerm (ExprAttribute (safeNat 0) nId))]))
+                     []))
+                   (MkNonEmpty (MkOrdering nId Ascending) [])
+                   PagePositioned)
+                 [] [] PremiseNone
+      uMembers = oneStratumProgram nAddMembers ModeCall
+                   [MkParam nRows (ParamRelation (MkNonEmpty (MkAttribute nEmailCol tEmail) [MkAttribute nId tInt8]))]
+                   (MkNonEmpty (oneBranch ChangeInsert nMember (TuplesParam nRows) []) []) [] [] []
+      uMetas = oneStratumProgram nAddMetas ModeCall
+                 [MkParam nRows (ParamRelation (MkNonEmpty (MkAttribute nEmailCol tEmail) [MkAttribute nCode tInt8]))]
+                 (MkNonEmpty (oneBranch ChangeInsert nBucketMeta (TuplesParam nRows) []) []) [] [] []
+      uNotes = oneStratumProgram nAddNotes ModeCall
+                 [MkParam nRows (ParamRelation (MkNonEmpty (MkAttribute nEmailCol tEmail) [MkAttribute nId tInt8]))]
+                 (MkNonEmpty (oneBranch ChangeInsert nDirectNote (TuplesParam nRows) []) []) [] [] []
+      oldA = MkSchema nOldA noNames [emailRef] [] [] [memberRel, metaRel, noteRel, liveEntryRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] []
+      rootL = MkSchema nRoot (nameSet [nOldA]) [] [] [] [] [] [] [] []
+                [ MkPolicy nApp nMember PolicyAll, MkPolicy nApp nBucketMeta PolicyAll
+                , MkPolicy nApp nDirectNote PolicyAll, MkPolicy nApp nLiveEntry PolicyAll ]
+                [qPaged] [] [uMembers, uMetas, uNotes]
+                [MkPrincipal nApp [] [nPagedEntries] [nAddMembers, nAddMetas, nAddNotes] [] [] [] [] []]
+                [MkLoginRole nAppLogin (MkNonEmpty nApp []) pos4 pos1000]
+                [] [] [] [] []
+  d0 <- buildDesc OwnPgSchemas (MkNonEmpty oldA [rootL])
+  ans0 <- runReq pg (migrateBytes "1_init" (JObject [("kind", JString "fresh")]) (JObject [("kind", JString "none")]) d0)
+  (_, sql0, snap0) <- extractFolder "rank-gen0" ans0
+  let rkTables0 = extractRankTableNames snap0
+  assertTrue ("rank gen0: expected exactly 1 rk__* table, got " ++ show rkTables0) (length rkTables0 == 1)
+  assertTrue "rank gen0: creates rk__* table" (isInfixOf "CREATE TABLE \"__grizzle__Root\".\"rk__" sql0 || isInfixOf "CREATE TABLE \"__grizzle__Root\".rk__" sql0)
+  let layout1 = MappedPgSchemas (MkNonEmpty (MkPgSchemaBinding nOldA nRoot) [])
+  d1 <- buildDesc layout1 (MkNonEmpty oldA [rootL])
+  ans1 <- runReq pg (migrateBytes "2_consolidate" (JObject [("kind", JString "installed"), ("snapshot", snap0)])
+                       (JObject [("kind", JString "predecessor"), ("ordinal", JInt 0)]) d1)
+  (fs1, sql1, snap1) <- extractFolder "rank-gen1" ans1
+  let rkTables1 = extractRankTableNames snap1
+  assertTrue ("rank gen1: rk__* table name must stay 100% identical with 0 orphans (before=" ++ show rkTables0 ++ ", after=" ++ show rkTables1 ++ ")")
+    (rkTables1 == rkTables0)
+  assertTrue "rank gen1: ZERO CREATE TABLE (no rk__* rebuild)" (not (isInfixOf "CREATE TABLE" sql1))
+  assertTrue "rank gen1: ZERO top-level INSERT INTO (no rk__* row copy)"
+    (not (any (\(_, txt) => isPrefixOf "INSERT INTO " txt || isInfixOf "\nINSERT INTO " txt) fs1))
+  assertTrue "rank gen1: ZERO DROP TABLE (no rk__* drop)" (not (isInfixOf "DROP TABLE" sql1))
+  assertTrue "rank gen1: moves Email domain and LiveEntry table"
+    (isInfixOf "ALTER DOMAIN \"OldA\".\"Email\" SET SCHEMA \"Root\"" sql1
+      && isInfixOf "ALTER TABLE \"OldA\".\"LiveEntry\" SET SCHEMA \"Root\"" sql1)
+  assertTrue "rank gen1: creates new rf__* rank functions and drops old rf__* (and old maintain fn uses post-move Root.Email)"
+    (isInfixOf "CREATE FUNCTION \"__grizzle__Root\".rf__" sql1
+      && isInfixOf "DROP FUNCTION \"__grizzle__Root\".rf__" sql1
+      && not (any (\(_, txt) => isInfixOf "DROP FUNCTION " txt && isInfixOf "\"OldA\".\"Email\"" txt) fs1))
+  assertTrue "rank gen1: drops OldA schema" (isInfixOf "DROP SCHEMA \"OldA\"" sql1)
+  ans2 <- runReq pg (migrateBytes "3_noop" (JObject [("kind", JString "following"), ("previous", snap0), ("snapshot", snap1)])
+                       (JObject [("kind", JString "none")]) d1)
+  assertUnchanged "rank-gen2-noop" ans2
+
+-- Test 7: Den-flow layer (empty authored `relations`/`enumerations`, populated exclusively by `expandFlows`)
+-- consolidating `FlowLayer` -> `Root`: refuses undeclared retirement (GZ1016), emits zero DROP/CREATE TABLE,
+-- moves all Den-flow domains & tables via SET SCHEMA, drops `FlowLayer`, and re-drafts Unchanged.
+testConsolidateDenFlowLayer : (0 pg : Pg19Assumed) -> Either String ()
+testConsolidateDenFlowLayer pg = do
+  let emptyFinish = MkFinish [] (MkPayload []) ErrorNever [] AgainUntilSettled AgainUntilSettled CommitNothing
+      sweepRoot = MkRoot nSweep TriggerCommanded RootGiven (MkPayload []) [] emptyFinish Shared WindowAlways PreconditionNone
+      sweepsFlow = MkFlow nSweeps nFlowApp [] [] [sweepRoot] [] [] []
+      flowLayer = MkSchema nFlowLayer noNames [] [] [] [] [] [] [] [] [] [] [] []
+                    [MkPrincipal nFlowApp [] [] [] [] [] [] [] []]
+                    [] [] [] [] [sweepsFlow] []
+      rootLayer = MkSchema nRoot (nameSet [nFlowLayer]) [] [] [] [summaryRel] [] [] [] []
+                    [MkPolicy nApp nSummary PolicyAll]
+                    [qAllSummaries] [] [uAddSummaries]
+                    [MkPrincipal nApp [] [nAllSummaries] [nAddSummaries] [] [] [] [] []]
+                    [MkLoginRole nAppLogin (MkNonEmpty nApp [nFlowApp]) pos4 pos1000]
+                    [] [] [] [] []
+  d0 <- buildDesc OwnPgSchemas (MkNonEmpty flowLayer [rootLayer])
+  ans0 <- runReq pg (migrateBytes "1_init" (JObject [("kind", JString "fresh")]) (JObject [("kind", JString "none")]) d0)
+  (_, sql0, snap0) <- extractFolder "den-gen0" ans0
+  assertTrue "den gen0: creates FlowLayer schema and Den flow tables in FlowLayer"
+    (isInfixOf "CREATE SCHEMA \"FlowLayer\"" sql0 && isInfixOf "CREATE TABLE \"FlowLayer\".\"Sweeps" sql0)
+  let layout1 = MappedPgSchemas (MkNonEmpty (MkPgSchemaBinding nFlowLayer nRoot) [])
+  d1 <- buildDesc layout1 (MkNonEmpty flowLayer [rootLayer])
+  -- Without retirement: schemaMoveConflicts MUST detect the Den-flow layer move and refuse GZ1016
+  ansNoRet <- runReq pg (migrateBytes "2_unretired" (JObject [("kind", JString "installed"), ("snapshot", snap0)])
+                          (JObject [("kind", JString "none")]) d1)
+  case ansNoRet of
+    AnswerRefused rs =>
+      assertTrue "den undeclared: expected GZ1016"
+        (any (\l => refusalCode l.refusal == "GZ1016") (neToList rs))
+    _ => Left "den undeclared: expected GZ1016 when moving Den-flow layer without retirement"
+  -- With declared retirement: zero-copy SET SCHEMA for every Den-flow table & domain, zero DROP/CREATE TABLE
+  ans1 <- runReq pg (migrateBytes "2_consolidate" (JObject [("kind", JString "installed"), ("snapshot", snap0)])
+                       (JObject [("kind", JString "predecessor"), ("ordinal", JInt 0)]) d1)
+  (_, sql1, snap1) <- extractFolder "den-gen1" ans1
+  assertTrue "den gen1: ZERO DROP TABLE" (not (isInfixOf "DROP TABLE" sql1))
+  assertTrue "den gen1: ZERO CREATE TABLE" (not (isInfixOf "CREATE TABLE" sql1))
+  assertTrue "den gen1: emits ALTER TABLE FlowLayer.Sweeps* SET SCHEMA Root"
+    (isInfixOf "ALTER TABLE \"FlowLayer\".\"Sweeps" sql1 && isInfixOf "SET SCHEMA \"Root\"" sql1)
+  assertTrue "den gen1: emits ALTER DOMAIN FlowLayer.Sweeps* SET SCHEMA Root"
+    (isInfixOf "ALTER DOMAIN \"FlowLayer\".\"Sweeps" sql1)
+  assertTrue "den gen1: drops FlowLayer schema" (isInfixOf "DROP SCHEMA \"FlowLayer\"" sql1)
+  -- Re-drafting on post-consolidation snapshot must be Unchanged (also checks expanded snapshotPriorIndexesWith)
+  ans2 <- runReq pg (migrateBytes "3_noop" (JObject [("kind", JString "following"), ("previous", snap0), ("snapshot", snap1)])
+                       (JObject [("kind", JString "none")]) d1)
+  assertUnchanged "den-gen2-noop" ans2
+
 runAll : (0 pg : Pg19Assumed) -> Either String ()
 runAll pg = do
   testFreshSingleSchema pg
@@ -446,13 +742,16 @@ runAll pg = do
   testConsolidateIntoExistingRoot pg
   testConsolidateIntoNewSchema pg
   testByteIdenticalRegression pg
+  testConsolidateClockedLockGroup pg
+  testConsolidateRankIndex pg
+  testConsolidateDenFlowLayer pg
 
 covering
 main : IO ()
 main = do
   pg <- assumePg19
   case runAll pg of
-    Right () => putStrLn "grizzle-compile-single-schema-test: 5/5 passed"
+    Right () => putStrLn "grizzle-compile-single-schema-test: 8/8 passed"
     Left err => do
       putStrLn ("grizzle-compile-single-schema-test FAILED: " ++ err)
       exitWith (ExitFailure 1)

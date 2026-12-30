@@ -42,7 +42,8 @@ column n t b a = MkRankColumn (spell (UserColumn (user n))) t b a
 covering
 shape : RankShape
 shape =
-  rankShape root (spellIn (UserSchema root) (UserRelation (user "entry")))
+  let tbl = spellIn (UserSchema root) (UserRelation (user "entry")) in
+  rankShape root tbl tbl
     [column "kind" (TyBuiltin TText) 68 Align4]
     (column "updatedAt" (TyBuiltin TInt8) 8 Align8 ::: [column "ordinal" (TyBuiltin TInt8) 8 Align8, column "identifier" (TyBuiltin TText) 404 Align4])
 
@@ -66,20 +67,23 @@ fnOf f with ((length (rankParams shape f) + outColumns (rankResult shape f) <= 1
 covering
 wideShape : String -> RankShape
 wideShape last =
-  rankShape root shape.table
+  rankShape root shape.logicalTable shape.table
     (map (\n => column n (TyBuiltin TInt8) 8 Align8) ["scope_column_number_one", "scope_column_number_two", "scope_column_number_three"])
     (column last (TyBuiltin TInt8) 8 Align8 ::: [])
 
 -- Two ranks of one name would share a node table: a rank's names cover its relation, its scope and its order (the
 -- scope's columns apart from the order's), so a rank differing in any one is another table; a direction is one index's
 -- (ascending and descending read one node table), its Select its own function, and its name covers AdviceMode and
--- its canonically sorted caller set.
+-- its canonically sorted caller set. Moving the ranked table's physical schema preserves its node table and primary key
+-- name while minting distinct rank functions targeting the new physical schema.
 covering
 nameFailures : List String
 nameFailures =
-  let unscoped = rankShape root shape.table [] (column "kind" (TyBuiltin TText) 68 Align4 ::: forget shape.order)
-      other = rankShape root (spellIn (UserSchema root) (UserRelation (user "other"))) shape.scope shape.order
-      reordered = rankShape root shape.table shape.scope (column "ordinal" (TyBuiltin TInt8) 8 Align8 ::: [column "updatedAt" (TyBuiltin TInt8) 8 Align8, column "identifier" (TyBuiltin TText) 404 Align4])
+  let unscoped = rankShape root shape.logicalTable shape.table [] (column "kind" (TyBuiltin TText) 68 Align4 ::: forget shape.order)
+      otherTbl = spellIn (UserSchema root) (UserRelation (user "other"))
+      other = rankShape root otherTbl otherTbl shape.scope shape.order
+      reordered = rankShape root shape.logicalTable shape.table shape.scope (column "ordinal" (TyBuiltin TInt8) 8 Align8 ::: [column "updatedAt" (TyBuiltin TInt8) 8 Align8, column "identifier" (TyBuiltin TText) 404 Align4])
+      moved = rankShape root shape.logicalTable (spellIn (UserSchema (user "Unified")) (UserRelation (user "entry"))) shape.scope shape.order
       tables = [shape.nodes, unscoped.nodes, other.nodes, reordered.nodes, (wideShape "order_column_a").nodes, (wideShape "order_column_b").nodes]
       selects = [rankFnName root AdviceOff [] shape (RankSelect SortAsc), rankFnName root AdviceOff [] shape (RankSelect SortDesc)]
       rA = spell (ReadRole root (user "readerA"))
@@ -88,11 +92,14 @@ nameFailures =
       selOn  = rankFnName root AdviceOn  [rA] shape (RankSelect SortAsc)
       selAB  = rankFnName root AdviceOff [rA, rB] shape (RankSelect SortAsc)
       selBA  = rankFnName root AdviceOff [rB, rA] shape (RankSelect SortAsc)
+      selMoved = rankFnName root AdviceOff [rA] moved (RankSelect SortAsc)
   in (if length (nub (map printQual tables)) == length tables then [] else ["two ranks of another relation, scope or order share a node table"])
      ++ (if length (nub (map printQual selects)) == 2 then [] else ["a rank's two directions share a Select"])
      ++ (if selOff /= selOn then [] else ["a rank function ignores AdviceMode in its content hash"])
      ++ (if selOff /= selAB then [] else ["a rank function ignores its caller set in its content hash"])
      ++ (if selAB == selBA then [] else ["a rank function's content hash depends on caller list order"])
+     ++ (if shape.nodes == moved.nodes && rankKeyName shape == rankKeyName moved then [] else ["SET SCHEMA changed a rank index's node table or key name"])
+     ++ (if selOff /= selMoved then [] else ["SET SCHEMA failed to change a rank function's content hash"])
 
 covering
 main : IO ()

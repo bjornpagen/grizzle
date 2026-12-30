@@ -24,9 +24,22 @@
  *   Fresh multi-layer install (`SscFreshA`, `SscFreshB`, `SscFresh` all targeting `"SscFresh"`), proving
  *   exactly one `CREATE SCHEMA "SscFresh"`, zero `"SscFreshA"`/`"SscFreshB"` schemas, separate bookkeeping
  *   schema `"__grizzle__SscFresh"`, `grizzle ready` green, and reads/writes/RLS passing.
+ * - `consolidate-clock-and-rank`:
+ *   Migrates populated `SscCrBase` (refinement `TenantKey`, clocked lockGroup `TenantClock` + `ClockEvent`, base
+ *   tables `Member`, `BucketMeta`, `DirectNote`) and `SscCrDerived` (stored derived relation `LiveEntry` with a
+ *   positioned page rank index `rk__*` + `rf__*`) into `"SscCrRoot"`, proving `ks__g__SscCrBase__TenantClock` emits
+ *   zero DDL and preserves identical `pg_proc.oid` while continuing to mint strictly increasing clock stamps after
+ *   move, and `rk__*` preserves identical `relname`, `pg_class.oid`, and `relfilenode` (zero row copy, zero orphan
+ *   `rk__*` tables) while positioned pages and post-move rank updates return exact ordered results.
+ * - `consolidate-den-flow`:
+ *   Migrates a populated Den-flow layer `SscFlowOld` (holding zero authored relations/enumerations, populated solely
+ *   by `expandFlows`) into `"SscFlowRoot"`, proving undeclared retirement refuses `GZ1016`, declared consolidation
+ *   emits zero `DROP TABLE` / `CREATE TABLE`, every Den-flow table preserves identical `pg_class.oid` and
+ *   `relfilenode`, `"SscFlowOld"` is dropped, and Den flow requests/drains/reads succeed before and after move.
  *
- * Oracle: PostgreSQL 19 `pg_class` (`oid`, `relfilenode`), `pg_namespace`, `grizzle ready`, and live generated
- * reads, writes, tenant RLS policies, and cross-installation publication reads.
+ * Oracle: PostgreSQL 19 `pg_class` (`oid`, `relfilenode`), `pg_proc.oid`, `pg_namespace`, `grizzle ready`, and live
+ * generated reads, writes, clock stamps, positioned rank pages, Den flows, tenant RLS policies, and cross-installation
+ * publication reads.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -58,7 +71,14 @@ const empty = Template.database({
 	build: () => Effect.void
 })
 
-const testRoots = ["SscRoot", "SscConsumer", "SscUniRoot", "SscFresh"] as const
+const testRoots = [
+	"SscRoot",
+	"SscConsumer",
+	"SscUniRoot",
+	"SscFresh",
+	"SscCrRoot",
+	"SscFlowRoot"
+] as const
 
 const configText = (
 	modules: ReadonlyArray<string>,
@@ -477,17 +497,302 @@ const betasA = await run(G.read(T.allBetas, {}, tA))
 console.log(JSON.stringify({ alphasA, alphasB, betasA }, (_, v) => typeof v === "bigint" ? v.toString() : v))
 `
 
+const clockRankSchemaText = (
+	consolidated: boolean
+): string => `import * as g from "@bjornpagen/grizzle/schema"
+
+export const TenantKey = g.refinement("TenantKey", g.str.bytes(32))
+export const TenantClock = g.lockGroup("TenantClock", { tenant: TenantKey }, g.anyFirstInsert, g.keyed, g.kept)
+export const ClockEvent = g.relationUnder(
+	TenantClock,
+	"ClockEvent",
+	{ tenant: TenantKey, at: g.stamp(g.int8) },
+	(e) => [e.tenant, e.at]
+)
+export const Member = g.relation("Member", { tenant: TenantKey, item: g.int8 }, (m) => [m.tenant, m.item])
+export const BucketMeta = g.relation("BucketMeta", { tenant: TenantKey, code: g.int4 }, (b) => [b.tenant])
+export const DirectNote = g.relation("DirectNote", { tenant: TenantKey, item: g.int8 }, (d) => [d.tenant, d.item])
+
+export const SscCrBase = g.schema("SscCrBase", [ClockEvent, Member, BucketMeta, DirectNote], [TenantClock])${consolidated ? `.pgSchema("SscCrRoot")` : ""}
+
+export const LiveEntry = g
+	.derivedRelation("LiveEntry", (r) => {
+		const { tenant, item } = r.vars({ m: Member }).m
+		const { code } = r.vars({ b: BucketMeta }).b
+		return r.atom(Member, { tenant, item }).atom(BucketMeta, { tenant, code }).project({ tenant, item })
+	})
+	.rule((r) => {
+		const { tenant, item } = r.vars({ d: DirectNote }).d
+		return r.atom(DirectNote, { tenant, item }).project({ tenant, item })
+	})
+
+export const SscCrDerived = g.layer("SscCrDerived", [SscCrBase], [LiveEntry], [])${consolidated ? `.pgSchema("SscCrRoot")` : ""}
+export const SscCrRoot = g.layer("SscCrRoot", [SscCrBase, SscCrDerived], [], [])
+
+export const allClockEvents = g
+	.query("allClockEvents", SscCrRoot)
+	.params({ tenant: TenantKey })
+	.rule((r, p) => {
+		const { e } = r.vars({ e: ClockEvent })
+		return r.atom(ClockEvent, { tenant: p.tenant, at: e.at }).project({ tenant: p.tenant, at: e.at })
+	})
+
+export const pagedEntries = g
+	.query("pagedEntries", SscCrRoot)
+	.params({ tenant: TenantKey })
+	.rule((r, p) => {
+		const { e } = r.vars({ e: LiveEntry })
+		return r.atom(LiveEntry, { tenant: p.tenant, item: e.item }).project({ tenant: p.tenant, item: e.item })
+	})
+	.page((h) => [g.asc(h.item)], g.positioned)
+
+export const recordClockEvent = g.updateProgram(
+	"recordClockEvent",
+	SscCrRoot,
+	g.call,
+	g
+		.transition(SscCrRoot)
+		.params({ rows: g.tuplesOf(ClockEvent) })
+		.changes((u, p) => [u.insert(ClockEvent, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
+export const seedMeta = g.updateProgram(
+	"seedMeta",
+	SscCrRoot,
+	g.call,
+	g
+		.transition(SscCrRoot)
+		.params({ metas: g.tuplesOf(BucketMeta), members: g.tuplesOf(Member), notes: g.tuplesOf(DirectNote) })
+		.changes((u, p) => [u.insert(BucketMeta, p.metas), u.insert(Member, p.members), u.insert(DirectNote, p.notes)]),
+	[],
+	[],
+	() => []
+)
+
+export const addNotes = g.updateProgram(
+	"addNotes",
+	SscCrRoot,
+	g.call,
+	g
+		.transition(SscCrRoot)
+		.params({ rows: g.tuplesOf(DirectNote) })
+		.changes((u, p) => [u.insert(DirectNote, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
+export const app = g.principal(
+	"app",
+	SscCrRoot,
+	[],
+	[allClockEvents, pagedEntries],
+	[recordClockEvent, seedMeta, addNotes],
+	[],
+	[],
+	[
+		g.policy(ClockEvent, g.allTuples),
+		g.policy(Member, g.allTuples),
+		g.policy(BucketMeta, g.allTuples),
+		g.policy(DirectNote, g.allTuples),
+		g.policy(LiveEntry, g.allTuples)
+	],
+	[],
+	[]
+)
+
+export const cr_app = g.loginRole("cr_app", SscCrRoot, [app], 4, 10_000)
+`
+
+const clockRankClientScript = (
+	checkoutRoot: string,
+	dir: string,
+	mode: "seed" | "verify"
+): string => `
+import * as G from "${checkoutRoot}/packages/run/src/index.ts"
+import { Effect } from "effect"
+import * as T from "${dir}/clock-rank.schema.g.js"
+
+const layer = G.NodeDb.layer({
+	login: T.cr_app,
+	deploymentId: "ssc-cr-${mode}",
+	reach: {
+		tag: "Socket",
+		directory: process.env.PGHOST,
+		port: Number(process.env.PGPORT),
+		database: process.env.PGDATABASE
+	},
+	credential: { tag: "Peer" },
+	host: { tag: "LongLived" }
+})
+
+const who = G.principal(T.cr_app.roles.app, {})
+const run = (eff) => Effect.runPromise(eff.pipe(G.Deadline.within("20 seconds"), Effect.provide(layer)))
+
+if (${JSON.stringify(mode)} === "seed") {
+	await run(G.write(T.recordClockEvent, { rows: [{ tenant: "tenant-a" }] }, who))
+	await run(G.write(T.recordClockEvent, { rows: [{ tenant: "tenant-a" }] }, who))
+	await run(G.write(T.seedMeta, {
+		metas: [{ tenant: "tenant-a", code: 1 }],
+		members: [{ tenant: "tenant-a", item: 10n }, { tenant: "tenant-a", item: 20n }, { tenant: "tenant-a", item: 30n }],
+		notes: [{ tenant: "tenant-a", item: 15n }]
+	}, who))
+	const p1 = await run(G.page(T.pagedEntries, { input: { tenant: "tenant-a" }, size: 2, from: { tag: "First" } }, who))
+	if (p1.after.tag !== "More") throw new Error("expected More after seed page 1")
+	const p2 = await run(G.page(T.pagedEntries, { input: { tenant: "tenant-a" }, size: 2, from: { tag: "After", cursor: p1.after.cursor } }, who))
+	const events = await run(G.read(T.allClockEvents, { tenant: "tenant-a" }, who))
+	console.log("CR_RESULT:" + JSON.stringify({
+		stamps: events.map((e) => e.at.toString()).sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0)),
+		items: [...p1.rows, ...p2.rows].map((r) => r.item.toString())
+	}))
+} else {
+	const pBefore1 = await run(G.page(T.pagedEntries, { input: { tenant: "tenant-a" }, size: 2, from: { tag: "First" } }, who))
+	if (pBefore1.after.tag !== "More") throw new Error("expected More after verify-before page 1")
+	const pBefore2 = await run(G.page(T.pagedEntries, { input: { tenant: "tenant-a" }, size: 2, from: { tag: "After", cursor: pBefore1.after.cursor } }, who))
+	await run(G.write(T.recordClockEvent, { rows: [{ tenant: "tenant-a" }] }, who))
+	await run(G.write(T.addNotes, { rows: [{ tenant: "tenant-a", item: 25n }] }, who))
+	const pAfter1 = await run(G.page(T.pagedEntries, { input: { tenant: "tenant-a" }, size: 2, from: { tag: "First" } }, who))
+	if (pAfter1.after.tag !== "More") throw new Error("expected More after verify-after page 1")
+	const pAfter2 = await run(G.page(T.pagedEntries, { input: { tenant: "tenant-a" }, size: 4, from: { tag: "After", cursor: pAfter1.after.cursor } }, who))
+	const events = await run(G.read(T.allClockEvents, { tenant: "tenant-a" }, who))
+	console.log("CR_RESULT:" + JSON.stringify({
+		stamps: events.map((e) => e.at.toString()).sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0)),
+		itemsBefore: [...pBefore1.rows, ...pBefore2.rows].map((r) => r.item.toString()),
+		itemsAfter: [...pAfter1.rows, ...pAfter2.rows].map((r) => r.item.toString())
+	}))
+}
+`
+
+const denFlowSchemaText = (
+	consolidated: boolean
+): string => `import * as g from "@bjornpagen/grizzle/schema"
+import * as den from "@bjornpagen/grizzle/schema/flow"
+
+const JobKey = g.str.bytes(64)
+
+export const SscFlowOld = g.schema("SscFlowOld", [], [])${consolidated ? `.pgSchema("SscFlowRoot")` : ""}
+
+const settled = {
+	error: den.never,
+	awaits: () => [],
+	founded: () => [],
+	waits: den.untilSettled,
+	retry: den.untilSettled,
+	uses: []
+} as const
+
+export const RunWork = den.task("RunWork", {
+	input: den.payload({ job: den.flat(JobKey) }),
+	output: den.payload({
+		verdict: den.tagged({ Done: { count: g.int8 }, Skipped: { reason: g.str.any } })
+	}),
+	reads: () => [],
+	due: () => den.dueWhenSpawned,
+	commit: den.commitsNothing,
+	...settled
+})
+
+export const Job = den.root("Job", {
+	entry: den.commanded(den.given),
+	input: den.payload({ job: den.flat(JobKey) }),
+	start: (input) => [RunWork.of({ job: input.job })],
+	finish: { reads: [RunWork], output: den.nothing, commit: den.commitsNothing, ...settled },
+	exclusive: () => den.shared,
+	window: den.always,
+	precondition: den.noPrecondition
+})
+
+export const flowWorker = g.principal("flowWorker", SscFlowOld, [], [], [], [], [], [], [], [])
+
+export const SscFlow = den.flow("SscFlow", SscFlowOld, {
+	writer: flowWorker,
+	tasks: [RunWork],
+	groups: [],
+	roots: [Job],
+	edges: [],
+	resources: [],
+	pauseHandles: []
+})
+
+export const SscFlowRoot = g.layer("SscFlowRoot", [SscFlowOld], [], [])
+
+export const requestJob = g.updateProgram(
+	"requestJob",
+	SscFlowRoot,
+	g.call,
+	g
+		.transition(SscFlowRoot)
+		.params({ rows: g.tuplesOf(Job.requests) })
+		.changes((u, p) => [u.insert(Job.requests, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
+export const flowAdmin = g.principal("flowAdmin", SscFlowRoot, [], [], [requestJob], [], [], [], [], [])
+export const flow_login = g.loginRole("flow_login", SscFlowRoot, [flowWorker, flowAdmin], 4, 10_000)
+`
+
+const denFlowClientScript = (
+	checkoutRoot: string,
+	dir: string,
+	mode: "seed" | "verify"
+): string => `
+import { Effect, Layer } from "effect"
+import * as G from "${checkoutRoot}/packages/run/src/index.ts"
+import * as T from "${dir}/den-flow.schema.g.js"
+
+const layer = Layer.merge(
+	G.NodeDb.layer({
+		login: T.flow_login,
+		deploymentId: "ssc-flow-${mode}",
+		reach: {
+			tag: "Socket",
+			directory: process.env.PGHOST,
+			port: Number(process.env.PGPORT),
+			database: process.env.PGDATABASE
+		},
+		credential: { tag: "Peer" },
+		host: { tag: "LongLived" }
+	}),
+	Layer.succeed(G.DenQueue, { ring: () => Effect.void })
+)
+
+const run = (eff) => Effect.runPromise(eff.pipe(G.Deadline.within("60 seconds"), Effect.provide(layer)))
+const admin = G.principal(T.flow_login.roles.flowAdmin, {})
+const worker = G.principal(T.flow_login.roles.flowWorker, {})
+
+const key = ${JSON.stringify(mode)} === "seed" ? "job-pre" : "job-post"
+await run(G.write(T.requestJob, { rows: [{ key, job: key }] }, admin))
+const settled = { leaseMillis: 30000, headroomMillis: 1000, refused: () => G.den.bare }
+const handlers = {
+	RunWork: { ...settled, run: () => Effect.succeed({ tag: "Done", output: { verdict: { tag: "Done", count: 7n } } }) },
+	JobFinish: { ...settled, run: () => Effect.succeed({ tag: "Done", output: {} }) }
+}
+const drained = await run(G.den.drain(T.SscFlow, G.den.workers(T.SscFlow, handlers), worker, 10000))
+const roots = await run(G.read(T.SscFlowRootsJob, {}, worker))
+console.log("FLOW_RESULT:" + JSON.stringify({
+	worked: drained.worked.map((w) => w.tag === "Ended" ? "Ended " + (w.end.tag === "ended" ? w.end.how : w.end.tag) : w.tag),
+	standing: roots.map((r) => r.admission + " " + r.finish).sort()
+}))
+`
+
 const scenarios = [
 	"consolidate-into-existing-root",
 	"consolidate-into-new-schema",
-	"fresh-single-schema"
+	"fresh-single-schema",
+	"consolidate-clock-and-rank",
+	"consolidate-den-flow"
 ] as const
 type Scenario = (typeof scenarios)[number]
 
 const scenarioBox = finite<Scenario>((source) => source.draw(element(scenarios)))
 
 export const consolidatesMultiLayerInstallationsIntoOnePgSchema = property.exhaust(scenarioBox, {
-	box: "fresh multi-layer single-schema install, consolidation into existing root schema, and consolidation into new schema",
+	box: "fresh multi-layer single-schema install, consolidation into existing root schema, consolidation into new schema, clocked lockGroup + rank index consolidation, and Den-flow layer consolidation",
 	needs: { db: Database.fresh(empty), checkout: Checkout.dir },
 	situations: [...scenarios] satisfies ReadonlyArray<Reached<Scenario>>,
 	check:
@@ -752,6 +1057,249 @@ export const consolidatesMultiLayerInstallationsIntoOnePgSchema = property.exhau
 						assert.ok(
 							Str.includes('"label":"b-a"')(out) && Str.includes('"label":"b-a2"')(out),
 							`preserved and new rows pass RLS in SscUnified: ${out}`
+						)
+						return
+					}
+
+					if (scenario === "consolidate-clock-and-rank") {
+						yield* fs.writeFileString(
+							`${dir}/grizzle.config.ts`,
+							configText(["clock-rank.schema.ts"], "[]")
+						)
+						yield* fs.writeFileString(`${dir}/clock-rank.schema.ts`, clockRankSchemaText(false))
+						yield* ok(["migrate", "new", "grizzle.config.ts", "v1"])
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+						yield* ok(["ready", "grizzle.config.ts"])
+
+						const seeded = yield* node(
+							dir,
+							clockRankClientScript(checkoutRoot, dir, "seed"),
+							[],
+							member,
+							database,
+							asSuperuser
+						)
+						assert.equal(seeded.status, 0, Arr.join(seeded.lines, "\n"))
+						const seedLine = Arr.findFirst(seeded.lines, Str.startsWith("CR_RESULT:")).pipe((o) =>
+							o._tag === "Some" ? Str.slice("CR_RESULT:".length)(o.value) : "{}"
+						)
+						assert.ok(
+							Str.includes('"items":["10","15","20","30"]')(seedLine),
+							`seed positioned page returns exact ordered items: ${seedLine}`
+						)
+
+						const ksOidBefore = yield* q(
+							`SELECT p.oid::text FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__SscCrRoot' AND p.proname = 'ks__g__SscCrBase__TenantClock'`
+						)
+						const rkBefore = yield* q(
+							`SELECT c.relname || '|' || c.oid::text || '|' || c.relfilenode::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '__grizzle__SscCrRoot' AND c.relkind = 'r' AND c.relname LIKE 'rk__%' ORDER BY c.relname`
+						)
+						const clockTblBefore = yield* tableIdentity("SscCrBase", "ClockEvent")
+						const liveTblBefore = yield* tableIdentity("SscCrDerived", "LiveEntry")
+						assert.equal(ksOidBefore.length, 1, "ks__g__SscCrBase__TenantClock stands before move")
+						assert.equal(rkBefore.length, 1, "exactly one rk__* table stands before move")
+						assert.equal(clockTblBefore.length, 1, "ClockEvent stands before move")
+						assert.equal(liveTblBefore.length, 1, "LiveEntry stands before move")
+
+						yield* fs.writeFileString(
+							`${dir}/grizzle.config.ts`,
+							configText(["clock-rank.schema.ts"], `[{ root: "SscCrRoot", ordinal: 0 }]`)
+						)
+						yield* fs.writeFileString(`${dir}/clock-rank.schema.ts`, clockRankSchemaText(true))
+						yield* ok(["migrate", "new", "grizzle.config.ts", "consolidate"])
+						const sql = yield* folderSql(`${dir}/migrations/SscCrRoot/2_consolidate`)
+						assert.ok(!Str.includes("DROP TABLE")(sql), `zero DROP TABLE:\n${sql}`)
+						assert.ok(!Str.includes("CREATE TABLE")(sql), `zero CREATE TABLE:\n${sql}`)
+						assert.ok(
+							!Str.startsWith("INSERT INTO ")(sql) && !Str.includes("\nINSERT INTO ")(sql),
+							`zero top-level INSERT INTO (no rk__* copy):\n${sql}`
+						)
+						assert.ok(
+							!Str.includes(
+								'CREATE FUNCTION "__grizzle__SscCrRoot"."ks__g__SscCrBase__TenantClock"'
+							)(sql) &&
+								!Str.includes(
+									'CREATE OR REPLACE FUNCTION "__grizzle__SscCrRoot"."ks__g__SscCrBase__TenantClock"'
+								)(sql) &&
+								!Str.includes(
+									'DROP FUNCTION "__grizzle__SscCrRoot"."ks__g__SscCrBase__TenantClock"'
+								)(sql),
+							`zero DDL for OID-tracked ks__ clock stamp:\n${sql}`
+						)
+						assert.ok(
+							Str.includes('ALTER DOMAIN "SscCrBase"."TenantKey" SET SCHEMA "SscCrRoot"')(sql) &&
+								Str.includes('ALTER TABLE "SscCrBase"."ClockEvent" SET SCHEMA "SscCrRoot"')(sql) &&
+								Str.includes('ALTER TABLE "SscCrDerived"."LiveEntry" SET SCHEMA "SscCrRoot"')(
+									sql
+								) &&
+								Str.includes('DROP SCHEMA "SscCrBase"')(sql) &&
+								Str.includes('DROP SCHEMA "SscCrDerived"')(sql),
+							`expected zero-copy SET SCHEMA + DROP SCHEMA statements:\n${sql}`
+						)
+
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["drain", "grizzle.config.ts", "ssc-cr-seed"])
+						yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+						yield* ok(["ready", "grizzle.config.ts"])
+
+						const ksOidAfter = yield* q(
+							`SELECT p.oid::text FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__SscCrRoot' AND p.proname = 'ks__g__SscCrBase__TenantClock'`
+						)
+						const rkAfter = yield* q(
+							`SELECT c.relname || '|' || c.oid::text || '|' || c.relfilenode::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '__grizzle__SscCrRoot' AND c.relkind = 'r' AND c.relname LIKE 'rk__%' ORDER BY c.relname`
+						)
+						assert.deepEqual(
+							ksOidAfter,
+							ksOidBefore,
+							"ks__* clock stamp preserved exact pg_proc.oid"
+						)
+						assert.deepEqual(
+							rkAfter,
+							rkBefore,
+							"rk__* rank table preserved exact relname, oid, and relfilenode with zero orphans"
+						)
+						assert.deepEqual(
+							yield* tableIdentity("SscCrRoot", "ClockEvent"),
+							clockTblBefore,
+							"ClockEvent preserved oid and relfilenode"
+						)
+						assert.deepEqual(
+							yield* tableIdentity("SscCrRoot", "LiveEntry"),
+							liveTblBefore,
+							"LiveEntry preserved oid and relfilenode"
+						)
+						assert.equal(yield* schemaExists("SscCrBase"), false, "SscCrBase dropped")
+						assert.equal(yield* schemaExists("SscCrDerived"), false, "SscCrDerived dropped")
+
+						const verified = yield* node(
+							dir,
+							clockRankClientScript(checkoutRoot, dir, "verify"),
+							[],
+							member,
+							database,
+							asSuperuser
+						)
+						assert.equal(verified.status, 0, Arr.join(verified.lines, "\n"))
+						const verifyLine = Arr.findFirst(verified.lines, Str.startsWith("CR_RESULT:")).pipe(
+							(o) => (o._tag === "Some" ? Str.slice("CR_RESULT:".length)(o.value) : "{}")
+						)
+						const parsed: unknown = JSON.parse(verifyLine)
+						assert.ok(typeof parsed === "object" && parsed !== null, `expected JSON: ${verifyLine}`)
+						const stamps: unknown = Reflect.get(parsed, "stamps")
+						assert.ok(
+							Arr.isArray(stamps) &&
+								stamps.length === 3 &&
+								typeof stamps[0] === "string" &&
+								typeof stamps[1] === "string" &&
+								typeof stamps[2] === "string" &&
+								BigInt(stamps[0]) < BigInt(stamps[1]) &&
+								BigInt(stamps[1]) < BigInt(stamps[2]),
+							`clock stamps strictly increase across consolidation: ${verifyLine}`
+						)
+						assert.ok(
+							Str.includes('"itemsBefore":["10","15","20","30"]')(verifyLine) &&
+								Str.includes('"itemsAfter":["10","15","20","25","30"]')(verifyLine),
+							`positioned rank pages stay identical after consolidation and reflect post-move writes: ${verifyLine}`
+						)
+						return
+					}
+
+					if (scenario === "consolidate-den-flow") {
+						yield* fs.writeFileString(
+							`${dir}/grizzle.config.ts`,
+							configText(["den-flow.schema.ts"], "[]")
+						)
+						yield* fs.writeFileString(`${dir}/den-flow.schema.ts`, denFlowSchemaText(false))
+						yield* ok(["migrate", "new", "grizzle.config.ts", "v1"])
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+						yield* ok(["ready", "grizzle.config.ts"])
+
+						const seeded = yield* node(
+							dir,
+							denFlowClientScript(checkoutRoot, dir, "seed"),
+							[],
+							member,
+							database,
+							asSuperuser
+						)
+						assert.equal(seeded.status, 0, Arr.join(seeded.lines, "\n"))
+						const seedLine = Arr.findFirst(seeded.lines, Str.startsWith("FLOW_RESULT:")).pipe((o) =>
+							o._tag === "Some" ? Str.slice("FLOW_RESULT:".length)(o.value) : "{}"
+						)
+						assert.ok(
+							Str.includes('"worked":["Ended done","Ended done"]')(seedLine) &&
+								Str.includes('"standing":["admitted done"]')(seedLine),
+							`seed Den flow drained job-pre: ${seedLine}`
+						)
+
+						const flowTablesBefore = yield* q(
+							`SELECT c.relname || '|' || c.oid::text || '|' || c.relfilenode::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'SscFlowOld' AND c.relkind = 'r' ORDER BY c.relname`
+						)
+						assert.ok(
+							flowTablesBefore.length > 0,
+							`expected Den flow tables in SscFlowOld before consolidation`
+						)
+
+						yield* fs.writeFileString(`${dir}/den-flow.schema.ts`, denFlowSchemaText(true))
+						const undeclared = yield* runRaw([
+							"migrate",
+							"new",
+							"grizzle.config.ts",
+							"v2_undeclared"
+						])
+						assert.ok(
+							undeclared.status === 1 && Arr.some(undeclared.lines, Str.includes("GZ1016")),
+							`Den-flow layer consolidation without retirement must refuse GZ1016: ${Arr.join(undeclared.lines, "\n")}`
+						)
+
+						yield* fs.writeFileString(
+							`${dir}/grizzle.config.ts`,
+							configText(["den-flow.schema.ts"], `[{ root: "SscFlowRoot", ordinal: 0 }]`)
+						)
+						yield* ok(["migrate", "new", "grizzle.config.ts", "consolidate"])
+						const sql = yield* folderSql(`${dir}/migrations/SscFlowRoot/2_consolidate`)
+						assert.ok(!Str.includes("DROP TABLE")(sql), `zero DROP TABLE for Den flow:\n${sql}`)
+						assert.ok(!Str.includes("CREATE TABLE")(sql), `zero CREATE TABLE for Den flow:\n${sql}`)
+						assert.ok(
+							Str.includes('ALTER TABLE "SscFlowOld"."SscFlow')(sql) &&
+								Str.includes('SET SCHEMA "SscFlowRoot"')(sql) &&
+								Str.includes('DROP SCHEMA "SscFlowOld"')(sql),
+							`expected zero-copy SET SCHEMA + DROP SCHEMA for Den flow:\n${sql}`
+						)
+
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["drain", "grizzle.config.ts", "ssc-flow-seed"])
+						yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+						yield* ok(["ready", "grizzle.config.ts"])
+
+						const flowTablesAfter = yield* q(
+							`SELECT c.relname || '|' || c.oid::text || '|' || c.relfilenode::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'SscFlowRoot' AND c.relkind = 'r' ORDER BY c.relname`
+						)
+						assert.deepEqual(
+							flowTablesAfter,
+							flowTablesBefore,
+							"every Den-flow table preserved exact relname, oid, and relfilenode in SscFlowRoot"
+						)
+						assert.equal(yield* schemaExists("SscFlowOld"), false, "SscFlowOld dropped")
+
+						const verified = yield* node(
+							dir,
+							denFlowClientScript(checkoutRoot, dir, "verify"),
+							[],
+							member,
+							database,
+							asSuperuser
+						)
+						assert.equal(verified.status, 0, Arr.join(verified.lines, "\n"))
+						const verifyLine = Arr.findFirst(verified.lines, Str.startsWith("FLOW_RESULT:")).pipe(
+							(o) => (o._tag === "Some" ? Str.slice("FLOW_RESULT:".length)(o.value) : "{}")
+						)
+						assert.ok(
+							Str.includes('"worked":["Ended done","Ended done"]')(verifyLine) &&
+								Str.includes('"standing":["admitted done","admitted done"]')(verifyLine),
+							`Den flow preserves pre-consolidation root and drains post-consolidation root: ${verifyLine}`
 						)
 						return
 					}

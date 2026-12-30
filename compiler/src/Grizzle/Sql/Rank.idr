@@ -45,17 +45,18 @@ record RankCaps where
   leaf : Nat
   fan : Nat
 
-||| A rank index: the table it ranks, its node table, its scope's columns (none: the whole table is one scope), the
-||| order's columns ascending (a key of the table among them, so the order is total and a position names one row), and
-||| its caps.
+||| A rank index: the logical relation it ranks (stable across `SET SCHEMA`), its physical PostgreSQL table, its node
+||| table, its scope's columns (none: the whole table is one scope), the order's columns ascending (a key of the table
+||| among them, so the order is total and a position names one row), and its caps.
 public export
 record RankShape where
   constructor MkRankShape
-  table : QualIdent
-  nodes : QualIdent
-  scope : List RankColumn
-  order : List1 RankColumn
-  caps : RankCaps
+  logicalTable : QualIdent
+  table        : QualIdent
+  nodes        : QualIdent
+  scope        : List RankColumn
+  order        : List1 RankColumn
+  caps         : RankCaps
 
 ||| A rank index's functions: keeping it as a row is added and removed (Insert, Delete: one node a level, top down,
 ||| each locked, then the splits a passed cap asks), the row at a position in an order's direction (Select), how many rows stand below a bound of its

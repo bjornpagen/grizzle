@@ -36,12 +36,14 @@ identity : QualIdent -> List RankColumn -> List1 RankColumn -> Bytes
 identity t scope order =
   joined ([bytesFromUtf8 (printQual t), newline] ++ map columnLine scope ++ [bytesFromUtf8 "|\n"] ++ map columnLine (forget order))
 
-||| A rank index of `table` in `order` within each `scope`: its node table content-named in the internals schema of
-||| `root`, its caps from its columns' widths (Sql.Rank.rankCaps).
+||| A rank index of `table` (identified logically by `logicalTable`, stable across `SET SCHEMA`) in `order` within each
+||| `scope`: its node table content-named in the internals schema of `root` by its logical relation identity, its caps
+||| from its columns' widths (Sql.Rank.rankCaps).
 export
-rankShape : RootName -> (table : QualIdent) -> List RankColumn -> List1 RankColumn -> RankShape
-rankShape root t scope order =
-  MkRankShape t (spellIn (InternalsSchema root) (Content RankTable (contentOf RankTable (concatBytes (bytesFromUtf8 "rank\n") (identity t scope order)))))
+rankShape : RootName -> (logicalTable : QualIdent) -> (table : QualIdent) -> List RankColumn -> List1 RankColumn -> RankShape
+rankShape root logical t scope order =
+  MkRankShape logical t
+    (spellIn (InternalsSchema root) (Content RankTable (contentOf RankTable (concatBytes (bytesFromUtf8 "rank\n") (identity logical scope order)))))
     scope order (rankCaps scope order)
 
 -- A rank function's kind, as its name's digest reads it.
@@ -74,7 +76,8 @@ rankFnName root advice callers sh f =
   in spellIn (InternalsSchema root) (Content RankFunction (contentOf RankFunction
        (joined ([kindBytes f, newline, adviceLine, newline, callerLine, newline, typedId] ++ calleeLines))))
 
-||| The node table's key's index name, content-named beside the table (a schema holds one index of a name).
+||| The node table's key's index name, content-named beside the table (a schema holds one index of a name), hashed from
+||| the logical relation identity so `SET SCHEMA` keeps the node table's primary key name byte-identical.
 export
 rankKeyName : RankShape -> SqlIdent
-rankKeyName sh = spell (Content RankTable (contentOf RankTable (concatBytes (bytesFromUtf8 "rank-key\n") (identity sh.table sh.scope sh.order))))
+rankKeyName sh = spell (Content RankTable (contentOf RankTable (concatBytes (bytesFromUtf8 "rank-key\n") (identity sh.logicalTable sh.scope sh.order))))

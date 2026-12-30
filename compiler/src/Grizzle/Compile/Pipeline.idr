@@ -346,6 +346,10 @@ record Checked where
   installation : Installation
   history : History Chain
   checked : CheckedInstallation
+  ||| The post-`expandFlows` description (carrying every den flow's lowered relations, enumerations, constraints and
+  ||| programs while keeping each layer's name, bases and `pgSchemas` layout), used by schema-move detection and
+  ||| conflict analysis while `installation.input.description` stays the canonical author description stored in snapshots.
+  expandedDesc : SemanticDesc
   ||| Each den flow's programs, by the declarations its lowering added (Den.Lower.Programs.expandFlows): what the
   ||| emitter writes each flow's manifest from.
   den : List FlowManifest
@@ -377,10 +381,10 @@ denNodesOf = denNodesOfOrigin
 -- checked unspanned: its nodes are not the author's, and every refusal is carried back to an author's node
 -- (fromOrigin) and answered by the request's spans.
 expandedOf : (0 pg : Pg19Assumed) -> History Codebook -> Installation
-          -> Outcome (CheckedInstallation, List FlowManifest, Origin)
+          -> Outcome (CheckedInstallation, SemanticDesc, List FlowManifest, Origin)
 expandedOf pg h i =
   andThen (expandFlows i.input.description) (\e =>
-    mapOutcome (\c => (c, e.den, e.origin))
+    mapOutcome (\c => (c, e.description, e.den, e.origin))
       (fromOrigin e.origin (checkInstallation pg h (denNodesOf e.origin) (unspanned e.description i.input.emit))))
 
 -- The installation's one check (expandedOf), under the codebook its history holds, with that history. A history that
@@ -388,8 +392,8 @@ expandedOf pg h i =
 -- answered.
 checkedOf : (0 pg : Pg19Assumed) -> Installation -> Outcome Checked
 checkedOf pg i = case historyOf i of
-  Done h => mapOutcome (\(c, den, o) => MkChecked i h c den o) (expandedOf pg (map (snapshotCodebook . chainCurrent) h) i)
-  unread => mapOutcome (\(_, (c, den, o)) => MkChecked i Fresh c den o) (both unread (expandedOf pg Fresh i))
+  Done h => mapOutcome (\(c, ed, den, o) => MkChecked i h c ed den o) (expandedOf pg (map (snapshotCodebook . chainCurrent) h) i)
+  unread => mapOutcome (\(_, (c, ed, den, o)) => MkChecked i Fresh c ed den o) (both unread (expandedOf pg Fresh i))
 
 -- An installation's position in the bundle's one apply order (Migrate.Coordinated.applyOrder over the bundle's import
 -- contracts, publisher before consumer), which its admin module states and `grizzle migrate` applies the folders in.
@@ -444,18 +448,25 @@ pinsOf c =
                                    , ("root", JString (identNameText (schemaRoot e)))
                                    , ("version", JInt 1) ]) ++ "\n")
 
+-- The post-`expandFlows` description of a committed snapshot (carrying den-flow relations/enumerations so physical
+-- PostgreSQL schema names remap cleanly back to their declaring logical layers).
+expandedDescOf : Snapshot -> SemanticDesc
+expandedDescOf s = case expandFlows (snapshotDesc s) of
+  Done e => e.description
+  _ => snapshotDesc s
+
 -- Index planning history carried from a committed snapshot chain: fresh compiles stay stateless; installed
 -- snapshots preserve prior column-order permutations and, outside `--contract`, reuse wider prior B-tree indexes.
 indexHistoryOf : Bool -> History Chain -> IndexHistory
 indexHistoryOf _ Fresh = FreshIndexes
-indexHistoryOf True (Installed ch) = PreserveOrder (snapshotPriorIndexes (chainCurrent ch))
-indexHistoryOf False (Installed ch) = ReuseWider (snapshotPriorIndexes (chainCurrent ch))
+indexHistoryOf True (Installed ch) = let s = chainCurrent ch in PreserveOrder (snapshotPriorIndexesWith (expandedDescOf s) s)
+indexHistoryOf False (Installed ch) = let s = chainCurrent ch in ReuseWider (snapshotPriorIndexesWith (expandedDescOf s) s)
 
 -- Installed sum cell layouts carried from a committed snapshot chain: fresh compiles hold none; installed snapshots
 -- preserve each installed sum's cell composite and slot assignments so adding arms stays online.
 sumHistoryOf : History Chain -> QualName -> Lookup PriorSumLayout
 sumHistoryOf Fresh = \_ => Missing
-sumHistoryOf (Installed ch) = snapshotPriorSums (chainCurrent ch)
+sumHistoryOf (Installed ch) = let s = chainCurrent ch in snapshotPriorSumsWith (expandedDescOf s) s
 
 priorSumsForBundle : List Checked -> RootName -> QualName -> Lookup PriorSumLayout
 priorSumsForBundle ks =
@@ -468,7 +479,7 @@ priorSumsForBundle ks =
 -- (its position in the bundle's apply order and its owner fence read off the bundle), the documents and every export's value, each decided on
 -- its own so every refusal is answered together.
 generatedOf : (RootName -> QualName -> Lookup PriorSumLayout) -> CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Emitted)
-generatedOf priorSumsFor b ks (MkChecked i hist c den origin) =
+generatedOf priorSumsFor b ks (MkChecked i hist c _ den origin) =
   let root = schemaRoot (envOf (installationSchema c))
       idxHist = indexHistoryOf False hist in
   -- every refusal of a node den added (a lowering's, an emitter's) stands at its flow, as a check's does
@@ -871,7 +882,7 @@ lawsOf root book priorSums contracts c =
 -- its description's digest and the project's plan-advice switch. A stale retirement declaration (`d /= committed`) or
 -- a retirement declared on a fresh installation is refused in O(1) before lowering or `checkAcross`.
 preparedOf : (contract : Bool) -> (RootName -> QualName -> Lookup PriorSumLayout) -> CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Prepared)
-preparedOf contract priorSumsFor b ks k@(MkChecked i prev c _ origin) =
+preparedOf contract priorSumsFor b ks k@(MkChecked i prev c expandedDesc _ origin) =
   case (prev, i.retires) of
     (Fresh, RetiresPredecessor d) => Refused (MkNonEmpty (MkRefusal (InDescription []) (RetireUnused d NoCommittedGeneration)) [])
     (Installed ch, RetiresPredecessor d) =>
@@ -899,7 +910,7 @@ preparedOf contract priorSumsFor b ks k@(MkChecked i prev c _ origin) =
             let earlier = case (i.retires, prev) of
                   (RetiresPredecessor _, Installed ch) => chainRecorded ch
                   _ => emptyMap
-                retaining = \contract => retainingOf contract i.retires i.input.description earlier (loweredRobust lp) (snapshotsOf prev) bundle
+                retaining = \contract => retainingOf contract i.retires expandedDesc earlier (loweredRobust lp) (snapshotsOf prev) bundle
                 objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing
                 pub = publisherOf c lp in
             Done (pub, MkPrepared k root bundle retaining laws (loweredDerivedSources lp) objects crossing pub
@@ -908,7 +919,7 @@ preparedOf contract priorSumsFor b ks k@(MkChecked i prev c _ origin) =
                             [] => []
                             _ => let ownKeys = mapFromList (map (\o => (objKey o, ())) objects) in
                                  filter (\o => not (memberMap (objKey o) ownKeys)) kept in
-                      MkTarget root i.input.description i.advice bundle (retaining contract) (objects ++ keptNew) (loweredCatalogue lp)
+                      MkTarget root i.input.description expandedDesc i.advice bundle (retaining contract) (objects ++ keptNew) (loweredCatalogue lp)
                         (loweredRobust lp) committed (installationCodebook c) laws held)))))))
 
 -- The generation an installation advances to when its draft writes, sealed from the current checked bundle
@@ -948,7 +959,7 @@ keptOf contract h ps p =
   where
     schemaMoved : Prepared -> Bool
     schemaMoved q = case snapshotsOf q.checked.history of
-      Installed s => not (null (schemaMoveConflicts s q.checked.installation.input.description (snapshotObjects s)))
+      Installed s => not (null (schemaMoveConflicts s q.checked.expandedDesc (snapshotObjects s)))
       Fresh => False
     retains : Prepared -> Bool
     retains q = not (null (q.retaining contract))
@@ -1120,7 +1131,7 @@ heldOf pg contract currentBundle ps = case concatMap installed ps of
            && snapshotCodebook s == installationCodebook p.checked.checked
            && mapToList (lawImportViewsOf r (bundleContracts b0)) == mapToList (lawImportViewsOf r (bundleContracts currentBundle))
         then Done p.laws
-        else lawsOf r (snapshotCodebook s) (snapshotPriorSums s) (bundleContracts b0) c
+        else lawsOf r (snapshotCodebook s) (snapshotPriorSumsWith (expandedDescOf s) s) (bundleContracts b0) c
 
     plannedFast : CheckedBundle -> Bool -> (RootName -> List ObjKey) -> (Installation, (Prepared, Chain, Bool, CheckedInstallation))
                -> Outcome (RootName, (Committed, List LawCheck), (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence)))
@@ -1153,8 +1164,9 @@ heldOf pg contract currentBundle ps = case concatMap installed ps of
               else mapOutcome (\pub => (pub, res)) (publisherOnly c))
         else
           let s = chainCurrent h
+              sd = expandedDescOf s
               r = p.root in
-          case lowerWithHistory (PreserveOrder (snapshotPriorIndexes s)) (snapshotPriorSums s) i.installer (snapshotAdviceMode s) c ks of
+          case lowerWithHistory (PreserveOrder (snapshotPriorIndexesWith sd s)) (snapshotPriorSumsWith sd s) i.installer (snapshotAdviceMode s) c ks of
             Done lp =>
               andThen (committedLaws b0 p h sameDesc c) (\laws =>
               let actualCommitted =
@@ -1437,7 +1449,7 @@ crossed pg x = case readSnapshot x.snapshot of
       andThen (checkInstallation pg (Installed (snapshotCodebook s)) (denNodesOf e.origin) (unspanned e.description (MkEmitMap []))) (\c =>
       let ls = installationLogical c in
       andThen (checkStamps (schemaOf ls)) (\stamps =>
-      andThen (baseRender (schemaOf ls) (sqlNamesOfEnv (envOf (schemaOf ls)) (snapshotPriorSums s) (snapshotRoot s) (snapshotCodebook s))) (\render =>
+      andThen (baseRender (schemaOf ls) (sqlNamesOfEnv (envOf (schemaOf ls)) (snapshotPriorSumsWith e.description s) (snapshotRoot s) (snapshotCodebook s))) (\render =>
       andThen (lawChecks ls render emptyMap) (\laws =>
       andThen (variantLayouts (schemaOf ls) (snapshotCodebook s) render) (\layouts =>
       Done (case seedsOf layouts (snapshotRoot s) (schemaOf ls) stamps of

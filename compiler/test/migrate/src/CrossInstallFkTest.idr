@@ -218,11 +218,11 @@ contractOf r label =
 
 freshTarget : (cat : Catalogue) -> RobustPlan cat -> RootName -> String -> List (DbObject Ev) -> Target Ev
 freshTarget cat rp r label objs =
-  MkTarget r emptyDesc AdviceOff (contractOf r label) [] objs cat rp NothingCommitted emptyCodebook [] []
+  MkTarget r emptyDesc emptyDesc AdviceOff (contractOf r label) [] objs cat rp NothingCommitted emptyCodebook [] []
 
 nextTarget : (cat : Catalogue) -> RobustPlan cat -> RootName -> String -> List (DbObject Ev) -> Target Ev
 nextTarget cat rp r label objs =
-  MkTarget r emptyDesc AdviceOff (contractOf r label) [] objs cat rp (CommittedPlan [] [] emptyMap) emptyCodebook [] []
+  MkTarget r emptyDesc emptyDesc AdviceOff (contractOf r label) [] objs cat rp (CommittedPlan [] [] emptyMap) emptyCodebook [] []
 
 oneTx : List (DdlChange Ev) -> List (Transaction Ev)
 oneTx = planTransactions
@@ -282,7 +282,7 @@ dummyLawBetween child parent = MkLawCheck (spell (TableConstraint auditIdent (De
 
 nextTargetWithLaws : (cat : Catalogue) -> RobustPlan cat -> RootName -> String -> List (DbObject Ev) -> List LawCheck -> Target Ev
 nextTargetWithLaws cat rp r label objs ls =
-  MkTarget r emptyDesc AdviceOff (contractOf r label) [] objs cat rp (CommittedPlan [] [] emptyMap) emptyCodebook ls []
+  MkTarget r emptyDesc emptyDesc AdviceOff (contractOf r label) [] objs cat rp (CommittedPlan [] [] emptyMap) emptyCodebook ls []
 
 refusedCode : String -> Outcome a -> Bool
 refusedCode code (Refused rs) = any (\r => codeText (refusalCodeNumber r.kind) == code) (neToList rs)

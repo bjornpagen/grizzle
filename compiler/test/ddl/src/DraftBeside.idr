@@ -34,7 +34,7 @@ import TestDesc
 
 ||| The same program with the check: a restamp over an installed generation, admitted by its RunsBeside proof.
 checked : {0 ev : Evidence} -> (s : Snapshot) -> (t : Target ev) -> (0 ok : RunsBeside (Installed s) t)
-       -> (0 noMoves : schemaMoveConflicts s t.description (snapshotObjects s) = [])
+       -> (0 noMoves : schemaMoveConflicts s t.expanded (snapshotObjects s) = [])
        -> (0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects (Installed s))) [] (storedCatalog (nextObjects (Installed s) t)))
        -> Snapshot -> Draft (Installed s) t
 checked s t ok noMoves settled next = Restamped {admitted = ServesBeside ok noMoves} {settled} next
@@ -138,7 +138,7 @@ contractOf m = singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 m
 -- it serves another one).
 targetUnder : RootName -> InstallationContract -> List InstallationContract -> Catalogue -> Committed -> Outcome (Target Ev)
 targetUnder r k kept cat c =
-  mapOutcome (\rp => MkTarget r testDesc AdviceOff k kept [DbSchema (spell (UserSchema r))] cat rp c emptyCodebook [] []) (plannedOf cat)
+  mapOutcome (\rp => MkTarget r testDesc testDesc AdviceOff k kept [DbSchema (spell (UserSchema r))] cat rp c emptyCodebook [] []) (plannedOf cat)
 
 targetOf : RootName -> Catalogue -> Committed -> Outcome (Target Ev)
 targetOf r = targetUnder r (contractOf "beside") []

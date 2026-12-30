@@ -386,18 +386,18 @@ draftCycleChecks pg =
         (Done lp1, Done lp2) =>
           let c1 = contractOf "cai-v1"
               c2 = contractOf "cai-v2"
-              t1 = MkTarget rt d1 AdviceOff c1 [] (loweredObjects lp1) (loweredCatalogue lp1) (loweredRobust lp1)
+              t1 = MkTarget rt d1 d1 AdviceOff c1 [] (loweredObjects lp1) (loweredCatalogue lp1) (loweredRobust lp1)
                      (CommittedPlan [] [] emptyMap) (loweredCodebook lp1) [] [] in
           case draft pg Fresh t1 noAuthorization of
             Done (Drafted _ _ s1) =>
               let s1Keys = map (.key) (snapshotObjects s1)
-                  t2Open = MkTarget rt d2 AdviceOff c2 [c1] (loweredObjects lp2) (loweredCatalogue lp2) (loweredRobust lp2)
+                  t2Open = MkTarget rt d2 d2 AdviceOff c2 [c1] (loweredObjects lp2) (loweredCatalogue lp2) (loweredRobust lp2)
                              (CommittedPlan s1Keys [] emptyMap) (loweredCodebook lp2) [] [] in
               case draft pg (Installed s1) t2Open noAuthorization of
                 Done dOpen@(Drafted _ _ s2) =>
                   let sqlOpen = concatMap folderFileText (draftFiles dOpen)
                       s2Keys = map (.key) (snapshotObjects s2)
-                      t2Close = MkTarget rt d2 AdviceOff c2 [] (loweredObjects lp2) (loweredCatalogue lp2) (loweredRobust lp2)
+                      t2Close = MkTarget rt d2 d2 AdviceOff c2 [] (loweredObjects lp2) (loweredCatalogue lp2) (loweredRobust lp2)
                                   (CommittedPlan [] [] emptyMap) (loweredCodebook lp2) [] []
                       closed = draft pg (Installed s2) t2Close ({ contract := True } noAuthorization)
                       v1Maint = map (.key) (filter (\o => o.kind == KFunction && isPrefixFn "w__" o) (snapshotObjects s1))
