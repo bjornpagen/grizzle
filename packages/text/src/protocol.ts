@@ -40,16 +40,33 @@ export interface BundleDigestEntry {
 	readonly historyText: string
 }
 
+/** One external catalog's canonical root and text entering `bundleDigestWithExternal`. */
+export interface ExternalDigestEntry {
+	readonly root: string
+	readonly text: string
+}
+
 /**
- * Framed SHA-256 over the compiler's source identity (`engineIdentity`) followed by the project's installations
- * (ascending by root), matching `Grizzle.Compile.Pipeline.bundleDigest`: binds every compiler-written
- * `reports/<root>/build.json` to every input the `generate` request carries and the compiler itself.
+ * Framed SHA-256 over the compiler's source identity (`engineIdentity`), the project's installations (ascending by
+ * root), and (when non-empty) a `"externalCatalogs"` frame followed by each external catalog's root and canonical text
+ * SHA-256, matching `Grizzle.Compile.Pipeline.bundleDigestForExternal`.
  */
-export const bundleDigest = (
+export const bundleDigestWithExternal = (
 	engineIdentity: string,
-	entries: ReadonlyArray<BundleDigestEntry>
+	entries: ReadonlyArray<BundleDigestEntry>,
+	externalCatalogs: ReadonlyArray<ExternalDigestEntry>
 ): string => {
 	const encoder = new TextEncoder()
+	const extFrames =
+		externalCatalogs.length === 0
+			? []
+			: [
+					encoder.encode("externalCatalogs"),
+					...externalCatalogs.flatMap((x) => [
+						encoder.encode(x.root),
+						sha256(encoder.encode(x.text))
+					])
+				]
 	return sha256(
 		framed([
 			encoder.encode(engineIdentity),
@@ -60,10 +77,21 @@ export const bundleDigest = (
 				encoder.encode(e.descriptionText),
 				encoder.encode(e.emitText),
 				encoder.encode(e.historyText)
-			])
+			]),
+			...extFrames
 		])
 	).toHex()
 }
+
+/**
+ * Framed SHA-256 over the compiler's source identity (`engineIdentity`) followed by the project's installations
+ * (ascending by root), matching `Grizzle.Compile.Pipeline.bundleDigest`: binds every compiler-written
+ * `reports/<root>/build.json` to every input the `generate` request carries and the compiler itself.
+ */
+export const bundleDigest = (
+	engineIdentity: string,
+	entries: ReadonlyArray<BundleDigestEntry>
+): string => bundleDigestWithExternal(engineIdentity, entries, [])
 
 /** The version both line formats carry; a reader reads exactly its own. */
 export const protocolVersion = 2
@@ -1571,22 +1599,27 @@ const authorizationText = (a: Authorization): string =>
 
 /**
  * A request's line (without its newline), written in canonical order around texts that are canonical already (compile
- * inputs, snapshots, fill values); the caller orders installations by root.
+ * inputs, snapshots, fill values, external catalogs); the caller orders installations and external catalogs by root.
  */
-export const requestLine = (request: Request): string => {
+export const requestLineWithExternal = (
+	request: Request,
+	externalCatalogs: ReadonlyArray<string>
+): string => {
+	const extMember =
+		externalCatalogs.length === 0 ? "" : `"externalCatalogs":[${externalCatalogs.join(",")}],`
 	const body = ((): string => {
 		switch (request.kind) {
 			case "generate":
-				return `{"installations":[${request.installations.map((i) => `{${installedMembers(i)}}`).join(",")}],"kind":"generate"}`
+				return `{${extMember}"installations":[${request.installations.map((i) => `{${installedMembers(i)}}`).join(",")}],"kind":"generate"}`
 			case "migrateNew":
-				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
+				return `{"authorization":${authorizationText(request.authorization)},${extMember}"installations":[${request.installations
 					.map(
 						(i) =>
 							`{"folder":${jsonString(i.folder)},${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)},"steps":[${i.steps.map(stepText).join(",")}]}`
 					)
 					.join(",")}],"kind":"migrateNew"}`
 			case "plan":
-				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
+				return `{"authorization":${authorizationText(request.authorization)},${extMember}"installations":[${request.installations
 					.map(
 						(i) =>
 							`{${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)},"steps":[${i.steps.map(stepText).join(",")}]}`
@@ -1598,6 +1631,9 @@ export const requestLine = (request: Request): string => {
 	})()
 	return `{"format":"grizzle.engine.request","request":${body},"version":${protocolVersion}}`
 }
+
+/** A request's line with no external catalogs. */
+export const requestLine = (request: Request): string => requestLineWithExternal(request, [])
 
 /**
  * How a v1 column is stored, as the database's catalogue holds it: a base type (pg_type.typname), or a domain (its

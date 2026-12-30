@@ -75,8 +75,12 @@ undoGrantKind (PublicRevokeKey _)   = GrantOnFunction
 public export
 grantKind : {0 k : RoleKind} -> GrantObj k -> DdlOpKind
 grantKind (GrantUsage _ _) = GrantOnSchema
+grantKind (GrantUsageOption _ _) = GrantOnSchema
 grantKind (GrantConnect _) = GrantOnDatabase
 grantKind (GrantSelect _ _ _) = GrantOnTable
+grantKind (GrantSelectOption _ _ _) = GrantOnTable
+grantKind (GrantExternalSelect _ _ _) = GrantOnTable
+grantKind (GrantReferences _ _ _) = GrantOnTable
 grantKind (GrantStagingTableInsert _ _ _) = GrantOnTable
 grantKind (GrantInsert _ _ _ _) = GrantOnTable
 grantKind (GrantUpdate _ _ _ _) = GrantOnTable
@@ -913,8 +917,12 @@ undoGrantInTransaction (PublicRevokeKey _) = Refl
 
 0 grantInTransaction : {0 k : RoleKind} -> (g : GrantObj k) -> (axiomOf (grantKind g)).txMode = InTransaction
 grantInTransaction (GrantUsage _ _) = Refl
+grantInTransaction (GrantUsageOption _ _) = Refl
 grantInTransaction (GrantConnect _) = Refl
 grantInTransaction (GrantSelect _ _ _) = Refl
+grantInTransaction (GrantSelectOption _ _ _) = Refl
+grantInTransaction (GrantExternalSelect _ _ _) = Refl
+grantInTransaction (GrantReferences _ _ _) = Refl
 grantInTransaction (GrantStagingTableInsert _ _ _) = Refl
 grantInTransaction (GrantInsert _ _ _ _) = Refl
 grantInTransaction (GrantUpdate _ _ _ _) = Refl

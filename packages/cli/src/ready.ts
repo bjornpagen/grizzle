@@ -46,7 +46,11 @@ import {
 	type PipelinedConnection,
 	SqlStateCode
 } from "@bjornpagen/grizzle-run"
-import { bundleDigest, contractId, type DocumentKind } from "@bjornpagen/grizzle-text/protocol"
+import {
+	bundleDigestWithExternal,
+	contractId,
+	type DocumentKind
+} from "@bjornpagen/grizzle-text/protocol"
 import {
 	Array as Arr,
 	Console,
@@ -88,6 +92,7 @@ import {
 } from "#cli/generate.ts"
 import {
 	contained,
+	externalCatalogsOf,
 	isHex32,
 	type ReadyInstallation,
 	readyInstallationsOf,
@@ -972,7 +977,11 @@ export const loadReadyBuild = (
 				}
 			}
 		}
-		const expectedBundle = bundleDigest(
+		const externals = yield* externalCatalogsOf(
+			project,
+			Arr.map(installations, (inst) => inst.root)
+		)
+		const expectedBundle = bundleDigestWithExternal(
 			bundleEngineId,
 			Arr.map(installations, (inst) => ({
 				root: inst.root,
@@ -981,7 +990,8 @@ export const loadReadyBuild = (
 				descriptionText: inst.descriptionText,
 				emitText: inst.emitText,
 				historyText: inst.historyText
-			}))
+			})),
+			Arr.map(externals, (e) => ({ root: e.root, text: e.text }))
 		)
 		const verifiedAdmins = new Map<string, Uint8Array>()
 		const verifiedModules = new Map<string, Uint8Array>()

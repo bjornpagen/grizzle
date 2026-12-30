@@ -221,7 +221,11 @@ data TableWriter : RoleKind -> Type where
 public export
 data GrantObj : RoleKind -> Type where
   GrantUsage              : SqlIdent -> RoleRef k -> GrantObj k
+  GrantUsageOption        : SqlIdent -> RoleRef OfferRole -> GrantObj OfferRole
   GrantSelect             : QualIdent -> SqlIdent -> RoleRef k -> GrantObj k
+  GrantSelectOption       : QualIdent -> SqlIdent -> RoleRef OfferRole -> GrantObj OfferRole
+  GrantExternalSelect     : QualIdent -> SqlIdent -> RoleRef ImportRole -> GrantObj ImportRole
+  GrantReferences         : QualIdent -> SqlIdent -> RoleRef OfferRole -> GrantObj OfferRole
   GrantStagingTableInsert : QualIdent -> SqlIdent -> RoleRef ReadRole -> GrantObj ReadRole
   GrantInsert             : TableWriter k -> QualIdent -> SqlIdent -> RoleRef k -> GrantObj k
   GrantUpdate             : TableWriter k -> QualIdent -> SqlIdent -> RoleRef k -> GrantObj k

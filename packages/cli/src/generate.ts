@@ -19,7 +19,7 @@ import {
 	jsonString,
 	type NonEmpty,
 	readCanonical,
-	requestLine
+	requestLineWithExternal
 } from "@bjornpagen/grizzle-text/protocol"
 import {
 	Array as Arr,
@@ -49,6 +49,7 @@ import {
 } from "#cli/errors.ts"
 import {
 	contained,
+	externalCatalogsOf,
 	fileFault,
 	type Installation,
 	installedOf,
@@ -312,6 +313,10 @@ const compile = (
 	Effect.gen(function* () {
 		const path = yield* Path.Path
 		const installations = yield* installationsOf(project)
+		const externals = yield* externalCatalogsOf(
+			project,
+			Arr.map(installations, (i) => i.root)
+		)
 		const packageFiles = new Set(
 			project.inputs.kind === "modules"
 				? (yield* packageModuleFiles(project, project.inputs.modules)).values()
@@ -320,10 +325,13 @@ const compile = (
 		const inputs = new Map(Arr.map(installations, (i) => [i.root, i.input] as const))
 		const answer = yield* exchange(
 			engine,
-			requestLine({
-				kind: "generate",
-				installations: yield* installedOf({ ...project, retirements: [] }, installations)
-			})
+			requestLineWithExternal(
+				{
+					kind: "generate",
+					installations: yield* installedOf({ ...project, retirements: [] }, installations)
+				},
+				Arr.map(externals, (e) => e.text)
+			)
 		)
 		switch (answer.kind) {
 			case "ice":
@@ -528,7 +536,11 @@ const verifyDrafted = (
 	project: Project,
 	engine: Engine,
 	installations: NonEmpty<Installation>
-): Effect.Effect<void, CliError, Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
+): Effect.Effect<
+	void,
+	CliError,
+	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> =>
 	Effect.gen(function* () {
 		const { request } = yield* migrateNewRequestOf(
 			project,

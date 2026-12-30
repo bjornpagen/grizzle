@@ -60,7 +60,9 @@ const writerCases = [
 	"publisher",
 	"consumer",
 	"derived publication",
-	"publication below its root"
+	"publication below its root",
+	"external principal grant",
+	"external publication import"
 ] as const
 type WriterCase = (typeof writerCases)[number]
 
@@ -142,6 +144,55 @@ export const publicationsAndImportsWriteTheBundleText = property.exhaust(
 						)
 						break
 					}
+					case "external principal grant": {
+						const Item = g.relation("Item", { id: g.int4, title: g.int4 }, (i) => [i.id])
+						const items = g.publish("items", Item, (i) => [i.id, i.title])
+						const Qti = g.schema("Qti", [Item], [items])
+						const itemsGrant = g.grant(items, [g.externalPrincipal("Web", "visitor")])
+						const decoupled = describe({ Qti, itemsGrant })
+						assert.ok(decoupled.kind === "described", "publisher with externalPrincipal describes")
+						assert.equal(decoupled.inputs.length, 1, "only Qti is described, no consumer module")
+						const first = decoupled.inputs[0]
+						assert.ok(first !== undefined, "Qti input present")
+						assert.equal(
+							written({
+								...first,
+								spans: { files: [], spans: [] },
+								emit: { exports: [] }
+							}),
+							publisherText,
+							"externalPrincipal produces the exact same canonical wire description as a same-bundle grant"
+						)
+						break
+					}
+					case "external publication import": {
+						const extItems = g.externalPublication("Qti", "Qti", "items", {
+							id: g.int4,
+							title: g.int4
+						})
+						const Zone = g.import(
+							"Zone",
+							{ publication: extItems, definition: g.pinnedDigest(pinned) },
+							(p) => [p.id],
+							(z) => [z.id]
+						)
+						const Web = g.schema("Web", [Zone], [])
+						const decoupled = describe({ Web })
+						assert.ok(decoupled.kind === "described", "consumer with externalPublication describes")
+						assert.equal(decoupled.inputs.length, 1, "only Web is described, no publisher module")
+						const first = decoupled.inputs[0]
+						assert.ok(first !== undefined, "Web input present")
+						const text = written({
+							...first,
+							spans: { files: [], spans: [] },
+							emit: { exports: [] }
+						})
+						assert.ok(
+							Str.includes(`"relations":[${zoneText(pinned)}]`)(text),
+							`externalPublication import matches same-bundle Zone wire text: ${text}`
+						)
+						break
+					}
 				}
 			}),
 		oracle: {
@@ -170,7 +221,9 @@ export const publicationsAndImportsWriteTheBundleText = property.exhaust(
 const refusalCases = [
 	"ungranted publication",
 	"principal of a shared layer",
-	"malformed pin"
+	"malformed pin",
+	"external publication with sameBundle",
+	"empty external principal"
 ] as const
 type RefusalCase = (typeof refusalCases)[number]
 
@@ -225,6 +278,29 @@ const refusedCase = (
 				exports: { Qti, Web, visitor, itemsGrant: g.grant(items, [visitor]) },
 				code: "GZ0102",
 				says: "import Zone's pinned digest is 64 lowercase hexadecimal digits"
+			}
+		}
+		case "external publication with sameBundle": {
+			const extItems = g.externalPublication("Qti", "Qti", "items", { id: g.int4 })
+			const badImport: unknown = Reflect.apply(g.import, undefined, [
+				"Zone",
+				{ publication: extItems, definition: g.sameBundle },
+				(p: { readonly id: unknown }) => [p.id],
+				(z: { readonly id: unknown }) => [z.id]
+			])
+			const Web: unknown = Reflect.apply(g.schema, undefined, ["Web", [badImport], []])
+			return {
+				exports: { Web },
+				code: "GZ0102",
+				says: "reads an external publication and requires g.pinnedDigest"
+			}
+		}
+		case "empty external principal": {
+			const badGrant = g.grant(items, [g.externalPrincipal("", "visitor")])
+			return {
+				exports: { Qti, badGrant },
+				code: "GZ0102",
+				says: "g.externalPrincipal takes a non-empty installation root name"
 			}
 		}
 	}

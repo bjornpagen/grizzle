@@ -179,12 +179,12 @@ envelopeHistory hist =
 
 readHistoryOk : Bytes -> Bool
 readHistoryOk raw = case readRequest raw of
-  ReadRequest (Generate _) => True
+  ReadRequest (Generate _ _) => True
   _ => False
 
 chainFrom : Bytes -> Lookup Chain
 chainFrom raw = case readRequest raw of
-  ReadRequest (Generate (MkNonEmpty inst _)) => case historyOf inst of
+  ReadRequest (Generate (MkNonEmpty inst _) _) => case historyOf inst of
     Done (Installed ch) => Found ch
     _ => Missing
   _ => Missing

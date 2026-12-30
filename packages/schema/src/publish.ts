@@ -145,6 +145,150 @@ export const publish = <
 }
 
 /**
+ * An external consumer installation's principal named by installation root and principal name for decoupled `g.grant`
+ * offers when the publisher compiles independently of the consumer's TypeScript schema module.
+ */
+export interface ExternalPrincipal {
+	readonly externalPrincipal: true
+	readonly installation: string
+	readonly name: string
+	readonly span: SourceSpan
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
+/** Whether a value is an `ExternalPrincipal` built by `g.externalPrincipal`. */
+export const isExternalPrincipal = (v: unknown): v is ExternalPrincipal =>
+	typeof v === "object" &&
+	v !== null &&
+	Reflect.get(v, "externalPrincipal") === true &&
+	typeof Reflect.get(v, "installation") === "string" &&
+	typeof Reflect.get(v, "name") === "string"
+
+/**
+ * `g.externalPrincipal("AlphaTest", "visitor")`: names a principal of an independently compiled consumer installation
+ * so a publisher can declare `g.grant(items, [g.externalPrincipal("AlphaTest", "visitor")])` without importing the
+ * consumer's TypeScript schema module.
+ */
+export const externalPrincipal = (installation: string, principal: string): ExternalPrincipal => {
+	const span = here()
+	const instVal: unknown = installation
+	const prinVal: unknown = principal
+	const refusals = [
+		...refusedWhen(
+			typeof instVal !== "string" || instVal.length === 0,
+			"GZ0102",
+			span,
+			`g.externalPrincipal takes a non-empty installation root name, not ${givenKind(instVal)}`
+		),
+		...refusedWhen(
+			typeof prinVal !== "string" || prinVal.length === 0,
+			"GZ0102",
+			span,
+			`g.externalPrincipal takes a non-empty principal name, not ${givenKind(prinVal)}`
+		)
+	]
+	return {
+		externalPrincipal: true,
+		installation: typeof instVal === "string" ? instVal : "",
+		name: typeof prinVal === "string" ? prinVal : "",
+		span,
+		refusals
+	}
+}
+
+/**
+ * An external publisher's publication shape (`g.externalPublication`) for decoupled `g.import(..., g.pinnedDigest(...))`
+ * without importing the publisher's TypeScript schema module; every column, type pin, key, and digest is verified by the
+ * compiler against the external catalog declared in `grizzle.config.ts`.
+ */
+export interface ExternalPublication<N extends string, H extends Heading> {
+	readonly externalPublication: true
+	readonly installation: string
+	readonly publicationSchema: string
+	readonly name: N
+	readonly heading: H
+	/** Its heading's row: each attribute's field, for an import's attributes and key. */
+	readonly row: Row<H>
+	readonly span: SourceSpan
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
+/** Whether a value is an `ExternalPublication` built by `g.externalPublication`. */
+const isExternalPublication = (v: unknown): v is ExternalPublication<string, Heading> =>
+	typeof v === "object" &&
+	v !== null &&
+	Reflect.get(v, "externalPublication") === true &&
+	typeof Reflect.get(v, "installation") === "string" &&
+	typeof Reflect.get(v, "publicationSchema") === "string" &&
+	typeof Reflect.get(v, "name") === "string" &&
+	typeof Reflect.get(v, "row") === "object" &&
+	Reflect.get(v, "row") !== null &&
+	typeof Reflect.get(v, "heading") === "object" &&
+	Reflect.get(v, "heading") !== null
+
+/**
+ * `g.externalPublication("Qti", "Qti", "items", { id: g.int4, title: g.int4 })`: declares the typed heading of a
+ * publication exported by an independently compiled installation so a consumer can `g.import` it with
+ * `g.pinnedDigest(...)` without importing the publisher's TypeScript schema source.
+ */
+export const externalPublication = <const N extends string, const H extends Heading>(
+	installation: string,
+	publicationSchema: string,
+	name: N,
+	heading: H
+): ExternalPublication<N, H> => {
+	const span = here()
+	const instVal: unknown = installation
+	const schVal: unknown = publicationSchema
+	const nameVal: unknown = name
+	const headVal: unknown = heading
+	const strays = [
+		...refusedWhen(
+			typeof instVal !== "string" || instVal.length === 0,
+			"GZ0102",
+			span,
+			`g.externalPublication takes a non-empty installation root name, not ${givenKind(instVal)}`
+		),
+		...refusedWhen(
+			typeof schVal !== "string" || schVal.length === 0,
+			"GZ0102",
+			span,
+			`g.externalPublication takes a non-empty publication schema name, not ${givenKind(schVal)}`
+		),
+		...refusedWhen(
+			typeof nameVal !== "string" || nameVal.length === 0,
+			"GZ0102",
+			span,
+			`g.externalPublication takes a non-empty publication name, not ${givenKind(nameVal)}`
+		),
+		...refusedWhen(
+			typeof headVal !== "object" || headVal === null || Array.isArray(headVal),
+			"GZ0102",
+			span,
+			`g.externalPublication takes a heading record of fields, not ${givenKind(headVal)}`
+		)
+	]
+	const checked =
+		strays.length > 0
+			? { refusals: strays }
+			: headingOf(heading, span, `external publication ${name}`)
+	const cleanHeading: H = strays.length > 0 ? recordAs<H>({}) : heading
+	return {
+		externalPublication: true,
+		installation: typeof instVal === "string" ? instVal : "",
+		publicationSchema: typeof schVal === "string" ? schVal : "",
+		name,
+		heading: cleanHeading,
+		row: fieldRow(cleanHeading),
+		span,
+		refusals: checked.refusals
+	}
+}
+
+/** A recipient principal accepted by `g.grant`: a same-bundle `Principal` or a decoupled `ExternalPrincipal`. */
+export type GrantTarget = Principal | ExternalPrincipal
+
+/**
  * A grant as its call decoded it: the publication and the principals of other installations it is offered to, or the
  * refusals of what its JavaScript caller gave that is none (refused GZ0102 at the grant, never read by describe).
  */
@@ -155,7 +299,7 @@ export interface Grant {
 		| {
 				readonly kind: "granted"
 				readonly publication: Decl
-				readonly principals: ReadonlyArray<Principal>
+				readonly principals: ReadonlyArray<GrantTarget>
 		  }
 		| { readonly kind: "refused"; readonly refusals: ReadonlyArray<Refusal> }
 }
@@ -163,20 +307,26 @@ export interface Grant {
 /** Whether a caller's value is a declaration of `kind` this surface made. */
 const isDeclOf = (kind: string, v: unknown): v is Decl => isDecl(v) && v.decl.kind === kind
 
+/** Whether a caller's value is a valid grant target (`Principal` or `ExternalPrincipal`). */
+const isGrantTarget = (v: unknown): v is GrantTarget =>
+	isDeclOf("principal", v) || isExternalPrincipal(v)
+
 /**
- * `g.grant(items, [visitor, auditor])`: the publication `items` offered to each principal (a set; each principal's
- * installation is the one whose root reaches the layer declaring it). Exported from a schema module that imports the
- * publisher's and the readers' modules; the publisher's own module imports neither.
+ * `g.grant(items, [visitor, auditor])`: the publication `items` offered to each principal (a set; each same-bundle
+ * principal's installation is found from its layer, and each `g.externalPrincipal` names its consumer installation and
+ * principal directly). Exported from a schema module that imports the publisher's module (and same-bundle readers'
+ * modules where used).
  */
 export const grant = <PN extends string, PH extends Heading>(
 	publication: Publication<PN, PH>,
-	principals: readonly [Principal, ...Array<Principal>]
+	principals: readonly [GrantTarget, ...Array<GrantTarget>]
 ): Grant => {
 	const span = here()
 	const given: unknown = publication
 	const offered: unknown = principals
 	const listed: ReadonlyArray<unknown> = Array.isArray(offered) ? offered : []
-	const strays = listed.filter((p) => !isDeclOf("principal", p))
+	const strays = listed.filter((p) => !isGrantTarget(p))
+	const targetRefusals = listed.flatMap((p) => (isExternalPrincipal(p) ? p.refusals : []))
 	const refusals = [
 		...refusedWhen(
 			!isDeclOf("publication", given),
@@ -189,7 +339,8 @@ export const grant = <PN extends string, PH extends Heading>(
 			"GZ0102",
 			span,
 			`g.grant takes a non-empty list of principals, and was given ${Array.isArray(offered) ? (strays.length > 0 ? strays.map(givenKind).join(", ") : "none") : givenKind(offered)}: write g.grant(items, [visitor])`
-		)
+		),
+		...targetRefusals
 	]
 	return {
 		grant: true,
@@ -217,27 +368,51 @@ export const isGrant = (v: unknown): v is Grant => {
 /** `definition: g.sameBundle`: the definition the publisher's publication resolves to in this build. */
 export const sameBundle: D.ImportPin = { kind: "sameBundle" }
 
-/** `definition: g.pinnedDigest("62bf...")`: a released definition, 64 lowercase hexadecimal digits. */
-export const pinnedDigest = (digest: string): D.ImportPin => ({ kind: "pinnedDigest", digest })
+/** A pinned definition digest (`g.pinnedDigest("62bf...")`), 64 lowercase hexadecimal digits. */
+export type PinnedDefinition = Extract<D.ImportPin, { readonly kind: "pinnedDigest" }>
 
-/** The publication an import reads (its installation the one whose root reaches its layer), and the definition it binds. */
-export interface ImportSource<PN extends string, PH extends Heading> {
-	readonly publication: Publication<PN, PH>
-	readonly definition: D.ImportPin
-}
+/** `definition: g.pinnedDigest("62bf...")`: a released definition, 64 lowercase hexadecimal digits. */
+export const pinnedDigest = (digest: string): PinnedDefinition => ({ kind: "pinnedDigest", digest })
+
+/**
+ * The publication an import reads and the definition it binds: either a same-bundle `Publication` (with `g.sameBundle`
+ * or `g.pinnedDigest(...)`) or a decoupled `ExternalPublication` (which always requires `g.pinnedDigest(...)`).
+ */
+export type ImportSource<PN extends string, PH extends Heading> =
+	| {
+			readonly publication: Publication<PN, PH>
+			readonly definition: D.ImportPin
+	  }
+	| {
+			readonly publication: ExternalPublication<PN, PH>
+			readonly definition: PinnedDefinition
+	  }
 
 const digestText = regex("^[0-9a-f]{64}$")
 
 const isDigest = (text: string): boolean => digestText.test(text)
 
-/** A pinned digest that is not 64 lowercase hexadecimal digits, refused at the import's line; this build's binds none. */
-const pinRefusals = (name: string, pin: unknown, span: SourceSpan): ReadonlyArray<Refusal> => {
+/** A pinned digest that is not 64 lowercase hexadecimal digits, refused at the import's line; external publications require pinnedDigest. */
+const pinRefusals = (
+	name: string,
+	pin: unknown,
+	externalOnly: boolean,
+	span: SourceSpan
+): ReadonlyArray<Refusal> => {
 	const kind: unknown =
 		typeof pin === "object" && pin !== null ? Reflect.get(pin, "kind") : undefined
 	const digest: unknown =
 		typeof pin === "object" && pin !== null ? Reflect.get(pin, "digest") : undefined
 	return kind === "sameBundle"
-		? []
+		? externalOnly
+			? [
+					{
+						code: "GZ0102",
+						span,
+						message: `import ${name} reads an external publication and requires g.pinnedDigest("..."), not g.sameBundle`
+					}
+				]
+			: []
 		: kind === "pinnedDigest"
 			? refusedWhen(
 					typeof digest !== "string" || !isDigest(digest),
@@ -307,9 +482,11 @@ export const importRelation = <
 		typeof given === "object" && given !== null ? Reflect.get(given, "publication") : undefined
 	const definition: unknown =
 		typeof given === "object" && given !== null ? Reflect.get(given, "definition") : undefined
+	const isLocalPub = isDeclOf("publication", publication) && isRelationGiven(publication)
+	const isExternalPub = isExternalPublication(publication)
 	const strays = [
 		...refusedWhen(
-			!isDeclOf("publication", publication) || !isRelationGiven(publication),
+			!isLocalPub && !isExternalPub,
 			"GZ0102",
 			span,
 			`import ${name} reads ${givenKind(publication)}, no publication: write { publication: items, definition: g.sameBundle }`
@@ -331,6 +508,7 @@ export const importRelation = <
 			? recordAs<Pick<PH, K>>({})
 			: pick<PH, K>(source.publication.heading, named.attributes)
 	const h = headingOf(heading, span, `import ${name}`)
+	const pubRefusals = isExternalPub ? publication.refusals : []
 	return relationValue<N, Pick<PH, K>, "imported", Declared>(
 		span,
 		name,
@@ -338,9 +516,10 @@ export const importRelation = <
 		"imported",
 		{ kind: "declared", key: strays.length > 0 ? () => [] : key },
 		[
+			...pubRefusals,
 			...named.refusals,
 			...(strays.length > 0 ? [] : h.refusals),
-			...pinRefusals(name, definition, span)
+			...pinRefusals(name, definition, isExternalPub, span)
 		],
 		h.entries.kind === "nonEmpty"
 			? ((entries: HeadingOf) => ({
@@ -349,7 +528,9 @@ export const importRelation = <
 						() =>
 						(l: Lower, k: Declared): D.Definition => {
 							const p = source.publication
-							const at = l.foreign(p)
+							const at = isExternalPublication(p)
+								? { root: p.installation, layer: p.publicationSchema }
+								: l.foreign(p)
 							return {
 								kind: "imported",
 								key: k.attributes,

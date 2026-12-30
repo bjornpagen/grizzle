@@ -30,7 +30,7 @@ An authored schema keeps its declared name. Every generated schema starts with `
 For `qti`, internals live in `__grizzle__qti`. The reader, publication and import surfaces, when present,
 live in `__grizzle__qti__read`, `__grizzle__qti__published` and `__grizzle__qti__imports`. The database
 shares `__grizzle__shared__extensions`. Even a root called `extensions` has distinct internals.
-The reader surface belongs to the cluster role `qti__reader_owner`. The longest schema suffix leaves
+The reader surface belongs to the cluster role `qti__reader_owner`. When a publisher offers publications to an external consumer root migrated independently, each recipient gets a cluster offer role `o__<publisher>__<consumer>` holding `WITH GRANT OPTION` on that recipient's granted publication source views and `REFERENCES` on the primary key of any closed base table offered to it. The longest schema suffix leaves
 41 ASCII bytes for a root. The compiler refuses overlong names without truncating or hashing them.
 
 During a V1 import, a layer name identifies what moves and its PostgreSQL schema identifies where it

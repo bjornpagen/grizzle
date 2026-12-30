@@ -24,7 +24,11 @@ public export
 grantKeyOf : GrantObj k -> GrantKey
 grantKeyOf (GrantConnect r)                = ConnectKey (catalogName (roleIdent r))
 grantKeyOf (GrantUsage s r)                = UsageKey (catalogName (roleIdent r)) (catalogName s)
+grantKeyOf (GrantUsageOption s r)          = UsageKey (catalogName (roleIdent r)) (catalogName s)
 grantKeyOf (GrantSelect t c r)             = ColumnKey (catalogName (roleIdent r)) PrivSelect (catalogQual t) (catalogName c)
+grantKeyOf (GrantSelectOption t c r)       = ColumnKey (catalogName (roleIdent r)) PrivSelect (catalogQual t) (catalogName c)
+grantKeyOf (GrantExternalSelect t c r)     = ColumnKey (catalogName (roleIdent r)) PrivSelect (catalogQual t) (catalogName c)
+grantKeyOf (GrantReferences t c r)         = ColumnKey (catalogName (roleIdent r)) PrivReferences (catalogQual t) (catalogName c)
 grantKeyOf (GrantStagingTableInsert t c r) = ColumnKey (catalogName (roleIdent r)) PrivInsert (catalogQual t) (catalogName c)
 grantKeyOf (GrantInsert _ t c r)           = ColumnKey (catalogName (roleIdent r)) PrivInsert (catalogQual t) (catalogName c)
 grantKeyOf (GrantUpdate _ t c r)           = ColumnKey (catalogName (roleIdent r)) PrivUpdate (catalogQual t) (catalogName c)

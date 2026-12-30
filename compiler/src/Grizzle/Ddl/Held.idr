@@ -87,10 +87,21 @@ updateRole r f ix =
 addGrant : GrantObj k -> HeldIndex -> HeldIndex
 addGrant (GrantUsage sch r) =
   updateRole (roleIdent r) (\g => { usage := insertMap sch () g.usage } g)
+addGrant (GrantUsageOption sch r) =
+  updateRole (roleIdent r) (\g => { usage := insertMap sch () g.usage } g)
 addGrant (GrantSelect q col r) =
   updateRole (roleIdent r) (\g =>
     { selectCols := insertMap (q, col) () g.selectCols
     , selectAny := insertMap q () g.selectAny } g)
+addGrant (GrantSelectOption q col r) =
+  updateRole (roleIdent r) (\g =>
+    { selectCols := insertMap (q, col) () g.selectCols
+    , selectAny := insertMap q () g.selectAny } g)
+addGrant (GrantExternalSelect q col r) =
+  updateRole (roleIdent r) (\g =>
+    { selectCols := insertMap (q, col) () g.selectCols
+    , selectAny := insertMap q () g.selectAny } g)
+addGrant (GrantReferences _ _ _) = id
 addGrant (GrantLockShare q r) =
   updateRole (roleIdent r) (\g =>
     { selectAll := insertMap q () g.selectAll

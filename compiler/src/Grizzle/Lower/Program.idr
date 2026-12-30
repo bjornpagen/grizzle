@@ -3430,6 +3430,11 @@ export
 publisherInstallation : Publisher -> CheckedInstallation
 publisherInstallation = (.installation)
 
+||| The derived publication plans a publisher holds.
+export
+publisherPlans : Publisher -> PublisherPlans
+publisherPlans = (.plans)
+
 ||| Each publication of a derived relation as its source view reads it: its planned read's statement and what that reads.
 export
 loweredDerivedSources : LoweredPrograms i -> List DerivedSource
@@ -3484,21 +3489,24 @@ checkHeldWith lp crossing =
   let (stmts, copies) = roleStatementsOf lp.roles lp.programs in
   heldBy (loweredObjects lp ++ crossing) stmts copies
 
-||| What an installation of a request imports from: the request's import contracts (Check.Published) and the
-||| installations lowered before it, each by its root and as its own lowering left it (Publisher), its publishers among
-||| them. An installation lowered alone imports nothing.
+||| What an installation of a request imports from: the request's import contracts (Check.Published), its foreign-key
+||| references, the full set of roots in this same bundle (`bundleRoots`), the installations lowered before it
+||| (`members`), and any external published catalogs pinned by digest (`externals`). An installation lowered alone
+||| imports nothing.
 public export
 record BundleImports where
   constructor MkBundleImports
-  contracts : List ImportContract
+  contracts   : List ImportContract
   ||| The bundle's inclusions into imports' keys, each a foreign key its consumer lays (Ddl.Published).
-  references : List BundleReference
-  members : List (RootName, Publisher)
+  references  : List BundleReference
+  bundleRoots : List RootName
+  members     : List (RootName, Publisher)
+  externals   : List ExternalCatalog
 
 ||| No import: an installation lowered alone.
 export
 noBundleImports : BundleImports
-noBundleImports = MkBundleImports [] [] []
+noBundleImports = MkBundleImports [] [] [] [] []
 
 -- Each publication of a derived relation the planned catalogue planned, as its source view reads it: its statement and
 -- the attributes it reads of each relation. A derived relation stating a gate reads its caller's claims, which a source
@@ -3556,12 +3564,11 @@ importViewsOf cs b =
                                        Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k)))))
                               prefixes)
           _ => ice (Missed (LookupDecl (MkDeclPath DeclPublication pub)))
-    -- how the publisher holds the publication's rows
+    -- how the publisher holds the publication's rows (same-bundle `b.members` or external catalog `b.externals`)
     planOf : ImportContract -> Outcome ImportPlan
     planOf k =
       let bound = map (\a => attrNameText a.columnName) (neToList (contractBinding k)) in
       case findFirst (\m => fst m == contractPublisher k) b.members of
-        Missing => ice (Missed (LookupMember MInstallation WholeInstallation))
         Found (_, pub) =>
           let ps = installationSchema pub.installation in
           case findFirst (\p => declName (envOf ps) p == contractPublication k) (declarations (envOf ps) KPublication) of
@@ -3581,6 +3588,33 @@ importViewsOf cs b =
                         Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
                       (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
                     Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
+        Missing => case findFirst (\ext => ext.root == contractPublisher k) b.externals of
+          Missing => ice (Missed (LookupMember MInstallation WholeInstallation))
+          Found ext => case findExternalPublication (contractPublication k) ext of
+            Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractPublication k))))
+            Found pub => case pub.backing of
+              ExtDerived pk wholeAdvice prefixAdvices =>
+                let declared = map identNameText (neToList pk) in
+                case importColumns k of
+                  Missing => ice (Missed (LookupDecl (MkDeclPath DeclPublication (contractPublication k))))
+                  Found cols =>
+                    let orderedPrefixes = sortBy (comparing (.bound)) prefixAdvices in
+                    if any namesSubplan (wholeAdvice ++ concatMap (.advice) orderedPrefixes)
+                      then notYet [] DerivedImportWithSubplans
+                      else mapOutcome (SeeksDerived wholeAdvice)
+                             (traverseO (\a => case traverse (\n => lookup n cols) (take a.bound declared) of
+                                                 Just ps' => Done (MkDerivedSeek ps' a.advice)
+                                                 Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k)))))
+                                        orderedPrefixes)
+              ExtBase _ rel _ keyIndexes =>
+                let named = \kix : ExternalKeyIndex => map identNameText (neToList kix.columns) in
+                case findFirst (\kix => andB (all (\n => elem n bound) (named kix)) (length (named kix) == length bound)) keyIndexes of
+                  Missing => ice (Missed (LookupMember MKey (SubjectRelation rel)))
+                  Found kix => case importColumns k of
+                    Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
+                    Found cols => case traverse (\n => lookup n cols) (named kix) of
+                      Just ps' => Done (SeeksKey kix.indexName ps')
+                      Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
     one : ImportContract -> Outcome (QualName, ImportBarriers)
     one k = let vs = barrierViews k in
         mapOutcome (\plan => (contractRelation k, MkImportBarriers (contractPublisher k) (contractPublication k)
@@ -3661,3 +3695,69 @@ publisherOnly i =
 export
 installationDdl : List (DbObject ev) -> List String
 installationDdl os = map (++ ";") (concatMap (\o => map render (neToList (ddlSql o))) os)
+
+||| Build an installation's exported `grizzle.interface` v1 catalog (`ExternalCatalog`) from its checked installation,
+||| planned derived publication advices (`PublisherPlans`), prior installed sum layouts, generation ordinal, and
+||| installation contract digest. Returns `Nothing` when the installation declares no publications.
+export
+buildExternalCatalog : (priorSums : QualName -> Lookup PriorSumLayout) -> (ordinal : Nat) -> (contract : Digest)
+                    -> (i : CheckedInstallation) -> PublisherPlans -> Outcome (Maybe ExternalCatalog)
+buildExternalCatalog priorSums ordinal contract i plans =
+  let ls = installationLogical i
+      root = schemaRoot (envOf (schemaOf ls))
+      pubs = declarations (envOf (schemaOf ls)) KPublication in
+  case pubs of
+    [] => Done Nothing
+    (p0 :: ps) =>
+      let cb = installationCodebook i
+          ns = MkSqlNames root namedRel (enumCodeOf cb) priorSums (\_, _ => Missing) InStatement in
+      andThen (sumCells ns (schemaOf ls)) (\cells =>
+      andThen (traverseO (onePub ls cb cells root) (p0 :: ps)) (\built =>
+        case built of
+          [] => Done Nothing
+          (x :: xs) => Done (Just (MkExternalCatalog root ordinal contract (MkNonEmpty x xs)))))
+  where
+    namedRel : QualName -> QualIdent
+    namedRel q = case (identName q.schema.schemaText, identName q.name.userNameText) of
+      (IsIdentName l, IsIdentName n) => spellIn (UserSchema l) (UserRelation n)
+      _ => MkQualIdent (spell (Variable 4294967295)) (spell (Variable 4294967295))
+
+    keyIndexOf : (s : CheckedSchema) -> (rel : Decl (envOf s) KRelation) -> NonEmpty (Column s rel) -> Outcome ExternalKeyIndex
+    keyIndexOf s rel key =
+      case findFirst (\ix => ix.indexRel == rel && map columnPos (neToList ix.indexCols) == map columnPos (neToList key)) (keyIndexesOf s) of
+        Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf s) rel))))
+        Found ix => mapOutcome (MkExternalKeyIndex (neMap (columnName s) key)) (indexName s ix)
+
+    onePub : (ls : LogicalSet) -> Codebook -> List (SumCell (rosterOf (envOf (schemaOf ls)))) -> RootName
+          -> Decl (envOf (schemaOf ls)) KPublication -> Outcome ExternalPublication
+    onePub ls cb cells root p =
+      let pubName = declName (envOf (schemaOf ls)) p
+          def = publicationDefinition (schemaOf ls) p
+          sv = spellIn (PublishedSchema root) (Content SourceContent (sourceViewName root pubName def))
+          recs = publicationRecipients (schemaOf ls) p
+          closedLaw = closedPublished ls (publicationRelation (schemaOf ls) p) in
+      case publicationRef (schemaOf ls) p of
+        (hd ** MkRelRef _ _ keys _) =>
+          let pCols = publishedColumns (spellerOf (rosterNames (envOf (schemaOf ls)))) (typePin (schemaOf ls)) hd
+              attrs = attributes hd in
+          andThen (traverseO (\(pc, attr) => mapOutcome (MkExternalColumn pc) (layoutOfScalar (schemaOf ls) cb cells (S (length cells)) attr.attributeTy)) (zip pCols attrs)) (\extCols =>
+          case extCols of
+            [] => ice (WasEmpty (EmptyOf MColumn) (SubjectDecl (MkDeclPath DeclPublication pubName)))
+            (c0 :: cs) =>
+              andThen (backingOf (schemaOf ls) p pubName) (\backing =>
+                Done (MkExternalPublication pubName def sv (MkNonEmpty c0 cs) keys recs closedLaw backing)))
+      where
+        backingOf : (s : CheckedSchema) -> (p : Decl (envOf s) KPublication) -> QualName -> Outcome ExternalBacking
+        backingOf s p pubName =
+          let pk = neMap (columnName s) (primaryKey s (publicationRelation s p)) in
+          case definition s (publicationRelation s p) of
+            DerivedBody _ =>
+              let whole = case findFirst (\(q, _) => q == pubName) plans.reads of
+                            Found (_, adv) => adv.items
+                            Missing => []
+                  prefixes = map (\a => MkExternalPrefixAdvice a.bound a.advice.items)
+                               (sortBy (comparing (.bound)) (filter (\a => a.publication == pubName) plans.prefixes)) in
+              Done (ExtDerived pk whole prefixes)
+            _ =>
+              mapOutcome (ExtBase (closedBasePublished s (publicationRelation s p)) (declName (envOf s) (publicationRelation s p)) pk)
+                (traverseO (keyIndexOf s (publicationRelation s p)) (neToList (publicationKeys s p)))

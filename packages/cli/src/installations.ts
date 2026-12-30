@@ -6,7 +6,10 @@
  * argument it came from).
  */
 
+import { registerHooks } from "node:module"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import {
 	type Authorization,
 	compareText,
@@ -17,9 +20,10 @@ import {
 	type Installed,
 	jsonString,
 	type NonEmpty,
+	readCanonical,
 	readCanonicalFields,
 	readCanonicalFieldTexts,
-	requestLine,
+	requestLineWithExternal,
 	type RetireDeclaration,
 	textOf
 } from "@bjornpagen/grizzle-text/protocol"
@@ -44,6 +48,7 @@ import {
 	ConfigMalformed,
 	Diverged,
 	EngineFault,
+	ExternalCatalogUnfit,
 	FolderMisnamed,
 	OrdinalRepeated,
 	FileFault,
@@ -57,6 +62,7 @@ import {
 } from "#cli/errors.ts"
 import { type Location, locator } from "#cli/locate.ts"
 import type { Project } from "#cli/project.ts"
+import { sha256 } from "#cli/sha256.ts"
 import { readSnapshot } from "#cli/snapshot.ts"
 import { loadStep, type StepArgument } from "#cli/step.ts"
 
@@ -885,6 +891,160 @@ const preparedMigrationInstallations = (
 		}))
 	})
 
+/** One verified external published catalog (`grizzle.interface` v1), pinned by raw-byte SHA-256. */
+export interface LoadedExternalCatalog {
+	readonly root: string
+	readonly text: string
+	readonly sha256: string
+}
+
+const resolveExternalCatalogPath = (
+	project: Project,
+	specifier: string
+): Effect.Effect<string, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		if (!isPackageModule(specifier)) {
+			const realRoot = yield* fs
+				.realPath(project.root)
+				.pipe(Effect.orElseSucceed(() => project.root))
+			return path.resolve(realRoot, specifier)
+		}
+		return yield* Effect.try({
+			try: () => {
+				const configUrl = pathToFileURL(`${project.root}/${project.configFile}`).href
+				const hooks = registerHooks({
+					resolve: (s, context, nextResolve) =>
+						context.parentURL === import.meta.url && s === specifier
+							? nextResolve(s, { ...context, parentURL: configUrl })
+							: nextResolve(s, context)
+				})
+				try {
+					return fileURLToPath(import.meta.resolve(specifier))
+				} finally {
+					hooks.deregister()
+				}
+			},
+			catch: (cause) =>
+				cliError(
+					new ExternalCatalogUnfit({
+						at: specifier,
+						detail: `does not resolve: ${Error.isError(cause) ? cause.message : String(cause)}`
+					})
+				)
+		})
+	})
+
+/**
+ * Loads and cryptographically verifies every external published catalog declared in `project.externalCatalogs`:
+ * refuses any root colliding with a local installation root, missing file, raw-byte SHA-256 mismatch, non-UTF-8 or
+ * non-canonical JSON, wrong format/version (`grizzle.interface` v1), or root mismatch (`GZ0940`), returning catalogs
+ * ascending by `root`.
+ */
+export const externalCatalogsOf = (
+	project: Project,
+	localRoots: ReadonlyArray<string>
+): Effect.Effect<
+	ReadonlyArray<LoadedExternalCatalog>,
+	CliError,
+	FileSystem.FileSystem | Path.Path
+> =>
+	Effect.gen(function* () {
+		if (project.externalCatalogs.length === 0) {
+			return []
+		}
+		const fs = yield* FileSystem.FileSystem
+		const localSet = new Set(localRoots)
+		const loaded: Array<LoadedExternalCatalog> = []
+		for (const entry of project.externalCatalogs) {
+			if (localSet.has(entry.root)) {
+				return yield* cliError(
+					new ExternalCatalogUnfit({
+						at: project.configFile,
+						detail: `externalCatalog root ${jsonString(entry.root)} is also declared as a local installation in modules`
+					})
+				)
+			}
+			const abs = yield* resolveExternalCatalogPath(project, entry.interface)
+			const present = yield* fs
+				.exists(abs)
+				.pipe(
+					Effect.mapError((e) =>
+						cliError(new ExternalCatalogUnfit({ at: entry.interface, detail: e.message }))
+					)
+				)
+			if (!present) {
+				return yield* cliError(
+					new ExternalCatalogUnfit({ at: entry.interface, detail: "file does not exist" })
+				)
+			}
+			const bytes = yield* fs
+				.readFile(abs)
+				.pipe(
+					Effect.mapError((e) =>
+						cliError(new ExternalCatalogUnfit({ at: entry.interface, detail: e.message }))
+					)
+				)
+			const actualDigest = sha256(bytes).toHex()
+			if (actualDigest !== entry.sha256) {
+				return yield* cliError(
+					new ExternalCatalogUnfit({
+						at: entry.interface,
+						detail: `SHA-256 digest mismatch: expected ${entry.sha256}, found ${actualDigest}`
+					})
+				)
+			}
+			const rawText = utf8Text(bytes)
+			if (rawText === undefined) {
+				return yield* cliError(
+					new ExternalCatalogUnfit({
+						at: entry.interface,
+						detail: "file is not valid UTF-8"
+					})
+				)
+			}
+			const canonicalText = Str.endsWith("\n")(rawText) ? Str.slice(0, -1)(rawText) : rawText
+			const parsed = readCanonical(canonicalText)
+			if (parsed.kind === "malformed") {
+				return yield* cliError(
+					new ExternalCatalogUnfit({
+						at: entry.interface,
+						detail: `not canonical JSON: ${parsed.detail}`
+					})
+				)
+			}
+			const val = parsed.value
+			if (
+				!Predicate.isObject(val) ||
+				!Predicate.hasProperty(val, "format") ||
+				val.format !== "grizzle.interface" ||
+				!Predicate.hasProperty(val, "version") ||
+				val.version !== 1
+			) {
+				return yield* cliError(
+					new ExternalCatalogUnfit({
+						at: entry.interface,
+						detail: 'expected format "grizzle.interface" version 1'
+					})
+				)
+			}
+			if (!Predicate.hasProperty(val, "root") || val.root !== entry.root) {
+				return yield* cliError(
+					new ExternalCatalogUnfit({
+						at: entry.interface,
+						detail: `interface root does not match configured root ${jsonString(entry.root)}`
+					})
+				)
+			}
+			loaded.push({ root: entry.root, text: canonicalText, sha256: actualDigest })
+		}
+		return Arr.sort(
+			loaded,
+			Order.mapInput(textOrder, (c: LoadedExternalCatalog) => c.root)
+		)
+	})
+
 /** One installation's target folder metadata for a `migrateNew` request. */
 export interface DraftTarget {
 	readonly root: string
@@ -905,28 +1065,40 @@ export const migrateNewRequestOf = (
 ): Effect.Effect<
 	{ readonly request: string; readonly drafted: NonEmpty<DraftTarget> },
 	CliError,
-	Path.Path
+	FileSystem.FileSystem | Path.Path
 > =>
-	Effect.map(
-		preparedMigrationInstallations(project, installations, authorization, steps),
-		(prepared) => ({
+	Effect.gen(function* () {
+		const prepared = yield* preparedMigrationInstallations(
+			project,
+			installations,
+			authorization,
+			steps
+		)
+		const externals = yield* externalCatalogsOf(
+			project,
+			Arr.map(installations, (i) => i.root)
+		)
+		return {
 			drafted: Arr.map(prepared, (p) => ({
 				root: p.installation.root,
 				ordinal: p.installation.folders.length,
 				folder: nextFolder(p.installation, name)
 			})),
-			request: requestLine({
-				kind: "migrateNew",
-				installations: Arr.map(prepared, (p) => ({
-					installed: p.installed,
-					folder: nextFolder(p.installation, name),
-					retirePredecessor: p.retirePredecessor,
-					steps: p.steps
-				})),
-				authorization
-			})
-		})
-	)
+			request: requestLineWithExternal(
+				{
+					kind: "migrateNew",
+					installations: Arr.map(prepared, (p) => ({
+						installed: p.installed,
+						folder: nextFolder(p.installation, name),
+						retirePredecessor: p.retirePredecessor,
+						steps: p.steps
+					})),
+					authorization
+				},
+				Arr.map(externals, (e) => e.text)
+			)
+		}
+	})
 
 /**
  * Builds the canonical `plan` request line through the single shared preparation (`preparedMigrationInstallations`),
@@ -937,11 +1109,20 @@ export const planRequestOf = (
 	installations: NonEmpty<Installation>,
 	authorization: Authorization,
 	steps: ReadonlyArray<StepArgument>
-): Effect.Effect<string, CliError, Path.Path> =>
-	Effect.map(
-		preparedMigrationInstallations(project, installations, authorization, steps),
-		(prepared) =>
-			requestLine({
+): Effect.Effect<string, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const prepared = yield* preparedMigrationInstallations(
+			project,
+			installations,
+			authorization,
+			steps
+		)
+		const externals = yield* externalCatalogsOf(
+			project,
+			Arr.map(installations, (i) => i.root)
+		)
+		return requestLineWithExternal(
+			{
 				kind: "plan",
 				installations: Arr.map(prepared, (p) => ({
 					installed: p.installed,
@@ -949,5 +1130,7 @@ export const planRequestOf = (
 					steps: p.steps
 				})),
 				authorization
-			})
-	)
+			},
+			Arr.map(externals, (e) => e.text)
+		)
+	})

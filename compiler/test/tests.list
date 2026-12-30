@@ -8,6 +8,7 @@ analysis run grizzle-delta-change-test DeltaChangeTest
 analysis run grizzle-index-test IndexTest
 analysis run grizzle-prover-test ProverTest
 compile run grizzle-compile-den-test PipelineDenTest
+compile run grizzle-compile-decoupled-test DecoupledPublishTest
 compile run grizzle-compile-index-history-test PipelineIndexHistoryTest
 compile run grizzle-compile-let-pin-test PipelineLetPinTest
 compile run grizzle-compile-text-search-test PipelineTextSearchTest

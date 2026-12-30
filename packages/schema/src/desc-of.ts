@@ -11,12 +11,11 @@
  */
 
 import * as D from "#schema/desc.ts"
-import { type Grant, isGrant } from "#schema/publish.ts"
+import { type Grant, type GrantTarget, isExternalPrincipal, isGrant } from "#schema/publish.ts"
 import { descShape } from "#schema/shape.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	appendAll,
-	type Decl,
 	type DeclInfo,
 	type Foreign,
 	isDecl,
@@ -551,20 +550,26 @@ const inputOf = (
 		foreign: (target) => foreignOf(target.decl),
 		recipients: (publication) => {
 			const at = publication.decl.span
-			const principals = [
-				...new Set(
-					found.grants.flatMap((g) =>
-						g.given.kind === "granted" && g.given.publication.decl === publication.decl
-							? g.given.principals
-							: []
-					)
-				)
-			]
-			const recipientOf = (p: Decl): D.Recipient => ({
-				installation: foreignOf(p.decl).root,
-				principal: p.decl.name
-			})
-			const [first, ...rest] = principals
+			const principals = found.grants.flatMap((g) =>
+				g.given.kind === "granted" && g.given.publication.decl === publication.decl
+					? g.given.principals
+					: []
+			)
+			const recipientOf = (p: GrantTarget): D.Recipient =>
+				isExternalPrincipal(p)
+					? { installation: p.installation, principal: p.name }
+					: { installation: foreignOf(p.decl).root, principal: p.decl.name }
+			const seenRecipients = new Set<string>()
+			const uniqueRecipients: Array<D.Recipient> = []
+			for (const p of principals) {
+				const rec = recipientOf(p)
+				const key = `${rec.installation}\u0000${rec.principal}`
+				if (!seenRecipients.has(key)) {
+					seenRecipients.add(key)
+					uniqueRecipients.push(rec)
+				}
+			}
+			const [first, ...rest] = uniqueRecipients
 			if (first === undefined) {
 				refuse(
 					"GZ0105",
@@ -573,7 +578,7 @@ const inputOf = (
 				)
 				return [{ installation: top.name, principal: publication.decl.name }]
 			}
-			return [recipientOf(first), ...rest.map(recipientOf)]
+			return [first, ...rest]
 		},
 		spanned: (node, span) => {
 			if (spans.has(node)) {

@@ -7,7 +7,7 @@
 
 import { registerHooks } from "node:module"
 import { Effect, FileSystem, Path } from "effect"
-import { type Config, readConfig } from "#cli/config.ts"
+import { type Config, type ExternalCatalog, readConfig } from "#cli/config.ts"
 import type { Described } from "#cli/describe.ts"
 import { type CliError, cliError, ConfigMalformed, ConfigUnloaded } from "#cli/errors.ts"
 
@@ -26,6 +26,7 @@ export interface Project {
 	readonly planAdvice: Config["planAdvice"]
 	readonly installer: Config["installer"]
 	readonly retirements: Config["retirements"]
+	readonly externalCatalogs: ReadonlyArray<ExternalCatalog>
 	readonly inputs: Inputs
 }
 
@@ -91,6 +92,7 @@ export const loadProject = (
 			planAdvice: read.config.planAdvice,
 			installer: read.config.installer,
 			retirements: read.config.retirements,
+			externalCatalogs: read.config.externalCatalogs,
 			inputs: { kind: "modules", modules: read.config.modules }
 		}
 	})

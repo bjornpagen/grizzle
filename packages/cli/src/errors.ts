@@ -466,6 +466,16 @@ export class InternalsFormatOutdated extends Data.TaggedError("InternalsFormatOu
 	readonly installations: Arr.NonEmptyReadonlyArray<OutdatedInstallation>
 }> {}
 
+/**
+ * An external published catalog configured in `externalCatalogs` is missing, collides with a local installation root,
+ * fails SHA-256 verification against its pinned `sha256`, or is not a valid canonical `grizzle.interface` v1 document
+ * of the declared root (GZ0940).
+ */
+export class ExternalCatalogUnfit extends Data.TaggedError("ExternalCatalogUnfit")<{
+	readonly at: string
+	readonly detail: string
+}> {}
+
 /** The database refused a statement, or the connection failed (GZ0922). */
 export class DatabaseFault extends Data.TaggedError("DatabaseFault")<{ readonly detail: string }> {}
 
@@ -516,6 +526,7 @@ export type CliReason =
 	| BindingUnloaded
 	| FormatDrainBusy
 	| InternalsFormatOutdated
+	| ExternalCatalogUnfit
 	| DatabaseFault
 
 /** What a reason prints, one line each, and the exit status it ends the process with. */
@@ -899,6 +910,8 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 				}),
 				status: 1
 			}
+		case "ExternalCatalogUnfit":
+			return { lines: [`${reason.at} GZ0940 ${reason.detail}`], status: 1 }
 		case "DatabaseFault":
 			return { lines: [`grizzle GZ0922 ${reason.detail}`], status: 70 }
 	}

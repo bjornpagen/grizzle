@@ -337,7 +337,11 @@ ownerOf (DbGrant _ g) = OwnedBy AttachedGrant (target g)
   where
     target : GrantObj k -> ObjKey
     target (GrantUsage s _) = schemaKey s
+    target (GrantUsageOption s _) = schemaKey s
     target (GrantSelect q _ _) = typeRelKey q
+    target (GrantSelectOption q _ _) = typeRelKey q
+    target (GrantExternalSelect q _ _) = typeRelKey q
+    target (GrantReferences q _ _) = typeRelKey q
     target (GrantStagingTableInsert q _ _) = typeRelKey q
     target (GrantInsert _ q _ _) = typeRelKey q
     target (GrantUpdate _ q _ _) = typeRelKey q

@@ -335,11 +335,12 @@ partRoots = map (\p => p.request.goal.root)
 export
 data Coordinated : Inventory -> (0 ev : Evidence) -> Type where
   MkCoordinated : (complete : Complete inv) -> (parts : List (Part ev))
-               -> (0 exact : Roots (partRoots parts) (after (checkedTransition complete)))
+               -> {0 extRoots : List RootName} -> {0 extObjs : List StoredObject}
+               -> (0 exact : Roots (extRoots ++ partRoots parts) (after (checkedTransition complete)))
                -> (0 bindings : All (Bound (checkedTransition complete)) parts)
                -> (0 publishes : NonEmpty (publishedParts parts))
                -> (0 ordered : OrdLaws ObjKey Prelude.compare
-                                -> Grizzle.Migrate.Sequence.Ordered (storedCatalog (allPrevious parts)) (allChanges parts) (storedCatalog (allNext parts)))
+                                -> Grizzle.Migrate.Sequence.Ordered (storedCatalog (extObjs ++ allPrevious parts)) (allChanges parts) (storedCatalog (extObjs ++ allNext parts)))
                -> (0 ok : Verified (allPrevious parts) (allNext parts) Graph.noRenames (allTransactions parts))
                -> Coordinated inv ev
 
@@ -373,7 +374,7 @@ record PlannedPart (0 ev : Evidence) where
   nextObjs : List StoredObject
   0 nextEq : nextObjs = nextObjects part.request.prior part.request.goal
 
-allNextPlanned : (ps : List (PlannedPart ev)) -> Subset (List StoredObject) (\os => os = allNext (map (.part) ps))
+allNextPlanned : (ps : List (PlannedPart ev)) -> Subset (List StoredObject) (\os => os = allNext (map PlannedPart.part ps))
 allNextPlanned [] = Element [] Refl
 allNextPlanned (p :: ps) =
   let Element rest restEq = allNextPlanned ps in
@@ -397,12 +398,14 @@ singleVerified p plan ok txEq =
   rewrite allTxSingle p in
   rewrite txEq in ok
 
--- Publishers before readers: the target candidate's read edges in applyOrder, or the cycle.
+-- Publishers before readers among local parts: edges from already-installed external publishers are already satisfied.
 ordered : List (PlannedPart ev) -> List ReadEdge -> Either CoordinationError (List (PlannedPart ev))
 ordered ps edges =
   let byRoot = mapFromList (map (\p => (p.part.request.goal.root, p)) ps)
-      pairs = map (\e => withReadEdge e (\c, p, _, _, _ => (p.root, c.root))) edges in
-  case applyOrder (map (\p => p.part.request.goal.root) ps) pairs of
+      localRoots = map (\p => p.part.request.goal.root) ps
+      pairs = concatMap (\e => withReadEdge e (\c, p, _, _, _ =>
+                if elem p.root localRoots && elem c.root localRoots then [(p.root, c.root)] else [])) edges in
+  case applyOrder localRoots pairs of
     Grizzle.Base.Collections.Ordered roots => Right (concatMap (\k => case lookupMap k byRoot of { Found p => [p]; Missing => [] }) roots)
     Cyclic c => Left (ReadCycle c)
 
@@ -435,14 +438,15 @@ partsOf pg held (r :: rs) =
       map (\g => MkPlannedPart (MkPart r admitted d g) nextObjs nextEq :: ps) (generationOf held r d)
 
 -- The one transaction verified (none when the parts only restamp); a database whose installations all write nothing
--- has no migration. A single-installation drafted part already carries `Verified` from `Migrate.Draft`, so its proof
--- is lifted directly without re-running `decideMigration`.
-verifiedAll : (0 pg : Pg19Assumed) -> (c : Complete inv) -> (planned : List (PlannedPart ev)) ->
-              (0 exact : Roots (partRoots (map (.part) planned)) (after (checkedTransition c))) ->
-              (0 bindings : All (Bound (checkedTransition c)) (map (.part) planned)) -> Either CoordinationError (Coordinated inv ev)
-verifiedAll pg c planned exact bindings =
+-- has no migration. External publishers' already-installed objects (`extObjs`) stand unchanged before and after the
+-- local parts' changes in `Sequencing.sequenced` so cross-installation grants, views and foreign keys resolve their
+-- external targets without adding any external object to any local installation's snapshot.
+verifiedAll : (0 pg : Pg19Assumed) -> (extRoots : List RootName) -> (extObjs : List StoredObject) -> (c : Complete inv) -> (planned : List (PlannedPart ev)) ->
+              (0 exact : Roots (extRoots ++ partRoots (map PlannedPart.part planned)) (after (checkedTransition c))) ->
+              (0 bindings : All (Bound (checkedTransition c)) (map PlannedPart.part planned)) -> Either CoordinationError (Coordinated inv ev)
+verifiedAll pg extRoots extObjs c planned exact bindings =
   let Element nexts nextsEq = allNextPlanned planned in
-  go (map (.part) planned) (allPrevious (map (.part) planned)) Refl nexts nextsEq exact bindings
+  go (map PlannedPart.part planned) (allPrevious (map PlannedPart.part planned)) Refl nexts nextsEq exact bindings
   where
     verifyParts : (ps : List (Part ev)) -> (prevs, nexts : List StoredObject)
                -> (0 prevsEq : prevs = allPrevious ps) -> (0 nextsEq : nexts = allNext ps)
@@ -458,41 +462,44 @@ verifiedAll pg c planned exact bindings =
 
     go : (parts : List (Part ev)) -> (prevs : List StoredObject) -> (0 prevsEq : prevs = allPrevious parts)
       -> (nexts : List StoredObject) -> (0 nextsEq : nexts = allNext parts)
-      -> (0 exact : Roots (partRoots parts) (after (checkedTransition c)))
+      -> (0 exact : Roots (extRoots ++ partRoots parts) (after (checkedTransition c)))
       -> (0 bindings : All (Bound (checkedTransition c)) parts)
       -> Either CoordinationError (Coordinated inv ev)
     go parts prevs prevsEq nexts nextsEq exact bindings with (publishedParts parts) proof written
       _ | [] = Left (NothingToApply (partVerdicts parts))
       _ | (_ :: _) =
-        case sequenced prevs nexts (allChanges parts) of
+        case sequenced (extObjs ++ prevs) (extObjs ++ nexts) (allChanges parts) of
           EffectsOutOfOrder u => Left (OutOfOrder u)
           EffectsInOrder ordered =>
             case verifyParts parts prevs nexts prevsEq nextsEq of
               Left err => Left err
               Right (Element () ok) =>
-                Right (MkCoordinated c parts exact bindings (rewrite written in IsNonEmpty)
+                Right (MkCoordinated {extRoots} {extObjs} c parts exact bindings (rewrite written in IsNonEmpty)
                         (rewrite sym prevsEq in rewrite sym nextsEq in ordered) ok)
 
-||| A coordinated migration of one database, or why it is refused: every installation's committed generation (none for
-||| a fresh database), admitted here as the committed candidate, which each request's committed snapshot must match, the
-||| inventory the database supplies, and every installation's request (each installed root and each declared addition
-||| once). Each installation drafts its part first, which decides its generation (its successor when the draft writes,
-||| its committed one when it does not); the parts' generations are admitted and checked as the transition from the
-||| committed candidate, which re-resolves every reader's reads against the next publications; each part is bound to
-||| that transition (its window, its alignment with its committed generation); then all the parts' changes, publishers
-||| first, are verified as one transaction.
+||| A coordinated migration of local installations beside already-installed external publishers (`extGens`, stationary
+||| generations supplying published offers, and `extObjs`, their standing schemas/source views/base tables for
+||| `Sequencing.sequenced`). `inv.installed` must include the external roots alongside installed local roots.
 export
-coordinate : (0 pg : Pg19Assumed) -> (inv : Inventory) -> (committed : List Generation) -> List (Request ev)
-          -> Either CoordinationError (Coordinated inv ev)
-coordinate pg inv held rs = do
-  committed <- either (Left . Installations) Right (admit held)
+coordinateWithExternal : (0 pg : Pg19Assumed) -> (extGens : List Generation) -> (extObjs : List StoredObject)
+                      -> (inv : Inventory) -> (committed : List Generation) -> List (Request ev)
+                      -> Either CoordinationError (Coordinated inv ev)
+coordinateWithExternal pg extGens extObjs inv held rs = do
+  committed <- either (Left . Installations) Right (admit (extGens ++ held))
   traverse_ (\r => let g = (versionOf r.successor).root in
                      if g == r.goal.root then Right () else Left (RootMismatch g r.goal.root)) rs
   drafted <- partsOf pg held rs
-  c <- either (Left . Installations) Right (checkInventory inv committed (map (\p => p.part.generation) drafted))
+  c <- either (Left . Installations) Right (checkInventory inv committed (extGens ++ map (\p => p.part.generation) drafted))
   planned <- ordered drafted (readDependencies (after (checkedTransition c)))
-  case checkRoots (partRoots (map (.part) planned)) (after (checkedTransition c)) of
-    No _ => Left (Installations (TargetRootsDiffer (inv.installed ++ inv.fresh) (partRoots (map (.part) planned))))
-    Yes exact => case bindParts (checkedTransition c) (map (.part) planned) of
+  let extRoots = map (\g => (versionOf g).root) extGens
+  case checkRoots (extRoots ++ partRoots (map PlannedPart.part planned)) (after (checkedTransition c)) of
+    No _ => Left (Installations (TargetRootsDiffer (inv.installed ++ inv.fresh) (extRoots ++ partRoots (map PlannedPart.part planned))))
+    Yes exact => case bindParts (checkedTransition c) (map PlannedPart.part planned) of
       Differs e => Left e
-      Fits bindings => verifiedAll pg c planned exact bindings
+      Fits bindings => verifiedAll pg extRoots extObjs c planned exact bindings
+
+||| A coordinated migration of one database with no external publishers.
+export
+coordinate : (0 pg : Pg19Assumed) -> (inv : Inventory) -> (committed : List Generation) -> List (Request ev)
+          -> Either CoordinationError (Coordinated inv ev)
+coordinate pg = coordinateWithExternal pg [] []

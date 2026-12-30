@@ -2510,7 +2510,10 @@ nameRefusals ax root layers =
               userNameAt p x.name
               ++ concatMap (\(k, rc) => let rp = p ++ [AtKey "recipients", AtIndex k] in
                    userNameAt (rp ++ [AtKey "installation"]) rc.installation
-                   ++ userNameAt (rp ++ [AtKey "principal"]) rc.principal)
+                   ++ userNameAt (rp ++ [AtKey "principal"]) rc.principal
+                   ++ (case (root, asUser rc.installation.text) of
+                         (Found r, Found rec) => derivedAt ax (rp ++ [AtKey "installation"]) rc.installation.text [OfferRole r rec]
+                         _ => []))
                    (neIndexed x.recipients))
               (indexed s.publications)
          ++ spelledByContent "queries" (map (\(j, x) => (j, x.name)) (indexed s.queries))

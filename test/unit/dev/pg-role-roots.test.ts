@@ -44,7 +44,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 import { directoryNames, fileText, joinPath } from "#test/support/files.ts"
 
-const createRoleRootPattern = regex('CREATE ROLE\\s+"(?:[rlwp]__)?([A-Za-z][A-Za-z0-9_]*)__', "g")
+const createRoleRootPattern = regex('CREATE ROLE\\s+"(?:[rlwpo]__)?([A-Za-z][A-Za-z0-9_]*)__', "g")
 const unquotedRoleRootPattern = regex("CREATE ROLE\\s+[rlwp]_([A-Za-z][A-Za-z0-9_]*)_", "g")
 const schemaCallPattern = regex('g\\.schema\\(\\s*"([A-Za-z][A-Za-z0-9_]*)"', "g")
 const constRootPattern = regex(

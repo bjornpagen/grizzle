@@ -135,6 +135,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Watch.Tables
         , Grizzle.Watch.Hub
         , Grizzle.Check.Projection
+        , Grizzle.Check.ExternalCatalog
         , Grizzle.Check.Published
         , Grizzle.Check.Dependencies
 -- layer edsl

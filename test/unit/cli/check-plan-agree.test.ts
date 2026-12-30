@@ -189,6 +189,7 @@ const projectOf = (
 	planAdvice: "off",
 	installer: "bootstrapSuperuser",
 	retirements,
+	externalCatalogs: [],
 	inputs: { kind: "described", described }
 })
 

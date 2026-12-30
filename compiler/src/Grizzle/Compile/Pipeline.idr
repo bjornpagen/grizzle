@@ -39,6 +39,7 @@ import Grizzle.Check.Codebook
 import Grizzle.Check.Installation
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Lower.LawCheck
+import Grizzle.Check.ExternalCatalog
 import Grizzle.Check.Published
 import Grizzle.Check.Program as CP
 import Grizzle.Check.Access
@@ -131,7 +132,7 @@ loweredOfWithHistory idxHist priorSumsFor installer advice ks c =
   andThen (lowerWithHistory idxHist (priorSumsFor root) installer advice c ks) (\lp =>
     let objects = loweredObjects lp
         typed = objExtensions objects in
-    andThen (publishedObjectsWith priorSumsFor root c (map (\(r, p) => (r, publisherInstallation p)) ks.members) (loweredDerivedSources lp) ks.contracts ks.references) (\crossing =>
+    andThen (publishedObjectsWithExternal priorSumsFor root c ks.bundleRoots (map (\(r, p) => (r, publisherInstallation p)) ks.members) ks.externals (loweredDerivedSources lp) ks.contracts ks.references) (\crossing =>
     mapOutcome (\_ => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
                         (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
       (checkHeldWith lp crossing)))
@@ -379,7 +380,10 @@ checkedOf pg i = case historyOf i of
 -- The bundle's check refuses installations reading each other, so a cycle here is the engine's fault.
 positionOf : CheckedBundle -> RootName -> Outcome Nat
 positionOf b root =
-  case applyOrder (map fst (bundleMembers b)) (map (\k => (contractPublisher k, contractConsumer k)) (bundleContracts b)) of
+  let localRoots = map fst (bundleMembers b)
+      edges = concatMap (\k => if elem (contractPublisher k) localRoots && elem (contractConsumer k) localRoots
+                                 then [(contractPublisher k, contractConsumer k)] else []) (bundleContracts b) in
+  case applyOrder localRoots edges of
     Grizzle.Base.Collections.Ordered rs => at 0 rs
     Cyclic _ => Internal (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
   where
@@ -457,13 +461,18 @@ generatedOf priorSumsFor b ks (MkChecked i hist c den origin) =
     (both (modulesOf i.input.emit.exports den wakes lw)
           (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b))) (both (clientsOf root lw) (both (documentsOf root lw) (exportsComputed c lw)))))))
 
--- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an
--- installation publishes stands in its snapshot's description, which the next migration re-checks as the committed bundle.
-changeOf : {0 prior : History Snapshot} -> {0 goal : Grizzle.Migrate.Draft.Target lockEv} -> Draft prior goal -> Change
-changeOf Unchanged = Unchanged
-changeOf (Restamped next) = Folder emptyMap (snapshotJson next) NoExports
-changeOf d@(Drafted _ _ next) =
-  Folder (mapFromList (map (\f => (folderFileName f, folderFileText f)) (draftFiles d))) (snapshotJson next) NoExports
+-- A draft's answer: its folder's files by name, the snapshot after it, and its exported `grizzle.interface` v1 record
+-- whenever the installation publishes at least one publication.
+changeOf : {0 prior : History Snapshot} -> {0 goal : Grizzle.Migrate.Draft.Target lockEv}
+        -> (QualName -> Lookup PriorSumLayout) -> CheckedInstallation -> PublisherPlans -> Draft prior goal -> Outcome Change
+changeOf _ _ _ Unchanged = Done Unchanged
+changeOf priorSums ci plans (Restamped next) =
+  mapOutcome (\mcat => Folder emptyMap (snapshotJson next) (maybe NoExports (Exports . encodeExternalCatalog) mcat))
+    (buildExternalCatalog priorSums (snapshotGeneration next).ordinal (snapshotGeneration next).contract ci plans)
+changeOf priorSums ci plans d@(Drafted _ _ next) =
+  mapOutcome (\mcat => Folder (mapFromList (map (\f => (folderFileName f, folderFileText f)) (draftFiles d)))
+                         (snapshotJson next) (maybe NoExports (Exports . encodeExternalCatalog) mcat))
+    (buildExternalCatalog priorSums (snapshotGeneration next).ordinal (snapshotGeneration next).contract ci plans)
 
 -- An installation's committed snapshot's description checked again under its own codebook, its flows expanded as the
 -- request's are: the generation still serving, read from the committed folder's own snapshot, never from the request.
@@ -580,7 +589,10 @@ inRequestOrder is ls = concatMap (\i => map snd (filter (\(j, _) => j.ordinal ==
 lowerEach : CheckedBundle -> (x -> Installation) -> (x -> RootName) -> (x -> Outcome Publisher)
          -> (BundleImports -> x -> Outcome (Publisher, a)) -> List x -> Either Ice (Sorted (x, a))
 lowerEach b inst rootOf pubOf f xs =
-  case applyOrder (map rootOf xs) (map (\k => (contractPublisher k, contractConsumer k)) (bundleContracts b)) of
+  let localRoots = map rootOf xs
+      edges = concatMap (\k => if elem (contractPublisher k) localRoots && elem (contractConsumer k) localRoots
+                                 then [(contractPublisher k, contractConsumer k)] else []) (bundleContracts b) in
+  case applyOrder localRoots edges of
     Cyclic _ => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
     Grizzle.Base.Collections.Ordered order => do
       (refusals, done) <- walk order [] [] emptyMap
@@ -588,8 +600,10 @@ lowerEach b inst rootOf pubOf f xs =
                                                    Found a => [(x, a)]
                                                    Missing => []) xs))
   where
+    localRoots' : List RootName
+    localRoots' = map rootOf xs
     publishers : RootName -> List RootName
-    publishers r = map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b))
+    publishers r = filter (\p => elem p localRoots') (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b)))
     walk : List RootName -> List (RootName, Publisher) -> List (Installation, Located) -> TotalMap RootName a
         -> Either Ice (List (Installation, Located), TotalMap RootName a)
     walk [] _ refused done = Right (refused, done)
@@ -597,7 +611,7 @@ lowerEach b inst rootOf pubOf f xs =
       Missing => walk rs lowered refused done
       Found x =>
         if any (\p => not (any (\(q, _) => q == p) lowered)) (publishers r) then walk rs lowered refused done
-        else case f (MkBundleImports (bundleContracts b) (bundleReferences b) lowered) x of
+        else case f (MkBundleImports (bundleContracts b) (bundleReferences b) (map fst (bundleMembers b)) lowered (bundleExternals b)) x of
           Done (pub, a) => walk rs ((r, pub) :: lowered) refused (insertMap r a done)
           Refused rs' => do
             MkNonEmpty l ls <- locatedIn (inst x) rs'
@@ -650,27 +664,27 @@ data BundleStage : Type where
 -- publication, GZ1101-GZ1110): each installation a bundle refusal names is dropped with its importers, every refusal
 -- kept, and the rest checked together again (their imports resolved against publishers still there, so they bundle).
 -- Each round drops one installation or ends, so one more round than installations reaches the end.
-bundleStage : Nat -> List Checked -> Either Ice (List (Installation, Located), BundleStage)
-bundleStage _ [] = Right ([], NoneBundled)
-bundleStage Z (_ :: _) = Left (MkIce InCompilePipeline (FuelRanOut FuelDerivedDepth))
-bundleStage (S n) (k :: ks) = case checkBundle (neMap (.checked) (MkNonEmpty k ks)) of
+bundleStage : Nat -> List ExternalCatalog -> List Checked -> Either Ice (List (Installation, Located), BundleStage)
+bundleStage _ _ [] = Right ([], NoneBundled)
+bundleStage Z _ (_ :: _) = Left (MkIce InCompilePipeline (FuelRanOut FuelDerivedDepth))
+bundleStage (S n) exts (k :: ks) = case checkBundleWithExternal exts (neMap (.checked) (MkNonEmpty k ks)) of
   Bundled b => Right ([], BundledOf (MkNonEmpty k ks) b)
   BundleIce ice => Left ice
   BundleRefused rs => do
     here <- bundleLocated (k :: ks) (neToList rs)
     let named = map (.installation) (neToList rs)
-    (more, stage) <- bundleStage n (importersDropped (\p => elem p named) (filter (\c => not (elem (checkedRoot c) named)) (k :: ks)))
+    (more, stage) <- bundleStage n exts (importersDropped (\p => elem p named) (filter (\c => not (elem (checkedRoot c) named)) (k :: ks)))
     Right (here ++ more, stage)
 
 -- Every installation checked once, under the codebook its own history holds (checkedOf), and the installations whose
--- own checks pass checked together (bundleStage), less every importer of one that refused: the refusals of both passes,
--- and the installations the bundle admits.
-checkedStage : (0 pg : Pg19Assumed) -> NonEmpty Installation -> Either Ice (List (Installation, Located), BundleStage)
-checkedStage pg is = do
+-- own checks pass checked together beside `externals` (bundleStage), less every importer of one that refused: the
+-- refusals of both passes, and the installations the bundle admits.
+checkedStage : (0 pg : Pg19Assumed) -> List ExternalCatalog -> NonEmpty Installation -> Either Ice (List (Installation, Located), BundleStage)
+checkedStage pg exts is = do
   MkSorted checkRefusals checks <- sortAll id (checkedOf pg) (neToList is)
   let refused = filter (\i => not (any (\(j, _) => j.ordinal == i.ordinal) checks)) (neToList is)
       gone = \p => any (\i => (installationRoot i).text == identNameText p) refused
-  (bundleRefusals, stage) <- bundleStage (S (length (neToList is))) (importersDropped gone (map snd checks))
+  (bundleRefusals, stage) <- bundleStage (S (length (neToList is))) exts (importersDropped gone (map snd checks))
   Right (checkRefusals ++ bundleRefusals, stage)
 
 -- What a request decides through its lowering: every refusal of every installation and every pass, or, none refused,
@@ -683,10 +697,11 @@ data Through : Type -> Type where
 -- installation the bundle admits lowered by `f` (lowerEach). A refusal of one installation or one pass hides no other
 -- installation's: only an installation's own later passes (and its importers') read what a refused pass would have
 -- given, so only they are skipped. Every refusal is answered in the request's installation order.
-throughAll : (0 pg : Pg19Assumed) -> NonEmpty Installation -> ((RootName -> QualName -> Lookup PriorSumLayout) -> CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, a))
+throughAll : (0 pg : Pg19Assumed) -> List ExternalCatalog -> NonEmpty Installation
+          -> ((RootName -> QualName -> Lookup PriorSumLayout) -> CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, a))
           -> Either Ice (Through a)
-throughAll pg is f = do
-  (checkRefusals, stage) <- checkedStage pg is
+throughAll pg exts is f = do
+  (checkRefusals, stage) <- checkedStage pg exts is
   MkSorted lowerRefusals lowered <- case stage of
     NoneBundled => Right (MkSorted [] [])
     BundledOf ks b =>
@@ -697,27 +712,35 @@ throughAll pg is f = do
     ([], BundledOf _ b, (k, a) :: more) => Right (AllThrough b (MkNonEmpty (k.installation, a) (map (\(k', a') => (k'.installation, a')) more)))
     ([], _, _) => Left (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
 
--- The bundle's canonical input digest (`packages/text/src/protocol.ts` `bundleDigest`): framed SHA-256 over the
--- compiler's source identity (`eid`) followed by the bundle's installations ascending by root (`root`,
--- `advice`, `installer`, canonical `description`, canonical `emit`, canonical `history`), recording in every
--- compiler-emitted `reports/<root>/build.json` every input the `generate` request carries and the compiler identity.
+-- The bundle's canonical input digest (`packages/text/src/protocol.ts` `bundleDigest` / `bundleDigestWithExternal`):
+-- framed SHA-256 over the compiler's source identity (`eid`), the bundle's installations ascending by root, and (when
+-- non-empty) a `"externalCatalogs"` frame followed by each external catalog's root and canonical text SHA-256.
+export
+bundleDigestForExternal : String -> List (String, AdviceMode, InstallerPrivilege, String, String, String)
+                       -> List (String, String) -> Digest
+bundleDigestForExternal eid xs exts =
+  let base = bytesFromUtf8 eid ::
+        concatMap (\(r, a, ins, d, e, h) =>
+          [ bytesFromUtf8 r
+          , bytesFromUtf8 (adviceModeText a)
+          , bytesFromUtf8 (installerText ins)
+          , bytesFromUtf8 d
+          , bytesFromUtf8 e
+          , bytesFromUtf8 h ]) xs
+      extFrames = case exts of
+        [] => []
+        _ => bytesFromUtf8 "externalCatalogs" :: concatMap (\(r, t) => [bytesFromUtf8 r, digestBytes (sha256Utf8 t)]) exts in
+  framedSha256 (base ++ extFrames)
+
 export
 bundleDigestFor : String -> List (String, AdviceMode, InstallerPrivilege, String, String, String) -> Digest
-bundleDigestFor eid xs =
-  framedSha256
-    (bytesFromUtf8 eid ::
-      concatMap (\(r, a, ins, d, e, h) =>
-        [ bytesFromUtf8 r
-        , bytesFromUtf8 (adviceModeText a)
-        , bytesFromUtf8 (installerText ins)
-        , bytesFromUtf8 d
-        , bytesFromUtf8 e
-        , bytesFromUtf8 h ]) xs)
+bundleDigestFor eid xs = bundleDigestForExternal eid xs []
 
-bundleDigest : NonEmpty Installation -> Digest
-bundleDigest is =
-  bundleDigestFor engineIdentity
+bundleDigest : NonEmpty Installation -> List ExternalCatalogEntry -> Digest
+bundleDigest is exts =
+  bundleDigestForExternal engineIdentity
     (map (\i => ((installationRoot i).text, i.advice, i.installer, i.descriptionText, i.emitText, i.historyText)) (neToList is))
+    (map (\e => (identNameText e.catalog.root, e.text)) exts)
 
 -- Canonical JSON text of `reports/<root>/build.json` (`grizzle.build` v1): the compiler identity (`engine`), bundle
 -- input digest (`bundle`), and exact SHA-256 of every generated output the compiler produced for `e.root`, hashed from
@@ -848,7 +871,7 @@ preparedOf contract priorSumsFor b ks k@(MkChecked i prev c _ origin) =
       -- every refusal of a node den added (a lowering's, a law check's) stands at its flow, as a check's and generate's do
       fromOrigin origin (andThen (lowerWithHistory idxHist priorSums i.installer i.advice c ks) (\lp =>
       andThen (lawsOf root (installationCodebook c) priorSums (bundleContracts b) c) (\laws =>
-      andThen (publishedObjectsWith priorSumsFor root c (bundleMembers b) (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
+      andThen (publishedObjectsWithExternal priorSumsFor root c ks.bundleRoots (bundleMembers b) ks.externals (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
       andThen (heldBy (map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing) [] []) (\_ =>
       case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
         [] => refuseNotYet [] MigrationWithoutLoginContract
@@ -1002,7 +1025,7 @@ heldOf pg contract currentBundle ps = case concatMap installed ps of
          committedBundle : BundleCheck
          committedBundle =
            if allSame then Bundled currentBundle
-           else checkBundle (neMap (\(_, (_, _, _, c)) => c) cs) in
+           else checkBundleWithExternal (bundleExternals currentBundle) (neMap (\(_, (_, _, _, c)) => c) cs) in
      case committedBundle of
       BundleIce ice => Left (AnswerIce ice)
       BundleRefused rs => Left (either AnswerIce AnswerRefused (unresolvedAt cs rs))
@@ -1085,7 +1108,7 @@ heldOf pg contract currentBundle ps = case concatMap installed ps of
           objsOut =
             if not (hasAnyCrossing b0 c r) then Done []
             else if allSame && sameBook then Done p.crossing
-            else publishedObjectsWith committedPriorSums r c (bundleMembers b0) (if hasDerivedPub c then p.derivedSources else []) (bundleContracts b0) (bundleReferences b0)
+            else publishedObjectsWithExternal committedPriorSums r c (map fst (bundleMembers b0)) (bundleMembers b0) (bundleExternals b0) (if hasDerivedPub c then p.derivedSources else []) (bundleContracts b0) (bundleReferences b0)
           named =
             if not retainsOwn then []
             else if contract && hasOpenWindow (snapshotWindow s) then actualCommittedFor h ++ map objKey p.ownObjects
@@ -1119,7 +1142,7 @@ heldOf pg contract currentBundle ps = case concatMap installed ps of
               mapOutcome (\objs => (publisherOf c lp, (r, (CommittedPlan
                                                              (actualCommitted ++ map objKey (loweredObjects lp) ++ map objKey objs) (readBy r) (chainRecorded h), laws),
                                                       (pubs, objs))))
-                (publishedObjectsWith committedPriorSums r c (bundleMembers b0) (loweredDerivedSources lp) (bundleContracts b0) (bundleReferences b0)))
+                (publishedObjectsWithExternal committedPriorSums r c (map fst (bundleMembers b0)) (bundleMembers b0) (bundleExternals b0) (loweredDerivedSources lp) (bundleContracts b0) (bundleReferences b0)))
             Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
                            (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
             Internal ice => Internal ice
@@ -1165,7 +1188,8 @@ partChanges ps parts = case decideAll (.checked.installation) changed ps of
   where
     changed : Prepared -> Outcome (RootName, Change)
     changed p = case filter (\part => part.request.goal.root == p.root) parts of
-      part :: _ => Done (p.root, changeOf part.draft)
+      part :: _ =>
+        mapOutcome (\c => (p.root, c)) (changeOf (sumHistoryOf p.checked.history) p.checked.checked (publisherPlans p.publisher) part.draft)
       [] => Internal (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))
 
 -- Each installation's verdict, in the request's order: how its draft was admitted (Migrate.Draft.place). Every
@@ -1197,17 +1221,104 @@ askedFolders = MkAsked partChanges (\ps, _ => AnswerMigrations (neMap (\p => (p.
 askedVerdicts : Asked
 askedVerdicts = MkAsked (\ps, parts => partVerdictsOf ps (partVerdicts parts)) partVerdictsOf
 
+-- Stationary generations derived from external published catalogs: already installed before any local part, providing
+-- their checked published offers to `Migrate.Installation.checkInventory`.
+externalGenerationsOf : List ExternalCatalog -> List Generation
+externalGenerationsOf = map one
+  where
+    one : ExternalCatalog -> Generation
+    one ext =
+      let pred = case ext.ordinal of
+                   Z => Initial ext.root
+                   S prev => Following (MkVersion ext.root prev ext.contract) in
+      MkGeneration pred ext.contract (externalOffers ext) []
+
+-- Standing external publisher objects (published schemas, source views, closed base schemas/tables from current
+-- external catalogs, plus any residual external schema/relation targets referenced by committed local snapshots'
+-- grants, barrier views, or foreign keys when upgrading an external source view or dropping an external import)
+-- placed unchanged in both `prevs` and `nexts` during `Sequencing.sequenced` so cross-installation changes resolve
+-- their external targets cleanly without shadowing any local object or adding any external object to a local snapshot.
+externalStoredObjectsOf : List ExternalCatalog -> List StoredObject -> TotalMap ObjKey () -> List StoredObject
+externalStoredObjectsOf exts prevLocalObjs nextLocalKeys =
+  let localPrevKeys = foldl (\m, o => insertMap o.key () m) emptyMap prevLocalObjs
+      isLocal : ObjKey -> Bool
+      isLocal k = memberMap k localPrevKeys || memberMap k nextLocalKeys
+      fromExts = concatMap oneExt exts
+      extKeys = foldl (\m, o => insertMap o.key () m) emptyMap fromExts
+      ownerKeyOf : StoredObject -> List ObjKey
+      ownerKeyOf o = case o.owner of
+        OwnObject _ => []
+        OwnedBy _ k => [k]
+      residualKeys = concatMap (\o => filter (\k => not (isLocal k) && not (memberMap k extKeys)) (o.deps ++ ownerKeyOf o)) prevLocalObjs
+      fromResidual = concatMap stubForKey residualKeys in
+  dedupByKey emptyMap (filter (\o => not (isLocal o.key)) (fromExts ++ fromResidual))
+  where
+    dedupByKey : TotalMap ObjKey () -> List StoredObject -> List StoredObject
+    dedupByKey _ [] = []
+    dedupByKey seen (o :: os) =
+      if memberMap o.key seen then dedupByKey seen os else o :: dedupByKey (insertMap o.key () seen) os
+
+    stubSchemaKey : CatalogName -> StoredObject
+    stubSchemaKey s =
+      MkStoredObject (SchemaKey s) KSchema [] (MkNonEmpty "" []) ""
+        (NoParts PartlessSchema) (OwnObject StandaloneSchema) AuthorNamed Refl
+
+    stubForKey : ObjKey -> List StoredObject
+    stubForKey (SchemaKey s) = [stubSchemaKey s]
+    stubForKey (TypeRelKey q) =
+      [ stubSchemaKey q.schema
+      , MkStoredObject (TypeRelKey q) KView [SchemaKey q.schema] (MkNonEmpty "" []) ""
+          (NoParts PartlessView) (OwnObject StandaloneView) AuthorNamed Refl ]
+    stubForKey _ = []
+
+    stubSchema : SqlIdent -> StoredObject
+    stubSchema s = storedOf {ev = Grizzle.Lower.Locks.bundleEvidence} (DbSchema s)
+
+    stubView : QualIdent -> StoredObject
+    stubView q =
+      MkStoredObject (typeRelKey q) KView [schemaKey q.schema] (MkNonEmpty "" []) ""
+        (NoParts PartlessView) (OwnObject StandaloneView) AuthorNamed Refl
+
+    stubTable : QualName -> List StoredObject
+    stubTable rel = case (identName rel.schema.schemaText, identName rel.name.userNameText) of
+      (IsIdentName sc, IsIdentName nm) =>
+        let scIdent = spell (UserSchema sc)
+            tblIdent = spellIn (UserSchema sc) (UserRelation nm)
+            dummyCol = MkStoredColumn (catalogName (spell (UserColumn nm))) "int4" (catalogName (spell (TableConstraint nm (NotNullOf nm)))) FillSupplied
+            dummyPk = MkStoredPart (catalogName (spell (Derived PrimaryKeyName (OnUser nm [])))) "" in
+        [ stubSchema scIdent
+        , MkStoredObject (typeRelKey tblIdent) KTable [schemaKey scIdent] (MkNonEmpty "" []) ""
+            (TableParts Logged (MkNonEmpty dummyCol []) dummyPk [] TableWritten)
+            (OwnObject StandaloneTable) AuthorNamed Refl ]
+      _ => []
+
+    onePub : ExternalPublication -> List StoredObject
+    onePub p =
+      stubView p.sourceView :: (case p.backing of
+        ExtBase True rel _ _ => stubTable rel
+        _ => [])
+
+    oneExt : ExternalCatalog -> List StoredObject
+    oneExt ext =
+      stubSchema (spell (PublishedSchema ext.root)) :: concatMap onePub (neToList ext.publications)
+
 -- The bundle's one coordinated migration (Migrate.Coordinated): every installation's request (its target and the
 -- generation it advances to, reading what its imports read of its publishers' publications), the committed generations
 -- and the inventory the request states (migrate new and plan read no database: the installed roots are those with a
--- committed snapshot, the fresh ones those without); each installation's folder from its own draft, publishers before
--- readers, all of their changes verified as one transaction; answered as the request asks (Asked), every refusal the
--- same for both.
+-- committed snapshot plus any external catalogs, the fresh ones those without); each installation's folder from its own
+-- draft, publishers before readers, all of their changes verified as one transaction; answered as the request asks
+-- (Asked), every refusal the same for both.
 coordinatedOf : (0 pg : Pg19Assumed) -> Asked -> MigrationAuth -> CheckedBundle -> NonEmpty Prepared -> Answer
 coordinatedOf pg asked auth b ps =
   let all = neToList ps
       firstRoot = case ps of MkNonEmpty p _ => p.root
-      inv = MkInventory (concatMap (\p => case p.checked.history of { Installed _ => [p.root]; Fresh => [] }) all)
+      exts = bundleExternals b
+      extGens = externalGenerationsOf exts
+      prevLocalObjs = concatMap (\p => case snapshotsOf p.checked.history of { Fresh => []; Installed s => snapshotObjects s }) all
+      nextLocalKeys = foldl (\m, p => foldl (\m', o => insertMap (objKey o) () m') m p.ownObjects) emptyMap all
+      extObjs = externalStoredObjectsOf exts prevLocalObjs nextLocalKeys
+      extRoots = map (\e : ExternalCatalog => e.root) exts
+      inv = MkInventory (extRoots ++ concatMap (\p => case p.checked.history of { Installed _ => [p.root]; Fresh => [] }) all)
                         (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all)
       schemasOf : Prepared -> List String
       schemasOf p =
@@ -1243,7 +1354,7 @@ coordinatedOf pg asked auth b ps =
       map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal auth.contract comm (keptOf auth.contract held all p) heldLaws) (forRoot p))
           (successorOf b p)) all of
      Left ice => AnswerIce ice
-     Right rqs => case coordinate pg inv held.generations rqs of
+     Right rqs => case coordinateWithExternal pg extGens extObjs inv held.generations rqs of
       Right c => asked.written ps (coordinatedParts c)
       Left (NothingToApply verdicts) => asked.unwritten ps verdicts
       Left (Drafts (MkNonEmpty d ds)) => drafts (d :: ds)
@@ -1310,12 +1421,12 @@ crossed pg x = case readSnapshot x.snapshot of
 
 -- The installations' one coordinated migration under the request's authorization, answered as the request asks
 -- (Asked). The authorization is decided beside the installations: a refusal of either hides none of the other's.
-drafted : (0 pg : Pg19Assumed) -> Asked -> NonEmpty Installation -> Authorization -> Answer
-drafted pg asked is auth =
+drafted : (0 pg : Pg19Assumed) -> Asked -> List ExternalCatalog -> NonEmpty Installation -> Authorization -> Answer
+drafted pg asked exts is auth =
   let contract = case authorized of
         Right (Right ma) => ma.contract
         _ => False in
-  case (authorized, throughAll pg is (preparedOf contract)) of
+  case (authorized, throughAll pg exts is (preparedOf contract)) of
     (Left ice, _) => AnswerIce ice
     (_, Left ice) => AnswerIce ice
     (Right (Left (MkNonEmpty l ls)), Right (RefusedThrough (MkNonEmpty r rs))) => AnswerRefused (MkNonEmpty l (ls ++ r :: rs))
@@ -1336,7 +1447,7 @@ drafted pg asked is auth =
         Right (l :: ls) => Right (Left (MkNonEmpty l ls))
 
 ||| The answer to one request: every installation checked once (Check.Installation.checkInstallation), the request's
-||| installations checked together (Check.Published.checkBundle), and each installation's CheckedInstallation carried
+||| installations checked together (Check.Published.checkBundleWithExternal), and each installation's CheckedInstallation carried
 ||| to what the request computes (throughAll): a generate lowers and emits it and answers every installation's outputs;
 ||| a migrateNew and a plan run the one coordinated migration of their installations under their authorization
 ||| (drafted), the first answering its folders and the second each installation's verdict, so what a plan admits or
@@ -1345,13 +1456,13 @@ drafted pg asked is auth =
 ||| outputs are answered only when none refused.
 export
 answer : (0 pg : Pg19Assumed) -> Request -> Answer
-answer pg (Generate is) = case throughAll pg is generatedOf of
+answer pg (Generate is exts) = case throughAll pg (map (\e : ExternalCatalogEntry => e.catalog) exts) is generatedOf of
   Left ice => AnswerIce ice
   Right (RefusedThrough rs) => AnswerRefused rs
-  Right (AllThrough _ es) => case outputsOf (bundleDigest is) es of
+  Right (AllThrough _ es) => case outputsOf (bundleDigest is exts) es of
     Left ice => AnswerIce ice
     Right (Left rs) => AnswerRefused rs
     Right (Right o) => AnswerGenerated o
-answer pg (MigrateNew ds auth) = drafted pg askedFolders (neMap (.installation) ds) auth
-answer pg (Plan is auth) = drafted pg askedVerdicts is auth
+answer pg (MigrateNew ds auth exts) = drafted pg askedFolders (map (\e : ExternalCatalogEntry => e.catalog) exts) (neMap (.installation) ds) auth
+answer pg (Plan is auth exts) = drafted pg askedVerdicts (map (\e : ExternalCatalogEntry => e.catalog) exts) is auth
 answer pg (Cross x) = crossed pg x

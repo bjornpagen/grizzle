@@ -371,7 +371,7 @@ Eq ContentKind where
 ||| tags, the root-led roles' words, and the schemas' words.
 public export
 data ShapeWord
-  = WLogin | WReadRole | WWriterRole | WPsqlLogin | WMaintainer | WPolicyReader | WInternals | WReaderOwner
+  = WLogin | WReadRole | WWriterRole | WPsqlLogin | WOfferRole | WMaintainer | WPolicyReader | WInternals | WReaderOwner
   | WGeneratedLead | WGrizzle | WReadSchema | WShared | WExtensions | WPublisher | WImporter | WPublished | WImports | WHub
 
 ||| A shape word's text: the one place it is spelled.
@@ -381,6 +381,7 @@ wordText WLogin = "l"
 wordText WReadRole = "r"
 wordText WWriterRole = "w"
 wordText WPsqlLogin = "p"
+wordText WOfferRole = "o"
 wordText WMaintainer = "maintainer"
 wordText WPolicyReader = "policy_reader"
 wordText WInternals = "internals"
@@ -407,7 +408,7 @@ data Shape : Nat -> Type where
 ||| and the database's schema namespace.
 public export
 data ShapeClass
-  = LoginRoleShape | ReadRoleShape | WriterRoleShape | PsqlLoginRoleShape | MaintainerRoleShape | PolicyReaderRoleShape
+  = LoginRoleShape | ReadRoleShape | WriterRoleShape | PsqlLoginRoleShape | OfferRoleShape | MaintainerRoleShape | PolicyReaderRoleShape
   | InternalsRoleShape | ReaderOwnerRoleShape | UserSchemaShape | InternalsSchemaShape | ReaderSchemaShape
   | ExtensionsSchemaShape | PublisherRoleShape | ImportRoleShape | PublishedSchemaShape | ImportsSchemaShape | HubRoleShape
 
@@ -430,6 +431,7 @@ shapeCode ImportRoleShape = 13
 shapeCode PublishedSchemaShape = 14
 shapeCode ImportsSchemaShape = 15
 shapeCode HubRoleShape = 16
+shapeCode OfferRoleShape = 17
 
 ||| How many authors' names a class's spelling holds.
 public export
@@ -438,6 +440,7 @@ authorsOf LoginRoleShape = 2
 authorsOf ReadRoleShape = 2
 authorsOf WriterRoleShape = 2
 authorsOf PsqlLoginRoleShape = 2
+authorsOf OfferRoleShape = 2
 authorsOf MaintainerRoleShape = 1
 authorsOf PolicyReaderRoleShape = 1
 authorsOf InternalsRoleShape = 1
@@ -469,6 +472,7 @@ shapeOf LoginRoleShape = SWord WLogin (SAuthor (SAuthor SEnd))
 shapeOf ReadRoleShape = SWord WReadRole (SAuthor (SAuthor SEnd))
 shapeOf WriterRoleShape = SWord WWriterRole (SAuthor (SAuthor SEnd))
 shapeOf PsqlLoginRoleShape = SWord WPsqlLogin (SAuthor (SAuthor SEnd))
+shapeOf OfferRoleShape = SWord WOfferRole (SAuthor (SAuthor SEnd))
 shapeOf MaintainerRoleShape = SAuthor (SWord WMaintainer SEnd)
 shapeOf PolicyReaderRoleShape = SAuthor (SWord WPolicyReader SEnd)
 shapeOf InternalsRoleShape = SAuthor (SWord WInternals SEnd)
@@ -1198,6 +1202,9 @@ data Obj : Type where
   ||| The role owning an installation's barrier views over its imports, holding SELECT on the source views offered to
   ||| it: `<root>__importer`.
   ImportRole : RootName -> Obj
+  ||| The per-(publisher, consumer) NOLOGIN offer role holding WITH GRANT OPTION on the source views offered by
+  ||| `publisher` to `consumer` and REFERENCES on closed base table primary keys: `o__<publisher>__<consumer>`.
+  OfferRole : (publisher : RootName) -> (consumer : RootName) -> Obj
   ||| The schema holding a publisher's source views, one per served definition of a publication, each named by its
   ||| content (`Content SourceContent`): `__grizzle__<root>__published`.
   PublishedSchema : RootName -> Obj
@@ -1299,6 +1306,7 @@ Eq Obj where
   SqlToolFn a == SqlToolFn b = a == b
   PublisherRole a == PublisherRole b = a == b
   ImportRole a == ImportRole b = a == b
+  OfferRole p1 c1 == OfferRole p2 c2 = andB (p1 == p2) (c1 == c2)
   PublishedSchema a == PublishedSchema b = a == b
   ImportsSchema a == ImportsSchema b = a == b
   Fixed a == Fixed b = a == b
@@ -1537,6 +1545,7 @@ spaceOf (ReaderEntry _ _) = ReaderSpace
 spaceOf (SqlToolFn _) = ReaderSpace
 spaceOf (PublisherRole _) = RoleSpace
 spaceOf (ImportRole _) = RoleSpace
+spaceOf (OfferRole _ _) = RoleSpace
 spaceOf (PublishedSchema _) = SchemaSpace
 spaceOf (ImportsSchema _) = SchemaSpace
 spaceOf (Fixed f) = fixedSpace f
@@ -1637,7 +1646,7 @@ shapeListed c (d :: rest) = if shapeCode c == shapeCode d then True else shapeLi
 public export
 roleShapes : List ShapeClass
 roleShapes =
-  [ LoginRoleShape, ReadRoleShape, WriterRoleShape, PsqlLoginRoleShape, MaintainerRoleShape, PolicyReaderRoleShape
+  [ LoginRoleShape, ReadRoleShape, WriterRoleShape, PsqlLoginRoleShape, OfferRoleShape, MaintainerRoleShape, PolicyReaderRoleShape
   , InternalsRoleShape, ReaderOwnerRoleShape, PublisherRoleShape, ImportRoleShape, HubRoleShape ]
 
 ||| Every class of the database's schema namespace.
@@ -1845,6 +1854,7 @@ leadOf (ReaderEntry _ _) = Untagged Refl
 leadOf (SqlToolFn _) = Untagged Refl
 leadOf (PublisherRole _) = ByShape PublisherRoleShape Refl
 leadOf (ImportRole _) = ByShape ImportRoleShape Refl
+leadOf (OfferRole _ _) = ByShape OfferRoleShape Refl
 leadOf (PublishedSchema _) = ByShape PublishedSchemaShape Refl
 leadOf (ImportsSchema _) = ByShape ImportsSchemaShape Refl
 leadOf (Fixed f) = fixedLead f
@@ -1921,6 +1931,7 @@ spelling (ReaderEntry p r) = (Quoted, underscored [identNameText p, identNameTex
 spelling (SqlToolFn l) = (Quoted, underscored ["", "sql", identNameText l])
 spelling (PublisherRole r) = (Quoted, underscored (render (shapeOf PublisherRoleShape) [r]))
 spelling (ImportRole r) = (Quoted, underscored (render (shapeOf ImportRoleShape) [r]))
+spelling (OfferRole p c) = (Quoted, underscored (render (shapeOf OfferRoleShape) [p, c]))
 spelling (PublishedSchema r) = (Quoted, underscored (render (shapeOf PublishedSchemaShape) [r]))
 spelling (ImportsSchema r) = (Quoted, underscored (render (shapeOf ImportsSchemaShape) [r]))
 spelling (Fixed f) = (Bare, fixedText f)
@@ -2295,6 +2306,7 @@ parse RoleSpace t = firstFound id
     , mapLookup (\[r, u] => ReadRole r u) (matchShape (shapeOf ReadRoleShape) segs)
     , mapLookup (\[r, u] => WriterRole r u) (matchShape (shapeOf WriterRoleShape) segs)
     , mapLookup (\[r, u] => PsqlLoginRole r u) (matchShape (shapeOf PsqlLoginRoleShape) segs)
+    , mapLookup (\[p, c] => OfferRole p c) (matchShape (shapeOf OfferRoleShape) segs)
     , mapLookup (\[r] => MaintainerRole r) (matchShape (shapeOf MaintainerRoleShape) segs)
     , mapLookup (\[r] => PolicyReaderRole r) (matchShape (shapeOf PolicyReaderRoleShape) segs)
     , mapLookup (\[r] => InternalsRole r) (matchShape (shapeOf InternalsRoleShape) segs)

@@ -26,7 +26,7 @@ import Grizzle.Name
 -- over its imports, holding SELECT on the source views offered to it (Neon barrier-1 verdicts Q1, Q2).
 public export
 data RoleKind = LoginRole | ReadRole | WriterRole | MaintainerRole | PolicyReaderRole | InternalsRole
-              | PsqlLoginRole | ReaderOwnerRole | PublisherRole | ImportRole
+              | PsqlLoginRole | ReaderOwnerRole | PublisherRole | ImportRole | OfferRole
 
 ||| A psql login's session bounds: its CONNECTION LIMIT and the statement timeout PostgreSQL enforces on its sessions
 ||| in milliseconds (`ALTER ROLE ... SET statement_timeout = <ms>`).
@@ -122,6 +122,11 @@ export
 importRoleObj : RootName -> RoleObj
 importRoleObj root = MkRoleObj (spell (Grizzle.Name.ImportRole root)) ImportRole ()
 
+||| A per-(publisher, consumer) NOLOGIN offer role object (`o__<publisher>__<consumer>`).
+export
+offerRoleObj : RootName -> RootName -> RoleObj
+offerRoleObj pub con = MkRoleObj (spell (Grizzle.Name.OfferRole pub con)) OfferRole ()
+
 ||| An installation's publisher and import roles where their kind matters, spelled as their objects create them.
 export
 publisherRole : RootName -> RoleRef PublisherRole
@@ -130,6 +135,10 @@ publisherRole root = MkRoleRef (spell (Grizzle.Name.PublisherRole root))
 export
 importRole : RootName -> RoleRef ImportRole
 importRole root = MkRoleRef (spell (Grizzle.Name.ImportRole root))
+
+export
+offerRole : RootName -> RootName -> RoleRef OfferRole
+offerRole pub con = MkRoleRef (spell (Grizzle.Name.OfferRole pub con))
 
 ||| An installation's login role and psql login where their kind matters (a CONNECT grant read back from its key, a
 ||| function's callers), spelled as their objects create them: a reference names the role, never its CONNECTION LIMIT.

@@ -360,6 +360,14 @@ checkGrant rp o = case o.key of
           StoredUnreadable _ _ => case starts rev of
             StoredIs _ => StoredIs o
             StoredUnreadable _ _ => refuse (AtKey "drop" :: rp) ("a drop beginning " ++ acting ++ " or " ++ rev)
+      (PrivSelect, Found (PublishedSchema root)) =>
+        let owner = spell (Grizzle.Name.PublisherRole root)
+            acting = render (neHead (actingFor owner [])) ++ "; " ++ rev in
+        case starts acting of
+          StoredIs _ => StoredIs o
+          StoredUnreadable _ _ => case starts rev of
+            StoredIs _ => StoredIs o
+            StoredUnreadable _ _ => refuse (AtKey "drop" :: rp) ("a drop beginning " ++ acting ++ " or " ++ rev)
       (PrivSelect, _) => case barrierViewOwnerSchema t.schema of
         Found owner => starts (render (neHead (actingFor owner [])) ++ "; " ++ rev)
         Missing => starts rev

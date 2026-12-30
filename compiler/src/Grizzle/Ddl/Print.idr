@@ -44,6 +44,7 @@ roleAttributes InternalsRole    = kws [KNologin, KNoinherit, KNobypassrls]
 roleAttributes ReaderOwnerRole  = kws [KNologin, KNoinherit, KNobypassrls]
 roleAttributes PublisherRole    = kws [KNologin, KNoinherit, KNobypassrls]
 roleAttributes ImportRole       = kws [KNologin, KNoinherit, KNobypassrls]
+roleAttributes OfferRole        = kws [KNologin, KNoinherit, KNobypassrls]
 
 ||| The text form of every value that crosses the wire, as the runtime's codecs read it: UTC timestamps, ISO dates
 ||| read year-month-day, postgres intervals, shortest exact floats. A closed set, each with its one setting and value,
@@ -598,9 +599,10 @@ writeFunctionSql w =
 ||| A column privilege's keyword.
 export
 privilegeWord : ColumnPrivilege -> Kw
-privilegeWord PrivSelect = KSelect
-privilegeWord PrivInsert = KInsert
-privilegeWord PrivUpdate = KUpdate
+privilegeWord PrivSelect     = KSelect
+privilegeWord PrivInsert     = KInsert
+privilegeWord PrivUpdate     = KUpdate
+privilegeWord PrivReferences = KReferences
 
 columnGrant : ColumnPrivilege -> QualIdent -> SqlIdent -> SqlIdent -> Sql
 columnGrant priv t c r =
@@ -644,7 +646,11 @@ connectSql change login =
 grantSql : GrantObj k -> Sql
 grantSql (GrantConnect {login} r)         = connectSql {isLogin = login} GiveConnect r
 grantSql (GrantUsage s r)                 = kws [KGrant, KUsage, KOn, KSchema] <~> ident s <~> kw KTo <~> ident (roleIdent r)
+grantSql (GrantUsageOption s r)           = kws [KGrant, KUsage, KOn, KSchema] <~> ident s <~> kw KTo <~> ident (roleIdent r) <~> kws [KWith, KGrant, KOption]
 grantSql (GrantSelect t c r)              = columnGrant PrivSelect t c (roleIdent r)
+grantSql (GrantSelectOption t c r)        = columnGrant PrivSelect t c (roleIdent r) <~> kws [KWith, KGrant, KOption]
+grantSql (GrantExternalSelect t c r)      = columnGrant PrivSelect t c (roleIdent r)
+grantSql (GrantReferences t c r)          = columnGrant PrivReferences t c (roleIdent r)
 grantSql (GrantStagingTableInsert t c r)  = columnGrant PrivInsert t c (roleIdent r)
 grantSql (GrantInsert _ t c r)            = columnGrant PrivInsert t c (roleIdent r)
 grantSql (GrantUpdate _ t c r)            = columnGrant PrivUpdate t c (roleIdent r)
@@ -707,6 +713,9 @@ ddlSql (DbView v)           = viewSql CreateNew v
 ddlSql (DbFunction f)       = functionSql CreateNew f
 ddlSql (DbWriteFunction w)  = writeFunctionSql w
 ddlSql (DbGrant _ g@(GrantSelect t _ _)) = case barrierViewOwner t of
+  Found o => actingFor o [grantSql g]
+  Missing => neSingleton (grantSql g)
+ddlSql (DbGrant _ g@(GrantSelectOption t _ _)) = case barrierViewOwner t of
   Found o => actingFor o [grantSql g]
   Missing => neSingleton (grantSql g)
 ddlSql (DbGrant _ g)        = neSingleton (grantSql g)

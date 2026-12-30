@@ -46,26 +46,60 @@ export interface Retirement {
 	readonly ordinal: number
 }
 
-export interface Config {
+/**
+ * One external publisher's committed `interface.json` catalog pinned by SHA-256 digest: its installation root, the
+ * relative path or scoped package specifier to its `interface.json`, and the 64-hex SHA-256 digest of that file.
+ */
+export interface ExternalCatalog {
+	readonly root: string
+	readonly interface: string
+	readonly sha256: string
+}
+
+/** A standalone or same-bundle project configuration with no external published catalogs. */
+export interface StandaloneConfig {
 	readonly modules: Arr.NonEmptyReadonlyArray<string>
 	readonly planAdvice: PlanAdvice
 	readonly installer: Installer
 	readonly retirements: ReadonlyArray<Retirement>
 }
 
+/** A consumer project configuration declaring external published catalogs pinned by SHA-256 digest. */
+export interface ConsumerConfig extends StandaloneConfig {
+	readonly externalCatalogs: ReadonlyArray<ExternalCatalog>
+}
+
+export type Config = StandaloneConfig | ConsumerConfig
+
+/** Every setting name a configuration object may state. */
+export type ConfigSetting = keyof ConsumerConfig
+
 /** What is wrong with a configuration's default export, naming the setting. */
 export type ConfigFault =
 	| { readonly kind: "noDefaultExport" }
 	| { readonly kind: "notAnObject" }
 	| { readonly kind: "unknownSetting"; readonly setting: string }
-	| { readonly kind: "missingSetting"; readonly setting: keyof Config }
-	| { readonly kind: "malformedSetting"; readonly setting: keyof Config; readonly detail: string }
+	| { readonly kind: "missingSetting"; readonly setting: ConfigSetting }
+	| { readonly kind: "malformedSetting"; readonly setting: ConfigSetting; readonly detail: string }
 
 export type ConfigRead =
-	| { readonly kind: "read"; readonly config: Config }
+	| { readonly kind: "read"; readonly config: ConsumerConfig }
 	| { readonly kind: "refused"; readonly fault: ConfigFault }
 
-const settings: ReadonlyArray<keyof Config> = ["installer", "modules", "planAdvice", "retirements"]
+const requiredSettings: ReadonlyArray<keyof StandaloneConfig> = [
+	"installer",
+	"modules",
+	"planAdvice",
+	"retirements"
+]
+
+const allowedSettings: ReadonlyArray<ConfigSetting> = [
+	"externalCatalogs",
+	"installer",
+	"modules",
+	"planAdvice",
+	"retirements"
+]
 
 const refused = (fault: ConfigFault): ConfigRead => ({ kind: "refused", fault })
 
@@ -183,6 +217,70 @@ const readRetirements = (v: unknown): RetirementsRead => {
 	return { kind: "read", retirements: read }
 }
 
+const hexDigits = "0123456789abcdef"
+
+/** A SHA-256 digest's text: 64 lower-case hexadecimal digits. */
+const isSha256Hex = (v: unknown): v is string =>
+	Predicate.isString(v) &&
+	v.length === 64 &&
+	Arr.every(Str.split("")(v), (c) => Str.includes(c)(hexDigits))
+
+/**
+ * A portable external catalog path: relative path (allowing `../` sibling workspace paths, no leading `/`, no `\`, no
+ * NUL, ending in `.json`) or a scoped workspace package specifier (`@scope/name/...`).
+ */
+const isExternalCatalogPath = (entry: string): boolean => {
+	if (entry.length === 0 || Str.includes("\\")(entry) || Str.includes("\0")(entry)) {
+		return false
+	}
+	if (isPackageModule(entry)) {
+		return true
+	}
+	if (Str.startsWith("/")(entry) || !Str.endsWith(".json")(entry)) {
+		return false
+	}
+	const segments = Str.split("/")(entry)
+	return Arr.every(segments, (s) => s !== "")
+}
+
+type ExternalCatalogsRead =
+	| { readonly kind: "read"; readonly externalCatalogs: ReadonlyArray<ExternalCatalog> }
+	| { readonly kind: "refused"; readonly fault: ConfigFault }
+
+const malformedExternalCatalogs = (detail: string): ExternalCatalogsRead => ({
+	kind: "refused",
+	fault: { kind: "malformedSetting", setting: "externalCatalogs", detail }
+})
+
+/** External published catalogs: each `{ root, interface, sha256 }` exactly, each root once, pinned by 64-hex SHA-256. */
+const readExternalCatalogs = (v: unknown): ExternalCatalogsRead => {
+	if (!Arr.isArray(v)) {
+		return malformedExternalCatalogs("not an array of { root, interface, sha256 }")
+	}
+	const read: Array<ExternalCatalog> = []
+	for (const entry of v) {
+		if (
+			!isRecord(entry) ||
+			!Arr.every(Rec.keys(entry), (k) => k === "root" || k === "interface" || k === "sha256") ||
+			!Predicate.isString(entry["root"]) ||
+			!isOwnedSegment(entry["root"]) ||
+			!Predicate.isString(entry["interface"]) ||
+			!isExternalCatalogPath(entry["interface"]) ||
+			!isSha256Hex(entry["sha256"])
+		) {
+			return malformedExternalCatalogs(
+				"each externalCatalog is { root, interface, sha256 }: a plain root name, a relative *.json path or scoped package specifier, and a 64-lowercase-hex SHA-256 digest"
+			)
+		}
+		const root = entry["root"]
+		if (Arr.some(read, (x) => x.root === root)) {
+			return malformedExternalCatalogs(`${jsonString(root)} lists two external catalogs`)
+		}
+		read.push({ root, interface: entry["interface"], sha256: entry["sha256"] })
+	}
+	return { kind: "read", externalCatalogs: read }
+}
+
 /** Reads a configuration module's namespace: its default export, checked setting by setting. */
 export const readConfig = (namespace: unknown): ConfigRead => {
 	if (!isRecord(namespace) || !Rec.has(namespace, "default")) {
@@ -194,12 +292,12 @@ export const readConfig = (namespace: unknown): ConfigRead => {
 	}
 	const [unknownSetting] = Arr.filter(
 		Rec.keys(value),
-		(key) => !Arr.some(settings, (s) => s === key)
+		(key) => !Arr.some(allowedSettings, (s) => s === key)
 	)
 	if (unknownSetting !== undefined) {
 		return refused({ kind: "unknownSetting", setting: unknownSetting })
 	}
-	const [missing] = Arr.filter(settings, (s) => !Rec.has(value, s))
+	const [missing] = Arr.filter(requiredSettings, (s) => !Rec.has(value, s))
 	if (missing !== undefined) {
 		return refused({ kind: "missingSetting", setting: missing })
 	}
@@ -227,13 +325,20 @@ export const readConfig = (namespace: unknown): ConfigRead => {
 	if (retirements.kind === "refused") {
 		return retirements
 	}
+	const externalCatalogs: ExternalCatalogsRead = Rec.has(value, "externalCatalogs")
+		? readExternalCatalogs(value["externalCatalogs"])
+		: { kind: "read", externalCatalogs: [] }
+	if (externalCatalogs.kind === "refused") {
+		return externalCatalogs
+	}
 	return {
 		kind: "read",
 		config: {
 			modules: modules.modules,
 			planAdvice,
 			installer,
-			retirements: retirements.retirements
+			retirements: retirements.retirements,
+			externalCatalogs: externalCatalogs.externalCatalogs
 		}
 	}
 }
@@ -246,7 +351,7 @@ export const faultText = (fault: ConfigFault): string => {
 		case "notAnObject":
 			return "the configuration's default export is no plain object"
 		case "unknownSetting":
-			return `the configuration has no setting ${jsonString(fault.setting)}; its settings are ${Arr.join(settings, ", ")}`
+			return `the configuration has no setting ${jsonString(fault.setting)}; its settings are ${Arr.join(allowedSettings, ", ")}`
 		case "missingSetting":
 			return `the configuration's setting ${fault.setting} is missing`
 		case "malformedSetting":

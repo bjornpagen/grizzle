@@ -85,15 +85,16 @@ Ord QualCatalog where
     EQ => compare n1 n2
     o => o
 
-||| A column privilege: one column's SELECT, INSERT or UPDATE (PostgreSQL's attacl bits grizzle grants).
+||| A column privilege: one column's SELECT, INSERT, UPDATE or REFERENCES (PostgreSQL's attacl bits grizzle grants).
 public export
-data ColumnPrivilege = PrivSelect | PrivInsert | PrivUpdate
+data ColumnPrivilege = PrivSelect | PrivInsert | PrivUpdate | PrivReferences
 
 export
 privilegeText : ColumnPrivilege -> String
 privilegeText PrivSelect = "SELECT"
 privilegeText PrivInsert = "INSERT"
 privilegeText PrivUpdate = "UPDATE"
+privilegeText PrivReferences = "REFERENCES"
 
 ||| A grant's identity: CONNECT on this database, USAGE on a schema, DELETE on a table, or one privilege on one column of
 ||| a table, each with its grantee; or a revoke from PUBLIC. There is no table-wide SELECT, INSERT or UPDATE, so no key
@@ -170,6 +171,7 @@ Eq ColumnPrivilege where
   PrivSelect == PrivSelect = True
   PrivInsert == PrivInsert = True
   PrivUpdate == PrivUpdate = True
+  PrivReferences == PrivReferences = True
   _ == _ = False
 
 export
@@ -208,14 +210,15 @@ granteeOrder (ColumnKey r _ _ _)   = r
 granteeOrder (PublicRevokeKey _)   = MkCatalogName "PUBLIC"
 
 wordRank : GrantKey -> Nat
-wordRank (ConnectKey _)               = 0
-wordRank (DeleteKey _ _)              = 1
-wordRank (ColumnKey _ PrivInsert _ _) = 2
-wordRank (PublicRevokeKey _)          = 3
-wordRank (ColumnKey _ PrivSelect _ _) = 4
-wordRank (LockShareKey _ _)           = 5
-wordRank (ColumnKey _ PrivUpdate _ _) = 6
-wordRank (UsageKey _ _)               = 7
+wordRank (ConnectKey _)                   = 0
+wordRank (DeleteKey _ _)                  = 1
+wordRank (ColumnKey _ PrivInsert _ _)     = 2
+wordRank (ColumnKey _ PrivReferences _ _) = 3
+wordRank (PublicRevokeKey _)              = 4
+wordRank (ColumnKey _ PrivSelect _ _)     = 5
+wordRank (LockShareKey _ _)               = 6
+wordRank (ColumnKey _ PrivUpdate _ _)     = 7
+wordRank (UsageKey _ _)                   = 8
 
 export
 Ord GrantKey where
@@ -322,6 +325,7 @@ grantFromParts [r, p, "3", s, t, c] = case (p, readNames [r, s, t, c]) of
   ("SELECT", Found [r', s', t', c']) => Found (ColumnKey r' PrivSelect (MkQualCatalog s' t') c')
   ("INSERT", Found [r', s', t', c']) => Found (ColumnKey r' PrivInsert (MkQualCatalog s' t') c')
   ("UPDATE", Found [r', s', t', c']) => Found (ColumnKey r' PrivUpdate (MkQualCatalog s' t') c')
+  ("REFERENCES", Found [r', s', t', c']) => Found (ColumnKey r' PrivReferences (MkQualCatalog s' t') c')
   _ => Missing
 grantFromParts _ = Missing
 

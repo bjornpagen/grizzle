@@ -298,13 +298,24 @@ export type {
 	Sum
 } from "#schema/schema.ts"
 export {
+	externalPrincipal,
+	externalPublication,
 	grant,
 	importRelation as import,
 	pinnedDigest,
 	publish,
 	sameBundle
 } from "#schema/publish.ts"
-export type { FieldsOf, Grant, ImportSource, Publication } from "#schema/publish.ts"
+export type {
+	ExternalPrincipal,
+	ExternalPublication,
+	FieldsOf,
+	Grant,
+	GrantTarget,
+	ImportSource,
+	PinnedDefinition,
+	Publication
+} from "#schema/publish.ts"
 export type {
 	Expr,
 	Field,

@@ -207,6 +207,7 @@ WHERE (
     OR r.rolname LIKE 'r\\_\\_${likeLit}\\_\\_%' ESCAPE '\\'
     OR r.rolname LIKE 'w\\_\\_${likeLit}\\_\\_%' ESCAPE '\\'
     OR r.rolname LIKE 'p\\_\\_${likeLit}\\_\\_%' ESCAPE '\\'
+    OR r.rolname LIKE 'o\\_\\_${likeLit}\\_\\_%' ESCAPE '\\'
   )
   AND NOT EXISTS (
     SELECT FROM pg_catalog.pg_shdepend AS sd

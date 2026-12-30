@@ -25,6 +25,7 @@ import Grizzle.Analysis.Robust
 import Grizzle.Migrate.Crossing
 import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Auth
+import Grizzle.Check.ExternalCatalog
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -88,14 +89,22 @@ record CrossRequest where
   snapshot : Json
   source   : SourceRead
 
+||| One external published catalog carried by a request (`grizzle.interface`, version 1): its decoded catalog and
+||| canonical JSON text (hashed into `bundleDigest`).
+public export
+record ExternalCatalogEntry where
+  constructor MkExternalCatalogEntry
+  catalog : ExternalCatalog
+  text    : String
+
 ||| A request: `generate` (every installation's input), `migrateNew` (each with its history and folder) or `plan`
-||| (each with its history), the latter two with the request's authorization; every installation of the project,
-||| ascending by root, each once.
+||| (each with its history), the latter two with the request's authorization, plus any external published catalogs;
+||| every installation of the project, ascending by root, each once.
 public export
 data Request : Type where
-  Generate   : NonEmpty Installation -> Request
-  MigrateNew : NonEmpty Drafting -> Authorization -> Request
-  Plan       : NonEmpty Installation -> Authorization -> Request
+  Generate   : NonEmpty Installation -> List ExternalCatalogEntry -> Request
+  MigrateNew : NonEmpty Drafting -> Authorization -> List ExternalCatalogEntry -> Request
+  Plan       : NonEmpty Installation -> Authorization -> List ExternalCatalogEntry -> Request
   Cross      : CrossRequest -> Request
 
 ||| A request line read: the request, or the first reason it is no request of this version.
@@ -526,6 +535,28 @@ drafting after i at (JObject [("folder", f), ("history", h), ("input", raw), ("i
   Ok (MkDrafting inst folder)
 drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, input, installer, planAdvice, retirePredecessor, steps}"
 
+-- External published catalogs (`externalCatalogs` array on generate, migrateNew or plan): each a `grizzle.interface`
+-- v1 object, strictly ascending by root, each root once.
+readExternalCatalogs : JsonPath -> Json -> Reading (List ExternalCatalogEntry)
+readExternalCatalogs at (JArray xs) = go First 0 xs
+  where
+    go : After -> Nat -> List Json -> Reading (List ExternalCatalogEntry)
+    go _ _ [] = Ok []
+    go after i (raw :: rest) =
+      let p = at ++ [AtIndex i] in
+      case readExternalCatalog raw of
+        Left (sub, msg) => nonCanonical (p ++ sub) msg
+        Right cat =>
+          let rText = identNameText cat.root in
+          if follows after rText
+            then case mkName rText of
+              IsName rn => do
+                more <- go (AfterOf rn) (S i) rest
+                Ok (MkExternalCatalogEntry cat (printJson raw) :: more)
+              EmptyName => nonCanonical (p ++ [AtKey "root"]) "an empty root name"
+            else nonCanonical (p ++ [AtKey "root"]) "externalCatalogs not ascending by root, each root once"
+readExternalCatalogs at _ = nonCanonical at "not an array of external catalogs"
+
 -- The request's body, by its kind (read first: it decides the body's other members).
 body : Json -> Reading Request
 body (JObject ms) = do
@@ -534,20 +565,34 @@ body (JObject ms) = do
   case kind of
     JString "generate" => case ms of
       [("installations", is), ("kind", _)] =>
-        map Generate (sequenceOf (at ++ [AtKey "installations"]) id installed is)
-      _ => nonCanonical at "not a generate request: {installations, kind}"
+        map (\insts => Generate insts []) (sequenceOf (at ++ [AtKey "installations"]) id installed is)
+      [("externalCatalogs", es), ("installations", is), ("kind", _)] => do
+        exts <- readExternalCatalogs (at ++ [AtKey "externalCatalogs"]) es
+        insts <- sequenceOf (at ++ [AtKey "installations"]) id installed is
+        Ok (Generate insts exts)
+      _ => nonCanonical at "not a generate request: {installations, kind} with optional externalCatalogs"
     JString "migrateNew" => case ms of
       [("authorization", a), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
         insts <- sequenceOf (at ++ [AtKey "installations"]) (.installation) drafting is
-        Ok (MigrateNew insts auth)
-      _ => nonCanonical at "not a migrateNew request: {authorization, installations, kind}"
+        Ok (MigrateNew insts auth [])
+      [("authorization", a), ("externalCatalogs", es), ("installations", is), ("kind", _)] => do
+        auth <- authorization (at ++ [AtKey "authorization"]) a
+        exts <- readExternalCatalogs (at ++ [AtKey "externalCatalogs"]) es
+        insts <- sequenceOf (at ++ [AtKey "installations"]) (.installation) drafting is
+        Ok (MigrateNew insts auth exts)
+      _ => nonCanonical at "not a migrateNew request: {authorization, installations, kind} with optional externalCatalogs"
     JString "plan" => case ms of
       [("authorization", a), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
         insts <- sequenceOf (at ++ [AtKey "installations"]) id planned is
-        Ok (Plan insts auth)
-      _ => nonCanonical at "not a plan request: {authorization, installations, kind}"
+        Ok (Plan insts auth [])
+      [("authorization", a), ("externalCatalogs", es), ("installations", is), ("kind", _)] => do
+        auth <- authorization (at ++ [AtKey "authorization"]) a
+        exts <- readExternalCatalogs (at ++ [AtKey "externalCatalogs"]) es
+        insts <- sequenceOf (at ++ [AtKey "installations"]) id planned is
+        Ok (Plan insts auth exts)
+      _ => nonCanonical at "not a plan request: {authorization, installations, kind} with optional externalCatalogs"
     JString "cross" => case ms of
       [("kind", _), ("root", r), ("snapshot", snap), ("source", src)] => do
         root <- readName (at ++ [AtKey "root"]) r

@@ -28,7 +28,11 @@ revokeColumn priv t c r =
 revokeGrant : GrantObj k -> Sql
 revokeGrant (GrantConnect {login} r)        = connectSql {isLogin = login} TakeConnect r
 revokeGrant (GrantUsage s r)                = kws [KRevoke, KUsage, KOn, KSchema] <~> ident s <~> kw KFrom <~> ident (roleIdent r)
+revokeGrant (GrantUsageOption s r)          = kws [KRevoke, KUsage, KOn, KSchema] <~> ident s <~> kw KFrom <~> ident (roleIdent r)
 revokeGrant (GrantSelect t c r)             = revokeColumn PrivSelect t c (roleIdent r)
+revokeGrant (GrantSelectOption t c r)       = revokeColumn PrivSelect t c (roleIdent r)
+revokeGrant (GrantExternalSelect t c r)     = revokeColumn PrivSelect t c (roleIdent r)
+revokeGrant (GrantReferences t c r)         = revokeColumn PrivReferences t c (roleIdent r)
 revokeGrant (GrantStagingTableInsert t c r) = revokeColumn PrivInsert t c (roleIdent r)
 revokeGrant (GrantInsert _ t c r)           = revokeColumn PrivInsert t c (roleIdent r)
 revokeGrant (GrantUpdate _ t c r)           = revokeColumn PrivUpdate t c (roleIdent r)
@@ -75,6 +79,9 @@ dropSql (DbFunction f)      = ownedDrop (fnSecurity f) (kws [KDrop, KFunction] <
 dropSql (DbWriteFunction w) =
   ownedDrop (DefinerOwnedBy (writeOwner w) (writeAdvice w)) (kws [KDrop, KFunction] <~> signature (writeSpec w).name (toList (writeSpec w).params))
 dropSql (DbGrant _ g@(GrantSelect t _ _)) = case barrierViewOwner t of
+  Found o => joinRoleDrop o (revokeGrant g)
+  Missing => revokeGrant g
+dropSql (DbGrant _ g@(GrantSelectOption t _ _)) = case barrierViewOwner t of
   Found o => joinRoleDrop o (revokeGrant g)
   Missing => revokeGrant g
 dropSql (DbGrant _ g)       = revokeGrant g
