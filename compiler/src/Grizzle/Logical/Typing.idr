@@ -303,7 +303,9 @@ candidate sums fn args =
     FnSha256 => case first of
       Found TyText => Found (FnText Sha256Text)
       _ => Found (FnText Sha256Bytes)
-    FnTextDocument => search TextDocument
+    -- `textDocument`'s configuration is a literal search configuration name, not an argument type: inferGuarded reads it
+    -- (`textDocumentTermGuarded`), so no type list alone names a textDocument.
+    FnTextDocument => Missing
     FnWebsearchMatches => search WebsearchMatches
     FnPlainMatches => search PlainMatches
     FnWebsearchRank => search WebsearchRank
@@ -401,6 +403,12 @@ shardCountOf env v =
     decEqBool : (b : Bool) -> Dec (b = True)
     decEqBool True = Yes Refl
     decEqBool False = No absurd
+
+-- A `textDocument`'s configuration: a text literal naming a declared SearchConfig (`"simple"` or `"english"`).
+searchConfigLit : ExprDesc -> Lookup SearchConfig
+searchConfigLit (ExprLiteral (ValueText t)) = readWord searchWords t.raw
+searchConfigLit (ExprLiteral (ValueTyped (TypeText _ _) s)) = readWord searchWords s
+searchConfigLit _ = Missing
 
 -- A shard's count: an integer literal, bare or typed int4, in 1..2147483647, with its range proved.
 shardCount : (TermEnv r) -> ExprDesc -> Outcome (n : Bits32 ** (1 <= n && n <= 2147483647) = True)
@@ -1679,6 +1687,7 @@ mutual
         IsRangeBase b => Done (RangeBuiltin b)
         NotRangeBase => refuse env (ComputeAtTypes (wireWord computeWords Desc.Ast.FnRangeOf) [spellIn env.resolver.spell t, spellIn env.resolver.spell t])
   inferGuarded guards env ctx (ExprCompute Desc.Ast.FnShard args) = shardTermGuarded guards (under env [AtKey "args"]) ctx args
+  inferGuarded guards env ctx (ExprCompute Desc.Ast.FnTextDocument args) = textDocumentTermGuarded guards env ctx args
   -- A compute resolves at its arguments' own types; failing that, at their bases (each refinement-typed argument at
   -- its refinement's base, FnAtBase), sound since a refinement only narrows its base. No arithmetic or ordering is
   -- defined at a refinement itself (fnDefined), so add of two Moments is its base's, an int8 (greatest and least of one
@@ -1920,6 +1929,33 @@ mutual
       OnRow _ RowScope _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
       OnRow _ StoredRowScope _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
       InProgram _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
+
+  -- `textDocument(configuration, text)`: the configuration, its first argument, is a literal naming a `SearchConfig`
+  -- (`"simple"` or `"english"`, never a parameter); only the text argument after it is typed and passed (at its base
+  -- when it is a widening refinement over text).
+  textDocumentTermGuarded : Guards r -> (TermEnv r) -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (Term {r} ctx)
+  textDocumentTermGuarded guards env ctx [cfgArg, textArg] = case searchConfigLit cfgArg of
+    Found cfg =>
+      let textEnv = under env [AtKey "args", AtIndex 1]
+          f = FnSearch TextDocument cfg in
+      andThen (inferGuarded guards textEnv ctx textArg) (\t => case t of
+        Untyped v =>
+          if litFits env.resolver v TyText
+            then mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAtRes env.resolver (paramList (scalarSig f)) [t])
+            else refuse env (ComputeAtTypes (wireWord computeWords Desc.Ast.FnTextDocument) [SpellText, spellIn env.resolver.spell (termTy env.resolver t)])
+        Typed a =>
+          if anyTy a == TyText
+            then mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAtRes env.resolver (paramList (scalarSig f)) [t])
+            else andThen (atBase textEnv t) (\b =>
+              if termTy env.resolver b == TyText
+                then mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAtRes env.resolver (paramList (scalarSig f)) [b])
+                else refuse env (ComputeAtTypes (wireWord computeWords Desc.Ast.FnTextDocument) [SpellText, spellIn env.resolver.spell (anyTy a)])))
+    Missing =>
+      andThen (inferListGuarded guards (under env [AtKey "args"]) 0 ctx [cfgArg, textArg]) (\ts =>
+        refuse env (ComputeAtTypes (wireWord computeWords Desc.Ast.FnTextDocument) (map (spellIn env.resolver.spell) (argTypes env.resolver ts))))
+  textDocumentTermGuarded guards env ctx args =
+    andThen (inferListGuarded guards (under env [AtKey "args"]) 0 ctx args) (\ts =>
+      refuse env (ComputeAtTypes (wireWord computeWords Desc.Ast.FnTextDocument) (map (spellIn env.resolver.spell) (argTypes env.resolver ts))))
 
   -- `shard(count, args)`: the count, its first argument, is read as the function's own (an integer literal in
   -- 1..2147483647, never a parameter); only the arguments after it are typed and passed.

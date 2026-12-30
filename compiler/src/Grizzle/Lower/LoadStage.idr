@@ -121,6 +121,7 @@ refuseNoBinary at render col t =
 checkCopyBinary : JsonPath -> CatalogRender r -> SqlIdent -> ScalarTy r -> Outcome ()
 checkCopyBinary at render col t = case t of
   TyMoney => refuseNoBinary at render col t
+  TySearch _ => refuseNoBinary at render col t
   _ => Done ()
 
 -- Recursive staging layout for a sum type (1-level or nested arbitrarily deep):

@@ -250,8 +250,8 @@ int : {0 ar : Nat} -> Integer -> SqlExpr ar NotNull
 int n = ELit (LitInt n)
 
 regconfig : {0 ar : Nat} -> SearchConfig -> SqlExpr ar NotNull
-regconfig SearchSimple = ELit (LitTyped (TyBuiltin TRegconfig) (pgText "simple"))
-regconfig SearchEnglish = ELit (LitTyped (TyBuiltin TRegconfig) (pgText "english"))
+regconfig SearchSimple = ELit (LitTyped (TyBuiltin TRegconfig) (pgText "pg_catalog.simple"))
+regconfig SearchEnglish = ELit (LitTyped (TyBuiltin TRegconfig) (pgText "pg_catalog.english"))
 
 epoch : {0 ar : Nat} -> SqlExpr ar NotNull
 epoch = ELit (LitTyped (TyBuiltin TDate) (pgText "1970-01-01"))

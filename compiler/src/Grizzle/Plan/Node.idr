@@ -647,7 +647,7 @@ accessGrowth fenceGrowth a =
     ViewScan => if isBounded a.visits then OConst else OFullScan
     WholeScan _ => OFullScan
     IndexScan ts => case ts.index.indexKind of
-      TrigramIndex _ => OOutputSeek
+      GinIndexKind _ _ => OOutputSeek
       _ => case ts.shape of
         KeySeek => OLogSeek
         PrefixSeek => if isBounded a.visits then OLogSeek else OOutputSeek
@@ -667,12 +667,12 @@ fetchesHeap a = case a.scan of
   ViewScan => False
   CteScan _ => False
 
-||| Whether the access scans a GIN trigram index (a bitmap heap scan, never an ordered B-tree walk).
+||| Whether the access scans a GIN index (a bitmap heap scan, never an ordered B-tree walk).
 export
-isTrigramAccess : Access {r} ip n source -> Bool
-isTrigramAccess a = case a.scan of
+isGinAccess : Access {r} ip n source -> Bool
+isGinAccess a = case a.scan of
   IndexScan ts => case ts.index.indexKind of
-    TrigramIndex _ => True
+    GinIndexKind _ _ => True
     _ => False
   WholeScan _ => False
   ValuesScan => False
@@ -687,7 +687,7 @@ export
 restorable : Access {r} ip n source -> Bool
 restorable a = case a.scan of
   IndexScan ts => case ts.index.indexKind of
-    TrigramIndex _ => False
+    GinIndexKind _ _ => False
     _ => isNone a.needs
   WholeScan _ => False
   ValuesScan => False

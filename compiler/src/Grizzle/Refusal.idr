@@ -917,7 +917,6 @@ data Unimplemented : Type where
   Utf8ByteaUnbounded : Unimplemented
   Utf8ByteaBoundOutside : (most : Nat) -> Unimplemented
   NestedRefinement : Unimplemented
-  TextSearchTyped : Unimplemented
   EnumerationTypedValue : Unimplemented
   SetTypedValue : Unimplemented
   ScalarTypeStored : (type : TypeSpelling) -> Unimplemented

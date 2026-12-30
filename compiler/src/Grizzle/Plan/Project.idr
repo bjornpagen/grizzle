@@ -1606,7 +1606,7 @@ nodeItems {r} importPlan rg tgt (Scan k ak) =
     importItems _ = []
     scanItem : AdviceTarget -> ScanFor {r} ip source -> List AdviceItem
     scanItem t (IndexScan ts) = case ts.index.indexKind of
-      TrigramIndex _ => [BitmapHeapScanItem t]
+      GinIndexKind _ _ => [BitmapHeapScanItem t]
       _ => [seekItem ts.reads t ts.spelled]
     scanItem t (WholeScan _) = [SeqScanItem t]
     scanItem _ ValuesScan = []
@@ -1649,7 +1649,7 @@ probeAdvice : (OccId -> SqlIdent -> PlanOf) -> Bits32 -> ConstProbe {r} ip -> Li
 probeAdvice _ k (BySeek p) =
   let t = MkAdviceTarget (aliasIdent p.occurrence) (Subplan (viewPlanName p.occurrence))
       scan = case p.seek.index.indexKind of
-               TrigramIndex _ => BitmapHeapScanItem t
+               GinIndexKind _ _ => BitmapHeapScanItem t
                _ => seekItem p.seek.reads t p.seek.spelled in
   [scan, NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
 probeAdvice ipf k (ByImport p) =
@@ -1671,7 +1671,7 @@ markAdvice : (OccId -> SqlIdent -> PlanOf) -> Bits32 -> MarkSql ip -> List Advic
 markAdvice _ k (MarkBySeek occ _ _ seek) =
   let t = MkAdviceTarget (aliasIdent occ) (sublinkPlan k)
       scan = case seek.index.indexKind of
-               TrigramIndex _ => BitmapHeapScanItem t
+               GinIndexKind _ _ => BitmapHeapScanItem t
                _ => IndexScanItem t seek.spelled in
   [scan, NoGatherItem t]
 markAdvice ipf k (MarkByImport occ _ view read) =

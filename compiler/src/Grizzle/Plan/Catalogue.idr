@@ -10490,7 +10490,7 @@ planCatalogueWith idxHist ls ap sp indexName iv laws =
       mapOutcome (const second) (everyIndexSought (schemaOf ls) pruned (usedBy allDs second))
   where
     -- Deduplicate an index list in O(|used| log R) by bucketing on relation name, avoiding O(|plan| * |used|) linear
-    -- scans inside `unusedIndexes`, `prunedPlan`, `everyIndexSought`, and `expandTrigramCompanions`.
+    -- scans inside `unusedIndexes`, `prunedPlan`, `everyIndexSought`, and `expandGinCompanions`.
     dedupIndexes : List (Index (schemaOf ls)) -> List (Index (schemaOf ls))
     dedupIndexes ixs =
       concatMap snd (mapToList (foldl add emptyMap ixs))
@@ -10501,29 +10501,29 @@ planCatalogueWith idxHist ls ap sp indexName iv laws =
               cur = entriesAt q m
            in if elem ix cur then m else insertMap q (ix :: cur) m
 
-    -- A disjunctive `Contains` demand (`title OR identifier`) is chosen via its lead column's `TrigramIndex`, while
-    -- PostgreSQL's BitmapOr scans every companion column's `TrigramIndex` beside it. Retain every companion
-    -- `TrigramIndex` of each chosen trigram seek so `prunedPlan` never drops another arm's GIN index.
-    expandTrigramCompanions : IndexPlan (schemaOf ls) -> List (SeekDemand (schemaOf ls)) -> List (Index (schemaOf ls)) -> List (Index (schemaOf ls))
-    expandTrigramCompanions plan ds used = dedupIndexes (used ++ concatMap companionsOf ds)
+    -- A disjunctive GIN demand (`title OR identifier`, or `docA @@ q OR docB @@ q`) is chosen via its lead column's
+    -- GIN index, while PostgreSQL's BitmapOr scans every companion column's GIN index beside it. Retain every companion
+    -- GIN index of each chosen GIN seek so `prunedPlan` never drops another arm's GIN index.
+    expandGinCompanions : IndexPlan (schemaOf ls) -> List (SeekDemand (schemaOf ls)) -> List (Index (schemaOf ls)) -> List (Index (schemaOf ls))
+    expandGinCompanions plan ds used = dedupIndexes (used ++ concatMap companionsOf ds)
       where
-        isTrigramOn : (rg : Decl (envOf (schemaOf ls)) KRelation) -> Column (schemaOf ls) rg -> Index (schemaOf ls) -> Bool
-        isTrigramOn rg col (MkIndex q (MkNonEmpty c []) (TrigramIndex _)) = case decEq q rg of
-          Yes Refl => c == col
+        isGinOn : (rg : Decl (envOf (schemaOf ls)) KRelation) -> Column (schemaOf ls) rg -> GinKind -> Index (schemaOf ls) -> Bool
+        isGinOn rg col gk (MkIndex q (MkNonEmpty c []) (GinIndexKind k _)) = case decEq q rg of
+          Yes Refl => c == col && k == gk
           No _ => False
-        isTrigramOn _ _ _ = False
+        isGinOn _ _ _ _ = False
 
         companionsOf : SeekDemand (schemaOf ls) -> List (Index (schemaOf ls))
         companionsOf d = case (d.seekKind, d.eqCols) of
-          (TrigramSeek comps, [c0]) =>
-            if any (isTrigramOn d.demandRel c0) used
-              then concatMap (\comp => filter (isTrigramOn d.demandRel comp) plan.indexes) comps
+          (GinSeek gk comps, [c0]) =>
+            if any (isGinOn d.demandRel c0 gk) used
+              then concatMap (\(comp, ck) => filter (isGinOn d.demandRel comp ck) plan.indexes) comps
               else []
           _ => []
     -- the indexes a planned catalogue's statements and its law probes seek (every law seek: each is a law statement's
     -- table probe, Lower.LoadLaws.bindNeeds)
     usedBy : List (SeekDemand (schemaOf ls)) -> (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws) -> List (Index (schemaOf ls))
-    usedBy ds (pc ** lawSeeks) = expandTrigramCompanions (catalogueIndexes pc) ds (dedupIndexes (catalogueSeekIndexes pc ++ seekIndexes lawSeeks))
+    usedBy ds (pc ** lawSeeks) = expandGinCompanions (catalogueIndexes pc) ds (dedupIndexes (catalogueSeekIndexes pc ++ seekIndexes lawSeeks))
     -- each publication of a derived relation, by its name and its relation's: its source view reads the relation's every
     -- row as the publisher
     derivedPublications : List (QualName, QualName)

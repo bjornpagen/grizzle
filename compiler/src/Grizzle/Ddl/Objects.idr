@@ -39,6 +39,7 @@ import Grizzle.Logical.Sql
 import Grizzle.Logical.SumCell
 import Grizzle.Ddl.Print
 import Grizzle.Ddl.Function
+import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
@@ -277,7 +278,7 @@ resolveBase p ty facts = case ty of
   TyRange o => Done (MkResolved (TyBuiltin (rangeBuiltin (rangeBase o))) [("bounded", rangeShape (rangeBase o))] FromAttributeType)
   -- every vector is non-zero with a positive finite binary32 squared norm (vectorNonZero), so `<=>` never yields NaN
   TyVector d _ => Done (MkResolved (Sql.Ast.TyVector d) [("nonzero", vectorNonZero)] FromAttributeType)
-  TySearch _ => notYet p TextSearchTyped
+  TySearch _ => plain TTsvector
   TySum _ => notYet p SumTypedValue
   TyEnum _ => notYet p EnumerationTypedValue
   TySet _ => notYet p SetTypedValue
@@ -668,9 +669,14 @@ indexName s ix@(MkIndex r _ kind) =
         case plannedIndexName (indexOn t cols) (definitionOf l t cols) of
           Found n => Done (spellIn (UserSchema l) (plannedObj n))
           Missing => ice (Unadmitted (AdmittedWidth MIndex (SubjectRelation q)))
-      TrigramIndex _ =>
+      GinIndexKind GinTrigram _ =>
         let col = fst (neHead (indexColumns s ix)) in
         case plannedIndexName (OnUserTrgm t col) (trgmDefinitionOf l t col) of
+          Found n => Done (spellIn (UserSchema l) (plannedObj n))
+          Missing => ice (Unadmitted (AdmittedWidth MIndex (SubjectRelation q)))
+      GinIndexKind GinSearch _ =>
+        let col = fst (neHead (indexColumns s ix)) in
+        case plannedIndexName (OnUserFts t col) (ftsDefinitionOf l t col) of
           Found n => Done (spellIn (UserSchema l) (plannedObj n))
           Missing => ice (Unadmitted (AdmittedWidth MIndex (SubjectRelation q)))))
   where
@@ -682,6 +688,9 @@ indexName s ix@(MkIndex r _ kind) =
     trgmDefinitionOf : IdentName -> IdentName -> IdentName -> Bytes
     trgmDefinitionOf l t col =
       bytesFromUtf8 (identNameText l ++ "." ++ identNameText t ++ "(" ++ identNameText col ++ " gin_trgm_ops)")
+    ftsDefinitionOf : IdentName -> IdentName -> IdentName -> Bytes
+    ftsDefinitionOf l t col =
+      bytesFromUtf8 (identNameText l ++ "." ++ identNameText t ++ "(" ++ identNameText col ++ " gin)")
 
 ||| A unique index over a base relation's selected rows: CREATE UNIQUE INDEX <name> ON <table> (<keys>) WHERE <selection>,
 ||| named as its constraint (ConstraintName.uniqueIndexIdent), so a duplicate among the selected rows is 23505 under that name
@@ -734,13 +743,16 @@ indexOf s ix@(MkIndex r _ (PlannedIndex _ _)) =
     mapOutcome (\i => [i])
       (btree n.name (spellIn (UserSchema l) (UserRelation t))
         (neMap (\(u, d) => KeyColumn (spell (UserColumn u)) DefaultOpClass (if d then SortDesc else SortAsc)) (indexColumns s ix))))))
-indexOf s ix@(MkIndex r _ (TrigramIndex _)) =
+indexOf s ix@(MkIndex r _ (GinIndexKind gk _)) =
   let q = declName (envOf s) r
-      col = fst (neHead (indexColumns s ix)) in
+      col = fst (neHead (indexColumns s ix))
+      op = case gk of
+        GinTrigram => GinTrgmOps
+        GinSearch => DefaultOpClass in
   andThen (indexName s ix) (\n =>
   andThen (user q.schema.schemaText) (\l => andThen (user q.name.userNameText) (\t =>
     Done [MkIndexObj n.name (spellIn (UserSchema l) (UserRelation t))
-            (GinIndex (MkNonEmpty (KeyColumn (spell (UserColumn col)) GinTrgmOps SortAsc) []) GinFastUpdateOff Refl) AllRows])))
+            (GinIndex (MkNonEmpty (KeyColumn (spell (UserColumn col)) op SortAsc) []) GinFastUpdateOff Refl) AllRows])))
 
 -- The schema's objects ------------------------------------------------------------------------------------------------
 

@@ -219,6 +219,24 @@ data Polarity : Type where
 ||| A match region: its atoms, the equalities its selection states, every other term its consumers ask about (its
 ||| output and order terms), and the operands of each order comparison its selection states (`<`, `<=`, `>`, `>=`:
 ||| a range one operand's value bounds the other's), all interned so their classes exist; a comparison merges nothing.
+||| The GIN operator family a predicate probes: `pg_trgm` (`gin_trgm_ops`) for `Contains`, or built-in `tsvector_ops`
+||| for `WebsearchMatches` / `PlainMatches`.
+public export
+data GinKind = GinTrigram | GinSearch
+
+export
+Eq GinKind where
+  GinTrigram == GinTrigram = True
+  GinSearch == GinSearch = True
+  _ == _ = False
+
+export
+Ord GinKind where
+  compare GinTrigram GinTrigram = EQ
+  compare GinTrigram GinSearch = LT
+  compare GinSearch GinTrigram = GT
+  compare GinSearch GinSearch = EQ
+
 public export
 record Region (0 r : Roster) where
   constructor MkRegion
@@ -229,9 +247,10 @@ record Region (0 r : Roster) where
   ||| Each comparison its selection states of a term with a literal, the term first: a seek's literal bounds, which a
   ||| partial index's selection is implied by (Analysis.Index).
   literals : List ((Term r), CmpOp, (Constant r))
-  ||| Each `Contains` conjunct (or pure disjunction of `Contains` conjuncts) on columns of one atom whose needles are
-  ||| fixed for the region: `(atomPos, distinct column positions)` served by `pg_trgm` GIN indexes (Analysis.Index).
-  trigrams : List (Bits32, NonEmpty Bits32)
+  ||| Each GIN-indexable conjunct (`Contains`, `WebsearchMatches`, `PlainMatches`, or pure disjunction thereof) on
+  ||| columns of one atom whose query/needle terms are fixed for the region: `(atomPos, distinct (colPos, GinKind))`
+  ||| served by GIN indexes (Analysis.Index).
+  gins : List (Bits32, NonEmpty (Bits32, GinKind))
 
 ||| What binds a class for one evaluation of the region: a fixed term, or nothing. A class holding several fixed terms
 ||| takes the first of a constant, a parameter, a claim and an outer column (`fixedRank`); any of them fixes the class
@@ -1027,36 +1046,38 @@ gatherLookup f (x :: xs) = case (f x, gatherLookup f xs) of
   (Found y, Found ys) => Found (y :: ys)
   _ => Missing
 
-distinctBits32 : List Bits32 -> List Bits32
-distinctBits32 = go []
+distinctGinCols : List (Bits32, GinKind) -> List (Bits32, GinKind)
+distinctGinCols = go []
   where
-    go : List Bits32 -> List Bits32 -> List Bits32
+    go : List (Bits32, GinKind) -> List (Bits32, GinKind) -> List (Bits32, GinKind)
     go acc [] = reverse acc
     go acc (x :: xs) = if elem x acc then go acc xs else go (x :: acc) xs
 
-pairContains : Atoms {r} renv cenv out -> Args {r} out ts -> Lookup (Bits32, Bits32)
-pairContains atoms (ArgCons subj (ArgCons needle ArgNil)) =
+pairGin : GinKind -> Atoms {r} renv cenv out -> Args {r} out ts -> Lookup (Bits32, Bits32, GinKind)
+pairGin gk atoms (ArgCons subj (ArgCons needle ArgNil)) =
   case (termOfExpr atoms subj, termOfExpr atoms needle) of
-    (TSlot (MkSlot a c _), TFixed _) => Found (a, c)
+    (TSlot (MkSlot a c _), TFixed _) => Found (a, c, gk)
     _ => Missing
-pairContains _ _ = Missing
+pairGin _ _ _ = Missing
 
-containsSlot : Atoms {r} renv cenv out -> Expr {r} out TyBool -> Lookup (Bits32, Bits32)
-containsSlot atoms (EApply (FnText Contains) args) = pairContains atoms args
-containsSlot _ _ = Missing
+ginSlot : Atoms {r} renv cenv out -> Expr {r} out TyBool -> Lookup (Bits32, Bits32, GinKind)
+ginSlot atoms (EApply (FnText Contains) args) = pairGin GinTrigram atoms args
+ginSlot atoms (EApply (FnSearch WebsearchMatches _) args) = pairGin GinSearch atoms args
+ginSlot atoms (EApply (FnSearch PlainMatches _) args) = pairGin GinSearch atoms args
+ginSlot _ _ = Missing
 
-||| Each `Contains` conjunct (or disjunction of `Contains` conjuncts on one atom) whose needles are fixed for the
-||| region: `(atomPos, distinct column positions)` indexable by `pg_trgm`'s `gin_trgm_ops`.
-trigramsOf : Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> List (Bits32, NonEmpty Bits32)
-trigramsOf _ [] = []
-trigramsOf atoms (c :: cs) = case gatherLookup (containsSlot atoms) (disjunctsOf c) of
-  Found ((a, col) :: rest) =>
-    if all (\(a', _) => a' == a) rest
-      then case distinctBits32 (col :: map snd rest) of
-             (c0 :: more) => (a, MkNonEmpty c0 more) :: trigramsOf atoms cs
-             [] => trigramsOf atoms cs
-      else trigramsOf atoms cs
-  _ => trigramsOf atoms cs
+||| Each GIN-indexable conjunct (`Contains`, `WebsearchMatches`, `PlainMatches`, or disjunction thereof on one atom)
+||| whose query/needle terms are fixed for the region: `(atomPos, distinct (colPos, GinKind))`.
+ginsOf : Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> List (Bits32, NonEmpty (Bits32, GinKind))
+ginsOf _ [] = []
+ginsOf atoms (c :: cs) = case gatherLookup (ginSlot atoms) (disjunctsOf c) of
+  Found ((a, col, gk) :: rest) =>
+    if all (\(a', _, _) => a' == a) rest
+      then case distinctGinCols ((col, gk) :: map (\(_, c', k') => (c', k')) rest) of
+             (g0 :: more) => (a, MkNonEmpty g0 more) :: ginsOf atoms cs
+             [] => ginsOf atoms cs
+      else ginsOf atoms cs
+  _ => ginsOf atoms cs
 
 ||| The terms a region's head states, in attribute order.
 headTermsOf : Atoms {r} renv cenv out -> Proj out fs -> List (Term r)
@@ -1408,7 +1429,7 @@ regionOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (
 regionOf atoms sel p =
   let cs = concatMap conjuncts sel in
   MkRegion (map atomOfView (viewAtoms atoms)) (equalitiesOf atoms cs) (headTermsOf atoms p)
-           (rangesOf atoms cs) (literalsOf atoms cs) (trigramsOf atoms cs)
+           (rangesOf atoms cs) (literalsOf atoms cs) (ginsOf atoms cs)
 
 ||| The closure of one match region of `q`, at its path: for a pass that walks `q` itself (a Join where a rule stands,
 ||| at `AtRoot` of the Join's own term, or a region a structural walk reaches). The same facts `decompose` gives there.
@@ -1824,13 +1845,13 @@ fixedColumns (MkFacts f _ _) given a =
     goBoth gm col (rt :: rts) =
       if memberMap rt f.bounds || memberMap rt gm then col :: goBoth gm (col + 1) rts else goBoth gm (col + 1) rts
 
-||| The trigram-indexed column groups of atom `a`: each entry holds the distinct columns of `a` queried together in one
-||| `Contains` conjunct (a single `Contains`, or a disjunction of `Contains` on `a` whose needles are fixed for the
-||| region).
+||| The GIN-indexed column groups of atom `a`: each entry holds the distinct `(column, GinKind)` pairs of `a` queried
+||| together in one GIN-indexable conjunct (`Contains`, `WebsearchMatches`, `PlainMatches`, or a disjunction thereof on
+||| `a` whose query/needle terms are fixed for the region).
 export
-trigramGroups : Facts {r} q at -> AtomAt {r} q at -> List (NonEmpty Bits32)
-trigramGroups (MkFacts f _ _) a =
-  case f.region.trigrams of
+ginGroups : Facts {r} q at -> AtomAt {r} q at -> List (NonEmpty (Bits32, GinKind))
+ginGroups (MkFacts f _ _) a =
+  case f.region.gins of
     [] => []
     ts => concatMap (\(atPos, cols) => if atPos == atomPosition a then [cols] else []) ts
 

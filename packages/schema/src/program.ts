@@ -2919,13 +2919,7 @@ export type PathParams<P extends ParamSpecs> = {
 
 /** `K` where its spec is a field type of a path type, none otherwise. */
 type PathKey<K extends string, Spec> =
-	Spec extends FieldType<infer T>
-		? T extends Prim<"search">
-			? never
-			: T extends PathTy
-				? K
-				: never
-		: never
+	Spec extends FieldType<infer T> ? (T extends PathTy ? K : never) : never
 
 /** Non-path parameters of a program (such as relation or search parameters), which GET can never bind. */
 type NonPathParamKeys<P extends ParamSpecs> = Exclude<

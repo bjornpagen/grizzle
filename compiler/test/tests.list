@@ -10,6 +10,7 @@ analysis run grizzle-prover-test ProverTest
 compile run grizzle-compile-den-test PipelineDenTest
 compile run grizzle-compile-index-history-test PipelineIndexHistoryTest
 compile run grizzle-compile-let-pin-test PipelineLetPinTest
+compile run grizzle-compile-text-search-test PipelineTextSearchTest
 core built grizzle-core-axioms AxiomProbes
 core run grizzle-core-desc-gen DescGen
 core run grizzle-core-desc-test DescTest

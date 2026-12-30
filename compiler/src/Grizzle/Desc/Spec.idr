@@ -28,6 +28,11 @@ public export
 wireWord : {0 a : Type} -> Words a -> a -> String
 wireWord w x = w.text x
 
+||| The value of a vocabulary whose wire text is `s`, or `Missing` when no word matches.
+public export
+readWord : {0 a : Type} -> Words a -> String -> Lookup a
+readWord w = findWord w.text w.cases
+
 ||| SearchConfig's words.
 public export
 searchWords : Words SearchConfig

@@ -748,10 +748,13 @@ export const vector = <const N extends number>(
 	}
 }
 
-export type Search = Prim<"search">
+export type Search<C extends D.SearchConfiguration = D.SearchConfiguration> = readonly ["search", C]
 
-export const search = (configuration: D.SearchConfiguration): FieldType<Search> => ({
-	ty: ["prim", "search"],
+/** A text search document (`tsvector`) built under `configuration`, its configuration in its tag. */
+export const search = <const C extends D.SearchConfiguration>(
+	configuration: C
+): FieldType<Search<C>> => ({
+	ty: ["search", configuration],
 	type: () => ({ kind: "search", configuration }),
 	refusals: []
 })
@@ -1746,6 +1749,22 @@ export const sha256Of = <V extends string = never>(
 export const hex = <V extends string = never>(
 	arg: Term<Bytea | Prim<"sha256">, V>
 ): Expr<Text, NoInfer<V>> => fixed("hex", textTy, [[arg, "poly"]])
+
+/**
+ * A text search document (`pg_catalog.to_tsvector`) built from `text` under `configuration` (`"simple"` or
+ * `"english"`), carrying `configuration` in its type tag so `g.computed(g.search(cfg), g.textDocument(cfg, ...))`
+ * agrees at compile time.
+ */
+export const textDocument = <const C extends D.SearchConfiguration, V extends string = never>(
+	configuration: C,
+	text: TextArg<V>
+): Expr<Search<C>, NoInfer<V>> => {
+	const ty: Search<C> = ["search", configuration]
+	return fixed("textDocument", ty, [
+		[configuration, "text"],
+		[text, "text"]
+	])
+}
 
 type SearchFn<R extends Ty> = <V1 extends string = never, V2 extends string = never>(
 	document: Term<Search, V1>,

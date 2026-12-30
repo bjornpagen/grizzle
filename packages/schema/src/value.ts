@@ -39,6 +39,7 @@ export type Ty =
 	| readonly ["set", string]
 	| readonly ["range", Ty]
 	| readonly ["vector", number]
+	| readonly ["search", D.SearchConfiguration]
 	| PatternTy
 	| Free
 

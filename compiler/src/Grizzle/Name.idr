@@ -1047,6 +1047,9 @@ data DerivedOn : Type where
   ||| A GIN trigram index on one column, tagged with `0trgm` (no author name starts with a digit) so it stays
   ||| disjoint from any B-tree index on the same column and parses back unambiguously.
   OnUserTrgm : IdentName -> IdentName -> DerivedOn
+  ||| A GIN text-search index on one `tsvector` column, tagged with `0fts` (no author name starts with a digit) so it
+  ||| stays disjoint from any B-tree or trigram index on the same table and parses back unambiguously.
+  OnUserFts : IdentName -> IdentName -> DerivedOn
 
 eqUserNames : List IdentName -> List IdentName -> Bool
 eqUserNames [] [] = True
@@ -1071,6 +1074,7 @@ Eq DerivedOn where
   OnUser t cs == OnUser u ds = andB (t == u) (eqUserNames cs ds)
   OnUserOrdered t cs _ == OnUserOrdered u ds _ = andB (t == u) (eqOrdered cs ds)
   OnUserTrgm t c == OnUserTrgm u d = andB (t == u) (c == d)
+  OnUserFts t c == OnUserFts u d = andB (t == u) (c == d)
   _ == _ = False
 
 ||| Which claims setting a claim accessor reads: the read role's `grizzle_r.claims` (set by the prologue) or the writer
@@ -1885,6 +1889,7 @@ derivedOnText (OnUser t cs) = underscored (identNameText t :: map identNameText 
 derivedOnText (OnUserOrdered t cs _) =
   underscored (identNameText t :: concatMap (\(c, d) => if d then [identNameText c, "0desc"] else [identNameText c]) cs)
 derivedOnText (OnUserTrgm t c) = underscored [identNameText t, identNameText c, "0trgm"]
+derivedOnText (OnUserFts t c) = underscored [identNameText t, identNameText c, "0fts"]
 
 
 
@@ -2188,6 +2193,9 @@ contentIn _ _ = Missing
 derivedOn : List String -> Lookup DerivedOn
 derivedOn [t, c, "0trgm"] = case (userSeg t, userSeg c) of
   (Found tu, Found cu) => Found (OnUserTrgm tu cu)
+  _ => Missing
+derivedOn [t, c, "0fts"] = case (userSeg t, userSeg c) of
+  (Found tu, Found cu) => Found (OnUserFts tu cu)
   _ => Missing
 derivedOn (t :: cs) =
   if elem "0desc" cs

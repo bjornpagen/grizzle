@@ -338,7 +338,7 @@ leafCandWithRows rg ints fenceAlts i k rows =
                  FencedRel sig _ => sig.kind == MaterializedCte
                  CteRel _ _ _ => True
                  _ => False
-      ld = MkLead a.needs (isTrigramAccess a || not (isBounded a.visits))
+      ld = MkLead a.needs (isGinAccess a || not (isBounded a.visits))
       s1 = single i
       mk = \sz, c, ch => MkCand plan s1 a.needs noRels s1 rows sz (hashSizes sz.sizes) a.order om rest matCte ld pk (growthRank c.growth) c ch
    in case ra.rel.source of
@@ -397,7 +397,7 @@ export
 leadOf : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> Lead n
 leadOf rg (Scan rel k) =
   let a = (accessOf rg rel k).access in
-  MkLead a.needs (isTrigramAccess a || not (isBounded a.visits))
+  MkLead a.needs (isGinAccess a || not (isBounded a.visits))
 leadOf rg (Join _ _ _ x _) = leadOf rg x
 
 ||| An inner plan's lead under outer relations `o`: Rereads where its leading scan needs none of `o` and visits

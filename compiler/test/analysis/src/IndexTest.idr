@@ -824,7 +824,7 @@ subsumptionChecks pg = case decodeInputBytes (bytesFromUtf8 subsumptionJson) of
             UniqueKeyIndex _ => True
             PlannedIndex _ _ => True
             PartialKeyIndex _ _ => False
-            TrigramIndex _ => False
+            GinIndexKind _ _ => False
           -- Every planned non-unique B-tree index must be strictly necessary, used in Round 1, and never a left-prefix
           -- (same or reverse direction) of another non-partial B-tree index on the same relation.
           checkInvariants : String -> List (SeekDemand s) -> List Failure

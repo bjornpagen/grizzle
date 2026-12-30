@@ -153,13 +153,14 @@ Eq RangeAt where
   RangedAt a == RangedAt b = a == b
   _ == _ = False
 
-||| Whether a seek probes a B-tree index (equality/range/order) or a GIN trigram index (`Contains` / escaped `LIKE`).
-||| A `TrigramSeek` carries any companion trigram columns of the same disjunction (e.g. `title OR identifier`), so
-||| `planIndexes` creates a `TrigramIndex` for every column in the disjunction and `Plan.Catalogue` retains them together.
+||| Whether a seek probes a B-tree index (equality/range/order) or a GIN index (`Contains` via `pg_trgm` or
+||| `WebsearchMatches` / `PlainMatches` via built-in `tsvector_ops`). A `GinSeek` carries its lead `GinKind` and any
+||| companion `(column, GinKind)` entries of the same disjunction, so `planIndexes` creates a GIN index for every arm
+||| in the disjunction and `Plan.Catalogue` retains them together.
 public export
 data SeekKind : (0 s : CheckedSchema) -> (0 rg : Decl (envOf s) KRelation) -> Type where
   BtreeSeek : SeekKind s rg
-  TrigramSeek : (companions : List (Column s rg)) -> SeekKind s rg
+  GinSeek : (ginKind : GinKind) -> (companions : List (Column s rg, GinKind)) -> SeekKind s rg
 
 ||| A keyed read of the relation `demandRel` of the checked catalogue `s`: equality on `eqCols`, a range on `range`'s
 ||| column after them, then `orderCols` in
@@ -178,7 +179,7 @@ record SeekDemand (0 s : CheckedSchema) where
   originAt : JsonPath
   ||| Its literal bounds: what the statement's text states of the relation's columns before the seek reads them.
   literals : List (LiteralBound s demandRel)
-  ||| Whether this demand seeks a B-tree index or a `pg_trgm` GIN trigram index.
+  ||| Whether this demand seeks a B-tree index or a GIN index.
   seekKind : SeekKind s demandRel
 
 ||| Why an index of the relation `r` exists: its primary key, a UNIQUE beside it (the catalogue's entry, which names
@@ -194,9 +195,8 @@ data IndexKind : (0 s : CheckedSchema) -> (0 rg : Decl (envOf s) KRelation) -> T
   ||| constraint, whose selection is a conjunction of literal bounds; it serves a seek whose own literal bounds imply
   ||| every conjunct (impliesBound).
   PartialKeyIndex : (key : Decl (envOf s) KConstraint) -> (selection : NonEmpty (LiteralBound s rg)) -> IndexKind s rg
-  ||| A GIN trigram index (`USING gin (<col> __grizzle__shared__extensions.gin_trgm_ops) WITH (fastupdate = off)`)
-  ||| serving `Contains` (escaped `LIKE`) predicates on a text column.
-  TrigramIndex : (origins : List DeclPath) -> IndexKind s rg
+  ||| A GIN index (`GinTrigram`: `pg_trgm` `gin_trgm_ops`; `GinSearch`: built-in `tsvector` GIN) with `fastupdate = off`.
+  GinIndexKind : (ginKind : GinKind) -> (origins : List DeclPath) -> IndexKind s rg
 
 ||| An index of the checked catalogue `s`: its relation, its key columns in order (that relation's own), and why
 ||| it exists. No index stores INCLUDE columns: a column in an INCLUDE list that a write updates turns every such update
@@ -216,7 +216,7 @@ Eq (IndexKind s rg) where
   PartialKeyIndex k a == PartialKeyIndex l b = case decEq k l of
     Yes _ => neToList a == neToList b
     No _ => False
-  TrigramIndex a == TrigramIndex b = a == b
+  GinIndexKind ka a == GinIndexKind kb b = andB (ka == kb) (a == b)
   _ == _ = False
 
 ||| Two indexes are one index: one relation, one column list in order, one reason.
@@ -239,7 +239,7 @@ isKeyIndex ix = case ix.indexKind of
   UniqueKeyIndex _ => True
   PartialKeyIndex _ _ => True
   PlannedIndex _ _ => False
-  TrigramIndex _ => False
+  GinIndexKind _ _ => False
 
 ||| The columns an index stores descending: none of a key's index.
 export
@@ -360,14 +360,19 @@ record ShapeOn (0 s : CheckedSchema) (0 rg : Decl (envOf s) KRelation) where
   shapeTail : List (Column s rg, Bool)
   ||| Its literal bounds, distinct, ordered: which partial indexes serve it.
   shapeBounds : List (LiteralBound s rg)
-  ||| True for a `pg_trgm` GIN trigram seek, False for a B-tree seek.
-  shapeTrigram : Bool
+  ||| `Found k` for a GIN seek of kind `k`, `Missing` for a B-tree seek.
+  shapeGin : Lookup GinKind
 
 positions : List (Column s rg) -> List Nat
 positions = map columnPos
 
+ginTag : Lookup GinKind -> Nat
+ginTag Missing = 0
+ginTag (Found GinTrigram) = 1
+ginTag (Found GinSearch) = 2
+
 compareShape : ShapeOn s rg -> ShapeOn s rg -> Ordering
-compareShape a b = compare (a.shapeTrigram, positions a.shapeEq, tail a, map boundKey a.shapeBounds) (b.shapeTrigram, positions b.shapeEq, tail b, map boundKey b.shapeBounds)
+compareShape a b = compare (ginTag a.shapeGin, positions a.shapeEq, tail a, map boundKey a.shapeBounds) (ginTag b.shapeGin, positions b.shapeEq, tail b, map boundKey b.shapeBounds)
   where
     tail : ShapeOn s rg -> List (Nat, Bool)
     tail sh = map (\(c, d) => (columnPos c, d)) sh.shapeTail
@@ -394,10 +399,13 @@ orderedDistinct without cs = reverse (go cs [])
     go [] acc = acc
     go (c :: rest) acc = if elem (fst c) without || elem (fst c) (map fst acc) then go rest acc else go rest (c :: acc)
 
-isTrigramDemand : SeekDemand s -> Bool
-isTrigramDemand d = case d.seekKind of
-  BtreeSeek => False
-  TrigramSeek _ => True
+ginKindOf : SeekDemand s -> Lookup GinKind
+ginKindOf d = case d.seekKind of
+  BtreeSeek => Missing
+  GinSeek gk _ => Found gk
+
+isGinDemand : SeekDemand s -> Bool
+isGinDemand d = isFound (ginKindOf d)
 
 -- Flip every column direction in an order tail (a backward B-tree scan delivers the flipped directions).
 flipTail : List (Column s rg, Bool) -> List (Column s rg, Bool)
@@ -419,7 +427,7 @@ alignTail : List (Column s rg, Bool) -> List (Column s rg, Bool) -> List (Column
 alignTail q tail = if isPrefixOf q tail then tail else flipTail tail
 
 shapeOf : (d : SeekDemand s) -> ShapeOn s d.demandRel
-shapeOf d = let e = sortedSet d.eqCols in MkShapeOn e (canonicalTail (orderedDistinct e (rangeFirst d.range d.orderCols))) (sortedBounds d.literals) (isTrigramDemand d)
+shapeOf d = let e = sortedSet d.eqCols in MkShapeOn e (canonicalTail (orderedDistinct e (rangeFirst d.range d.orderCols))) (sortedBounds d.literals) (ginKindOf d)
   where
     -- a ranged column leads the tail; an order the range starts is kept after it, any other the range breaks
     rangeFirst : SeekRange s rg -> List (Column s rg, Bool) -> List (Column s rg, Bool)
@@ -446,13 +454,15 @@ servesOn cols pairs key sh =
 
 -- How an index of the shape's relation serves the shape.
 servesIndex : (ix : Index s) -> ix.indexRel = rg -> ShapeOn s rg -> Lookup (Serving, Nat)
-servesIndex ix@(MkIndex q cols kind) Refl sh = let pairs = indexPairs ix in case (kind, sh.shapeTrigram) of
-  (TrigramIndex _, True) => case (cols, sh.shapeEq) of
-    (MkNonEmpty c [], [c']) => if c == c' then Found (ExactPrefix, 1) else Missing
-    _ => Missing
-  (TrigramIndex _, False) => Missing
-  (_, True) => Missing
-  (PartialKeyIndex _ sel, False) =>
+servesIndex ix@(MkIndex q cols kind) Refl sh = let pairs = indexPairs ix in case (kind, sh.shapeGin) of
+  (GinIndexKind gk _, Found sk) =>
+    if gk == sk then (case (cols, sh.shapeEq) of
+      (MkNonEmpty c [], [c']) => if c == c' then Found (ExactPrefix, 1) else Missing
+      _ => Missing)
+    else Missing
+  (GinIndexKind _ _, Missing) => Missing
+  (_, Found _) => Missing
+  (PartialKeyIndex _ sel, Missing) =>
     -- its selection implied by the seek's literal bounds, it serves the seek as its key does, the columns its selection
     -- binds by equality that the index itself does not hold left out of the seek's equality prefix (its rows all agree there)
     if all (impliesBound sh.shapeBounds) (neToList sel)
@@ -460,7 +470,7 @@ servesIndex ix@(MkIndex q cols kind) Refl sh = let pairs = indexPairs ix in case
                fixed = filter (\c => not (elem c cs)) (map (.boundCol) (filter (\b => opRank b.boundOp == 0) (neToList sel))) in
            servesOn cols pairs True ({ shapeEq $= filter (\c => not (elem c fixed)) } sh)
       else Missing
-  (_, False) => servesOn cols pairs (isKeyIndex ix) sh
+  (_, Missing) => servesOn cols pairs (isKeyIndex ix) sh
 
 -- The first index of the list serving the shape, with where it stands in the list and the proof it is the shape's
 -- relation's.
@@ -699,34 +709,34 @@ groupShapes = foldr add []
       No _ => MkRelShapes q (singletonMap (shapeOf (MkSeekDemand q e g t f o at l sk)) [o]) :: MkRelShapes rg m :: gs
     add (MkSeekDemand q e g t f o at l sk) [] = [MkRelShapes q (singletonMap (shapeOf (MkSeekDemand q e g t f o at l sk)) [o])]
 
--- Trigram GIN indexes for every trigram demand (both the lead column and every companion column in a disjunction),
--- deduplicated per (relation, column) and ordered by relation name then column position.
-record RelTrigrams (0 s : CheckedSchema) where
-  constructor MkRelTrigrams
-  trgmRel : Decl (envOf s) KRelation
-  trgmCols : TotalMap Nat (Column s trgmRel, List DeclPath)
+-- GIN indexes for every GIN demand (both the lead column and every companion column in a disjunction),
+-- deduplicated per (relation, column, GinKind) and ordered by relation name then (column position, GinKind).
+record RelGins (0 s : CheckedSchema) where
+  constructor MkRelGins
+  ginRel : Decl (envOf s) KRelation
+  ginCols : TotalMap (Nat, GinKind) (Column s ginRel, List DeclPath)
 
-plannedTrigrams : (s : CheckedSchema) -> List (SeekDemand s) -> List (Index s)
-plannedTrigrams s ds = concatMap buildRel (foldr add [] (sortBy byName (filter isTrigramDemand ds)))
+plannedGins : (s : CheckedSchema) -> List (SeekDemand s) -> List (Index s)
+plannedGins s ds = concatMap buildRel (foldr add [] (sortBy byName (filter isGinDemand ds)))
   where
     byName : SeekDemand s -> SeekDemand s -> Ordering
     byName a b = compare (declName (envOf s) a.demandRel) (declName (envOf s) b.demandRel)
 
-    allCols : {0 q : Decl (envOf s) KRelation} -> List (Column s q) -> SeekKind s q -> List (Column s q)
+    allCols : {0 q : Decl (envOf s) KRelation} -> List (Column s q) -> SeekKind s q -> List (Column s q, GinKind)
     allCols _ BtreeSeek = []
-    allCols eqs (TrigramSeek comps) = eqs ++ comps
+    allCols eqs (GinSeek gk comps) = map (\c => (c, gk)) eqs ++ comps
 
-    insertCols : DeclPath -> List (Column s rg) -> TotalMap Nat (Column s rg, List DeclPath) -> TotalMap Nat (Column s rg, List DeclPath)
-    insertCols o cs m = foldl (\acc, c => insertWithMap (\(_, n), (oldC, oldOs) => (oldC, nub (oldOs ++ n))) (columnPos c) (c, [o]) acc) m cs
+    insertCols : DeclPath -> List (Column s rg, GinKind) -> TotalMap (Nat, GinKind) (Column s rg, List DeclPath) -> TotalMap (Nat, GinKind) (Column s rg, List DeclPath)
+    insertCols o cs m = foldl (\acc, (c, gk) => insertWithMap (\(_, n), (oldC, oldOs) => (oldC, nub (oldOs ++ n))) (columnPos c, gk) (c, [o]) acc) m cs
 
-    add : SeekDemand s -> List (RelTrigrams s) -> List (RelTrigrams s)
-    add (MkSeekDemand q e _ _ _ o _ _ sk) (MkRelTrigrams rg m :: gs) = case decEq q rg of
-      Yes Refl => MkRelTrigrams rg (insertCols o (allCols e sk) m) :: gs
-      No _ => MkRelTrigrams q (insertCols o (allCols e sk) emptyMap) :: MkRelTrigrams rg m :: gs
-    add (MkSeekDemand q e _ _ _ o _ _ sk) [] = [MkRelTrigrams q (insertCols o (allCols e sk) emptyMap)]
+    add : SeekDemand s -> List (RelGins s) -> List (RelGins s)
+    add (MkSeekDemand q e _ _ _ o _ _ sk) (MkRelGins rg m :: gs) = case decEq q rg of
+      Yes Refl => MkRelGins rg (insertCols o (allCols e sk) m) :: gs
+      No _ => MkRelGins q (insertCols o (allCols e sk) emptyMap) :: MkRelGins rg m :: gs
+    add (MkSeekDemand q e _ _ _ o _ _ sk) [] = [MkRelGins q (insertCols o (allCols e sk) emptyMap)]
 
-    buildRel : RelTrigrams s -> List (Index s)
-    buildRel (MkRelTrigrams rg m) = map (\(_, (c, os)) => MkIndex rg (MkNonEmpty c []) (TrigramIndex os)) (mapToList m)
+    buildRel : RelGins s -> List (Index s)
+    buildRel (MkRelGins rg m) = map (\((_, gk), (c, os)) => MkIndex rg (MkNonEmpty c []) (GinIndexKind gk os)) (mapToList m)
 
 ||| An existing non-unique, non-partial B-tree index carried from a committed snapshot: its relation and ordered
 ||| `(column name, descending)` pairs.
@@ -879,7 +889,7 @@ dedupCandidates items =
 -- B-tree indexes.
 plannedForWith : IndexHistory -> (s : CheckedSchema) -> List (SeekDemand s) -> List (Index s) -> List (Index s)
 plannedForWith hist s ds keys =
-  concatMap planRelation (groupShapes (sortBy byName (filter (not . isTrigramDemand) ds))) ++ plannedTrigrams s ds
+  concatMap planRelation (groupShapes (sortBy byName (filter (not . isGinDemand) ds))) ++ plannedGins s ds
   where
     byName : SeekDemand s -> SeekDemand s -> Ordering
     byName a b = compare (declName (envOf s) a.demandRel) (declName (envOf s) b.demandRel)
@@ -933,8 +943,8 @@ plannedForWith hist s ds keys =
 -- whatever happens.
 ownIndex : (s : CheckedSchema) -> SeekDemand s -> List (Index s)
 ownIndex s d = case d.seekKind of
-  TrigramSeek _ => case d.eqCols of
-    [c] => [MkIndex d.demandRel (MkNonEmpty c []) (TrigramIndex [d.origin])]
+  GinSeek gk _ => case d.eqCols of
+    [c] => [MkIndex d.demandRel (MkNonEmpty c []) (GinIndexKind gk [d.origin])]
     _ => []
   BtreeSeek => let sh = shapeOf d in case plannedIndex s d.demandRel [d.origin] (ascending sh.shapeEq ++ sh.shapeTail) of
     Found ix => [ix]
@@ -978,7 +988,7 @@ rangeCols (RangeOn c) = [c]
 ||| otherwise. A demand on a relation the dependencies do not hold is the producer's bug.
 undigested : (s : CheckedSchema) -> Dependencies -> SeekDemand s -> Outcome ()
 undigested s deps d =
-  if isTrigramDemand d then Done () else
+  if isGinDemand d then Done () else
   let rel = declName (envOf s) d.demandRel in
   case lookupMap rel deps.relations of
     Missing => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation rel)))
@@ -999,7 +1009,7 @@ undigested s deps d =
 -- limits is refused cleanly before synthesis, so `seeksFor` can never hit `IndexMissesDemand`.
 demandFits : (s : CheckedSchema) -> List (Index s) -> SeekDemand s -> Outcome ()
 demandFits s keys d =
-  if isTrigramDemand d then Done () else
+  if isGinDemand d then Done () else
   let sh = shapeOf d in
   if served keys sh then Done ()
     else
@@ -1092,7 +1102,7 @@ data IndexOnlyDecision : PlannedSeek plan d -> Type where
 export
 indexOnlyCovers : {d : SeekDemand s} -> (seek : PlannedSeek plan d) -> IndexOnlyDecision seek
 indexOnlyCovers seek = case (seekIndex seek).indexKind of
-  TrigramIndex _ => VisitsHeap
+  GinIndexKind _ _ => VisitsHeap
   _ =>
     case d.fetch of
       TargetRow => VisitsHeap
@@ -1298,8 +1308,8 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                     ([], ReadsAny) => map (\c => (c, False)) (neToList rd.relKeys.neHead)
                     _ => orderOf isText a
                   orderFor (BoundByAtom _) = []
-                  tgs = trigramGroups f a
-                  keepAloneBtree = not (isNil aloneSeek) || aloneRange /= Unranged || not (isNil (orderFor BoundAlone)) || isNil tgs
+                  ggs = ginGroups f a
+                  keepAloneBtree = not (isNil aloneSeek) || aloneRange /= Unranged || not (isNil (orderFor BoundAlone)) || isNil ggs
                   probes = (if keepAloneBtree then [probe BoundAlone alone aloneRange] else []) ++ concatMap byOuter byOthers
                   texts = filter isText (alone ++ concatMap (\(_, cs, _) => cs) byOthers)
                   allOtherSeek = filter (not . isText) (sortedBits (fixedColumns f (concatMap (atomProbeClasses f) (filter (/= a) (atomsOf f))) a))
@@ -1327,12 +1337,12 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                                                    in MkSeekDemand rg eqs' ranged' ord'
                                                         (ReadsColumns p' (returned reach (allColumns (atomOf a)))) origin node lits BtreeSeek)
                                        (mapOutcome (\cols => zip cols (map snd (orderFor p.outer))) (columnsAt s rg (map fst (orderFor p.outer))))))
-                  trigramDemandOf : NonEmpty Bits32 -> Outcome (SeekDemand s)
-                  trigramDemandOf (MkNonEmpty c0 cs) = andThen (columnsAt s rg (c0 :: cs)) (\cols => case cols of
-                    (col0 :: comps) =>
+                  ginDemandOf : NonEmpty (Bits32, GinKind) -> Outcome (SeekDemand s)
+                  ginDemandOf (MkNonEmpty (c0, gk0) gs) = andThen (columnsAt s rg (c0 :: map fst gs)) (\cols => case cols of
+                    (col0 :: restCols) =>
                       Done (MkSeekDemand rg [col0] NoRange []
                               (ReadsColumns (MkReadProbe region (atomPosition a) BoundAlone []) (returned reach (allColumns (atomOf a))))
-                              origin node [] (TrigramSeek comps))
+                              origin node [] (GinSeek gk0 (zip restCols (map snd gs))))
                     [] => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation rel))))
                in if not (isNil texts) && not (keyed allOtherSeek || any (\(cs, _, _) => keyed cs) probes)
                     then andThen (columnsAt s rg (sortedBits texts)) (\named =>
@@ -1340,7 +1350,7 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                              [] => Done []
                              (x :: xs) => Refused (MkNonEmpty x xs))
                     else andThen boundsOf (\lits => andThen (gatherAll (demandOf lits) probes) (\btrees =>
-                           mapOutcome (btrees ++) (gatherAll trigramDemandOf tgs))))
+                           mapOutcome (btrees ++) (gatherAll ginDemandOf ggs))))
         _ => Done []
 
 ||| The table atoms of a region that no keyed probe reaches, each its position and relation: the atoms a plan of the
@@ -1362,7 +1372,7 @@ wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter 
     bindsFrom given a = case (atomOf a).atomSource of
       Table rel => case lookupMap rel deps.relations of
         Found rd => let fixed = fixedColumns f given a in case rd.storage of
-          OwnTable => any (\c => not (elem c rd.noByteBound)) fixed || not (isNil (trigramGroups f a))
+          OwnTable => any (\c => not (elem c rd.noByteBound)) fixed || not (isNil (ginGroups f a))
           -- another installation's rows, read through its barrier view by its publisher's key indexes alone (it asks no
           -- seek demand here): bound where a prefix of a declared key is fixed, a range of the publisher's key index
           PublishedRows => any (\k => elem k.neHead fixed) (neToList rd.relKeys)
