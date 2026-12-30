@@ -41,13 +41,24 @@ import public Grizzle.Check.Schema.ValueRows
 -- Sources and their keys
 ------------------------------------------------------------------------------------------------------------------------
 
+||| A subject constrained by a partial key's selection: an attribute of the relation, or the tag of a sum-typed
+||| attribute.
+public export
+data KeySubject = AttrSubj Name | SumTagSubj Name
+
+export
+Eq KeySubject where
+  AttrSubj a == AttrSubj b = a == b
+  SumTagSubj a == SumTagSubj b = a == b
+  _ == _ = False
+
 ||| A key of a relation a body reads: its attributes, over the rows its domain picks: every row (no domain), or only
-||| those whose named attributes each hold one of the listed literals (a key over selected rows).
+||| those whose named subjects each hold one of the listed literals (a key over selected rows).
 public export
 record SourceKey where
   constructor MkSourceKey
   attributes : NonEmpty Name
-  domain : List (Name, NonEmpty ValueDesc)
+  domain : List (KeySubject, NonEmpty ValueDesc)
 
 ||| The keys of the relation a body names, by its name: none for a name no single relation holds.
 public export
@@ -67,6 +78,7 @@ export
 literalsAre : ValueDesc -> ValueDesc -> LiteralsAre
 literalsAre (ValueText a) (ValueText b) = if a == b then SameValue else DistinctValues
 literalsAre (ValueTyped (TypeEnum e _) a) (ValueTyped (TypeEnum f _) b) = if e == f then (if a == b then SameValue else DistinctValues) else Undecided
+literalsAre (ValueTyped (TypeRefinement r1) a) (ValueTyped (TypeRefinement r2) b) = if r1 == r2 && a == b then SameValue else Undecided
 literalsAre (ValueInteger a) (ValueInteger b) = if a.text == b.text then SameValue else DistinctValues
 literalsAre (ValueBoolean a) (ValueBoolean b) = if a == b then SameValue else DistinctValues
 literalsAre _ _ = Undecided
@@ -147,6 +159,8 @@ record Arm where
   equal : List (Var, Var)
   -- attributes pinned to a literal
   pinned : List (Var, ValueDesc)
+  -- subjects constrained to a non-empty set of literals (`IN`, `sumTag = ...`, bare bools)
+  inSets : List ((Nat, KeySubject), NonEmpty ValueDesc)
   -- the antijoins of its selection: the relation and the bindings
   antijoins : List (Name, List BindingDesc)
   -- its heads, by name
@@ -157,24 +171,35 @@ sourceName (SourceRelation n) = Found n
 sourceName _ = Missing
 
 -- An atom's binding read as an equality or a pin of the atom's attribute.
-bindingFacts : Nat -> BindingDesc -> (List (Var, Var), List (Var, ValueDesc))
-bindingFacts j (MkBinding a (ExprAttribute i b)) = ([((j, a), (i.value, b))], [])
-bindingFacts j (MkBinding a (ExprLiteral v)) = ([], [((j, a), v)])
-bindingFacts _ _ = ([], [])
+bindingFacts : Nat -> BindingDesc -> (List (Var, Var), List (Var, ValueDesc), List ((Nat, KeySubject), NonEmpty ValueDesc))
+bindingFacts j (MkBinding a (ExprAttribute i b)) = ([((j, a), (i.value, b))], [], [])
+bindingFacts j (MkBinding a (ExprLiteral v)) = ([], [((j, a), v)], [])
+bindingFacts _ _ = ([], [], [])
 
 mutual
-  -- A selection conjunct read as equalities and pins; anything else filters only.
-  conjunctFacts : ExprDesc -> (List (Var, Var), List (Var, ValueDesc))
-  conjunctFacts (ExprCompare CompareEq (ExprAttribute i a) (ExprAttribute j b)) = ([((i.value, a), (j.value, b))], [])
-  conjunctFacts (ExprCompare CompareEq (ExprAttribute i a) (ExprLiteral v)) = ([], [((i.value, a), v)])
-  conjunctFacts (ExprCompare CompareEq (ExprLiteral v) (ExprAttribute i a)) = ([], [((i.value, a), v)])
-  conjunctFacts (ExprIn (ExprAttribute i a) (MkNonEmpty v [])) = ([], [((i.value, a), v)])
-  conjunctFacts (ExprAnd (MkNonEmpty x xs)) = let (e, p) = conjunctFacts x; (es, ps) = conjunctsFacts xs in (e ++ es, p ++ ps)
-  conjunctFacts _ = ([], [])
+  -- A selection conjunct read as equalities, pins and literal-set constraints; anything else filters only.
+  conjunctFacts : ExprDesc -> (List (Var, Var), List (Var, ValueDesc), List ((Nat, KeySubject), NonEmpty ValueDesc))
+  conjunctFacts (ExprCompare CompareEq (ExprAttribute i a) (ExprAttribute j b)) = ([((i.value, a), (j.value, b))], [], [])
+  conjunctFacts (ExprCompare CompareEq (ExprAttribute i a) (ExprLiteral v)) = ([], [((i.value, a), v)], [])
+  conjunctFacts (ExprCompare CompareEq (ExprLiteral v) (ExprAttribute i a)) = ([], [((i.value, a), v)], [])
+  conjunctFacts (ExprCompare CompareEq (ExprSumTag (ExprAttribute i a)) (ExprLiteral v)) = ([], [], [((i.value, SumTagSubj a), MkNonEmpty v [])])
+  conjunctFacts (ExprCompare CompareEq (ExprLiteral v) (ExprSumTag (ExprAttribute i a))) = ([], [], [((i.value, SumTagSubj a), MkNonEmpty v [])])
+  conjunctFacts (ExprIn (ExprAttribute i a) (MkNonEmpty v [])) = ([], [((i.value, a), v)], [((i.value, AttrSubj a), MkNonEmpty v [])])
+  conjunctFacts (ExprIn (ExprAttribute i a) vs) = ([], [], [((i.value, AttrSubj a), vs)])
+  conjunctFacts (ExprIn (ExprSumTag (ExprAttribute i a)) vs) = ([], [], [((i.value, SumTagSubj a), vs)])
+  conjunctFacts (ExprAttribute i a) = ([], [((i.value, a), ValueBoolean True)], [])
+  conjunctFacts (ExprAnd (MkNonEmpty x xs)) =
+    let (e, p, ins) = conjunctFacts x
+        (es, ps, inss) = conjunctsFacts xs
+     in (e ++ es, p ++ ps, ins ++ inss)
+  conjunctFacts _ = ([], [], [])
 
-  conjunctsFacts : List ExprDesc -> (List (Var, Var), List (Var, ValueDesc))
-  conjunctsFacts [] = ([], [])
-  conjunctsFacts (c :: cs) = let (e, p) = conjunctFacts c; (es, ps) = conjunctsFacts cs in (e ++ es, p ++ ps)
+  conjunctsFacts : List ExprDesc -> (List (Var, Var), List (Var, ValueDesc), List ((Nat, KeySubject), NonEmpty ValueDesc))
+  conjunctsFacts [] = ([], [], [])
+  conjunctsFacts (c :: cs) =
+    let (e, p, ins) = conjunctFacts c
+        (es, ps, inss) = conjunctsFacts cs
+     in (e ++ es, p ++ ps, ins ++ inss)
 
 antijoinOf : ExprDesc -> List (Name, List BindingDesc)
 antijoinOf (ExprAntijoin (SourceRelation n) bs) = [(n, bs)]
@@ -184,11 +209,15 @@ export
 armOf : RuleDesc -> Arm
 armOf r =
   let atoms = zip [0 .. length r.atoms] r.atoms
-      fromAtoms = map (\(j, a) => foldl (\(es, ps), b => let (e, p) = bindingFacts j b in (es ++ e, ps ++ p)) ([], []) a.bindings) atoms
+      fromAtoms = map (\(j, a) => foldl (\(es, ps, ins), b => let (e, p, i) = bindingFacts j b in (es ++ e, ps ++ p, ins ++ i)) ([], [], []) a.bindings) atoms
       fromSel = map conjunctFacts r.selection
       facts = fromAtoms ++ fromSel
-  in MkArm (map (\a => sourceName a.source) r.atoms) (concatMap fst facts) (concatMap snd facts)
-           (concatMap antijoinOf r.selection) (map (\p => (p.name, p.head)) (neToList r.projection))
+  in MkArm (map (\a => sourceName a.source) r.atoms)
+           (concatMap (\(e, _, _) => e) facts)
+           (concatMap (\(_, p, _) => p) facts)
+           (concatMap (\(_, _, ins) => ins) facts)
+           (concatMap antijoinOf r.selection)
+           (map (\p => (p.name, p.head)) (neToList r.projection))
 
 -- The attributes a computed term reads, where it reads only attributes of the arm's atoms and literals through
 -- built-in functions: a function of them.
@@ -217,9 +246,13 @@ mutual
   bothVars (Found a) (Found b) = Found (a ++ b)
   bothVars _ _ = Missing
 
--- Whether an atom pins attribute `a` to a literal among `vs`.
-pinnedAmong : Arm -> Nat -> Name -> NonEmpty ValueDesc -> Bool
-pinnedAmong arm j a vs = any (\((i, b), v) => i == j && b == a && any (\w => isSame (literalsAre v w)) (neToList vs)) arm.pinned
+-- Whether an atom constrains subject `s` within the literals `vs`.
+pinnedAmong : Arm -> Nat -> KeySubject -> NonEmpty ValueDesc -> Bool
+pinnedAmong arm j s vs =
+  (case s of
+     AttrSubj a => any (\((i, b), v) => i == j && b == a && any (\w => isSame (literalsAre v w)) (neToList vs)) arm.pinned
+     SumTagSubj _ => False)
+  || any (\((i, s'), ws) => i == j && s' == s && all (\v => any (\w => isSame (literalsAre v w)) (neToList vs)) (neToList ws)) arm.inSets
 
 -- The keys of atom `j` that hold of the rows it reads: every key with no domain, and each key over selected rows
 -- whose every selected attribute the atom pins to a literal the key's selection picks.
@@ -358,8 +391,12 @@ bySharedKey keys key a b =
                                 _ => False) key
 
     pinnedApart : Nat -> Nat -> Bool
-    pinnedApart p q = any (\((i, x), v) => i == p
-                              && any (\((j, y), w) => j == q && x == y && isDistinct (literalsAre v w)) b.pinned) a.pinned
+    pinnedApart p q =
+      any (\((i, x), v) => i == p
+             && any (\((j, y), w) => j == q && x == y && isDistinct (literalsAre v w)) b.pinned) a.pinned
+      || any (\((i, sx), vs) => i == p
+             && any (\((j, sy), ws) => j == q && sx == sy
+               && all (\v => all (\w => isDistinct (literalsAre v w)) (neToList ws)) (neToList vs)) b.inSets) a.inSets
 
     one : ((Nat, Lookup Name), (Nat, Lookup Name)) -> List Name
     one ((p, Found n), (q, Found m)) =
@@ -405,17 +442,21 @@ rulesHoldKey keys key rules =
 -- The keys a schema's relations hold
 ------------------------------------------------------------------------------------------------------------------------
 
--- A key constraint's selection as a domain: each conjunct an attribute held to a literal, or to one of several.
-domainOf : List ExprDesc -> Lookup (List (Name, NonEmpty ValueDesc))
+-- A key constraint's selection as a domain: each conjunct a subject held to a literal, or to one of several.
+domainOf : List ExprDesc -> Lookup (List (KeySubject, NonEmpty ValueDesc))
 domainOf [] = Found []
 domainOf (c :: cs) = case (one c, domainOf cs) of
   (Found d, Found ds) => Found (d :: ds)
   _ => Missing
   where
-    one : ExprDesc -> Lookup (Name, NonEmpty ValueDesc)
-    one (ExprIn (ExprField a) vs) = Found (a, vs)
-    one (ExprCompare CompareEq (ExprField a) (ExprLiteral v)) = Found (a, MkNonEmpty v [])
-    one (ExprCompare CompareEq (ExprLiteral v) (ExprField a)) = Found (a, MkNonEmpty v [])
+    one : ExprDesc -> Lookup (KeySubject, NonEmpty ValueDesc)
+    one (ExprIn (ExprField a) vs) = Found (AttrSubj a, vs)
+    one (ExprCompare CompareEq (ExprField a) (ExprLiteral v)) = Found (AttrSubj a, MkNonEmpty v [])
+    one (ExprCompare CompareEq (ExprLiteral v) (ExprField a)) = Found (AttrSubj a, MkNonEmpty v [])
+    one (ExprIn (ExprSumTag (ExprField a)) vs) = Found (SumTagSubj a, vs)
+    one (ExprCompare CompareEq (ExprSumTag (ExprField a)) (ExprLiteral v)) = Found (SumTagSubj a, MkNonEmpty v [])
+    one (ExprCompare CompareEq (ExprLiteral v) (ExprSumTag (ExprField a))) = Found (SumTagSubj a, MkNonEmpty v [])
+    one (ExprField a) = Found (AttrSubj a, MkNonEmpty (ValueBoolean True) [])
     one _ = Missing
 
 -- A key constraint's attributes, where each term is a plain attribute.

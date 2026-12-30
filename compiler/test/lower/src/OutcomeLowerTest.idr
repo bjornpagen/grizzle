@@ -22,6 +22,7 @@ import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Name
+import Grizzle.PgText
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
@@ -34,6 +35,9 @@ import Grizzle.Sql.Advice
 import Grizzle.Sql.Print
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
+import Grizzle.Schema.Env
+import Grizzle.Check.Schema
+import Grizzle.Check.Schema.Derived
 import Grizzle.Check.Installation
 import Grizzle.Check.Published
 import Grizzle.Analysis.Catalogue
@@ -261,6 +265,210 @@ checkRefusals pg preInp armedInp =
           Done _ => Right ()
           other => Left ("armedInp failed: " ++ failText other)
 
+------------------------------------------------------------------------------------------------------------------------
+-- 4. Cardinality through Let (antijoin/semijoin guards) & partial unique key firing (UniqueOverSelected) in armReady
+
+finalPgText : PgText
+finalPgText = MkPgText "final" Refl
+
+draftPgText : PgText
+draftPgText = MkPgText "draft" Refl
+
+evKindLit : String -> ValueDesc
+evKindLit s = ValueTyped (TypeEnum (nm "EventKind") SubsetEvery) s
+
+payloadTagLit : String -> ValueDesc
+payloadTagLit s = ValueTyped (TypeEnum (nm "PayloadTag") SubsetEvery) s
+
+extendSittingSchema : CompileInput -> CompileInput
+extendSittingSchema preInp =
+  let idTy = TypeRefinement (nm "Id")
+      evKindTy = TypeEnum (nm "EventKind") SubsetEvery
+      payloadTy = TypeSum (nm "EventPayload")
+      evKindEnum = MkEnumeration (nm "EventKind") (ValuesUnordered [nm "start", nm "answer", nm "submit", nm "abandon"])
+      payloadTagEnum = MkEnumeration (nm "PayloadTag") (ValuesUnordered [nm "open", nm "closed"])
+      payloadSum = MkSumType (nm "EventPayload") (nm "PayloadTag")
+                     (MkNonEmpty (MkSumArm (nm "open") [] CheckNone)
+                                 [MkSumArm (nm "closed") [MkAttribute (nm "note") idTy] CheckNone])
+      evTable = MkRelation (nm "SittingEvent")
+                  (DefinitionBase (MkNonEmpty (nm "docId") [nm "seq"])
+                    (WriteInsertOnly (ClockUnderGroup (nm "DocGroup")))
+                    (MkNonEmpty (MkBaseAttribute (nm "docId") idTy WritingCaller)
+                      [ MkBaseAttribute (nm "seq") (TypeScalar ScalarInt4) WritingCaller
+                      , MkBaseAttribute (nm "kind") evKindTy WritingCaller
+                      , MkBaseAttribute (nm "tag") (TypeText [] (BytesAtMost (MkSafeInt 64 Refl))) WritingCaller
+                      , MkBaseAttribute (nm "payload") payloadTy WritingCaller ]))
+      partialClose = MkConstraint (nm "oneClose") Hidden
+                       (RuleKey (MkSide (nm "SittingEvent")
+                         (MkNonEmpty (TermAttribute (nm "docId")) [])
+                         [ExprIn (ExprField (nm "kind")) (MkNonEmpty (evKindLit "submit") [evKindLit "abandon"])]))
+      partialTag = MkConstraint (nm "oneFinalTag") Hidden
+                     (RuleKey (MkSide (nm "SittingEvent")
+                       (MkNonEmpty (TermAttribute (nm "docId")) [])
+                       [ExprCompare CompareEq (ExprField (nm "tag")) (ExprLiteral (ValueText finalPgText))]))
+      partialSumTag = MkConstraint (nm "oneClosedPayload") Hidden
+                        (RuleKey (MkSide (nm "SittingEvent")
+                          (MkNonEmpty (TermAttribute (nm "docId")) [])
+                          [ExprCompare CompareEq (ExprSumTag (ExprField (nm "payload"))) (ExprLiteral (payloadTagLit "closed"))]))
+      a0 = MkSafeNat 0 Refl
+      evAtom = MkAtom (SourceRelation (nm "SittingEvent")) []
+      closedHead = MkNonEmpty (MkAttribute (nm "docId") idTy)
+                     [ MkAttribute (nm "seq") (TypeScalar ScalarInt4)
+                     , MkAttribute (nm "kind") evKindTy ]
+      closedProj = MkNonEmpty (MkProjected (nm "docId") (HeadTerm (ExprAttribute a0 (nm "docId"))))
+                     [ MkProjected (nm "seq") (HeadTerm (ExprAttribute a0 (nm "seq")))
+                     , MkProjected (nm "kind") (HeadTerm (ExprAttribute a0 (nm "kind"))) ]
+      closedSitting = MkRelation (nm "ClosedSitting")
+                        (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (nm "docId") [])) closedHead
+                          (RelRules (MkNonEmpty
+                            (MkRule [evAtom]
+                              [ExprIn (ExprAttribute a0 (nm "kind")) (MkNonEmpty (evKindLit "submit") [evKindLit "abandon"])]
+                              closedProj) [])) [])
+      closedSittingUnion = MkRelation (nm "ClosedSittingUnion")
+                             (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (nm "docId") [])) closedHead
+                               (RelRules (MkNonEmpty
+                                 (MkRule [evAtom]
+                                   [ExprCompare CompareEq (ExprAttribute a0 (nm "kind")) (ExprLiteral (evKindLit "submit"))]
+                                   closedProj)
+                                 [MkRule [evAtom]
+                                   [ExprCompare CompareEq (ExprAttribute a0 (nm "kind")) (ExprLiteral (evKindLit "abandon"))]
+                                   closedProj])) [])
+   in mapRootSchema (\s =>
+        { enumerations := evKindEnum :: payloadTagEnum :: s.enumerations
+        , sums := payloadSum :: s.sums
+        , relations := evTable :: closedSitting :: closedSittingUnion :: s.relations
+        , constraints := partialClose :: partialTag :: partialSumTag :: s.constraints
+        , policies := MkPolicy (nm "member") (nm "SittingEvent") PolicyAll :: s.policies
+        , principals := map (\p => { reads := nm "SittingEvent" :: nm "ClosedSitting" :: nm "ClosedSittingUnion" :: p.reads } p) s.principals } s) preInp
+
+sittingAtom0 : SafeNat
+sittingAtom0 = MkSafeNat 0 Refl
+
+evArm : String -> List ExprDesc -> OutcomeArmDesc
+evArm armName sel =
+  MkOutcomeArm (nm armName)
+    (RelRules (MkNonEmpty
+      (MkRule [MkAtom (SourceRelation (nm "SittingEvent")) [MkBinding (nm "docId") (ExprParam (nm "docId"))]]
+        sel
+        (MkNonEmpty (MkProjected (nm "closeSeq") (HeadTerm (ExprAttribute sittingAtom0 (nm "seq")))) [])) []))
+    ArmCommitted
+
+derivedArm : String -> String -> List ExprDesc -> OutcomeArmDesc
+derivedArm armName relName sel =
+  MkOutcomeArm (nm armName)
+    (RelRules (MkNonEmpty
+      (MkRule [MkAtom (SourceRelation (nm relName)) [MkBinding (nm "docId") (ExprParam (nm "docId"))]]
+        sel
+        (MkNonEmpty (MkProjected (nm "closeSeq") (HeadTerm (ExprAttribute sittingAtom0 (nm "seq"))))
+                    [MkProjected (nm "closeKind") (HeadTerm (ExprAttribute sittingAtom0 (nm "kind")))])) []))
+    ArmCommitted
+
+checkCardinalityAndPartialKeys : (0 pg : Pg19Assumed) -> CompileInput -> Either String ()
+checkCardinalityAndPartialKeys pg preInp =
+  let extendedBase = extendSittingSchema preInp
+      withArms : List OutcomeArmDesc -> CompileInput
+      withArms arms = mapFirstWrite (\u => { outcome := arms } u) extendedBase
+      fallback = MkOutcomeArm (nm "recorded") (constBoolBody "ok") ArmCommitted
+      zeroAtomAnti = MkOutcomeArm (nm "notAllowed")
+                       (RelRules (MkNonEmpty
+                         (MkRule []
+                           [ExprAntijoin (SourceRelation (nm "Owner"))
+                             [MkBinding (nm "docId") (ExprParam (nm "docId")), MkBinding (nm "actor") (ExprParam (nm "actor"))]]
+                           (MkNonEmpty (MkProjected (nm "deniedActor") (HeadTerm (ExprParam (nm "actor")))) [])) []))
+                       ArmCommitted
+      keyedAnti = MkOutcomeArm (nm "outsideWindow")
+                    (RelRules (MkNonEmpty
+                      (MkRule [MkAtom (SourceRelation (nm "Owner"))
+                                [MkBinding (nm "docId") (ExprParam (nm "docId")), MkBinding (nm "actor") (ExprParam (nm "actor"))]]
+                        [ExprAntijoin (SourceRelation (nm "Blocker")) [MkBinding (nm "docId") (ExprAttribute sittingAtom0 (nm "docId"))]]
+                        (MkNonEmpty (MkProjected (nm "ownerActor") (HeadTerm (ExprAttribute sittingAtom0 (nm "actor")))) [])) []))
+                    ArmCommitted
+      keyedSemi = MkOutcomeArm (nm "inWindow")
+                    (RelRules (MkNonEmpty
+                      (MkRule [MkAtom (SourceRelation (nm "Owner"))
+                                [MkBinding (nm "docId") (ExprParam (nm "docId")), MkBinding (nm "actor") (ExprParam (nm "actor"))]]
+                        [ExprSemijoin (SourceRelation (nm "Blocker")) [MkBinding (nm "docId") (ExprAttribute sittingAtom0 (nm "docId"))]]
+                        (MkNonEmpty (MkProjected (nm "ownerActor") (HeadTerm (ExprAttribute sittingAtom0 (nm "actor")))) [])) []))
+                    ArmCommitted
+      preAnti = MkOutcomeArm (nm "ipNotAllowed")
+                  (RelRules (MkNonEmpty
+                    (MkRule []
+                      [ExprAntijoin (SourceRelation (nm "Owner"))
+                        [MkBinding (nm "docId") (ExprParam (nm "docId")), MkBinding (nm "actor") (ExprParam (nm "actor"))]]
+                      (MkNonEmpty (MkProjected (nm "ok") (HeadTerm (ExprLiteral (ValueBoolean True)))) [])) []))
+                  (ArmRefused WhenPresent RefusalForbidden)
+      preSemi = MkOutcomeArm (nm "alreadyBlocked")
+                  (RelRules (MkNonEmpty
+                    (MkRule [MkAtom (SourceRelation (nm "Owner"))
+                              [MkBinding (nm "docId") (ExprParam (nm "docId")), MkBinding (nm "actor") (ExprParam (nm "actor"))]]
+                      [ExprSemijoin (SourceRelation (nm "Blocker")) [MkBinding (nm "docId") (ExprAttribute sittingAtom0 (nm "docId"))]]
+                      (MkNonEmpty (MkProjected (nm "ok") (HeadTerm (ExprLiteral (ValueBoolean True)))) [])) []))
+                  (ArmUnchanged WhenPresent)
+      unfixedAnti = MkOutcomeArm (nm "badAnti")
+                      (RelRules (MkNonEmpty
+                        (MkRule [MkAtom (SourceRelation (nm "Owner")) [MkBinding (nm "docId") (ExprParam (nm "docId"))]]
+                          [ExprAntijoin (SourceRelation (nm "Blocker")) [MkBinding (nm "docId") (ExprAttribute sittingAtom0 (nm "docId"))]]
+                          (MkNonEmpty (MkProjected (nm "ownerActor") (HeadTerm (ExprAttribute sittingAtom0 (nm "actor")))) [])) []))
+                      ArmCommitted
+      armClosedDerived = derivedArm "closed" "ClosedSitting" []
+      armClosedUnion = derivedArm "closedUnion" "ClosedSittingUnion" []
+      armSubsetSubmit = evArm "submitted" [ExprCompare CompareEq (ExprAttribute sittingAtom0 (nm "kind")) (ExprLiteral (evKindLit "submit"))]
+      armTagEq = evArm "finalTagged" [ExprCompare CompareEq (ExprAttribute sittingAtom0 (nm "tag")) (ExprLiteral (ValueText finalPgText))]
+      armSumTagEq = evArm "payloadClosed" [ExprCompare CompareEq (ExprSumTag (ExprAttribute sittingAtom0 (nm "payload"))) (ExprLiteral (payloadTagLit "closed"))]
+      armClosedAnti = derivedArm "closedUnblocked" "ClosedSitting"
+                        [ExprAntijoin (SourceRelation (nm "Blocker")) [MkBinding (nm "docId") (ExprAttribute sittingAtom0 (nm "docId"))]]
+      armNonImpliedStart = evArm "badStart" [ExprCompare CompareEq (ExprAttribute sittingAtom0 (nm "kind")) (ExprLiteral (evKindLit "start"))]
+      armNonSubsetIn = evArm "badSubset" [ExprIn (ExprAttribute sittingAtom0 (nm "kind")) (MkNonEmpty (evKindLit "submit") [evKindLit "start"])]
+      armWrongTag = evArm "badTag" [ExprCompare CompareEq (ExprAttribute sittingAtom0 (nm "tag")) (ExprLiteral (ValueText draftPgText))]
+      armUnfiltered = evArm "badAll" []
+      armOverlapUnion = MkOutcomeArm (nm "badUnion")
+                          (RelRules (MkNonEmpty
+                            (MkRule [MkAtom (SourceRelation (nm "SittingEvent")) [MkBinding (nm "docId") (ExprParam (nm "docId"))]]
+                              [ExprIn (ExprAttribute sittingAtom0 (nm "kind")) (MkNonEmpty (evKindLit "submit") [evKindLit "abandon"])]
+                              (MkNonEmpty (MkProjected (nm "closeSeq") (HeadTerm (ExprAttribute sittingAtom0 (nm "seq")))) []))
+                            [MkRule [MkAtom (SourceRelation (nm "SittingEvent")) [MkBinding (nm "docId") (ExprParam (nm "docId"))]]
+                              [ExprCompare CompareEq (ExprAttribute sittingAtom0 (nm "kind")) (ExprLiteral (evKindLit "abandon"))]
+                              (MkNonEmpty (MkProjected (nm "closeSeq") (HeadTerm (ExprAttribute sittingAtom0 (nm "seq")))) [])]))
+                          ArmCommitted
+      expectPass : String -> List OutcomeArmDesc -> Either String ()
+      expectPass lbl arms = case runPipeline pg AdviceOff (withArms arms) of
+        Done _ => Right ()
+        other => Left (lbl ++ " should pass, got " ++ failText other)
+      expect0604 : String -> List OutcomeArmDesc -> Either String ()
+      expect0604 lbl arms = case expectCode "GZ0604" (runPipeline pg AdviceOff (withArms arms)) of
+        Right () => Right ()
+        Left m => Left (lbl ++ ": " ++ m)
+      checkClosedKeyedByBody : Either String ()
+      checkClosedKeyedByBody = case checkInstallation pg Fresh authorsOnly (withArms [armClosedDerived, fallback]) of
+        Done ci =>
+          let s = installationSchema ci in
+          case findFirst (\d => (declName (envOf s) d).name.userNameText == "ClosedSitting") (declarations (envOf s) KRelation) of
+            Found d => case definition s d of
+              DerivedBody dr => case dr.key of
+                KeyedByBody _ _ => Right ()
+                KeyedByProbe _ => Left "ClosedSitting fell back to KeyedByProbe instead of KeyedByBody"
+                KeyedByHeading => Left "ClosedSitting unexpectedly KeyedByHeading"
+              _ => Left "ClosedSitting is not DerivedBody"
+            Missing => Left "ClosedSitting missing from schema"
+        other => Left ("ClosedSitting schema check failed: " ++ failText other)
+  in do checkClosedKeyedByBody
+        expectPass "a1 0-atom antijoin committed arm" [zeroAtomAnti, fallback]
+        expectPass "a2 keyed base + antijoin committed arm" [keyedAnti, fallback]
+        expectPass "a3 keyed base + semijoin committed arm" [keyedSemi, fallback]
+        expectPass "a4 pre-state antijoin + semijoin arms" [preAnti, preSemi, fallback]
+        expect0604 "a5 unfixed base + antijoin committed arm" [unfixedAnti, fallback]
+        expectPass "b1 ClosedSitting (1-rule IN) committed arm" [armClosedDerived, fallback]
+        expectPass "b2 ClosedSittingUnion (2-arm disjoint union) committed arm" [armClosedUnion, fallback]
+        expectPass "b3 SittingEvent strict subset kind='submit' committed arm" [armSubsetSubmit, fallback]
+        expectPass "b4 SittingEvent tag='final' committed arm" [armTagEq, fallback]
+        expectPass "b5 SittingEvent sumTag(payload)='closed' committed arm" [armSumTagEq, fallback]
+        expectPass "b6 ClosedSitting + antijoin combined committed arm" [armClosedAnti, fallback]
+        expect0604 "b7 SittingEvent kind='start' (outside partial key)" [armNonImpliedStart, fallback]
+        expect0604 "b8 SittingEvent kind IN ('submit','start') (not subset)" [armNonSubsetIn, fallback]
+        expect0604 "b9 SittingEvent tag='draft' (wrong literal)" [armWrongTag, fallback]
+        expect0604 "b10 SittingEvent unfiltered (no partial key predicate)" [armUnfiltered, fallback]
+        expect0604 "b11 overlapping 2-arm union (not disjoint)" [armOverlapUnion, fallback]
+
 covering
 readFixture : String -> IO CompileInput
 readFixture path = do
@@ -302,9 +510,12 @@ main = do
         Right (armedDdl, _) =>
           case checkRefusals pg preInp armedInp of
             Left err => do putStrLn ("FAIL refusals: " ++ err); exitWith (ExitFailure 1)
-            Right () => do
-              ok1 <- checkOrWriteGolden writeMode "golden/outcome-arms/prestate.ddl.sql" preDdl
-              ok2 <- checkOrWriteGolden writeMode "golden/outcome-arms/armed-commit.ddl.sql" armedDdl
-              if ok1 && ok2
-                then putStrLn "grizzle-lower-outcomes: all outcome-arm lowering, lock, refusal, and golden checks hold"
-                else exitWith (ExitFailure 1)
+            Right () =>
+              case checkCardinalityAndPartialKeys pg preInp of
+                Left err => do putStrLn ("FAIL cardinality/partial-keys: " ++ err); exitWith (ExitFailure 1)
+                Right () => do
+                  ok1 <- checkOrWriteGolden writeMode "golden/outcome-arms/prestate.ddl.sql" preDdl
+                  ok2 <- checkOrWriteGolden writeMode "golden/outcome-arms/armed-commit.ddl.sql" armedDdl
+                  if ok1 && ok2
+                    then putStrLn "grizzle-lower-outcomes: all outcome-arm lowering, lock, refusal, cardinality, partial-key, and golden checks hold"
+                    else exitWith (ExitFailure 1)

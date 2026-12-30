@@ -28,9 +28,12 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Name
+import Grizzle.Desc.Ast as Desc
 import Grizzle.Logical.Expr
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Rel
+
+%hide Grizzle.Desc.Ast.Direction
 
 %default total
 
@@ -109,9 +112,11 @@ fixedCompare (FOuter a b) (FOuter c d) = thenCompare (compare a c) (compare b d)
 fixedCompare (FApply a) (FApply b) = compare a b
 fixedCompare x y = compare (fixedRank y) (fixedRank x)
 
+export
 Eq (Fixed r) where
   x == y = fixedCompare x y == EQ
 
+export
 Ord (Fixed r) where
   compare = fixedCompare
 
@@ -216,6 +221,55 @@ data Polarity : Type where
   Positive : Polarity
   Negated : Polarity
 
+||| A subject of a partial unique key's selection predicate over one relation's row: a plain column by position, or the
+||| tag of a sum-typed column by position.
+public export
+data PartialSubject : (0 r : Roster) -> Type where
+  SubjectCol : (col : Bits32) -> PartialSubject r
+  SubjectSumTag : (tagTy : ScalarTy r) -> (col : Bits32) -> PartialSubject r
+
+export
+Eq (PartialSubject r) where
+  SubjectCol a == SubjectCol b = a == b
+  SubjectSumTag t a == SubjectSumTag u b = t == u && a == b
+  _ == _ = False
+
+||| One conjunct of a partial unique key's selection predicate over one relation's row.
+public export
+data PartialConjunct : (0 r : Roster) -> Type where
+  ||| The subject's value lies among the listed constants (covers `=`, `IN`, bare boolean `= true`, and pure `OR`s).
+  PredIn : PartialSubject r -> NonEmpty (Constant r) -> PartialConjunct r
+  ||| The subject satisfies `subject op constant` (covers `<>`, `<`, `<=`, `>`, `>=`).
+  PredCmp : PartialSubject r -> CmpOp -> Constant r -> PartialConjunct r
+
+||| One term of a partial unique key: a plain column position, or a field of one arm of a sum-typed column.
+public export
+data PartialKeyTerm : (0 r : Roster) -> Type where
+  PKeyCol : (col : Bits32) -> PartialKeyTerm r
+  PKeySumField : (col : Bits32) -> (arm : Desc.Name) -> (field : Desc.Name) -> (fieldTy : ScalarTy r) -> PartialKeyTerm r
+
+||| A partial unique key of a stored relation: an identifier distinguishing distinct partial keys of one table, its key
+||| terms (at least one), and the selection conjuncts (at least one) under which those terms uniquely identify a row.
+public export
+record PartialKey (0 r : Roster) where
+  constructor MkPartialKey
+  partialKeyId : Nat
+  partialTerms : NonEmpty (PartialKeyTerm r)
+  partialPred : NonEmpty (PartialConjunct r)
+
+||| External facts supplied to a region's closure: partial unique keys of stored relations (indexed by table name) and
+||| the `renv` positions of enclosing `Let` bindings already proved to yield at most one row.
+public export
+record ClosureEnv (0 r : Roster) where
+  constructor MkClosureEnv
+  partialKeys : TotalMap QualName (List (PartialKey r))
+  singleLets : List Nat
+
+||| The empty closure environment: no partial unique keys and no single-row let bindings.
+public export
+noClosureEnv : ClosureEnv r
+noClosureEnv = MkClosureEnv emptyMap []
+
 ||| A match region: its atoms, the equalities its selection states, every other term its consumers ask about (its
 ||| output and order terms), and the operands of each order comparison its selection states (`<`, `<=`, `>`, `>=`:
 ||| a range one operand's value bounds the other's), all interned so their classes exist; a comparison merges nothing.
@@ -247,6 +301,9 @@ record Region (0 r : Roster) where
   ||| Each comparison its selection states of a term with a literal, the term first: a seek's literal bounds, which a
   ||| partial index's selection is implied by (Analysis.Index).
   literals : List ((Term r), CmpOp, (Constant r))
+  ||| Each literal-set constraint its selection states (`x IN (...)`, bare boolean column `x`, or pure `OR` of equalities
+  ||| and `IN`s on one term), used to fire partial unique keys whose selection is implied by the region.
+  inSets : List ((Term r), NonEmpty (Constant r))
   ||| Each GIN-indexable conjunct (`Contains`, `WebsearchMatches`, `PlainMatches`, or pure disjunction thereof) on
   ||| columns of one atom whose query/needle terms are fixed for the region: `(atomPos, distinct (colPos, GinKind))`
   ||| served by GIN indexes (Analysis.Index).
@@ -304,23 +361,38 @@ record AtomInfo (0 r : Roster) where
 -- ---------------------------------------------------------------------------------------------------------------
 -- Users and signatures
 
+||| Whether a key user comes from an unconditional key of its relation or from a specific fired partial unique key
+||| (identified by `partialKeyId`, so two atoms collide only when both satisfy the same partial key).
+data KeyKind = UnconditionalKey | PartialKeyId Nat
+
+keyKindTag : KeyKind -> Nat
+keyKindTag UnconditionalKey = 0
+keyKindTag (PartialKeyId _) = 1
+
+compareKeyKind : KeyKind -> KeyKind -> Ordering
+compareKeyKind UnconditionalKey UnconditionalKey = EQ
+compareKeyKind (PartialKeyId a) (PartialKeyId b) = compare a b
+compareKeyKind x y = compare (keyKindTag x) (keyKindTag y)
+
 ||| What depends on a class's label: key `keyCols` of the atom `userAtom` describes.
 record User (0 r : Roster) where
   constructor UKey
   userAtom : (AtomInfo r)
+  userKind : KeyKind
   keyCols : List Bits32
 
-||| A user's signature: its relation, key and the labels of its columns' classes. Two users with one signature are one
-||| row.
+||| A user's signature: its relation, key kind, key columns and the labels of its columns' classes. Two users with one
+||| signature are one row.
 record Sig (0 r : Roster) where
   constructor SKey
   sigRel : (AtomSource r)
+  sigKind : KeyKind
   sigKey : List Bits32
   sigLabels : List Bits32
 
 compareSig : (Sig r) -> (Sig r) -> Ordering
-compareSig (SKey ra k xs) (SKey s l ys) =
-  thenCompare (compare ra s) (thenCompare (compare k l) (compare xs ys))
+compareSig (SKey ra ka k xs) (SKey s kb l ys) =
+  thenCompare (compare ra s) (thenCompare (compareKeyKind ka kb) (thenCompare (compare k l) (compare xs ys)))
 
 Eq (Sig r) where
   x == y = compareSig x y == EQ
@@ -413,11 +485,11 @@ labelOf : (Cc r) -> Bits32 -> Bits32
 labelOf cc n = let rt = rootOf cc n in mapGetOr rt rt cc.labelOfRoot
 
 sigOf : (Cc r) -> (User r) -> (Sig r)
-sigOf cc (UKey info cols) = SKey info.infoRel cols (map (\c => labelOf cc (info.offset + c)) cols)
+sigOf cc (UKey info kind cols) = SKey info.infoRel kind cols (map (\c => labelOf cc (info.offset + c)) cols)
 
 ||| The pairs of nodes two users with one signature make equal: two atoms of one relation, so of one column count.
 congruent : (User r) -> (User r) -> List (Bits32, Bits32)
-congruent (UKey ia _) (UKey ib _) =
+congruent (UKey ia _ _) (UKey ib _ _) =
   if ia.atomPos == ib.atomPos then [] else map (\c => (ia.offset + c, ib.offset + c)) (range32 0 ia.infoArity)
 
 ||| Files users under their signatures, collecting the pairs each collision makes equal.
@@ -514,6 +586,14 @@ record RegionFacts (0 r : Roster) where
   ||| Pure-function determination rules (active regardless of `within`).
   pureRules : List (Nat, Rule)
   rulesOn : TotalMap Bits32 (List (Nat, Rule))
+  ||| Literal-set constraints (`x IN (...)`, bare bools, pure `OR`s) indexed by class root and directly by term.
+  classInSets : TotalMap Bits32 (List (NonEmpty (Constant r)))
+  termInSets : TotalMap (Term r) (List (NonEmpty (Constant r)))
+  ||| Literal comparisons indexed by class root and directly by term.
+  classLits : TotalMap Bits32 (List (CmpOp, Constant r))
+  termLits : TotalMap (Term r) (List (CmpOp, Constant r))
+  ||| Partial unique keys whose selection predicate was proved implied for each atom position.
+  firedPartials : TotalMap Bits32 (List (PartialKey r))
 
 ||| The outcome of closing a region: its facts; or proof that it has no row, two distinct canonical constants in one class; or a
 ||| key of an atom naming a column past its arity (a producer's bug, reported, never dropped: keys are positions until the
@@ -545,14 +625,18 @@ classBounds root nodes = go nodes emptyMap
             (_, Found old) => go rest (if fixedRank new > fixedRank old then insertMap rt new acc else acc)
     go (_ :: rest) acc = go rest acc
 
-||| The determination rules: an atom's every column by any of its keys.
-rulesOf : (Bits32 -> Bits32) -> List (AtomInfo r) -> List Rule
-rulesOf root infos = concatMap keyRules infos
+||| The determination rules: an atom's every column by any of its keys, and by no dependency when the atom reads a
+||| `Let` binding already proved to yield at most one row (`singleLets`).
+rulesOf : List Nat -> (Bits32 -> Bits32) -> List (AtomInfo r) -> List Rule
+rulesOf singleLets root infos = concatMap keyRules infos
   where
     keyRules : (AtomInfo r) -> List Rule
     keyRules info =
       let cols = distinct (map (\c => root (info.offset + c)) (range32 0 info.infoArity))
-       in map (\k => MkRule (KeyOfAtom info.atomPos) (distinct (map (\c => root (info.offset + c)) k)) cols) info.infoKeys
+          declared = map (\k => MkRule (KeyOfAtom info.atomPos) (distinct (map (\c => root (info.offset + c)) k)) cols) info.infoKeys
+       in case info.infoRel of
+            LetBound n => if elem n singleLets then MkRule (KeyOfAtom info.atomPos) [] cols :: declared else declared
+            _ => declared
 
 -- The interned node of column `c` of atom `a`, when `a` is an atom of the region and `c` lies within its arity.
 slotNodeOf : List (AtomInfo r) -> Bits32 -> Bits32 -> Lookup Bits32
@@ -669,9 +753,9 @@ internPairs ((l, rgt) :: rest) it =
       (ps, itN) = internPairs rest it'' in
   ((a, b) :: ps, itN)
 
-||| Every key of every atom, once.
+||| Every unconditional key of every atom, once.
 keyUsers : List (AtomInfo r) -> List (User r)
-keyUsers infos = concatMap (\info => map (UKey info) info.infoKeys) infos
+keyUsers infos = concatMap (\info => map (UKey info UnconditionalKey) info.infoKeys) infos
 
 ||| Each node's users: a key of an atom uses each of its distinct columns.
 usersOfNodes : List (User r) -> TotalMap Bits32 (Nat, List (User r))
@@ -683,26 +767,224 @@ usersOfNodes us = foldl add emptyMap (concatMap keyUses us)
     add : TotalMap Bits32 (Nat, List (User r)) -> (Bits32, (User r)) -> TotalMap Bits32 (Nat, List (User r))
     add m (n, u) = let (c, us) = mapGetOr (0, []) n m in insertMap n (S c, u :: us) m
 
-||| Closes interned pairs over the interned region.
-closeInterned : (Region r) -> List (AtomInfo r) -> List ((Term r), Bits32) -> List (Bits32, Bits32) -> List (Bits32, Bits32) -> (Interner r)
-             -> (Closed r)
-closeInterned reg infos heads pairs ranges it =
+-- Register newly-fired partial-key users on the current labels of their key columns in `cc.usersOf`.
+addUsersToCc : List (User r) -> (Cc r) -> (Cc r)
+addUsersToCc us cc0 =
+  let pairs = concatMap (\u => map (\c => (labelOf cc0 (u.userAtom.offset + c), u)) (distinct u.keyCols)) us
+   in { usersOf := foldl addOne cc0.usersOf pairs } cc0
+  where
+    addOne : TotalMap Bits32 (Nat, List (User r)) -> (Bits32, (User r)) -> TotalMap Bits32 (Nat, List (User r))
+    addOne m (lbl, u) = let (c, existing) = mapGetOr (0, []) lbl m in insertMap lbl (S c, u :: existing) m
+
+constTy : Constant r -> ScalarTy r
+constTy (Canonical t _) = t
+constTy (Syntactic t _) = t
+
+constLit : Constant r -> Literal
+constLit (Canonical _ l) = l
+constLit (Syntactic _ l) = l
+
+isRefinementTy : ScalarTy r -> Bool
+isRefinementTy (TyRefinement _) = True
+isRefinementTy _ = False
+
+isEnumTy : ScalarTy r -> Bool
+isEnumTy (TyEnum _) = True
+isEnumTy _ = False
+
+sameLitValue : Literal -> Literal -> Bool
+sameLitValue (LitText a) (LitText b) = a == b
+sameLitValue (LitTyped a) (LitTyped b) = a == b
+sameLitValue (LitText a) (LitTyped b) = a == b
+sameLitValue (LitTyped a) (LitText b) = a == b
+sameLitValue (LitInteger a) (LitInteger b) = a == b
+sameLitValue (LitInteger a) (LitTyped b) = show a == b
+sameLitValue (LitTyped a) (LitInteger b) = a == show b
+sameLitValue (LitDecimal a) (LitDecimal b) = a == b
+sameLitValue (LitDecimal a) (LitTyped b) = a == b
+sameLitValue (LitTyped a) (LitDecimal b) = a == b
+sameLitValue (LitBool a) (LitBool b) = a == b
+sameLitValue _ _ = False
+
+-- Whether two constants on one subject represent the same value (same type, or a refinement and its non-refinement
+-- non-enum base via `FnAtBase`, and matching literal spelling; distinct spellings of syntactic types such as `1.0` vs
+-- `1.00` stay False).
+sameConst : Constant r -> Constant r -> Bool
+sameConst a b =
+  let ta = constTy a
+      tb = constTy b
+   in (ta == tb || (isRefinementTy ta && not (isRefinementTy tb) && not (isEnumTy tb))
+                || (isRefinementTy tb && not (isRefinementTy ta) && not (isEnumTy ta)))
+        && sameLitValue (constLit a) (constLit b)
+
+||| Whether two constants on one subject are provably distinct values: only types whose literals have one canonical
+||| spelling per value (booleans, fixed-width/natural integers, NFC text and enumeration handles).
+export
+distinctConst : Constant r -> Constant r -> Bool
+distinctConst a b =
+  let ta = constTy a
+      tb = constTy b
+   in if ta /= tb then False
+        else case (ta, constLit a, constLit b) of
+          (TyBool, LitBool x, LitBool y) => x /= y
+          (TyInt2, LitInteger x, LitInteger y) => x /= y
+          (TyInt4, LitInteger x, LitInteger y) => x /= y
+          (TyInt8, LitInteger x, LitInteger y) => x /= y
+          (TyNatural, LitInteger x, LitInteger y) => x /= y
+          (TyText, LitText x, LitText y) => x /= y
+          (TyText, LitTyped x, LitTyped y) => x /= y
+          (TyText, LitText x, LitTyped y) => x /= y
+          (TyText, LitTyped x, LitText y) => x /= y
+          (TyEnum _, LitText x, LitText y) => x /= y
+          (TyEnum _, LitTyped x, LitTyped y) => x /= y
+          (TyEnum _, LitText x, LitTyped y) => x /= y
+          (TyEnum _, LitTyped x, LitText y) => x /= y
+          _ => False
+
+eqCmpOp : CmpOp -> CmpOp -> Bool
+eqCmpOp CmpEq CmpEq = True
+eqCmpOp CmpNe CmpNe = True
+eqCmpOp CmpLt CmpLt = True
+eqCmpOp CmpLe CmpLe = True
+eqCmpOp CmpGt CmpGt = True
+eqCmpOp CmpGe CmpGe = True
+eqCmpOp _ _ = False
+
+cmpHolds : CmpOp -> Constant r -> Constant r -> Bool
+cmpHolds CmpEq v k = sameConst v k
+cmpHolds CmpNe v k = distinctConst v k
+cmpHolds op (Canonical ta (LitInteger x)) (Canonical tb (LitInteger y)) =
+  ta == tb && case op of
+    CmpLt => x < y
+    CmpLe => x <= y
+    CmpGt => x > y
+    CmpGe => x >= y
+    CmpEq => x == y
+    CmpNe => x /= y
+cmpHolds _ _ _ = False
+
+termRootOf : (Bits32 -> Bits32) -> TotalMap (Term r) Bits32 -> Term r -> Lookup Bits32
+termRootOf root _ (TSlot sl) = Found (root sl.slotNode)
+termRootOf root nodeIdx t = mapLookup root (mapGet t nodeIdx)
+
+buildConstraintMaps : (Bits32 -> Bits32) -> TotalMap (Term r) Bits32 -> Region r
+                   -> (TotalMap Bits32 (List (NonEmpty (Constant r))), TotalMap (Term r) (List (NonEmpty (Constant r))),
+                       TotalMap Bits32 (List (CmpOp, Constant r)), TotalMap (Term r) (List (CmpOp, Constant r)))
+buildConstraintMaps root nodeIdx reg =
+  let (cIn, tIn) = foldl addIn (emptyMap, emptyMap) reg.inSets
+      (cLt, tLt) = foldl addLit (emptyMap, emptyMap) reg.literals
+   in (cIn, tIn, cLt, tLt)
+  where
+    addIn : (TotalMap Bits32 (List (NonEmpty (Constant r))), TotalMap (Term r) (List (NonEmpty (Constant r))))
+         -> (Term r, NonEmpty (Constant r))
+         -> (TotalMap Bits32 (List (NonEmpty (Constant r))), TotalMap (Term r) (List (NonEmpty (Constant r))))
+    addIn (cm, tm) (t, vs) =
+      let tm' = insertMap t (vs :: entriesAt t tm) tm
+       in case termRootOf root nodeIdx t of
+            Found rt => (insertMap rt (vs :: entriesAt rt cm) cm, tm')
+            Missing => (cm, tm')
+
+    addLit : (TotalMap Bits32 (List (CmpOp, Constant r)), TotalMap (Term r) (List (CmpOp, Constant r)))
+          -> (Term r, CmpOp, Constant r)
+          -> (TotalMap Bits32 (List (CmpOp, Constant r)), TotalMap (Term r) (List (CmpOp, Constant r)))
+    addLit (cm, tm) (t, op, c) =
+      let tm' = insertMap t ((op, c) :: entriesAt t tm) tm
+       in case termRootOf root nodeIdx t of
+            Found rt => (insertMap rt ((op, c) :: entriesAt rt cm) cm, tm')
+            Missing => (cm, tm')
+
+subjectTermAt : Bits32 -> Bits32 -> Bits32 -> PartialSubject r -> Lookup (Term r)
+subjectTermAt atomPos off ar (SubjectCol c) =
+  if c < ar then Found (TSlot (MkSlot atomPos c (off + c))) else Missing
+subjectTermAt atomPos _ ar (SubjectSumTag tagTy c) =
+  if c < ar then Found (TOpaque (ViewSumTag tagTy (ViewSlot (cast atomPos) (cast c)))) else Missing
+
+subjectEvidence : (Bits32 -> Bits32) -> TotalMap (Term r) Bits32 -> TotalMap Bits32 (Fixed r)
+               -> TotalMap Bits32 (List (NonEmpty (Constant r))) -> TotalMap (Term r) (List (NonEmpty (Constant r)))
+               -> TotalMap Bits32 (List (CmpOp, Constant r)) -> TotalMap (Term r) (List (CmpOp, Constant r))
+               -> Bits32 -> Bits32 -> Bits32 -> PartialSubject r
+               -> (List (NonEmpty (Constant r)), List (CmpOp, Constant r))
+subjectEvidence root nodeIdx bs cIn tIn cLt tLt atomPos off ar subj =
+  case subjectTermAt atomPos off ar subj of
+    Missing => ([], [])
+    Found t =>
+      let eqOf : List (CmpOp, Constant r) -> List (NonEmpty (Constant r))
+          eqOf = concatMap (\(op, c) => case op of { CmpEq => [MkNonEmpty c []]; _ => [] })
+          directSets = eqOf (entriesAt t tLt) ++ entriesAt t tIn
+          directCmps = entriesAt t tLt
+       in case termRootOf root nodeIdx t of
+            Missing => (directSets, directCmps)
+            Found rt =>
+              let boundSet = case lookupMap rt bs of
+                    Found (FConst c) => [MkNonEmpty c []]
+                    _ => []
+                  clsCmps = entriesAt rt cLt
+               in (boundSet ++ eqOf clsCmps ++ entriesAt rt cIn ++ directSets, clsCmps ++ directCmps)
+
+impliesPartialConjunct : (Bits32 -> Bits32) -> TotalMap (Term r) Bits32 -> TotalMap Bits32 (Fixed r)
+                      -> TotalMap Bits32 (List (NonEmpty (Constant r))) -> TotalMap (Term r) (List (NonEmpty (Constant r)))
+                      -> TotalMap Bits32 (List (CmpOp, Constant r)) -> TotalMap (Term r) (List (CmpOp, Constant r))
+                      -> AtomInfo r -> PartialConjunct r -> Bool
+impliesPartialConjunct root nodeIdx bs cIn tIn cLt tLt info (PredIn subj allowed) =
+  let (sets, _) = subjectEvidence root nodeIdx bs cIn tIn cLt tLt info.atomPos info.offset info.infoArity subj
+   in any (\vs => all (\v => any (\k => sameConst v k) (neToList allowed)) (neToList vs)) sets
+impliesPartialConjunct root nodeIdx bs cIn tIn cLt tLt info (PredCmp subj op k) =
+  let (sets, cmps) = subjectEvidence root nodeIdx bs cIn tIn cLt tLt info.atomPos info.offset info.infoArity subj
+   in any (\(op', c) => eqCmpOp op' op && sameConst c k) cmps
+        || any (\vs => all (\v => cmpHolds op v k) (neToList vs)) sets
+
+partialTermNode : Bits32 -> Bits32 -> Bits32 -> TotalMap (Term r) Bits32 -> PartialKeyTerm r -> Lookup Bits32
+partialTermNode _ off ar _ (PKeyCol c) =
+  if c < ar then Found (off + c) else Missing
+partialTermNode atomPos _ ar nodeIdx (PKeySumField c tg fl ft) =
+  if c < ar then mapGet (TOpaque (ViewSumField (ViewSlot (cast atomPos) (cast c)) tg fl ft)) nodeIdx else Missing
+
+plainPartialCols : NonEmpty (PartialKeyTerm r) -> Lookup (List Bits32)
+plainPartialCols (MkNonEmpty t ts) = case (one t, go ts) of
+  (Found c, Found cs) => Found (c :: cs)
+  _ => Missing
+  where
+    one : PartialKeyTerm r -> Lookup Bits32
+    one (PKeyCol c) = Found c
+    one (PKeySumField _ _ _ _) = Missing
+    go : List (PartialKeyTerm r) -> Lookup (List Bits32)
+    go [] = Found []
+    go (x :: xs) = case (one x, go xs) of
+      (Found c, Found cs) => Found (c :: cs)
+      _ => Missing
+
+record PartialClosure (0 r : Roster) where
+  constructor MkPartialClosure
+  pcCc : Cc r
+  pcBounds : TotalMap Bits32 (Fixed r)
+  pcClassIn : TotalMap Bits32 (List (NonEmpty (Constant r)))
+  pcTermIn : TotalMap (Term r) (List (NonEmpty (Constant r)))
+  pcClassLit : TotalMap Bits32 (List (CmpOp, Constant r))
+  pcTermLit : TotalMap (Term r) (List (CmpOp, Constant r))
+  pcRules : List Rule
+  pcFired : TotalMap Bits32 (List (PartialKey r))
+
+||| Closes interned pairs over the interned region, applying any partial unique keys and single-row let bindings in
+||| `env`.
+closeInternedWith : ClosureEnv r -> (Region r) -> List (AtomInfo r) -> List ((Term r), Bits32) -> List (Bits32, Bits32) -> List (Bits32, Bits32) -> (Interner r)
+                 -> (Closed r)
+closeInternedWith env reg infos heads pairs ranges it =
   let nodes = map (\(t, n) => (n, t)) (mapToList it.nodeOf)
       users = keyUsers infos
       cc0 = MkCc disjointSet emptyMap (usersOfNodes users) emptyMap
       (cc1, congruences) = file users cc0
       cc = propagate (cast it.nextNode) (congruences ++ pairs) cc1
-      root = rootOf cc
-   in case classBounds root nodes of
-        BoundsClash l rgt => ClosedEmpty l rgt
-        BoundsOk bs =>
-          let (byIx, on) = indexRules (rulesOf root infos ++ appRules root infos nodes)
+   in case closePartials cc of
+        Left (l, rgt) => ClosedEmpty l rgt
+        Right pc =>
+          let root = rootOf pc.pcCc
+              (byIx, on) = indexRules (rulesOf env.singleLets root infos ++ pc.pcRules ++ appRules root infos nodes)
               apps = atomAppClasses root nodes
               (aRules, pRules) = partitionRules byIx
               colRoots = foldl (\m, info => insertMap info.atomPos (map (\c => root (info.offset + c)) (range32 0 info.infoArity)) m) emptyMap infos
               rRoots = map (\(x, y) => (root x, root y)) ranges
-              bSet = mapValues (const ()) bs
-           in ClosedFacts (MkRegionFacts reg it.nodeOf infos colRoots heads ranges rRoots cc.forest it.nextNode bs (mapKeys bs) bSet apps byIx aRules pRules on)
+              bSet = mapValues (const ()) pc.pcBounds
+           in ClosedFacts (MkRegionFacts reg it.nodeOf infos colRoots heads ranges rRoots pc.pcCc.forest it.nextNode pc.pcBounds (mapKeys pc.pcBounds) bSet apps byIx aRules pRules on pc.pcClassIn pc.pcTermIn pc.pcClassLit pc.pcTermLit pc.pcFired)
   where
     partitionRules : List (Nat, Rule) -> (TotalMap Bits32 (List (Nat, Rule)), List (Nat, Rule))
     partitionRules = go emptyMap []
@@ -714,9 +996,78 @@ closeInterned reg infos heads pairs ranges it =
           KeyOfAtom a => go (insertMap a (ir :: entriesAt a am) am) pm rest
           PureFn => go am (ir :: pm) rest
 
-||| Closes a region (see the module header).
-closeRegion : (Region r) -> (Closed r)
-closeRegion reg =
+    closePartials : Cc r -> Either (Constant r, Constant r) (PartialClosure r)
+    closePartials ccStart =
+      let nodes = map (\(t, n) => (n, t)) (mapToList it.nodeOf) in
+      if mapSize env.partialKeys == 0
+        then
+          let root = rootOf ccStart in
+          case classBounds root nodes of
+            BoundsClash l rgt => Left (l, rgt)
+            BoundsOk bs =>
+              let (cIn, tIn, cLt, tLt) = buildConstraintMaps root it.nodeOf reg
+               in Right (MkPartialClosure ccStart bs cIn tIn cLt tLt [] emptyMap)
+        else
+          let candidates = concatMap (\info => case info.infoRel of { Table q => map (\pk => (info, pk)) (entriesAt q env.partialKeys); _ => [] }) infos
+           in loop (S (length candidates)) [] ccStart nodes candidates
+      where
+        activeFor : (Bits32 -> Bits32) -> TotalMap Bits32 (Fixed r)
+                 -> TotalMap Bits32 (List (NonEmpty (Constant r))) -> TotalMap (Term r) (List (NonEmpty (Constant r)))
+                 -> TotalMap Bits32 (List (CmpOp, Constant r)) -> TotalMap (Term r) (List (CmpOp, Constant r))
+                 -> List (AtomInfo r, PartialKey r) -> List (AtomInfo r, PartialKey r)
+        activeFor root bs cIn tIn cLt tLt =
+          filter (\(info, pk) => all (impliesPartialConjunct root it.nodeOf bs cIn tIn cLt tLt info) (neToList pk.partialPred))
+
+        finish : Cc r -> TotalMap Bits32 (Fixed r)
+              -> TotalMap Bits32 (List (NonEmpty (Constant r))) -> TotalMap (Term r) (List (NonEmpty (Constant r)))
+              -> TotalMap Bits32 (List (CmpOp, Constant r)) -> TotalMap (Term r) (List (CmpOp, Constant r))
+              -> List (AtomInfo r, PartialKey r) -> PartialClosure r
+        finish ccCur bs cIn tIn cLt tLt active =
+          let root = rootOf ccCur
+              rules = concatMap (\(info, pk) =>
+                        case lookupAll (partialTermNode info.atomPos info.offset info.infoArity it.nodeOf) (neToList pk.partialTerms) of
+                          Found depNodes =>
+                            let cols = distinct (map (\c => root (info.offset + c)) (range32 0 info.infoArity))
+                             in [MkRule (KeyOfAtom info.atomPos) (distinct (map root depNodes)) cols]
+                          Missing => []) active
+              firedMap = foldl (\m, (info, pk) => insertMap info.atomPos (pk :: entriesAt info.atomPos m) m) emptyMap active
+           in MkPartialClosure ccCur bs cIn tIn cLt tLt rules firedMap
+
+        loop : Nat -> List (Bits32, Nat) -> Cc r -> List (Bits32, Term r) -> List (AtomInfo r, PartialKey r)
+            -> Either (Constant r, Constant r) (PartialClosure r)
+        loop Z _ ccCur nodes candidates =
+          let root = rootOf ccCur in
+          case classBounds root nodes of
+            BoundsClash l rgt => Left (l, rgt)
+            BoundsOk bs =>
+              let (cIn, tIn, cLt, tLt) = buildConstraintMaps root it.nodeOf reg
+               in Right (finish ccCur bs cIn tIn cLt tLt (activeFor root bs cIn tIn cLt tLt candidates))
+        loop (S fuel) filed ccCur nodes candidates =
+          let root = rootOf ccCur in
+          case classBounds root nodes of
+            BoundsClash l rgt => Left (l, rgt)
+            BoundsOk bs =>
+              let (cIn, tIn, cLt, tLt) = buildConstraintMaps root it.nodeOf reg
+                  active = activeFor root bs cIn tIn cLt tLt candidates
+                  newPlain = concatMap (\(info, pk) =>
+                               if elem (info.atomPos, pk.partialKeyId) filed then []
+                                 else case plainPartialCols pk.partialTerms of
+                                   Found cs => if all (\c => c < info.infoArity) cs
+                                                 then [((info.atomPos, pk.partialKeyId), UKey info (PartialKeyId pk.partialKeyId) cs)]
+                                                 else []
+                                   Missing => []) active
+               in case newPlain of
+                    [] => Right (finish ccCur bs cIn tIn cLt tLt active)
+                    (_ :: _) =>
+                      let newIds = map fst newPlain
+                          newUsers = map snd newPlain
+                          (ccFiled, newCong) = file newUsers (addUsersToCc newUsers ccCur)
+                          ccNext = propagate (cast it.nextNode) newCong ccFiled
+                       in loop fuel (newIds ++ filed) ccNext nodes candidates
+
+||| Closes a region under `env` (partial unique keys and single-row let bindings).
+closeRegionWith : ClosureEnv r -> (Region r) -> (Closed r)
+closeRegionWith env reg =
   case keyPastArity 0 reg.atoms of
     Found (a, c) => KeyPastArity a c
     Missing => closeValid
@@ -736,7 +1087,11 @@ closeRegion reg =
           (heads, it1) = internAll reg.mentioned it0
           (pairs, it2) = internPairs reg.equalities it1
           (ranges, it3) = internPairs reg.ranges it2 in
-      closeInterned reg infos heads pairs ranges it3
+      closeInternedWith env reg infos heads pairs ranges it3
+
+||| Closes a region (see the module header).
+closeRegion : (Region r) -> (Closed r)
+closeRegion = closeRegionWith noClosureEnv
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Reading the facts
@@ -1046,6 +1401,39 @@ gatherLookup f (x :: xs) = case (f x, gatherLookup f xs) of
   (Found y, Found ys) => Found (y :: ys)
   _ => Missing
 
+-- One conjunct read as a term constrained to a non-empty list of constants: `x IN (l0, l1, ...)`, a bare boolean
+-- column `x` (`= true`), or a pure disjunction of equalities, `IN`s and bare booleans on one term.
+inSetOne : Atoms {r} renv cenv out -> Expr {r} out TyBool -> Lookup (Term r, NonEmpty (Constant r))
+inSetOne atoms (EIn x l0 ls) =
+  let tp = exprTy x
+   in Found (termOfExpr atoms x, MkNonEmpty (constantOf tp l0) (map (constantOf tp) ls))
+inSetOne atoms e@(ECol _ _) =
+  Found (termOfExpr atoms e, MkNonEmpty (constantOf {r} TyBool (LitBool True)) [])
+inSetOne atoms e@(EOr _ _ _) = case gatherLookup (disjPart atoms) (disjunctsOf e) of
+  Found ((t0, c0) :: rest) =>
+    if all (\(t', _) => t' == t0) rest
+      then Found (t0, MkNonEmpty c0.neHead (c0.neTail ++ concatMap (neToList . snd) rest))
+      else Missing
+  _ => Missing
+  where
+    disjPart : Atoms {r} renv cenv out -> Expr {r} out TyBool -> Lookup (Term r, NonEmpty (Constant r))
+    disjPart as (EIn x l0 ls) =
+      let tp = exprTy x
+       in Found (termOfExpr as x, MkNonEmpty (constantOf tp l0) (map (constantOf tp) ls))
+    disjPart as d@(ECol _ _) =
+      Found (termOfExpr as d, MkNonEmpty (constantOf {r} TyBool (LitBool True)) [])
+    disjPart as d = case literalComparisonRead d of
+      AgainstLiteral subj CmpEq ty lit => Found (termOfExpr as subj, MkNonEmpty (constantOf ty lit) [])
+      _ => Missing
+inSetOne _ _ = Missing
+
+||| Each literal-set constraint a region's conjuncts state (`IN`, bare boolean column, or pure `OR` on one term).
+inSetsOf : Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> List ((Term r), NonEmpty (Constant r))
+inSetsOf _ [] = []
+inSetsOf atoms (c :: cs) = case inSetOne atoms c of
+  Found entry => entry :: inSetsOf atoms cs
+  Missing => inSetsOf atoms cs
+
 distinctGinCols : List (Bits32, GinKind) -> List (Bits32, GinKind)
 distinctGinCols = go []
   where
@@ -1096,14 +1484,16 @@ wholeHeading (S n) = [MkNonEmpty 0 (map cast32 (from 1 n))]
 ||| its table's (a derived relation's, its body's); a rows parameter is a set by construction, so its rows are distinct, keyed by its whole heading, and
 ||| number its length; a VALUES list's may repeat (nothing compares them) and number exactly the rows it lists; a let
 ||| binding's without a key and a call's may repeat, sized by their bindings and declarations.
-atomOfView : (ViewAtom r) -> (RegionAtom r)
-atomOfView v =
+atomOfViewWith : List Nat -> (ViewAtom r) -> (RegionAtom r)
+atomOfViewWith singleLets v =
   let keys = map (neMap cast32) v.declaredKeys
    in case v.identity of
         OfRelation q => MkRegionAtom (Table q) (cast32 v.arity) keys Distinct Unbounded
         OfDerived q => MkRegionAtom (Derived q) (cast32 v.arity) keys Distinct Unbounded
-        OfLet n => MkRegionAtom (LetBound n) (cast32 v.arity) keys (if isNil keys then Duplicates else Distinct)
-                                (LetRows n)
+        OfLet n =>
+          let single = elem n singleLets
+              dist = if single || not (isNil keys) then Distinct else Duplicates
+           in MkRegionAtom (LetBound n) (cast32 v.arity) keys dist (LetRows n)
         OfRows p@(RowsOfParam _) => MkRegionAtom (RowsParam p) (cast32 v.arity) (keys ++ wholeHeading v.arity) Distinct (ParamRows p)
         -- the tuples a write added to a relation: rows of that relation, so a set keyed as it is, as many as the write added
         OfRows p@(RowsAdded _) => MkRegionAtom (RowsParam p) (cast32 v.arity) (keys ++ wholeHeading v.arity) Distinct (ParamRows p)
@@ -1113,6 +1503,9 @@ atomOfView v =
         OfCall fn args => MkRegionAtom (CallRows fn args) (cast32 v.arity) keys Duplicates (DeclaredRows fn)
         -- a builtin view is made by builtinAtom from the builtin itself, which knows its rows per call
         OfBuiltin n => MkRegionAtom (BuiltinRowsAt n) (cast32 v.arity) keys Duplicates Unbounded
+
+atomOfView : (ViewAtom r) -> (RegionAtom r)
+atomOfView = atomOfViewWith []
 
 ||| A builtin as the closure's atom at its place `n`: its rows may repeat (two provider rows may give one row), no key,
 ||| and as many per row of what its arguments read as its function yields: at most one (rest, splitLast; sized as one
@@ -1425,11 +1818,23 @@ closedOf _ (KeyPastArity _ _) =
 
 ||| A Join's typed parts as the closure's region: its atoms in rule order, the equalities its selection states and the
 ||| terms its head states, every column read off the atoms themselves (`slotTerm`).
-regionOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (Region r)
-regionOf atoms sel p =
+regionOfWith : List Nat -> Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (Region r)
+regionOfWith singleLets atoms sel p =
   let cs = concatMap conjuncts sel in
-  MkRegion (map atomOfView (viewAtoms atoms)) (equalitiesOf atoms cs) (headTermsOf atoms p)
-           (rangesOf atoms cs) (literalsOf atoms cs) (ginsOf atoms cs)
+  MkRegion (map (atomOfViewWith singleLets) (viewAtoms atoms)) (equalitiesOf atoms cs) (headTermsOf atoms p)
+           (rangesOf atoms cs) (literalsOf atoms cs) (inSetsOf atoms cs) (ginsOf atoms cs)
+
+regionOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (Region r)
+regionOf = regionOfWith []
+
+||| The closure of one match region of `q`, at its path, under external partial unique keys and single-row let bindings.
+export
+closureAtWith : ClosureEnv r -> (0 hd : (Heading r)) -> (atoms : Atoms {r} renv cenv out) -> (sel : List (Expr out TyBool))
+             -> (p : Proj out (attributes hd)) -> (0 sb : SetOrBag) -> (0 m : MaskOf (regionMask atoms sel p))
+             -> (0 at : RegionAt {r} q (MkSomeRel renv cenv hd (Join hd atoms sel p sb m))) -> Outcome (Closure {r} q at)
+closureAtWith env hd atoms sel p sb m _ =
+  let reg = regionOfWith env.singleLets atoms sel p
+   in closedOf reg.atoms (closeRegionWith env reg)
 
 ||| The closure of one match region of `q`, at its path: for a pass that walks `q` itself (a Join where a rule stands,
 ||| at `AtRoot` of the Join's own term, or a region a structural walk reaches). The same facts `decompose` gives there.
@@ -1437,7 +1842,7 @@ export
 closureAt : (0 hd : (Heading r)) -> (atoms : Atoms {r} renv cenv out) -> (sel : List (Expr out TyBool))
          -> (p : Proj out (attributes hd)) -> (0 sb : SetOrBag) -> (0 m : MaskOf (regionMask atoms sel p))
          -> (0 at : RegionAt {r} q (MkSomeRel renv cenv hd (Join hd atoms sel p sb m))) -> Outcome (Closure {r} q at)
-closureAt hd atoms sel p sb m _ = let reg = regionOf atoms sel p in closedOf reg.atoms (closeRegion reg)
+closureAt = closureAtWith noClosureEnv
 
 -- A head column read through a projection: a column of its row context's row `row` (the region's atoms, then the
 -- correlation rows), a term reading no row (equal throughout the statement, so it never breaks a tie), or a term
@@ -2004,6 +2409,41 @@ uniqueOutput : Facts {r} q at -> (outs : List (RegionTerm {r} q at)) -> UniqueDe
 uniqueOutput fs outs with (firstUnfixed fs (determinedBy fs (map (termClassOf fs) outs)) (atomsOf fs)) proof fixed
   _ | AllFixed = IsUnique (MkUniqueOutput {fs} fixed)
   _ | Unfixed a = NotUnique a
+
+||| The partial unique keys whose selection predicate was proved implied for atom `a` in this region.
+export
+firedPartialKeysOf : Facts {r} q at -> AtomAt {r} q at -> List (PartialKey r)
+firedPartialKeysOf (MkFacts f _ _) a = entriesAt (atomPosition a) f.firedPartials
+
+||| Known constant value sets constraining `subj` on atom `a` in this region (from class bounds, equalities and `IN`s).
+export
+subjectValuesOf : Facts {r} q at -> AtomAt {r} q at -> PartialSubject r -> List (NonEmpty (Constant r))
+subjectValuesOf (MkFacts f _ _) (MkAtomAt pos _ off ar) subj =
+  fst (subjectEvidence (\n => classRoot n f.closed) f.nodeIndex f.bounds f.classInSets f.termInSets f.classLits f.termLits pos off ar subj)
+
+||| Every `SubjectSumTag` observed on atom `a` in this region (from equalities, `IN`s and fired partial keys).
+export
+sumTagSubjectsOf : Facts {r} q at -> AtomAt {r} q at -> List (PartialSubject r)
+sumTagSubjectsOf (MkFacts f _ _) (MkAtomAt pos _ _ _) =
+  let fromNode : Term r -> List (PartialSubject r)
+      fromNode (TOpaque (ViewSumTag tagTy (ViewSlot a c))) =
+        if cast32 a == pos then [SubjectSumTag tagTy (cast32 c)] else []
+      fromNode _ = []
+      fromPred : PartialConjunct r -> List (PartialSubject r)
+      fromPred (PredIn s@(SubjectSumTag _ _) _) = [s]
+      fromPred (PredCmp s@(SubjectSumTag _ _) _ _) = [s]
+      fromPred _ = []
+      allSubjs = concatMap fromNode (map fst (mapToList f.nodeIndex) ++ map fst f.region.inSets)
+              ++ concatMap (\pk => concatMap fromPred (neToList pk.partialPred)) (entriesAt pos f.firedPartials)
+   in nub allSubjs
+
+||| What binds a partial key term on atom `a` in this region, if anything.
+export
+partialTermBoundOf : Facts {r} q at -> AtomAt {r} q at -> PartialKeyTerm r -> Bound r
+partialTermBoundOf (MkFacts f _ _) (MkAtomAt pos _ off ar) term =
+  case partialTermNode pos off ar f.nodeIndex term of
+    Missing => Free
+    Found n => classBound f (classOfNode f n)
 
 ||| A key shrunk to a minimal one: each term, left to right, is dropped when the others left determine it.
 export

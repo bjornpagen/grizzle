@@ -18,11 +18,14 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Name
+import Grizzle.Desc.Ast as Desc
 import Grizzle.Refusal
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Schema.Env
+import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
+import Grizzle.Logical.Tuple
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Definitions
 import Grizzle.Logical.Program
@@ -285,29 +288,235 @@ provedCardinality s defs q at card premise root = case yieldsOne root of
           _ => no (PremiseNotRead held)
         _ => no (PremiseNotRead held)
 
-||| Whether a term yields at most one row in every state (an update program's outcome arm, Plan.Catalogue), or why the
-||| engine cannot prove it: an aggregate of no grouping; a set of no attribute; a rule whose parameters and literals fix
-||| every atom's row by a key (Analysis.Closure's UniqueOutput over no output term), or whose equalities answer no row;
-||| any of these under a let, an order, or a semijoin or antijoin keeping its left rows.
+-- Look up the scalar type of one arm field of a sum-typed column in the checked schema.
+sumFieldTyOf : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> Desc.Name -> Desc.Name -> Lookup (ScalarTy (rosterOf (envOf s)))
+sumFieldTyOf s (TySum q) tg fl = case lookupAssoc tg.text (neToList (sumArms (envOf s) (MkDecl q))) of
+  Found fields => lookupAssoc fl.text fields
+  Missing => Missing
+sumFieldTyOf _ _ _ _ = Missing
+
+mutual
+  disjunctsPred : Expr {r} ctx TyBool -> List (Expr {r} ctx TyBool)
+  disjunctsPred (EOr a b rest) = disjunctsPred a ++ disjunctsPred b ++ disjunctsPredList rest
+  disjunctsPred e = [e]
+
+  disjunctsPredList : List (Expr {r} ctx TyBool) -> List (Expr {r} ctx TyBool)
+  disjunctsPredList [] = []
+  disjunctsPredList (e :: es) = disjunctsPred e ++ disjunctsPredList es
+
+lookupEvery : (a -> Lookup b) -> List a -> Lookup (List b)
+lookupEvery _ [] = Found []
+lookupEvery f (x :: xs) = case (f x, lookupEvery f xs) of
+  (Found y, Found ys) => Found (y :: ys)
+  _ => Missing
+
+lookupEveryNe : (a -> Lookup b) -> NonEmpty a -> Lookup (NonEmpty b)
+lookupEveryNe f (MkNonEmpty x xs) = case (f x, lookupEvery f xs) of
+  (Found y, Found ys) => Found (MkNonEmpty y ys)
+  _ => Missing
+
+||| Extract every partial unique key (`UniqueOverSelected` from `PartialKeyOf` and `HierarchyOf`) of `s` whose
+||| selection conjuncts are literal-set, sum-tag, bare-boolean or literal-comparison predicates over one row, keyed by
+||| relation name for `Analysis.Closure.closureAtWith`.
 export
-atMostOneRow : Rel {r} renv cenv h -> Outcome (Either OutcomeFault ())
-atMostOneRow (GroupBy _ _ g _) = Done (case keyless g of
-  Found _ => Right ()
-  Missing => Left ArmRowsUnfixed)
-atMostOneRow (Let _ body _) = atMostOneRow body
-atMostOneRow (OrderLimit input _ _) = atMostOneRow input
-atMostOneRow (DJoin DSemi left _ SemiOut _) = atMostOneRow left
-atMostOneRow (DJoin DAnti left _ AntiOut _) = atMostOneRow left
-atMostOneRow t@(Join hd _ _ _ sb _) = case (attributes hd, sb) of
-  ([], SetHead) => Done (Right ())
-  _ => region t
+partialKeysOf : (s : CheckedSchema) -> TotalMap QualName (List (PartialKey (rosterOf (envOf s))))
+partialKeysOf s = fst (foldl addRel (emptyMap, 0) (declarations (envOf s) KRelation))
   where
-    region : Rel {r} rv cv hh -> Outcome (Either OutcomeFault ())
-    region q = andThen (decompose q) (\rs => Done (case rs.regions of
-      [e] => case e.closure of
-        EmptyRegion _ => Right ()
-        Consistent f => case uniqueOutput f [] of
-          IsUnique _ => Right ()
-          NotUnique a => Left (case relationOf (atomOf a) of { Found n => ArmRowsOf n; Missing => ArmRowsUnfixed })
-      _ => Left ArmRowsUnfixed))
-atMostOneRow _ = Done (Left ArmRowsUnfixed)
+    mutual
+      subjectOf : {0 hd : Heading (rosterOf (envOf s))} -> Expr {r = rosterOf (envOf s)} [hd] tp -> Lookup (PartialSubject (rosterOf (envOf s)))
+      subjectOf (ECol _ (MkColIx p _ _)) = Found (SubjectCol (cast p))
+      subjectOf (ESumTag tagTy (ECol _ (MkColIx p _ _))) = Found (SubjectSumTag tagTy (cast p))
+      subjectOf (EApply (FnAtBase _ _ _) args) = soleSubject args
+      subjectOf _ = Missing
+
+      soleSubject : {0 hd : Heading (rosterOf (envOf s))} -> Args {r = rosterOf (envOf s)} [hd] ts -> Lookup (PartialSubject (rosterOf (envOf s)))
+      soleSubject (ArgCons arg ArgNil) = subjectOf arg
+      soleSubject _ = Missing
+
+    inPartOf : {0 hd : Heading (rosterOf (envOf s))} -> Expr {r = rosterOf (envOf s)} [hd] TyBool -> Lookup (PartialSubject (rosterOf (envOf s)), NonEmpty (Constant (rosterOf (envOf s))))
+    inPartOf (EIn x l0 ls) =
+      let tp = exprTy x
+       in mapLookup (\subj => (subj, MkNonEmpty (constantOf tp l0) (map (constantOf tp) ls))) (subjectOf x)
+    inPartOf (ECol _ (MkColIx p _ _)) =
+      Found (SubjectCol (cast p), MkNonEmpty (constantOf {r = rosterOf (envOf s)} TyBool (LitBool True)) [])
+    inPartOf e = case literalComparisonRead e of
+      AgainstLiteral x CmpEq ty lit => mapLookup (\subj => (subj, MkNonEmpty (constantOf ty lit) [])) (subjectOf x)
+      _ => Missing
+
+    conjunctOf : {0 hd : Heading (rosterOf (envOf s))} -> Expr {r = rosterOf (envOf s)} [hd] TyBool -> Lookup (PartialConjunct (rosterOf (envOf s)))
+    conjunctOf e@(EIn _ _ _) = mapLookup (\(subj, cs) => PredIn subj cs) (inPartOf e)
+    conjunctOf e@(ECol _ _) = mapLookup (\(subj, cs) => PredIn subj cs) (inPartOf e)
+    conjunctOf e@(EOr _ _ _) = case lookupEvery inPartOf (disjunctsPred e) of
+      Found ((s0, c0) :: rest) =>
+        if all (\(s', _) => s' == s0) rest
+          then Found (PredIn s0 (MkNonEmpty c0.neHead (c0.neTail ++ concatMap (neToList . snd) rest)))
+          else Missing
+      _ => Missing
+    conjunctOf e = case literalComparisonRead e of
+      AgainstLiteral x CmpEq ty lit => mapLookup (\subj => PredIn subj (MkNonEmpty (constantOf ty lit) [])) (subjectOf x)
+      AgainstLiteral x op ty lit => mapLookup (\subj => PredCmp subj op (constantOf ty lit)) (subjectOf x)
+      NotAgainstLiteral => Missing
+
+    keyTermOf : {0 rel : Decl (envOf s) KRelation} -> KeyTerm s rel -> Lookup (PartialKeyTerm (rosterOf (envOf s)))
+    keyTermOf (KeyCol c) = Found (PKeyCol (cast (columnPos c)))
+    keyTermOf (KeySumField c tg fl) =
+      mapLookup (\ft => PKeySumField (cast (columnPos c)) tg fl ft) (sumFieldTyOf s (columnType s c) tg fl)
+
+    extractRel : (rel : Decl (envOf s) KRelation) -> Nat -> List (UniqueIndex s rel) -> (List (PartialKey (rosterOf (envOf s))), Nat)
+    extractRel _ nextId [] = ([], nextId)
+    extractRel rel nextId (ix :: ixs) = case ix.rows of
+      UniqueOverEvery => extractRel rel nextId ixs
+      UniqueOverSelected tc =>
+        case (lookupEveryNe keyTermOf ix.terms, lookupEvery conjunctOf (conjuncts (tupleCheckPred tc))) of
+          (Found terms, Found (p0 :: ps)) =>
+            let (more, finId) = extractRel rel (S nextId) ixs
+             in (MkPartialKey nextId terms (MkNonEmpty p0 ps) :: more, finId)
+          _ => extractRel rel nextId ixs
+
+    addRel : (TotalMap QualName (List (PartialKey (rosterOf (envOf s)))), Nat) -> Decl (envOf s) KRelation
+          -> (TotalMap QualName (List (PartialKey (rosterOf (envOf s)))), Nat)
+    addRel (m, nextId) rel =
+      case extractRel rel nextId (uniqueIndexesOf s rel) of
+        ([], finId) => (m, finId)
+        (pks@(_ :: _), finId) => (insertMap (declName (envOf s) rel) pks m, finId)
+
+-- Whether a term's sole atom is the innermost `Let` binding (`AtomLet 0`), under orders or row-filtering dependent joins.
+readsSoleLetZero : Rel {r} renv cenv h -> Bool
+readsSoleLetZero (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z _))) _ _ _ _) = True
+readsSoleLetZero (OrderLimit input _ _) = readsSoleLetZero input
+readsSoleLetZero (DJoin DSemi left _ SemiOut _) = readsSoleLetZero left
+readsSoleLetZero (DJoin DAnti left _ AntiOut _) = readsSoleLetZero left
+readsSoleLetZero (DJoin DMark left _ (MarkOut _ _) _) = readsSoleLetZero left
+readsSoleLetZero _ = False
+
+-- The closed core match region of one union arm for pairwise disjointness checks.
+data ArmRegion : (0 r : Roster) -> Type where
+  ArmEmpty : ArmRegion r
+  ArmConsistent : {0 q, sub : SomeRel r} -> {0 at : RegionAt {r} q sub} -> Facts {r} q at -> ArmRegion r
+  ArmOpaque : ArmRegion r
+
+armRegionOf : ClosureEnv r -> Rel {r} renv cenv h -> Outcome (ArmRegion r)
+armRegionOf env (Join hd atoms sel proj sb m) =
+  andThen (closureAtWith env hd atoms sel proj sb m AtRoot) $ \cl => Done $ case cl of
+    EmptyRegion _ => ArmEmpty
+    Consistent f => ArmConsistent f
+armRegionOf env (OrderLimit input _ _) = armRegionOf env input
+armRegionOf env (DJoin DSemi left _ SemiOut _) = armRegionOf env left
+armRegionOf env (DJoin DAnti left _ AntiOut _) = armRegionOf env left
+armRegionOf env (DJoin DMark left _ (MarkOut _ _) _) = armRegionOf env left
+armRegionOf env (Let def body _) =
+  if readsSoleLetZero body then armRegionOf env def else Done ArmOpaque
+armRegionOf _ _ = Done ArmOpaque
+
+colRange32 : Bits32 -> List Bits32
+colRange32 n = go (cast n) 0
+  where
+    go : Nat -> Bits32 -> List Bits32
+    go Z _ = []
+    go (S k) i = i :: go k (i + 1)
+
+atomsDisjoint : {0 qx, sx, qy, sy : SomeRel r} -> {0 atx : RegionAt {r} qx sx} -> {0 aty : RegionAt {r} qy sy}
+             -> Facts {r} qx atx -> AtomAt {r} qx atx -> Facts {r} qy aty -> AtomAt {r} qy aty -> Bool
+atomsDisjoint fx ax fy ay = case ((atomOf ax).atomSource, (atomOf ay).atomSource) of
+  (Table qx, Table qy) =>
+    qx == qy && sharedFixedKey && disjointOnSubject
+  _ => False
+  where
+    sameFixedCol : Bits32 -> Bool
+    sameFixedCol c =
+      case (nth (cast c) (columnClasses fx ax), nth (cast c) (columnClasses fy ay)) of
+        (Found cx, Found cy) => case (boundOfClass fx cx, boundOfClass fy cy) of
+          (BoundBy bx, BoundBy by) => bx == by
+          _ => False
+        _ => False
+
+    sameFixedPartialTerm : PartialKeyTerm r -> Bool
+    sameFixedPartialTerm term = case (partialTermBoundOf fx ax term, partialTermBoundOf fy ay term) of
+      (BoundBy bx, BoundBy by) => bx == by
+      _ => False
+
+    sharedUnconditional : Bool
+    sharedUnconditional = any (\k => all sameFixedCol (neToList k)) (atomOf ax).keys
+
+    sharedPartial : Bool
+    sharedPartial =
+      let pxs = firedPartialKeysOf fx ax
+          pys = firedPartialKeysOf fy ay
+       in any (\pkx => any (\pky => pkx.partialKeyId == pky.partialKeyId && all sameFixedPartialTerm (neToList pkx.partialTerms)) pys) pxs
+
+    sharedFixedKey : Bool
+    sharedFixedKey = sharedUnconditional || sharedPartial
+
+    setsDisjoint : NonEmpty (Constant r) -> NonEmpty (Constant r) -> Bool
+    setsDisjoint xs ys = all (\vx => all (\vy => distinctConst vx vy) (neToList ys)) (neToList xs)
+
+    disjointOnSubject : Bool
+    disjointOnSubject =
+      let subjects = map SubjectCol (colRange32 (atomOf ax).arity) ++ sumTagSubjectsOf fx ax
+       in any (\subj => any (\xs => any (setsDisjoint xs) (subjectValuesOf fy ay subj)) (subjectValuesOf fx ax subj)) subjects
+
+regionsDisjoint : ArmRegion r -> ArmRegion r -> Bool
+regionsDisjoint ArmEmpty _ = True
+regionsDisjoint _ ArmEmpty = True
+regionsDisjoint (ArmConsistent fx) (ArmConsistent fy) =
+  any (\ax => any (\ay => atomsDisjoint fx ax fy ay) (atomsOf fy)) (atomsOf fx)
+regionsDisjoint _ _ = False
+
+allPairsDisjoint : List (ArmRegion r) -> Bool
+allPairsDisjoint [] = True
+allPairsDisjoint (x :: xs) = all (regionsDisjoint x) xs && allPairsDisjoint xs
+
+mutual
+  ||| Whether a term yields at most one row in every state under `env` (partial unique keys and single-row let bindings),
+  ||| or why the engine cannot prove it: an aggregate of no grouping (or over a single-row input); a set of no attribute;
+  ||| a rule whose parameters, literals, single-row lets and implied partial keys fix every atom's row by a key
+  ||| (`Analysis.Closure.uniqueOutput` over no output term), or whose equalities answer no row; a union of pairwise
+  ||| disjoint single-row arms; any of these under a let, an order, or a semijoin, antijoin or mark keeping its left rows.
+  export
+  atMostOneRowWith : ClosureEnv r -> Rel {r} renv cenv h -> Outcome (Either OutcomeFault ())
+  atMostOneRowWith env (GroupBy _ input g _) = case keyless g of
+    Found _ => Done (Right ())
+    Missing => mapOutcome (\res => case res of { Right () => Right (); Left _ => Left ArmRowsUnfixed }) (atMostOneRowWith env input)
+  atMostOneRowWith env (Let def body _) =
+    andThen (atMostOneRowWith env def) $ \defRes =>
+      let bodyEnv = case defRes of
+            Right () => { singleLets := 0 :: map S env.singleLets } env
+            Left _   => { singleLets := map S env.singleLets } env
+       in andThen (atMostOneRowWith bodyEnv body) $ \bodyRes => Done $ case (bodyRes, defRes) of
+            (Right (), _) => Right ()
+            (Left ArmRowsUnfixed, Left defFault) =>
+              if readsSoleLetZero body then Left defFault else Left ArmRowsUnfixed
+            (Left bodyFault, _) => Left bodyFault
+  atMostOneRowWith env (OrderLimit input _ _) = atMostOneRowWith env input
+  atMostOneRowWith env (DJoin DSemi left _ SemiOut _) = atMostOneRowWith env left
+  atMostOneRowWith env (DJoin DAnti left _ AntiOut _) = atMostOneRowWith env left
+  atMostOneRowWith env (DJoin DMark left _ (MarkOut _ _) _) = atMostOneRowWith env left
+  atMostOneRowWith env (Join hd atoms sel proj sb m) = case (attributes hd, sb) of
+    ([], SetHead) => Done (Right ())
+    _ => andThen (closureAtWith env hd atoms sel proj sb m AtRoot) $ \cl => Done $ case cl of
+      EmptyRegion _ => Right ()
+      Consistent f => case uniqueOutput f [] of
+        IsUnique _ => Right ()
+        NotUnique a => Left (case relationOf (atomOf a) of { Found n => ArmRowsOf n; Missing => ArmRowsUnfixed })
+  atMostOneRowWith env (FacetUnion a b rest _) =
+    andThen (atMostOneRowWith env a) $ \ra =>
+    andThen (atMostOneRowWith env b) $ \rb =>
+    andThen (atMostOneRowAll env rest) $ \rr =>
+      case findFirst (\res => case res of { Left _ => True; Right _ => False }) (ra :: rb :: rr) of
+        Found (Left fault) => Done (Left fault)
+        _ => mapOutcome (\regs => if allPairsDisjoint regs then Right () else Left ArmRowsUnfixed)
+                        (gatherAll (armRegionOf env) (a :: b :: rest))
+  atMostOneRowWith _ _ = Done (Left ArmRowsUnfixed)
+
+  atMostOneRowAll : ClosureEnv r -> List (Rel {r} renv cenv h) -> Outcome (List (Either OutcomeFault ()))
+  atMostOneRowAll _ [] = Done []
+  atMostOneRowAll env (x :: xs) =
+    andThen (atMostOneRowWith env x) $ \rx =>
+    mapOutcome (rx ::) (atMostOneRowAll env xs)
+
+||| Whether a term yields at most one row in every state (an update program's outcome arm, Plan.Catalogue) under the
+||| schema `s`'s unconditional and partial unique keys, or why the engine cannot prove it.
+export
+atMostOneRow : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+            -> Rel {r = rosterOf (envOf s)} renv cenv h -> Outcome (Either OutcomeFault ())
+atMostOneRow s = atMostOneRowWith (MkClosureEnv (partialKeysOf s) [])

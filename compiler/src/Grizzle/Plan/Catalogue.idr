@@ -8361,7 +8361,7 @@ armReady deps cs facts w (j, MkOutcomeArm n h t) =
   andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params (OutNode h []) (MkNestedPlan t ByResultKey NoChildren) Unpaged [] noScans NoPremise UnfoldedView)) $ \o =>
   case optimizedRead o of
     MkReadIR path at _ _ _ (MkNestedPlan {h = h'} root0 _ NoChildren) _ _ _ _ _ =>
-      andThen (atMostOneRow root0) $ \one => case one of
+      andThen (atMostOneRow cs root0) $ \one => case one of
         Left f => refuseAt (w.at ++ [AtKey "outcome", AtIndex j]) (OutcomeArmRefused (armTagName n) f)
         Right () =>
           andThen (case pushGroupBindings deps root0 of
