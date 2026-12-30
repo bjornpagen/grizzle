@@ -46,7 +46,7 @@ importSpecifier Edge    = "@bjornpagen/grizzle/edge"
 public export
 data FixedTag
   = TagBool | TagInt2 | TagInt4 | TagInt8 | TagNatural | TagFloat4 | TagFloat8 | TagNumeric | TagNumericIntegral
-  | TagTimestamp | TagDate | TagDateRange | TagUuid | TagInet | TagCidr | TagMoney | TagSha256
+  | TagTimestamp | TagDate | TagInt4Range | TagInt8Range | TagDateRange | TagTimestampRange | TagUuid | TagInet | TagCidr | TagMoney | TagSha256
 
 ||| A wire type's one name in every kit: a fixed scalar, a text, bytes, or a vector.
 public export
@@ -63,10 +63,13 @@ fixedName TagFloat4    = "float4"
 fixedName TagFloat8    = "float8"
 fixedName TagNumeric   = "numeric"
 fixedName TagNumericIntegral = "numericIntegral"
-fixedName TagTimestamp = "timestamp"
-fixedName TagDate      = "date"
-fixedName TagDateRange = "dateRange"
-fixedName TagUuid      = "uuid"
+fixedName TagTimestamp      = "timestamp"
+fixedName TagDate           = "date"
+fixedName TagInt4Range      = "int4Range"
+fixedName TagInt8Range      = "int8Range"
+fixedName TagDateRange      = "dateRange"
+fixedName TagTimestampRange = "timestampRange"
+fixedName TagUuid           = "uuid"
 fixedName TagInet      = "inet"
 fixedName TagCidr      = "cidr"
 fixedName TagMoney     = "money"
@@ -83,7 +86,7 @@ export
 allFixed : List FixedTag
 allFixed =
   [ TagBool, TagInt2, TagInt4, TagInt8, TagNatural, TagFloat4, TagFloat8, TagNumeric, TagNumericIntegral, TagTimestamp
-  , TagDate, TagDateRange, TagUuid, TagInet, TagCidr, TagMoney, TagSha256 ]
+  , TagDate, TagInt4Range, TagInt8Range, TagDateRange, TagTimestampRange, TagUuid, TagInet, TagCidr, TagMoney, TagSha256 ]
 
 export
 allRead : List ReadTag
@@ -268,12 +271,15 @@ data BinaryWriter : FixedTag -> Type where
   BinFloat8    : BinaryWriter TagFloat8
   BinNumeric   : BinaryWriter TagNumeric
   BinNumericIntegral : BinaryWriter TagNumericIntegral
-  BinTimestamp : BinaryWriter TagTimestamp
-  BinDate      : BinaryWriter TagDate
-  BinDateRange : BinaryWriter TagDateRange
-  BinUuid      : BinaryWriter TagUuid
-  BinInet      : BinaryWriter TagInet
-  BinCidr      : BinaryWriter TagCidr
+  BinTimestamp      : BinaryWriter TagTimestamp
+  BinDate           : BinaryWriter TagDate
+  BinInt4Range      : BinaryWriter TagInt4Range
+  BinInt8Range      : BinaryWriter TagInt8Range
+  BinDateRange      : BinaryWriter TagDateRange
+  BinTimestampRange : BinaryWriter TagTimestampRange
+  BinUuid           : BinaryWriter TagUuid
+  BinInet           : BinaryWriter TagInet
+  BinCidr           : BinaryWriter TagCidr
   BinSha256    : BinaryWriter TagSha256
 
 ||| Whether the runtime writes a fixed scalar's binary form (the scalar is the index, so a miss names it).
@@ -293,10 +299,13 @@ binaryWriter TagFloat4    = Writes BinFloat4
 binaryWriter TagFloat8    = Writes BinFloat8
 binaryWriter TagNumeric   = Writes BinNumeric
 binaryWriter TagNumericIntegral = Writes BinNumericIntegral
-binaryWriter TagTimestamp = Writes BinTimestamp
-binaryWriter TagDate      = Writes BinDate
-binaryWriter TagDateRange = Writes BinDateRange
-binaryWriter TagUuid      = Writes BinUuid
+binaryWriter TagTimestamp      = Writes BinTimestamp
+binaryWriter TagDate           = Writes BinDate
+binaryWriter TagInt4Range      = Writes BinInt4Range
+binaryWriter TagInt8Range      = Writes BinInt8Range
+binaryWriter TagDateRange      = Writes BinDateRange
+binaryWriter TagTimestampRange = Writes BinTimestampRange
+binaryWriter TagUuid           = Writes BinUuid
 binaryWriter TagSha256    = Writes BinSha256
 binaryWriter TagInet      = Writes BinInet
 binaryWriter TagCidr      = Writes BinCidr

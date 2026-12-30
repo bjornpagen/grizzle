@@ -60,11 +60,36 @@ const civilText = (days: bigint, clock: string): string => {
 
 export const dateOf = (days: number): string => civilText(BigInt(days), "")
 
+/** A non-empty finite PostgreSQL int4range. The upper endpoint is exclusive. */
+export interface Int4Range {
+	readonly start: number
+	readonly end: number
+}
+
+/** A non-empty finite PostgreSQL int8range. The upper endpoint is exclusive. */
+export interface Int8Range {
+	readonly start: bigint
+	readonly end: bigint
+}
+
 /** A non-empty finite PostgreSQL daterange, measured in epoch days. The upper endpoint is exclusive. */
 export interface DateRange {
 	readonly start: number
 	readonly end: number
 }
+
+/** A non-empty finite PostgreSQL tstzrange, measured in epoch microseconds. The upper endpoint is exclusive. */
+export interface TimestampRange {
+	readonly start: bigint
+	readonly end: bigint
+}
+
+/** PostgreSQL's canonical discrete int4range text: `[start,end)`. */
+export const int4RangeOf = (value: Int4Range): string => `[${value.start},${value.end})`
+
+/** PostgreSQL's canonical discrete int8range text: `[start,end)`. */
+export const int8RangeOf = (value: Int8Range): string =>
+	`[${value.start.toString()},${value.end.toString()})`
 
 const dateBound = (days: number): string => {
 	const text = dateOf(days)
@@ -85,6 +110,38 @@ export const timestampOf = (micros: bigint): string => {
 		` ${padded(seconds / 3600n, 2)}:${padded((seconds / 60n) % 60n, 2)}:${padded(seconds % 60n, 2)}.${padded(inDay % 1_000_000n, 6)}`
 	)
 }
+
+/** Trailing zeros stripped from a six-digit microsecond fraction (PostgreSQL AppendSeconds). */
+const pgFraction = (micros: bigint): string => {
+	if (micros === 0n) {
+		return ""
+	}
+	const raw = padded(micros, 6)
+	let end = raw.length
+	while (end > 0 && raw[end - 1] === "0") {
+		end--
+	}
+	return `.${Str.slice(0, end)(raw)}`
+}
+
+/** Microseconds since the Unix epoch as PostgreSQL 19's UTC ISO `timestamptz_out` text (`+00`, trimmed fraction). */
+const pgTimestampOf = (micros: bigint): string => {
+	const days = (micros >= 0n ? micros : micros - microsPerDay + 1n) / microsPerDay
+	const inDay = micros - days * microsPerDay
+	const seconds = inDay / 1_000_000n
+	return civilText(
+		days,
+		` ${padded(seconds / 3600n, 2)}:${padded((seconds / 60n) % 60n, 2)}:${padded(seconds % 60n, 2)}${pgFraction(inDay % 1_000_000n)}+00`
+	)
+}
+
+/** A finite half-open tstzrange as parameter and cursor text: both timestamps quoted with six fractional digits. */
+export const timestampRangeOf = (value: TimestampRange): string =>
+	`["${timestampOf(value.start)}","${timestampOf(value.end)}")`
+
+/** PostgreSQL 19's `tstzrange_out` text under `DateStyle = ISO, YMD` and `TimeZone = UTC`: both bounds quoted. */
+export const pgTimestampRangeOf = (value: TimestampRange): string =>
+	`["${pgTimestampOf(value.start)}","${pgTimestampOf(value.end)}")`
 
 const datePattern = regex("^([0-9]{4,7})-([0-9]{2})-([0-9]{2})( BC)?$")
 const timePattern = regex(

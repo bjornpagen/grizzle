@@ -426,13 +426,23 @@ rangeCtor RangeNumeric = FnNumRange
 rangeCtor RangeDate = FnDateRange
 rangeCtor RangeTimestamp = FnTstzRange
 
-rangeSql : {0 r : Roster} -> {0 ar : Nat} -> (op : RangeOp) -> RangeBase -> Vect (rangeArity op) (SqlExpr ar NotNull) -> Rendered r ar
+rangeElemBuiltin : RangeBase -> BuiltinType
+rangeElemBuiltin RangeInt4 = TInt4
+rangeElemBuiltin RangeInt8 = TInt8
+rangeElemBuiltin RangeNumeric = TNumeric
+rangeElemBuiltin RangeDate = TDate
+rangeElemBuiltin RangeTimestamp = TTimestamptz
+
+rangeSql : {0 r : Roster} -> {0 ar : Nat} -> (op : RangeOp) -> RangeTy r -> Vect (rangeArity op) (SqlExpr ar NotNull) -> Rendered r ar
 rangeSql Lower _ [r] = done (cat FnLowerBound [r])
 rangeSql Upper _ [r] = done (cat FnUpperBound [r])
 rangeSql Width _ [r] = done (EBinOp OpSub (cat FnUpperBound [r]) (cat FnLowerBound [r]))
-rangeSql PointIn _ [p, r] = done (EBinOp OpContains r p)
+-- PostgreSQL's `@>(anyrange, anyelement)` does not downcast a domain to its base type, so widen a refined point to its
+-- range's base element type after the parameter's own domain cast has checked it.
+rangeSql PointIn (RangeBuiltin _) [p, r] = done (EBinOp OpContains r p)
+rangeSql PointIn (RangeRefined _ b _) [p, r] = done (EBinOp OpContains r (ECast p (TyBuiltin (rangeElemBuiltin b))))
 rangeSql Allen _ [a, mask, b] = done (allenSql a mask b)
-rangeSql Make b [lo, hi] = done (cat (rangeCtor b) [lo, hi, text "[)"])
+rangeSql Make e [lo, hi] = done (cat (rangeCtor (rangeBase e)) [lo, hi, text "[)"])
 
 -- A timestamptz's whole milliseconds or microseconds since the Unix epoch, exact: timestamptz_send is PostgreSQL's signed int8 microseconds
 -- since 2000-01-01 (10957 days after 1970), read by the bytea-to-int8 cast. extract(epoch) is not exact at the ends of
@@ -608,7 +618,7 @@ scalarRendered (FnSearch op c) args = done (searchSql op c args)
 scalarRendered (FnSet op q) args = setSql op q args
 scalarRendered (FnSingleton q) [x] = named (\sp, ns => EArray (TyNamed (namedType ns (sp.slotName q))) [x])
 scalarRendered (FnNet op _ _) [a, b] = done (EBinOp (netOp op) a b)
-scalarRendered (FnRange op e) args = rangeSql op (rangeBase e) args
+scalarRendered (FnRange op e) args = rangeSql op e args
 -- the wall clock at UTC is the instant itself: the offset of UTC is zero at every instant
 scalarRendered (FnTime Wall) [a] = done a
 scalarRendered (FnTime (Epoch res)) [a] = done (epochReading res a)

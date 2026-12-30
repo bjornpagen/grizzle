@@ -405,7 +405,10 @@ export const keyPart = Object.freeze({
 	numericIntegral: (value: bigint): string => value.toString(),
 	bool: (value: boolean): string => (value ? "t" : "f"),
 	date: calendar.dateOf,
+	int4Range: calendar.int4RangeOf,
+	int8Range: calendar.int8RangeOf,
 	dateRange: calendar.dateRangeOf,
+	timestampRange: calendar.timestampRangeOf,
 	timestamp: calendar.timestampOf,
 	uuid: (value: string): string => value,
 	inet: (value: string): string => value,
@@ -454,7 +457,13 @@ export interface Checked {
 	readonly numericIntegral: (value: bigint, path: ReadonlyArray<string>) => bigint
 	readonly bool: (value: boolean, path: ReadonlyArray<string>) => boolean
 	readonly date: (value: number, path: ReadonlyArray<string>) => number
+	readonly int4Range: (value: calendar.Int4Range, path: ReadonlyArray<string>) => calendar.Int4Range
+	readonly int8Range: (value: calendar.Int8Range, path: ReadonlyArray<string>) => calendar.Int8Range
 	readonly dateRange: (value: calendar.DateRange, path: ReadonlyArray<string>) => calendar.DateRange
+	readonly timestampRange: (
+		value: calendar.TimestampRange,
+		path: ReadonlyArray<string>
+	) => calendar.TimestampRange
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => bigint
 	readonly uuid: (value: string, path: ReadonlyArray<string>) => string
 	readonly inet: (value: string, path: ReadonlyArray<string>) => network.NetworkAddress
@@ -617,13 +626,45 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 		bool: (value, path) => spend(value, 1, path),
 		date: (value, path) =>
 			spend(integerIn(calendar.firstDay, calendar.lastDay, "a finite date")(value, path), 4, path),
+		int4Range: (value, path) => {
+			const bound = integerIn(-2_147_483_648, 2_147_483_647, "an int4")
+			const start = bound(value.start, Arr.append(path, "start"))
+			const end = bound(value.end, Arr.append(path, "end"))
+			return start < end
+				? spend({ start: start === 0 ? 0 : start, end: end === 0 ? 0 : end }, 17, path)
+				: refuse(path, "a nonempty half-open int4 range")
+		},
+		int8Range: (value, path) => {
+			const start =
+				value.start < -(2n ** 63n) || value.start >= 2n ** 63n
+					? refuse(Arr.append(path, "start"), "an int8")
+					: value.start
+			const end =
+				value.end < -(2n ** 63n) || value.end >= 2n ** 63n
+					? refuse(Arr.append(path, "end"), "an int8")
+					: value.end
+			return start < end
+				? spend({ start, end }, 25, path)
+				: refuse(path, "a nonempty half-open int8 range")
+		},
 		dateRange: (value, path) => {
 			const day = integerIn(calendar.firstDay, calendar.lastDay, "a finite date")
 			const start = day(value.start, Arr.append(path, "start"))
 			const end = day(value.end, Arr.append(path, "end"))
 			return start < end
-				? spend({ start, end }, 17, path)
+				? spend({ start: start === 0 ? 0 : start, end: end === 0 ? 0 : end }, 17, path)
 				: refuse(path, "a nonempty half-open date range")
+		},
+		timestampRange: (value, path) => {
+			const start = calendar.finiteTimestamp(value.start)
+				? value.start
+				: refuse(Arr.append(path, "start"), "a finite timestamp")
+			const end = calendar.finiteTimestamp(value.end)
+				? value.end
+				: refuse(Arr.append(path, "end"), "a finite timestamp")
+			return start < end
+				? spend({ start, end }, 25, path)
+				: refuse(path, "a nonempty half-open timestamp range")
 		},
 		timestamp: (value, path) =>
 			calendar.finiteTimestamp(value) ? spend(value, 8, path) : refuse(path, "a finite timestamp"),
@@ -685,7 +726,10 @@ export interface Check {
 	readonly numericIntegral: (value: bigint, path: ReadonlyArray<string>) => string
 	readonly bool: (value: boolean, path: ReadonlyArray<string>) => string
 	readonly date: (value: number, path: ReadonlyArray<string>) => string
+	readonly int4Range: (value: calendar.Int4Range, path: ReadonlyArray<string>) => string
+	readonly int8Range: (value: calendar.Int8Range, path: ReadonlyArray<string>) => string
 	readonly dateRange: (value: calendar.DateRange, path: ReadonlyArray<string>) => string
+	readonly timestampRange: (value: calendar.TimestampRange, path: ReadonlyArray<string>) => string
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => string
 	readonly uuid: (value: string, path: ReadonlyArray<string>) => string
 	readonly inet: (value: string, path: ReadonlyArray<string>) => string
@@ -883,7 +927,10 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		numericIntegral: (value, path) => keyPart.numericIntegral(v.numericIntegral(value, path)),
 		bool: (value, path) => keyPart.bool(v.bool(value, path)),
 		date: (value, path) => keyPart.date(v.date(value, path)),
+		int4Range: (value, path) => keyPart.int4Range(v.int4Range(value, path)),
+		int8Range: (value, path) => keyPart.int8Range(v.int8Range(value, path)),
 		dateRange: (value, path) => keyPart.dateRange(v.dateRange(value, path)),
+		timestampRange: (value, path) => keyPart.timestampRange(v.timestampRange(value, path)),
 		timestamp: (value, path) => keyPart.timestamp(v.timestamp(value, path)),
 		uuid: v.uuid,
 		inet: (value, path) => v.inet(value, path).text,
@@ -1009,7 +1056,13 @@ export interface CopyCheck {
 	readonly numericIntegral: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
 	readonly bool: (value: boolean, path: ReadonlyArray<string>) => Uint8Array
 	readonly date: (value: number, path: ReadonlyArray<string>) => Uint8Array
+	readonly int4Range: (value: calendar.Int4Range, path: ReadonlyArray<string>) => Uint8Array
+	readonly int8Range: (value: calendar.Int8Range, path: ReadonlyArray<string>) => Uint8Array
 	readonly dateRange: (value: calendar.DateRange, path: ReadonlyArray<string>) => Uint8Array
+	readonly timestampRange: (
+		value: calendar.TimestampRange,
+		path: ReadonlyArray<string>
+	) => Uint8Array
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
 	readonly uuid: (value: string, path: ReadonlyArray<string>) => Uint8Array
 	readonly inet: (value: string, path: ReadonlyArray<string>) => Uint8Array
@@ -1092,7 +1145,10 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 			wire.writeNumeric(keyPart.numericIntegral(v.numericIntegral(value, path))),
 		bool: (value, path) => wire.writeBool(v.bool(value, path)),
 		date: (value, path) => wire.writeDate(v.date(value, path)),
+		int4Range: (value, path) => wire.writeInt4Range(v.int4Range(value, path)),
+		int8Range: (value, path) => wire.writeInt8Range(v.int8Range(value, path)),
 		dateRange: (value, path) => wire.writeDateRange(v.dateRange(value, path)),
+		timestampRange: (value, path) => wire.writeTimestampRange(v.timestampRange(value, path)),
 		timestamp: (value, path) => wire.writeTimestamp(v.timestamp(value, path)),
 		uuid: (value, path) => wire.writeUuid(v.uuid(value, path)),
 		inet: (value, path) => network.encodeNetwork(v.inet(value, path)),

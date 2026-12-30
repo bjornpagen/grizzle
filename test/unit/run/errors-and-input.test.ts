@@ -345,7 +345,10 @@ const unknownShapes = [
 	"page-from-first",
 	"page-from-after",
 	"page-bidirectional-last",
-	"date-range"
+	"int4-range",
+	"int8-range",
+	"date-range",
+	"timestamp-range"
 ] as const
 
 /**
@@ -551,6 +554,34 @@ export const jsonDecodeRefusesUnknownPropertiesAcrossEveryClosedObjectShape = pr
 									),
 									expectedPath: ["from", extra]
 								}
+							case "int4-range":
+								return {
+									decoded: R.json.decode(1024, (c) =>
+										c.int4Range(
+											jsonObject([
+												["start", R.json.of.int4(1)],
+												["end", R.json.of.int4(2)],
+												[extra, "x"]
+											]),
+											["band"]
+										)
+									),
+									expectedPath: ["band", extra]
+								}
+							case "int8-range":
+								return {
+									decoded: R.json.decode(1024, (c) =>
+										c.int8Range(
+											jsonObject([
+												["start", R.json.of.int8(1n)],
+												["end", R.json.of.int8(2n)],
+												[extra, "x"]
+											]),
+											["span"]
+										)
+									),
+									expectedPath: ["span", extra]
+								}
 							case "date-range":
 								return {
 									decoded: R.json.decode(1024, (c) =>
@@ -564,6 +595,20 @@ export const jsonDecodeRefusesUnknownPropertiesAcrossEveryClosedObjectShape = pr
 										)
 									),
 									expectedPath: ["window", extra]
+								}
+							case "timestamp-range":
+								return {
+									decoded: R.json.decode(1024, (c) =>
+										c.timestampRange(
+											jsonObject([
+												["start", "2024-01-01 00:00:00.000000"],
+												["end", "2024-01-02 00:00:00.000000"],
+												[extra, "x"]
+											]),
+											["during"]
+										)
+									),
+									expectedPath: ["during", extra]
 								}
 						}
 					}

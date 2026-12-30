@@ -148,13 +148,14 @@ vectorNonZero : CheckPred
 vectorNonZero = PredCheck (EBinOp OpLt (EBinOp OpCosineDistance EDomainValue EDomainValue) (ECast (ELit (LitInt 1)) (TyBuiltin TFloat8)))
 
 ||| The shape of every range, its type's CHECK `bounded`: not empty and bounded on both sides, so lower and upper are
-||| values (Scalar.Registry's range functions carry no precondition), and over dates and timestamps both endpoints
-||| finite (a date or timestamp bound may be 'infinity', which no other grizzle value is, and date subtraction raises
-||| 22008 on it).
+||| values (Scalar.Registry's range functions carry no precondition), over dates and timestamps both endpoints finite
+||| (a date or timestamp bound may be 'infinity', which no other grizzle value is, and date subtraction raises 22008 on
+||| it), and over continuous timestamps strictly half-open `[start, end)` (matching the discrete canonical ranges and
+||| the wire `TimestampRange` representation).
 export
 rangeShape : RangeBase -> CheckPred
 rangeShape b = PredCheck (foldl (EBinOp OpAnd) (EUnOp OpNot (fn FnIsEmpty [EDomainValue]))
-  ([EUnOp OpNot (fn FnLowerInf [EDomainValue]), EUnOp OpNot (fn FnUpperInf [EDomainValue])] ++ finite b))
+  ([EUnOp OpNot (fn FnLowerInf [EDomainValue]), EUnOp OpNot (fn FnUpperInf [EDomainValue])] ++ finite b ++ halfOpen b))
   where
     fn : CatalogFn -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
     fn f = EFnCall (Catalog f)
@@ -164,6 +165,9 @@ rangeShape b = PredCheck (foldl (EBinOp OpAnd) (EUnOp OpNot (fn FnIsEmpty [EDoma
     finite RangeDate = endpoints
     finite RangeTimestamp = endpoints
     finite _ = []
+    halfOpen : RangeBase -> List (SqlExpr 0 NotNull)
+    halfOpen RangeTimestamp = [fn FnLowerInc [EDomainValue], EUnOp OpNot (fn FnUpperInc [EDomainValue])]
+    halfOpen _ = []
 
 ||| A typed parameter's domain: an internals domain over text whose checks are its CheckedText's (textChecks, the one
 ||| source of a text's checks). Its name is the content of its root, its byte bound and its patterns' AREs, so two
@@ -302,29 +306,12 @@ refinementResolved : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s)))
 refinementResolved s render d = andThen (resolveBase (declAt (envOf s) d ++ [AtKey "base"]) (refinementBaseTy s d) (refinementFacts s d)) (\res =>
   mapOutcome (\cs => { checks := res.checks ++ cs } res) (predicateChecks s render d))
 
--- A column's type. A refinement resolves through its declaration, its checks named for the refinement; if the
--- refinement is not built (domainOf refuses it at its own node) the column adds no refusal of its own, so each fault
--- is reported once.
-resolve : (s : CheckedSchema) -> Codebook -> (CatalogRender (rosterOf (envOf s))) -> JsonPath -> (ScalarTy (rosterOf (envOf s))) -> TypeFacts -> Outcome Resolved
-resolve s _ render p (TyRefinement sl) _ = case refinementResolved s render d of
-    Done res => mapOutcome (\qi => { origin := FromRefinement qi } res) (refinementQual (schemaText q.schema) q.name.userNameText)
-    Internal e => Internal e
-    _ => Done (MkResolved (TyBuiltin TText) [] FromAttributeType)
+||| A refined range's interval containment predicate (`<@` each bound of the refinement's interval), or `Nothing` for an
+||| unchecked refinement. Shared between table/sum column CHECKs (`resolve`) and load prepass checks (`Lower.LoadStage`).
+export
+rangeRefinementCheck : (s : CheckedSchema) -> Decl (envOf s) KRefinement -> RangeBase -> Outcome (Maybe CheckPred)
+rangeRefinementCheck s d rb = go (declName (envOf s) d) (rangeBuiltin rb) (refinementCheck s d)
   where
-    d : Decl (envOf s) KRefinement
-    d = MkDecl sl
-    q : QualName
-    q = declName (envOf s) d
-resolve s _ render p (TyRange (RangeRefined sl rb _)) _ =
-  andThen (rangeChecks q b (refinementCheck s d)) (\cs =>
-  mapOutcome (\qi => MkResolved (TyBuiltin b) (("bounded", rangeShape rb) :: cs) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name.userNameText))
-  where
-    d : Decl (envOf s) KRefinement
-    d = MkDecl sl
-    q : QualName
-    q = declName (envOf s) d
-    b : BuiltinType
-    b = rangeBuiltin rb
     -- An interval bound as the range of its base it states, in PostgreSQL's range input syntax.
     boundText : IntervalBound -> String
     boundText (AtLeast c) = "[" ++ boundLiteralText c ++ ",)"
@@ -340,11 +327,36 @@ resolve s _ render p (TyRange (RangeRefined sl rb _)) _ =
 
     -- A range of the refinement holds only its values: it lies within each bound its interval states (an empty range
     -- lies within every one). A predicate that is no interval the catalogue refused at the range.
-    rangeChecks : QualName -> BuiltinType -> RefinementCheck {r = rosterOf (envOf s)} base -> Outcome (List (String, CheckPred))
-    rangeChecks _ _ ValuesUnchecked = Done []
-    rangeChecks q b (ValuesChecked _ (IsInterval (MkNonEmpty x xs))) =
-      andThen (within q b x) (\w => mapOutcome (\ws => [("predicate", PredCheck (foldl (EBinOp OpAnd) w ws))]) (traverseO (within q b) xs))
-    rangeChecks q _ (ValuesChecked _ NotInterval) = ice (Unproduced ShapeRowPredicate (SubjectDecl (MkDeclPath DeclRefinement q)))
+    go : QualName -> BuiltinType -> RefinementCheck {r = rosterOf (envOf s)} base -> Outcome (Maybe CheckPred)
+    go _ _ ValuesUnchecked = Done Nothing
+    go q b (ValuesChecked _ (IsInterval (MkNonEmpty x xs))) =
+      andThen (within q b x) (\w => mapOutcome (\ws => Just (PredCheck (foldl (EBinOp OpAnd) w ws))) (traverseO (within q b) xs))
+    go q _ (ValuesChecked _ NotInterval) = ice (Unproduced ShapeRowPredicate (SubjectDecl (MkDeclPath DeclRefinement q)))
+
+-- A column's type. A refinement resolves through its declaration, its checks named for the refinement; if the
+-- refinement is not built (domainOf refuses it at its own node) the column adds no refusal of its own, so each fault
+-- is reported once.
+resolve : (s : CheckedSchema) -> Codebook -> (CatalogRender (rosterOf (envOf s))) -> JsonPath -> (ScalarTy (rosterOf (envOf s))) -> TypeFacts -> Outcome Resolved
+resolve s _ render p (TyRefinement sl) _ = case refinementResolved s render d of
+    Done res => mapOutcome (\qi => { origin := FromRefinement qi } res) (refinementQual (schemaText q.schema) q.name.userNameText)
+    Internal e => Internal e
+    _ => Done (MkResolved (TyBuiltin TText) [] FromAttributeType)
+  where
+    d : Decl (envOf s) KRefinement
+    d = MkDecl sl
+    q : QualName
+    q = declName (envOf s) d
+resolve s _ render p (TyRange (RangeRefined sl rb _)) _ =
+  andThen (rangeRefinementCheck s d rb) (\mp =>
+  let cs = case mp of { Nothing => []; Just pr => [("predicate", pr)] } in
+  mapOutcome (\qi => MkResolved (TyBuiltin b) (("bounded", rangeShape rb) :: cs) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name.userNameText))
+  where
+    d : Decl (envOf s) KRefinement
+    d = MkDecl sl
+    q : QualName
+    q = declName (envOf s) d
+    b : BuiltinType
+    b = rangeBuiltin rb
 resolve s cb _ p (TyEnum sl) facts =
   andThen (refinementQual (schemaText q.schema) q.name.userNameText) (\qi => case facts of
     SomeHandles hs => mapOutcome (\codes => MkResolved (TyNamed qi) [("only", onlyCodes codes)] FromAttributeType)

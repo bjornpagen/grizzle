@@ -935,7 +935,7 @@ validRangeText rb s = case s of
                     GT => False
                   _ => False
                 RangeTimestamp => case (parseTimestampMicros loS, parseTimestampMicros hiS) of
-                  (Found lo, Found hi) => lo < hi || (lo == hi && loInc && hiInc)
+                  (Found lo, Found hi) => loInc && not hiInc && lo < hi
                   _ => False
             _ => False
       _ => False

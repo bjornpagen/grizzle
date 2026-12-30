@@ -537,3 +537,301 @@ export const finiteDateRangeFitsThePostgresWire = property.exhaust(
 		kills: []
 	}
 )
+
+type IntRangeFeature = "negative bounds" | "zero boundary" | "extreme int4" | "extreme int8"
+
+const int4Bounds = [-2_147_483_648, -1, 0, 1, 2_147_483_647] as const
+const int8Bounds = [
+	-9_223_372_036_854_775_808n,
+	-2_147_483_649n,
+	-1n,
+	0n,
+	1n,
+	2_147_483_648n,
+	9_223_372_036_854_775_807n
+] as const
+
+const int4BoundGen: Gen<number> = (source) =>
+	source.draw(
+		weighted([
+			[3, element(int4Bounds)],
+			[7, int(-2_147_483_648, 2_147_483_647)]
+		])
+	)
+
+const int8BoundGen: Gen<bigint> = (source) =>
+	source.draw(
+		weighted([
+			[3, element(int8Bounds)],
+			[
+				7,
+				(s) =>
+					(BigInt(s.draw(int(-2_147_483_648, 2_147_483_647))) << 32n) |
+					BigInt(s.draw(int(0, 4_294_967_295)))
+			]
+		])
+	)
+
+interface DrawnIntRanges {
+	readonly int4: { readonly start: number; readonly end: number }
+	readonly int8: { readonly start: bigint; readonly end: bigint }
+}
+
+const intRangesGen: Gen<DrawnIntRanges> = (source) => {
+	const a4 = source.draw(int4BoundGen)
+	const b4 = source.draw(int4BoundGen)
+	const lo4 = Math.min(a4, b4)
+	const hi4 =
+		lo4 === Math.max(a4, b4) ? (lo4 === 2_147_483_647 ? lo4 - 1 : lo4 + 1) : Math.max(a4, b4)
+	const int4 = lo4 < hi4 ? { start: lo4, end: hi4 } : { start: hi4, end: lo4 }
+
+	const a8 = source.draw(int8BoundGen)
+	const b8 = source.draw(int8BoundGen)
+	const lo8 = a8 < b8 ? a8 : b8
+	const hi8Raw = a8 < b8 ? b8 : a8
+	const hi8 = lo8 === hi8Raw ? (lo8 === 9_223_372_036_854_775_807n ? lo8 - 1n : lo8 + 1n) : hi8Raw
+	const int8 = lo8 < hi8 ? { start: lo8, end: hi8 } : { start: hi8, end: lo8 }
+	return { int4, int8 }
+}
+
+/** `int4Range` and `int8Range` round-trip text, JSON, binary `range_send`, budgets, and invalid refusals. */
+export const finiteInt4AndInt8RangesFitThePostgresWire = property.explore(intRangesGen, {
+	needs: {},
+	situations: [
+		"negative bounds",
+		"zero boundary",
+		"extreme int4",
+		"extreme int8"
+	] satisfies ReadonlyArray<Reached<IntRangeFeature>>,
+	check: (_, c: Case<IntRangeFeature>) => (d) =>
+		Effect.sync(() => {
+			const i4Text = `[${d.int4.start},${d.int4.end})`
+			assert.deepEqual(wire.int4Range(i4Text), d.int4, "int4Range text round-trips")
+			assert.deepEqual(
+				kit.encode(17, (k) => k.int4Range(d.int4, [])),
+				{ tag: "Encoded", value: i4Text },
+				"int4Range encodes at 17 bytes"
+			)
+			assert.equal(
+				kit.encode(16, (k) => k.int4Range(d.int4, [])).tag,
+				"InputRefused",
+				"int4Range charges 17 bytes"
+			)
+			assert.deepEqual(
+				json.decode(17, (k) => k.int4Range(json.of.int4Range(d.int4), [])),
+				{ tag: "Encoded", value: d.int4 },
+				"int4Range JSON round-trips"
+			)
+			const bin4 = wire.writeInt4Range(d.int4)
+			const dv4 = new DataView(bin4.buffer, bin4.byteOffset, bin4.byteLength)
+			assert.equal(bin4.byteLength, 17, "binary int4range is 17 bytes")
+			assert.equal(dv4.getUint8(0), 2, "RANGE_LB_INC flag")
+			assert.equal(dv4.getInt32(1), 4, "lower length 4")
+			assert.equal(dv4.getInt32(5), d.int4.start, "binary lower int4")
+			assert.equal(dv4.getInt32(9), 4, "upper length 4")
+			assert.equal(dv4.getInt32(13), d.int4.end, "binary upper int4")
+
+			const i8Text = `[${d.int8.start.toString()},${d.int8.end.toString()})`
+			assert.deepEqual(wire.int8Range(i8Text), d.int8, "int8Range text round-trips")
+			assert.deepEqual(
+				kit.encode(25, (k) => k.int8Range(d.int8, [])),
+				{ tag: "Encoded", value: i8Text },
+				"int8Range encodes at 25 bytes"
+			)
+			assert.equal(
+				kit.encode(24, (k) => k.int8Range(d.int8, [])).tag,
+				"InputRefused",
+				"int8Range charges 25 bytes"
+			)
+			assert.deepEqual(
+				json.decode(25, (k) => k.int8Range(json.of.int8Range(d.int8), [])),
+				{ tag: "Encoded", value: d.int8 },
+				"int8Range JSON round-trips"
+			)
+			const bin8 = wire.writeInt8Range(d.int8)
+			const dv8 = new DataView(bin8.buffer, bin8.byteOffset, bin8.byteLength)
+			assert.equal(bin8.byteLength, 25, "binary int8range is 25 bytes")
+			assert.equal(dv8.getUint8(0), 2, "RANGE_LB_INC flag")
+			assert.equal(dv8.getInt32(1), 8, "lower length 8")
+			assert.equal(dv8.getBigInt64(5), d.int8.start, "binary lower int8")
+			assert.equal(dv8.getInt32(13), 8, "upper length 8")
+			assert.equal(dv8.getBigInt64(17), d.int8.end, "binary upper int8")
+
+			assert.equal(
+				kit.encode(17, (k) => k.int4Range({ start: d.int4.start, end: d.int4.start }, [])).tag,
+				"InputRefused",
+				"empty int4Range refused"
+			)
+			assert.equal(
+				kit.encode(17, (k) => k.int4Range({ start: d.int4.end, end: d.int4.start }, [])).tag,
+				"InputRefused",
+				"inverted int4Range refused"
+			)
+			assert.equal(
+				kit.encode(25, (k) => k.int8Range({ start: d.int8.start, end: d.int8.start }, [])).tag,
+				"InputRefused",
+				"empty int8Range refused"
+			)
+			assert.equal(
+				kit.encode(25, (k) => k.int8Range({ start: d.int8.end, end: d.int8.start }, [])).tag,
+				"InputRefused",
+				"inverted int8Range refused"
+			)
+			for (const bad of [
+				"empty",
+				"(,)",
+				`[${d.int4.start},${d.int4.end}]`,
+				`(${d.int4.start},${d.int4.end})`,
+				`[${d.int4.start},${d.int4.start})`
+			]) {
+				assert.throws(() => wire.int4Range(bad), wire.WireUnreadable, `int4Range refuses ${bad}`)
+			}
+			for (const bad of [
+				"empty",
+				"(,)",
+				`[${d.int8.start.toString()},${d.int8.end.toString()}]`,
+				`(${d.int8.start.toString()},${d.int8.end.toString()})`,
+				`[${d.int8.start.toString()},${d.int8.start.toString()})`
+			]) {
+				assert.throws(() => wire.int8Range(bad), wire.WireUnreadable, `int8Range refuses ${bad}`)
+			}
+
+			if (d.int4.start < 0 && d.int8.start < 0n) {
+				c.note("negative bounds")
+			}
+			if (d.int4.start === 0 || d.int4.end === 0 || d.int8.start === 0n || d.int8.end === 0n) {
+				c.note("zero boundary")
+			}
+			if (d.int4.start === -2_147_483_648 || d.int4.end === 2_147_483_647) {
+				c.note("extreme int4")
+			}
+			if (
+				d.int8.start === -9_223_372_036_854_775_808n ||
+				d.int8.end === 9_223_372_036_854_775_807n
+			) {
+				c.note("extreme int8")
+			}
+		}),
+	oracle: {
+		kind: "specification",
+		name: "PostgreSQL 19's canonical int4range/int8range text and binary range_send format"
+	},
+	kept: [],
+	kills: []
+})
+
+type TsRangeFeature = "BC boundary" | "leap day" | "sub-second fraction" | "whole seconds"
+
+const tsRangeSpecialMicros = [
+	-210_866_803_200_000_000n,
+	-62_135_596_800_000_001n,
+	-62_135_596_800_000_000n,
+	0n,
+	946_684_800_000_000n,
+	946_684_800_500_000n,
+	1_709_164_800_000_000n,
+	1_709_251_199_999_999n,
+	9_224_318_015_999_999_999n
+] as const
+
+const tsBoundGen: Gen<bigint> = (source) =>
+	source.draw(
+		weighted([
+			[3, element(tsRangeSpecialMicros)],
+			[2, leapGen],
+			[5, microsGen]
+		])
+	)
+
+const tsRangeGen: Gen<{ readonly start: bigint; readonly end: bigint }> = (source) => {
+	const a = source.draw(tsBoundGen)
+	const b = source.draw(tsBoundGen)
+	const lo = a < b ? a : b
+	const hiRaw = a < b ? b : a
+	const hi = lo === hiRaw ? (lo === 9_224_318_015_999_999_999n ? lo - 1n : lo + 1n) : hiRaw
+	return lo < hi ? { start: lo, end: hi } : { start: hi, end: lo }
+}
+
+/** `timestampRange` round-trips parameter/cursor text, PG `+00` text, JSON, binary `range_send`, and refusals. */
+export const finiteTimestampRangeFitsThePostgresWire = property.explore(tsRangeGen, {
+	needs: {},
+	situations: [
+		"BC boundary",
+		"leap day",
+		"sub-second fraction",
+		"whole seconds"
+	] satisfies ReadonlyArray<Reached<TsRangeFeature>>,
+	check: (_, c: Case<TsRangeFeature>) => (value) =>
+		Effect.sync(() => {
+			const encoded = kit.encode(25, (k) => k.timestampRange(value, []))
+			assert.equal(encoded.tag, "Encoded", "timestampRange encodes at 25 bytes")
+			const text = encoded.tag === "Encoded" ? encoded.value : ""
+			assert.deepEqual(wire.timestampRange(text), value, "cursor/parameter text round-trips")
+			assert.equal(
+				kit.encode(24, (k) => k.timestampRange(value, [])).tag,
+				"InputRefused",
+				"timestampRange charges 25 bytes"
+			)
+			assert.deepEqual(
+				json.decode(25, (k) => k.timestampRange(json.of.timestampRange(value), [])),
+				{ tag: "Encoded", value },
+				"timestampRange JSON round-trips"
+			)
+			const pgEpoch = 946_684_800_000_000n
+			const bin = wire.writeTimestampRange(value)
+			const dv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength)
+			assert.equal(bin.byteLength, 25, "binary tstzrange is 25 bytes")
+			assert.equal(dv.getUint8(0), 2, "RANGE_LB_INC flag")
+			assert.equal(dv.getInt32(1), 8, "lower length 8")
+			assert.equal(dv.getBigInt64(5), value.start - pgEpoch, "binary lower PG micros")
+			assert.equal(dv.getInt32(13), 8, "upper length 8")
+			assert.equal(dv.getBigInt64(17), value.end - pgEpoch, "binary upper PG micros")
+
+			assert.equal(
+				kit.encode(25, (k) => k.timestampRange({ start: value.start, end: value.start }, [])).tag,
+				"InputRefused",
+				"empty timestampRange refused"
+			)
+			assert.equal(
+				kit.encode(25, (k) => k.timestampRange({ start: value.end, end: value.start }, [])).tag,
+				"InputRefused",
+				"inverted timestampRange refused"
+			)
+			for (const bad of [
+				"empty",
+				"(,)",
+				'["2000-01-01 00:00:00+00","2000-01-02 00:00:00+00"]',
+				'("2000-01-01 00:00:00+00","2000-01-02 00:00:00+00")',
+				"[2000-01-01 00:00:00+00,2000-01-02 00:00:00+00)",
+				'["2000-01-01 00:00:00+02","2000-01-02 00:00:00+00")',
+				'["2000-01-01 00:00:00+00","2000-01-01 00:00:00+00")',
+				'["-infinity","2000-01-01 00:00:00+00")',
+				'["2000-01-01 00:00:00+00","infinity")'
+			]) {
+				assert.throws(
+					() => wire.timestampRange(bad),
+					wire.WireUnreadable,
+					`tstzrange refuses ${bad}`
+				)
+			}
+
+			if (value.start < -62_135_596_800_000_000n) {
+				c.note("BC boundary")
+			}
+			if (Str.includes("-02-29 ")(text)) {
+				c.note("leap day")
+			}
+			if (value.start % 1_000_000n !== 0n || value.end % 1_000_000n !== 0n) {
+				c.note("sub-second fraction")
+			}
+			if (value.start % 1_000_000n === 0n || value.end % 1_000_000n === 0n) {
+				c.note("whole seconds")
+			}
+		}),
+	oracle: {
+		kind: "specification",
+		name: "PostgreSQL 19's tstzrange_out and binary range_send format"
+	},
+	kept: [],
+	kills: []
+})

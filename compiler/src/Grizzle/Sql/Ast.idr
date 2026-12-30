@@ -358,7 +358,7 @@ data CatalogFn
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
   | FnTimestamptzSend | FnInetSend | FnCidrSend | FnCurrentDatabase | FnHasDatabasePrivilege | FnJsonbExtractPathText
   | FnRecordImageNe | FnNumNulls | FnReverse | FnStringToArray | FnRegexpReplace | FnInt8Xor | FnDatePart | FnTimezone
-  | FnRegexpCount | FnInt4And | FnIsEmpty | FnLowerInf | FnUpperInf | FnIsFinite
+  | FnRegexpCount | FnInt4And | FnIsEmpty | FnLowerInf | FnUpperInf | FnLowerInc | FnUpperInc | FnIsFinite
 
 export
 catalogFnName : CatalogFn -> String
@@ -453,6 +453,8 @@ catalogFnName FnInt4And = "int4and"
 catalogFnName FnIsEmpty = "isempty"
 catalogFnName FnLowerInf = "lower_inf"
 catalogFnName FnUpperInf = "upper_inf"
+catalogFnName FnLowerInc = "lower_inc"
+catalogFnName FnUpperInc = "upper_inc"
 catalogFnName FnIsFinite = "isfinite"
 
 ||| An object a statement names: the checked schema's, spelled (`Named`), or the installation's own, an object of its

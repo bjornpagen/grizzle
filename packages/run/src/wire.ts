@@ -270,6 +270,44 @@ const endpoint = (bound: string): number =>
 	date(Str.startsWith('"')(bound) && Str.endsWith('"')(bound) ? Str.slice(1, -1)(bound) : bound)
 
 /** PostgreSQL emits the discrete canonical [start,end) range. Compare its complete spelling
+ * to reject a missing bound, an invalid flag, an out-of-range integer or noncanonical formatting. */
+export const int4Range = (cell: string): calendar.Int4Range => {
+	const bounds = Str.split(",")(Str.slice(1, -1)(cell))
+	if (bounds.length !== 2 || bounds[1] === undefined) {
+		throw unreadable("expected two int4 bounds")
+	}
+	const value = { start: int4(bounds[0]), end: int4(bounds[1]) }
+	if (
+		!Num.between({ minimum: -2_147_483_648, maximum: 2_147_483_647 })(value.start) ||
+		!Num.between({ minimum: -2_147_483_648, maximum: 2_147_483_647 })(value.end) ||
+		value.start >= value.end ||
+		cell !== calendar.int4RangeOf(value)
+	) {
+		throw unreadable("expected a finite, nonempty, half-open int4 range")
+	}
+	return value
+}
+
+/** PostgreSQL emits the discrete canonical [start,end) range. Compare its complete spelling
+ * to reject a missing bound, an invalid flag, an out-of-range integer or noncanonical formatting. */
+export const int8Range = (cell: string): calendar.Int8Range => {
+	const bounds = Str.split(",")(Str.slice(1, -1)(cell))
+	if (bounds.length !== 2 || bounds[1] === undefined) {
+		throw unreadable("expected two int8 bounds")
+	}
+	const value = { start: int8(bounds[0]), end: int8(bounds[1]) }
+	if (
+		value.start < -(2n ** 63n) ||
+		value.end >= 2n ** 63n ||
+		value.start >= value.end ||
+		cell !== calendar.int8RangeOf(value)
+	) {
+		throw unreadable("expected a finite, nonempty, half-open int8 range")
+	}
+	return value
+}
+
+/** PostgreSQL emits the discrete canonical [start,end) range. Compare its complete spelling
  * to reject a missing bound, an invalid flag or noncanonical quoting. */
 export const dateRange = (cell: string): calendar.DateRange => {
 	const bounds = Str.split(",")(Str.slice(1, -1)(cell))
@@ -290,6 +328,30 @@ export const timestamp = (cell: string): bigint =>
 	Option.getOrThrowWith(calendar.timestampFromText(Str.replace(utcSuffix, "$1$2")(cell)), () =>
 		unreadable(`not a UTC timestamp: ${cell}`)
 	)
+
+const quotedTimestamp = (bound: string): bigint => {
+	if (bound.length < 2 || !Str.startsWith('"')(bound) || !Str.endsWith('"')(bound)) {
+		throw unreadable("expected a quoted UTC timestamp bound")
+	}
+	return timestamp(Str.slice(1, -1)(bound))
+}
+
+/** PostgreSQL emits `["start","end")` for a finite half-open `tstzrange` under ISO/UTC. Compare the
+ * complete spelling against PostgreSQL's output and cursor text to reject non-half-open or malformed ranges. */
+export const timestampRange = (cell: string): calendar.TimestampRange => {
+	const bounds = Str.split(",")(Str.slice(1, -1)(cell))
+	if (bounds.length !== 2 || bounds[1] === undefined) {
+		throw unreadable("expected two timestamp bounds")
+	}
+	const value = { start: quotedTimestamp(bounds[0]), end: quotedTimestamp(bounds[1]) }
+	if (
+		value.start >= value.end ||
+		(cell !== calendar.pgTimestampRangeOf(value) && cell !== calendar.timestampRangeOf(value))
+	) {
+		throw unreadable("expected a finite, nonempty, half-open timestamp range")
+	}
+	return value
+}
 
 /**
  * The items of a composite's or an array's text form between `open` and `close`, split at its outermost commas, each
@@ -391,6 +453,26 @@ export const writeFloat4 = (value: number): Uint8Array => {
 export const writeDate = (days: number): Uint8Array =>
 	fixed(4, (v) => v.setInt32(0, days - pgEpochDays))
 
+/** PostgreSQL range_send writes the inclusive-lower flag, then two length-prefixed int4send values. */
+export const writeInt4Range = (value: calendar.Int4Range): Uint8Array =>
+	fixed(17, (v) => {
+		v.setUint8(0, 2)
+		v.setInt32(1, 4)
+		v.setInt32(5, value.start)
+		v.setInt32(9, 4)
+		v.setInt32(13, value.end)
+	})
+
+/** PostgreSQL range_send writes the inclusive-lower flag, then two length-prefixed int8send values. */
+export const writeInt8Range = (value: calendar.Int8Range): Uint8Array =>
+	fixed(25, (v) => {
+		v.setUint8(0, 2)
+		v.setInt32(1, 8)
+		v.setBigInt64(5, value.start)
+		v.setInt32(13, 8)
+		v.setBigInt64(17, value.end)
+	})
+
 /** PostgreSQL range_send writes the inclusive-lower flag, then two length-prefixed date_send values. */
 export const writeDateRange = (value: calendar.DateRange): Uint8Array =>
 	fixed(17, (v) => {
@@ -399,6 +481,16 @@ export const writeDateRange = (value: calendar.DateRange): Uint8Array =>
 		v.setInt32(5, value.start - pgEpochDays)
 		v.setInt32(9, 4)
 		v.setInt32(13, value.end - pgEpochDays)
+	})
+
+/** PostgreSQL range_send writes the inclusive-lower flag, then two length-prefixed timestamptz_send values. */
+export const writeTimestampRange = (value: calendar.TimestampRange): Uint8Array =>
+	fixed(25, (v) => {
+		v.setUint8(0, 2)
+		v.setInt32(1, 8)
+		v.setBigInt64(5, value.start - pgEpochMicros)
+		v.setInt32(13, 8)
+		v.setBigInt64(17, value.end - pgEpochMicros)
 	})
 
 /** A `float8`'s binary form. */

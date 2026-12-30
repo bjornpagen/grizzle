@@ -50,7 +50,10 @@ export interface JsonCheck {
 	readonly numericIntegral: (json: Json, path: Path) => bigint
 	readonly bool: (json: Json, path: Path) => boolean
 	readonly date: (json: Json, path: Path) => number
+	readonly int4Range: (json: Json, path: Path) => calendar.Int4Range
+	readonly int8Range: (json: Json, path: Path) => calendar.Int8Range
 	readonly dateRange: (json: Json, path: Path) => calendar.DateRange
+	readonly timestampRange: (json: Json, path: Path) => calendar.TimestampRange
 	readonly timestamp: (json: Json, path: Path) => bigint
 	readonly uuid: (json: Json, path: Path) => string
 	readonly inet: (json: Json, path: Path) => string
@@ -134,6 +137,11 @@ const integerOf = (json: Json, path: Path): number => {
 const dateOf = (json: Json, path: Path): number =>
 	Option.getOrElse(calendar.dateFromText(stringOf(json, path)), () =>
 		refuse(path, "a date, YYYY-MM-DD")
+	)
+
+const timestampOf = (json: Json, path: Path): bigint =>
+	Option.getOrElse(calendar.timestampFromText(stringOf(json, path)), () =>
+		refuse(path, "a timestamp, YYYY-MM-DD HH:MM:SS[.ffffff]")
 	)
 
 const base64Of = (json: Json, path: Path): Uint8Array => {
@@ -261,19 +269,31 @@ const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck =>
 		bool: (json, path) =>
 			v.bool(typeof json === "boolean" ? json : refuse(path, "a boolean"), path),
 		date: (json, path) => v.date(dateOf(json, path), path),
+		int4Range: (json, path) => {
+			const obj = objectOf(json, path)
+			checkAllowedKeys(obj, ["start", "end"], path)
+			const read = (name: string) => integerOf(memberOf(obj, name, path), Arr.append(path, name))
+			return v.int4Range({ start: read("start"), end: read("end") }, path)
+		},
+		int8Range: (json, path) => {
+			const obj = objectOf(json, path)
+			checkAllowedKeys(obj, ["start", "end"], path)
+			const read = (name: string) => exactInteger(memberOf(obj, name, path), Arr.append(path, name))
+			return v.int8Range({ start: read("start"), end: read("end") }, path)
+		},
 		dateRange: (json, path) => {
 			const obj = objectOf(json, path)
 			checkAllowedKeys(obj, ["start", "end"], path)
 			const read = (name: string) => dateOf(memberOf(obj, name, path), Arr.append(path, name))
 			return v.dateRange({ start: read("start"), end: read("end") }, path)
 		},
-		timestamp: (json, path) =>
-			v.timestamp(
-				Option.getOrElse(calendar.timestampFromText(stringOf(json, path)), () =>
-					refuse(path, "a timestamp, YYYY-MM-DD HH:MM:SS[.ffffff]")
-				),
-				path
-			),
+		timestampRange: (json, path) => {
+			const obj = objectOf(json, path)
+			checkAllowedKeys(obj, ["start", "end"], path)
+			const read = (name: string) => timestampOf(memberOf(obj, name, path), Arr.append(path, name))
+			return v.timestampRange({ start: read("start"), end: read("end") }, path)
+		},
+		timestamp: (json, path) => v.timestamp(timestampOf(json, path), path),
 		uuid: (json, path) => v.uuid(stringOf(json, path), path),
 		inet: (json, path) => v.inet(stringOf(json, path), path).text,
 		cidr: (json, path) => v.cidr(stringOf(json, path), path).text,
@@ -424,10 +444,25 @@ export const of = Object.freeze({
 	numericIntegral: (value: bigint): Json => jsonNumber(value.toString()),
 	bool: (value: boolean): Json => value,
 	date: (days: number): Json => keyPart.date(days),
+	int4Range: (value: calendar.Int4Range): Json =>
+		jsonObject([
+			["start", jsonNumber(String(value.start))],
+			["end", jsonNumber(String(value.end))]
+		]),
+	int8Range: (value: calendar.Int8Range): Json =>
+		jsonObject([
+			["start", jsonNumber(value.start.toString())],
+			["end", jsonNumber(value.end.toString())]
+		]),
 	dateRange: (value: calendar.DateRange): Json =>
 		jsonObject([
 			["start", keyPart.date(value.start)],
 			["end", keyPart.date(value.end)]
+		]),
+	timestampRange: (value: calendar.TimestampRange): Json =>
+		jsonObject([
+			["start", keyPart.timestamp(value.start)],
+			["end", keyPart.timestamp(value.end)]
 		]),
 	timestamp: (micros: bigint): Json => keyPart.timestamp(micros),
 	uuid: (value: string): Json => value,

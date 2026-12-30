@@ -361,7 +361,12 @@ plainWire _ _ (MkWireType TyFloat4 _ _) = Done (Scalar WFloat4)
 plainWire _ _ (MkWireType TyFloat8 _ _) = Done (Scalar WFloat8)
 plainWire _ _ (MkWireType TyMoney _ _) = Done (Scalar WMoney)
 plainWire _ _ (MkWireType TyDate _ _) = Done (Scalar WDate)
-plainWire _ _ (MkWireType (TyRange (RangeBuiltin RangeDate)) _ _) = Done (Scalar WDateRange)
+plainWire _ p (MkWireType (TyRange r) _ _) = case rangeBase r of
+  RangeInt4      => Done (Scalar WInt4Range)
+  RangeInt8      => Done (Scalar WInt8Range)
+  RangeDate      => Done (Scalar WDateRange)
+  RangeTimestamp => Done (Scalar WTstzRange)
+  RangeNumeric   => notYet p TypeWireUnlowered
 plainWire _ _ (MkWireType TyTimestamp _ _) = Done (Scalar WTimestamp)
 plainWire _ _ (MkWireType TyUuid _ _) = Done (Scalar WUuid)
 plainWire _ _ (MkWireType TySha256 _ _) = Done (Scalar WSha256)
@@ -1610,6 +1615,11 @@ refusalsOf cs changes env sts probes founded =
     patternTags : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Outcome (List (IdentName, IdentName))
     patternTags c = case (columnType cs c, columnFacts cs c) of
       (TyText, TextFacts t) => mapOutcome (map (\tag => (columnName cs c, tag))) (columnPatternNames t)
+      (TyRange (RangeRefined sl _ _), _) => case refinementCheck cs (MkDecl sl) of
+        ValuesChecked _ (IsInterval _) => case identName "predicate" of
+          IsIdentName pred => Done [(columnName cs c, pred)]
+          NotIdentName _ => ice (Unadmitted (AdmittedName WholeInstallation))
+        _ => Done []
       _ => Done []
     patternsFor : Decl (envOf cs) KRelation -> Outcome (List (RefusalSpec ev k))
     patternsFor r =

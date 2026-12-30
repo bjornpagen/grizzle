@@ -34,6 +34,7 @@ import Grizzle.Schema.Names
 import Grizzle.Schema.Env
 import Grizzle.Program
 import Grizzle.Sql.PlPgSql
+import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Print
@@ -447,6 +448,18 @@ attrStaged cs render domains sumObjs cells at a next = andThen (attrCol a) (\col
       andThen (checkCopyBinary at render col baseTy) (\() =>
         let base = sqlTypeOf render.catSpell render.sqlNames baseTy in
         Done (MkStagedColumns [(col, base)] (\al => StagedDomain (ECol al col) dom) (StagedScalarField col), next)))
+  TyRange (RangeRefined sl rb _) =>
+    andThen (checkCopyBinary at render col a.attributeTy) (\() =>
+    andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames (TyRefinement sl))) (\dom =>
+    andThen (rangeRefinementCheck cs (MkDecl sl) rb) (\mp =>
+      let colTy = TyBuiltin (rangeBuiltin rb) in
+      case mp of
+        Nothing => Done (MkStagedColumns [(col, colTy)] (\al => StagedBuiltin (ECol al col)) (StagedScalarField col), next)
+        Just pr => case identName "predicate" of
+          IsIdentName predTag =>
+            let predName = domainCheckIdent (declIdent (envOf cs) (MkDecl sl)) predTag in
+            Done (MkStagedColumns [(col, colTy)] (\al => StagedSum (ECol al col) [(dom, predName, checkExpr (ECol al col) pr)]) (StagedScalarField col), next)
+          NotIdentName _ => ice (Unadmitted (AdmittedName WholeInstallation)))))
   TyEnum _ =>
     andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames a.attributeTy)) (\dom =>
       Done (MkStagedColumns [(col, TyBuiltin TInt2)] (\al => StagedDomain (ECol al col) dom) (StagedScalarField col), next))

@@ -61,8 +61,20 @@ mutual
   jsonSchema (Scalar (WNumeric NumericIntegral)) = JObject [("type", JString "integer")]
   jsonSchema (Scalar (WNumeric _)) = JObject [("type", JString "number")]
   jsonSchema (Scalar WTimestamp) = JObject [("type", JString "string"), ("description", JString "YYYY-MM-DD HH:MM:SS.ffffff, UTC")]
+  jsonSchema (Scalar WInt4Range) =
+    let endpoint = intSchema (-2147483648) 2147483647 in
+    JObject [ ("type", JString "object"), ("properties", JObject [("start", endpoint), ("end", endpoint)])
+            , ("required", JArray [JString "start", JString "end"]), ("additionalProperties", JBool False) ]
+  jsonSchema (Scalar WInt8Range) =
+    let endpoint = intSchema (-9223372036854775808) 9223372036854775807 in
+    JObject [ ("type", JString "object"), ("properties", JObject [("start", endpoint), ("end", endpoint)])
+            , ("required", JArray [JString "start", JString "end"]), ("additionalProperties", JBool False) ]
   jsonSchema (Scalar WDateRange) =
     let endpoint = JObject [("type", JString "string"), ("format", JString "date")] in
+    JObject [ ("type", JString "object"), ("properties", JObject [("start", endpoint), ("end", endpoint)])
+            , ("required", JArray [JString "start", JString "end"]), ("additionalProperties", JBool False) ]
+  jsonSchema (Scalar WTstzRange) =
+    let endpoint = JObject [("type", JString "string"), ("description", JString "YYYY-MM-DD HH:MM:SS.ffffff, UTC")] in
     JObject [ ("type", JString "object"), ("properties", JObject [("start", endpoint), ("end", endpoint)])
             , ("required", JArray [JString "start", JString "end"]), ("additionalProperties", JBool False) ]
   jsonSchema (Scalar WDate)      = JObject [("type", JString "string"), ("format", JString "date")]
@@ -801,7 +813,7 @@ segmentJson (ScalarOf (WNumeric _)) = EString "number"
 segmentJson (ScalarOf _) = EString "string"
 segmentJson (TextOf _) = EString "string"
 segmentJson (ByteaOf _ _) = EString "string"
--- Lower.Endpoints refuses vector and date-range URL/header bindings before any route reaches Emit.Http.
+-- Lower.Endpoints refuses vector and range URL/header bindings before any route reaches Emit.Http.
 segmentJson (VectorOf _ _ _) = EString "string"
 segmentJson (DomainOf _ w) = segmentJson w
 

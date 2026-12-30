@@ -80,6 +80,12 @@ typeName SendDate = "date"
 typeName SendTimestamp = "timestamptz"
 typeName SendInet = "inet"
 typeName SendCidr = "cidr"
+typeName (SendRange rt) = case rangeBase rt of
+  RangeInt4 => "int4range"
+  RangeInt8 => "int8range"
+  RangeDate => "daterange"
+  RangeTimestamp => "tstzrange"
+  RangeNumeric => "numrange"
 typeName (SendEnum _) = "enum"
 
 ||| The digest's SELECT over parameters $1..$n, each cast to its type: its value as hex.

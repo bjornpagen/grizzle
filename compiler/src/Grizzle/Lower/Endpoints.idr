@@ -113,12 +113,15 @@ ifMatchOf (BodyPath _ _ _ im _) = im
 gatherNE : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
 gatherNE f (MkNonEmpty x xs) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (both (f x) (gatherAll f xs))
 
--- Whether a scalar wire reads as a structured JSON value (a pgvector array or a date-range object, bare or refined),
+-- Whether a scalar wire reads as a structured JSON value (a pgvector array or a range object, bare or refined),
 -- which cannot be bound in a URL path segment, URL query parameter or HTTP header (the edge reads those as JSON
--- string, number or boolean, while JsonCheck.vector requires an array and JsonCheck.dateRange requires an object).
+-- string, number or boolean, while JsonCheck.vector requires an array and range codecs require an object).
 isStructuredScalar : ScalarWire -> Bool
 isStructuredScalar (VectorOf _ _ _) = True
+isStructuredScalar (ScalarOf WInt4Range) = True
+isStructuredScalar (ScalarOf WInt8Range) = True
 isStructuredScalar (ScalarOf WDateRange) = True
+isStructuredScalar (ScalarOf WTstzRange) = True
 isStructuredScalar (DomainOf _ inner) = isStructuredScalar inner
 isStructuredScalar _ = False
 

@@ -225,6 +225,10 @@ dummyTextForBuiltin TJson = Just (pgText "{}")
 dummyTextForBuiltin TJsonb = Just (pgText "{}")
 dummyTextForBuiltin TInet = Just (pgText "0.0.0.0/32")
 dummyTextForBuiltin TCidr = Just (pgText "0.0.0.0/32")
+dummyTextForBuiltin TInt4Range = Just (pgText "[0,1)")
+dummyTextForBuiltin TInt8Range = Just (pgText "[0,1)")
+dummyTextForBuiltin TDateRange = Just (pgText "[2000-01-01,2000-01-02)")
+dummyTextForBuiltin TTstzRange = Just (pgText "[\"2000-01-01 00:00:00+00\",\"2000-01-02 00:00:00+00\")")
 dummyTextForBuiltin _ = Nothing
 
 isTrivialCheck : NamedCheck -> Bool

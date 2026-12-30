@@ -35,9 +35,24 @@ export const queryDefaultUse: { readonly tag: "Default" } = Object.freeze({ tag:
 
 export const queryValue = <A>(value: A): QueryDefault<A> => ({ tag: "Value", value });
 
+export interface Int4Range {
+	readonly start: number;
+	readonly end: number;
+}
+
+export interface Int8Range {
+	readonly start: bigint;
+	readonly end: bigint;
+}
+
 export interface DateRange {
 	readonly start: number;
 	readonly end: number;
+}
+
+export interface TimestampRange {
+	readonly start: bigint;
+	readonly end: bigint;
 }
 
 export type VectorInput = Float32Array | ReadonlyArray<number>;
@@ -715,7 +730,10 @@ const wire = Object.freeze({
 	encBigInt: (v: bigint): Json => jsonNumber(v.toString()),
 	encFloat: (v: number): Json => (Number.isFinite(v) ? jsonNumber(String(v === 0 ? 0 : v)) : String(v)),
 	encNumeric: (v: string): Json => jsonNumber(v),
+	encInt4Range: (v: Int4Range): Json => jsonObject([["start", jsonNumber(String(v.start))], ["end", jsonNumber(String(v.end))]]),
+	encInt8Range: (v: Int8Range): Json => jsonObject([["start", jsonNumber(v.start.toString())], ["end", jsonNumber(v.end.toString())]]),
 	encDateRange: (v: DateRange): Json => jsonObject([["start", dateToText(v.start)], ["end", dateToText(v.end)]]),
+	encTimestampRange: (v: TimestampRange): Json => jsonObject([["start", timestampToText(v.start)], ["end", timestampToText(v.end)]]),
 	encVector: (v: VectorInput): Json => {
 		const items: Array<Json> = [];
 		for (let i = 0; i < v.length; i += 1) {
@@ -762,6 +780,28 @@ const wire = Object.freeze({
 		return fail("expected float");
 	},
 	decDate: (j: Json): DecodeResult<number> => (typeof j === "string" ? dateFromText(j) : fail("expected date string")),
+	decInt4Range: (j: Json): DecodeResult<Int4Range> => {
+		if (!isJsonObject(j) || j.members.size !== 2) return fail("expected int4 range object");
+		const s = j.members.get("start");
+		const e = j.members.get("end");
+		if (s === undefined || e === undefined) return fail("expected int4 range bounds");
+		const sr = wire.decInt4(s);
+		if (sr.tag === "Malformed") return sr;
+		const er = wire.decInt4(e);
+		if (er.tag === "Malformed") return er;
+		return sr.value < er.value ? ok({ start: sr.value, end: er.value }) : fail("inverted int4 range");
+	},
+	decInt8Range: (j: Json): DecodeResult<Int8Range> => {
+		if (!isJsonObject(j) || j.members.size !== 2) return fail("expected int8 range object");
+		const s = j.members.get("start");
+		const e = j.members.get("end");
+		if (s === undefined || e === undefined) return fail("expected int8 range bounds");
+		const sr = wire.decInt8(s);
+		if (sr.tag === "Malformed") return sr;
+		const er = wire.decInt8(e);
+		if (er.tag === "Malformed") return er;
+		return sr.value < er.value ? ok({ start: sr.value, end: er.value }) : fail("inverted int8 range");
+	},
 	decDateRange: (j: Json): DecodeResult<DateRange> => {
 		if (!isJsonObject(j) || j.members.size !== 2) return fail("expected date range object");
 		const s = j.members.get("start");
@@ -772,6 +812,17 @@ const wire = Object.freeze({
 		const er = dateFromText(e);
 		if (er.tag === "Malformed") return er;
 		return sr.value < er.value ? ok({ start: sr.value, end: er.value }) : fail("inverted date range");
+	},
+	decTimestampRange: (j: Json): DecodeResult<TimestampRange> => {
+		if (!isJsonObject(j) || j.members.size !== 2) return fail("expected timestamp range object");
+		const s = j.members.get("start");
+		const e = j.members.get("end");
+		if (typeof s !== "string" || typeof e !== "string") return fail("expected timestamp range bounds");
+		const sr = timestampFromText(s);
+		if (sr.tag === "Malformed") return sr;
+		const er = timestampFromText(e);
+		if (er.tag === "Malformed") return er;
+		return sr.value < er.value ? ok({ start: sr.value, end: er.value }) : fail("inverted timestamp range");
 	},
 	decTimestamp: (j: Json): DecodeResult<bigint> => (typeof j === "string" ? timestampFromText(j) : fail("expected timestamp string")),
 	decBytes: (j: Json): DecodeResult<Uint8Array> => (typeof j === "string" ? base64ToBytes(j) : fail("expected base64 string")),
