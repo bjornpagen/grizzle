@@ -24,7 +24,7 @@ catalog:
   # Each entry the toolchain's catalog states too is at the toolchain's string, a `>=` or one of its holds, exact, for
   # the reason its pnpm-workspace.yaml gives (the catalog agreement reads them as stated).
   "@effect/platform-node": 4.2.2
-  "@effect/tsgo": ">=0.80.0"
+  "@effect/tsgo": ">=0.81.1"
   "@effect/vitest": 4.2.2
   "@types/node": ">=26.6.12"
   "@types/pg": ">=8.23.1"
@@ -35,14 +35,14 @@ catalog:
   eslint-plugin-better-tailwindcss: ">=4.12.0"
   fallow: ">=4.0.1"
   jsonc-parser: ">=3.3.1"
-  oxfmt: ">=0.84.0"
+  oxfmt: ">=0.85.0"
   # Held exact, as the toolchain holds it.
-  oxlint: 1.99.0
+  oxlint: 1.100.0
   pg: ">=8.23.1"
   pg-copy-streams: ">=7.0.0"
   # Held as the toolchain holds it: the compiler stays aligned with @effect/tsgo's published components table.
   tsrs: 7.1.0
-  turbo: ">=2.11.17"
+  turbo: ">=2.11.18"
   typescript: ">=7.1.2"
   vitest: ">=5.1.2"
 # arkregex patched as the toolchain patches it (its patches/arkregex.patch, type-only, until upstream takes the draft in

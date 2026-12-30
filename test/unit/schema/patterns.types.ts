@@ -35,24 +35,20 @@ const textAsPattern = g
 	.params({ like: g.str.any })
 	.rule((r, p) => {
 		const { d } = r.vars({ d: Doc })
-		return (
-			r
-				.atom(Doc, { id: d.id, title: d.title })
-				// @ts-expect-error a text is no pattern: a pattern is a g.pattern term
-				.select(g.matches(d.title, p.like))
-				.project({ id: d.id })
-		)
+		return r
+			.atom(Doc, { id: d.id, title: d.title })
+			// @ts-expect-error a text is no pattern: a pattern is a g.pattern term
+			.select(g.matches(d.title, p.like))
+			.project({ id: d.id })
 	})
 
 const hostAsPattern = g.query("hostAsPattern", L).rule((r) => {
 	const { d } = r.vars({ d: Doc })
-	return (
-		r
-			.atom(Doc, { id: d.id, title: d.title })
-			// @ts-expect-error a JavaScript string is no pattern: its literal is g.pattern(...).of(source)
-			.select(g.matches(d.title, "^a"))
-			.project({ id: d.id })
-	)
+	return r
+		.atom(Doc, { id: d.id, title: d.title })
+		// @ts-expect-error a JavaScript string is no pattern: its literal is g.pattern(...).of(source)
+		.select(g.matches(d.title, "^a"))
+		.project({ id: d.id })
 })
 
 const compared = g
@@ -60,13 +56,11 @@ const compared = g
 	.params({ a: g.pattern(), b: g.pattern() })
 	.rule((r, p) => {
 		const { d } = r.vars({ d: Doc })
-		return (
-			r
-				.atom(Doc, { id: d.id, title: d.title })
-				// @ts-expect-error a pattern is never compared
-				.select(g.eq(p.a, p.b))
-				.project({ id: d.id })
-		)
+		return r
+			.atom(Doc, { id: d.id, title: d.title })
+			// @ts-expect-error a pattern is never compared
+			.select(g.eq(p.a, p.b))
+			.project({ id: d.id })
 	})
 
 const projected = g
@@ -74,12 +68,10 @@ const projected = g
 	.params({ like: g.pattern() })
 	.rule((r, p) => {
 		const { d } = r.vars({ d: Doc })
-		return (
-			r
-				.atom(Doc, { id: d.id, title: d.title })
-				// @ts-expect-error a pattern is never projected
-				.project({ id: d.id, like: p.like })
-		)
+		return r
+			.atom(Doc, { id: d.id, title: d.title })
+			// @ts-expect-error a pattern is never projected
+			.project({ id: d.id, like: p.like })
 	})
 
 // @ts-expect-error a pattern is never stored

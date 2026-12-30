@@ -213,13 +213,11 @@ const builds: Readonly<Record<SpanCase, () => Readonly<Record<string, unknown>>>
 		S,
 		bad: g.query("bad", S).rule((r) => {
 			const { t } = r.vars({ t: Thing })
-			return (
-				r
-					.atom(Thing, { id: t.id })
-					// @ts-expect-error nope is no attribute of Wide: refused when built too, at its line
-					.atom(Wide, { nope: t.id })
-					.project({ id: t.id })
-			)
+			return r
+				.atom(Thing, { id: t.id })
+				// @ts-expect-error nope is no attribute of Wide: refused when built too, at its line
+				.atom(Wide, { nope: t.id })
+				.project({ id: t.id })
 		})
 	}),
 	"a call missing an argument": () => ({

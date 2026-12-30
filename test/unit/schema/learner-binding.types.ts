@@ -37,13 +37,11 @@ export const learnerOf = <L extends g.Refinement<string, g.Ty, string>>(learner:
 	const foreign = g.query("foreign", L).rule((r) => {
 		const { f } = r.vars({ f: Foreign })
 		const { s } = r.vars({ s: Session })
-		return (
-			r
-				.atom(Foreign, { who: f.who })
-				// @ts-expect-error another refinement's variable binds no column of the learner's
-				.atom(Session, { stage: s.stage, child: f.who })
-				.project({ stage: s.stage })
-		)
+		return r
+			.atom(Foreign, { who: f.who })
+			// @ts-expect-error another refinement's variable binds no column of the learner's
+			.atom(Session, { stage: s.stage, child: f.who })
+			.project({ stage: s.stage })
 	})
 	return { Session, own, foreign }
 }

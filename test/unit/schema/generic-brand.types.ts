@@ -28,13 +28,11 @@ export const levelOf = <const Learner extends g.Refinement<string, g.Scalar, nev
 	const foreign = g.query("foreign", L).rule((r) => {
 		const { f } = r.vars({ f: Foreign })
 		const { s } = r.vars({ s: TestSession })
-		return (
-			r
-				.atom(Foreign, { who: f.who })
-				// @ts-expect-error another refinement's term binds no column of the learner's
-				.atom(TestSession, { child: f.who, n: s.n })
-				.project({ n: s.n })
-		)
+		return r
+			.atom(Foreign, { who: f.who })
+			// @ts-expect-error another refinement's term binds no column of the learner's
+			.atom(TestSession, { child: f.who, n: s.n })
+			.project({ n: s.n })
 	})
 	return { TestSession, Foreign, L, own, foreign }
 }
@@ -44,11 +42,9 @@ const level = levelOf(g.refinement("ProbeLearner", g.str.matching(g.regexDotAll(
 export const outside = g.query("outside", level.L).rule((r) => {
 	const { f } = r.vars({ f: level.Foreign })
 	const { s } = r.vars({ s: level.TestSession })
-	return (
-		r
-			.atom(level.Foreign, { who: f.who })
-			// @ts-expect-error at the instantiation too
-			.atom(level.TestSession, { child: f.who, n: s.n })
-			.project({ n: s.n })
-	)
+	return r
+		.atom(level.Foreign, { who: f.who })
+		// @ts-expect-error at the instantiation too
+		.atom(level.TestSession, { child: f.who, n: s.n })
+		.project({ n: s.n })
 })
