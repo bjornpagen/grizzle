@@ -181,6 +181,328 @@ sideReadsOf d q = case lookupMap q d of
   Found def => readsOf d def.defBody
   Missing => [(q, ReadsPositively)]
 
+------------------------------------------------------------------------------------------------------------------------
+-- Column-level demand analysis
+------------------------------------------------------------------------------------------------------------------------
+
+||| Whether a consumer of a relational term observes row multiplicities (`NeedBag`, e.g. under COUNT/SUM/AVG or LIMIT)
+||| or only set membership (`NeedSet`, e.g. top-level derived relation, DISTINCT, UNION, or existence tests).
+public export
+data ColMode = NeedSet | NeedBag
+
+export
+Eq ColMode where
+  NeedSet == NeedSet = True
+  NeedBag == NeedBag = True
+  _ == _ = False
+
+||| Which columns of a relation's heading a consumer observes: every column (`AllCols`, needed when a set operator's
+||| deduplication affects a bag consumer, or across a recursive fixpoint), or a specific list of heading positions
+||| (`OnlyCols []` = emptiness test alone).
+public export
+data ColSet = AllCols | OnlyCols (List Nat)
+
+||| A consumer's demand on a relational term: whether multiplicities matter and which output columns are observed.
+public export
+record ColDemand where
+  constructor MkColDemand
+  mode : ColMode
+  cols : ColSet
+
+||| Demand observing every output column of a relation as a set.
+export
+allSetDemand : ColDemand
+allSetDemand = MkColDemand NeedSet AllCols
+
+joinColMode : ColMode -> ColMode -> ColMode
+joinColMode NeedBag _ = NeedBag
+joinColMode _ NeedBag = NeedBag
+joinColMode NeedSet NeedSet = NeedSet
+
+joinColSet : ColSet -> ColSet -> ColSet
+joinColSet AllCols _ = AllCols
+joinColSet _ AllCols = AllCols
+joinColSet (OnlyCols a) (OnlyCols b) = OnlyCols (nub (a ++ b))
+
+joinColDemand : ColDemand -> ColDemand -> ColDemand
+joinColDemand a b = MkColDemand (joinColMode a.mode b.mode) (joinColSet a.cols b.cols)
+
+subsumedColSet : ColSet -> ColSet -> Bool
+subsumedColSet _ AllCols = True
+subsumedColSet AllCols (OnlyCols _) = False
+subsumedColSet (OnlyCols a) (OnlyCols b) = all (\c => elem c b) a
+
+subsumedDemand : ColDemand -> ColDemand -> Bool
+subsumedDemand sub sup =
+  let modeOk = case (sub.mode, sup.mode) of
+        (NeedBag, NeedSet) => False
+        _ => True
+  in andB modeOk (subsumedColSet sub.cols sup.cols)
+
+colSetHas : Nat -> ColSet -> Bool
+colSetHas _ AllCols = True
+colSetHas i (OnlyCols cs) = elem i cs
+
+-- Expressions guaranteed never to raise on any well-typed row: safe to skip when an output column is unobserved
+-- (such as wide `bindingRowOver` projections around antijoins/semijoins/marks). Any compound expression stays
+-- observed so raise behavior cannot change across an accumulator advance.
+isTriviallyTotal : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 tp : ScalarTy r} -> Expr {r} ctx tp -> Bool
+isTriviallyTotal (ECol _ _) = True
+isTriviallyTotal (EParam _ _) = True
+isTriviallyTotal (EClaim _) = True
+isTriviallyTotal (ELit _ _) = True
+isTriviallyTotal ETransactionTime = True
+isTriviallyTotal _ = False
+
+demandedProjCols : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 fs : List (Attribute r)} -> ColSet -> Proj {r} ctx fs -> List (Nat, Nat)
+demandedProjCols cs p = go Z p
+  where
+    go : {0 gs : List (Attribute r)} -> Nat -> Proj {r} ctx gs -> List (Nat, Nat)
+    go _ ProjNil = []
+    go i (ProjCons e rest) =
+      let here = if colSetHas i cs || not (isTriviallyTotal e) then exprCols e else []
+      in here ++ go (S i) rest
+
+namedArgsCols : {0 r : Roster} -> {0 ctx : List (Heading r)} -> NamedArgs {r} ctx -> List (Nat, Nat)
+namedArgsCols NamedNil = []
+namedArgsCols (NamedCons _ _ e rest) = exprCols e ++ namedArgsCols rest
+
+builtinArgCols : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 f : BuiltinFn r} -> Builtin {r} ctx f -> List (Nat, Nat)
+builtinArgCols (BRest a b) = exprCols a ++ exprCols b
+builtinArgCols (BSplit a _) = exprCols a
+builtinArgCols (BSplitLast a _) = exprCols a
+builtinArgCols (BTokens a) = exprCols a
+builtinArgCols (BSeries a b) = exprCols a ++ exprCols b
+builtinArgCols (BSumArm _ c _ _) = exprCols c
+
+groupingDemand : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 fs : List (Attribute r)} -> ColSet -> Grouping {r} ctx fs -> (ColMode, List (Nat, Nat))
+groupingDemand cs g = go Z g
+  where
+    needsBagAgg : AggFn -> Bool
+    needsBagAgg AggCount = True
+    needsBagAgg AggSum = True
+    needsBagAgg AggMean = True
+    needsBagAgg AggMin = False
+    needsBagAgg AggMax = False
+
+    alwaysKeepAgg : AggFn -> Bool
+    alwaysKeepAgg AggSum = True
+    alwaysKeepAgg AggMean = True
+    alwaysKeepAgg _ = False
+
+    go : {0 gs : List (Attribute r)} -> Nat -> Grouping {r} ctx gs -> (ColMode, List (Nat, Nat))
+    go _ GroupNil = (NeedSet, [])
+    go i (GroupKey e rest) =
+      let (m, more) = go (S i) rest
+      in (m, exprCols e ++ more)
+    go i (GroupAgg fn e _ rest) =
+      let (m, more) = go (S i) rest
+          demanded = colSetHas i cs || not (isTriviallyTotal e) || alwaysKeepAgg fn
+          hereMode = if andB demanded (needsBagAgg fn) then NeedBag else NeedSet
+          hereCols = if demanded then exprCols e else []
+      in (joinColMode hereMode m, hereCols ++ more)
+
+orderSpecCols : {0 r : Roster} -> {0 cenv : List (Heading r)} -> {0 h : Heading r} -> OrderSpec {r} cenv h -> (Bool, List Nat, List (Nat, Nat))
+orderSpecCols spec =
+  let MkOrderBy k ks = specOrder spec
+      keyCols : OrderKey {r} (h :: cenv) -> List (Nat, Nat)
+      keyCols (MkOrderKey e _) = exprCols e
+      keyCells = concatMap keyCols (k :: ks)
+      inCols = nub (map snd (filter (\(rw, _) => rw == 0) keyCells))
+      keyCorr = map (\(rw, c) => (minus rw 1, c)) (filter (\(rw, _) => rw > 0) keyCells)
+  in case specLimit spec of
+       Unlimited => (False, inCols, keyCorr)
+       LimitTo e => (True, inCols, nub (keyCorr ++ exprCols e))
+
+record ColUse where
+  constructor MkColUse
+  tableDemands : TotalMap QualName ColDemand
+  derivedDemands : TotalMap QualName ColDemand
+  letDemands : List (Nat, ColDemand)
+  corrCols : List (Nat, Nat)
+
+addLetDemand : Nat -> ColDemand -> List (Nat, ColDemand) -> List (Nat, ColDemand)
+addLetDemand idx dem [] = [(idx, dem)]
+addLetDemand idx dem ((j, d0) :: rest) =
+  if idx == j then (j, joinColDemand d0 dem) :: rest
+  else (j, d0) :: addLetDemand idx dem rest
+
+mergeLetDemands : List (Nat, ColDemand) -> List (Nat, ColDemand) -> List (Nat, ColDemand)
+mergeLetDemands xs ys = foldl (\acc, (j, d) => addLetDemand j d acc) ys xs
+
+mergeColUse : ColUse -> ColUse -> ColUse
+mergeColUse a b =
+  MkColUse (unionMapWith joinColDemand a.tableDemands b.tableDemands)
+           (unionMapWith joinColDemand a.derivedDemands b.derivedDemands)
+           (mergeLetDemands a.letDemands b.letDemands)
+           (nub (a.corrCols ++ b.corrCols))
+
+lookupLetDemand : Nat -> List (Nat, ColDemand) -> Lookup ColDemand
+lookupLetDemand _ [] = Missing
+lookupLetDemand k ((j, d) :: rest) = if k == j then Found d else lookupLetDemand k rest
+
+shiftLetDemands : List (Nat, ColDemand) -> List (Nat, ColDemand)
+shiftLetDemands [] = []
+shiftLetDemands ((Z, _) :: rest) = shiftLetDemands rest
+shiftLetDemands ((S k, d) :: rest) = (k, d) :: shiftLetDemands rest
+
+splitCorrZero : List (Nat, Nat) -> (List Nat, List (Nat, Nat))
+splitCorrZero cs =
+  ( nub (map snd (filter (\(rw, _) => rw == 0) cs))
+  , nub (map (\(rw, c) => (minus rw 1, c)) (filter (\(rw, _) => rw > 0) cs))
+  )
+
+mutual
+  relColDemand : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> ColDemand -> Rel {r} renv cenv h -> ColUse
+  relColDemand dem (Join _ atoms sel proj sb _) =
+    let projSet = case (sb, dem.mode) of
+          (SetHead, NeedBag) => AllCols
+          _ => dem.cols
+        atomMode = case sb of
+          SetHead => NeedSet
+          BagHead => dem.mode
+        initUsed = concatMap exprCols sel ++ demandedProjCols projSet proj
+    in walkAtoms atomMode Z initUsed atoms
+  relColDemand dem (GroupBy _ input g _) =
+    let (gMode, gCells) = groupingDemand dem.cols g
+        (inCols, gCorr) = splitCorrZero gCells
+        inUse = relColDemand (MkColDemand gMode (OnlyCols inCols)) input
+    in { corrCols $= (\cs => nub (gCorr ++ cs)) } inUse
+  relColDemand dem (OrderLimit input spec _) =
+    let (hasLim, orderInCols, specCorr) = orderSpecCols spec
+        inMode = if hasLim then NeedBag else dem.mode
+        inCols = joinColSet dem.cols (OnlyCols orderInCols)
+        inUse = relColDemand (MkColDemand inMode inCols) input
+    in { corrCols $= (\cs => nub (specCorr ++ cs)) } inUse
+  relColDemand dem (FacetUnion a b rest _) =
+    let armDem = case dem.mode of
+          NeedBag => MkColDemand NeedSet AllCols
+          NeedSet => MkColDemand NeedSet dem.cols
+    in mergeColUse (relColDemand armDem a) (mergeColUse (relColDemand armDem b) (armsColDemand armDem rest))
+  relColDemand _ (Fix base arm _) =
+    let baseU = relColDemand allSetDemand base
+        armU = relColDemand allSetDemand arm
+    in mergeColUse baseU ({ letDemands $= shiftLetDemands } armU)
+  relColDemand dem (Let bound body _) =
+    let bodyU = relColDemand dem body
+        boundDem = case lookupLetDemand Z bodyU.letDemands of
+          Found d0 => d0
+          Missing => MkColDemand NeedSet (OnlyCols [])
+        boundU = relColDemand boundDem bound
+    in mergeColUse boundU ({ letDemands $= shiftLetDemands } bodyU)
+  relColDemand dem (DJoin DAnti left right AntiOut _) =
+    let rightU = relColDemand (MkColDemand NeedSet (OnlyCols [])) right
+        (rNeedsLeft, rOuterCorr) = splitCorrZero rightU.corrCols
+        leftU = relColDemand (MkColDemand dem.mode (joinColSet dem.cols (OnlyCols rNeedsLeft))) left
+    in mergeColUse leftU ({ corrCols := rOuterCorr } rightU)
+  relColDemand dem (DJoin DSemi left right SemiOut _) =
+    let rightU = relColDemand (MkColDemand NeedSet (OnlyCols [])) right
+        (rNeedsLeft, rOuterCorr) = splitCorrZero rightU.corrCols
+        leftU = relColDemand (MkColDemand dem.mode (joinColSet dem.cols (OnlyCols rNeedsLeft))) left
+    in mergeColUse leftU ({ corrCols := rOuterCorr } rightU)
+  relColDemand dem (DJoin DInner left right (InnerOut _ p) _) =
+    let pCells = demandedProjCols dem.cols p
+        pNeedsRight = nub (map snd (filter (\(rw, _) => rw == 0) pCells))
+        pNeedsLeft = nub (map snd (filter (\(rw, _) => rw == 1) pCells))
+        pOuterCorr = nub (map (\(rw, c) => (minus rw 2, c)) (filter (\(rw, _) => rw >= 2) pCells))
+        rightU = relColDemand (MkColDemand dem.mode (OnlyCols pNeedsRight)) right
+        (rNeedsLeft, rOuterCorr) = splitCorrZero rightU.corrCols
+        leftU = relColDemand (MkColDemand dem.mode (OnlyCols (nub (pNeedsLeft ++ rNeedsLeft)))) left
+        combined = mergeColUse leftU ({ corrCols := rOuterCorr } rightU)
+    in { corrCols $= (\cs => nub (pOuterCorr ++ cs)) } combined
+  relColDemand dem (DJoin DMark left right (MarkOut _ p) _) =
+    let pCells = demandedProjCols dem.cols p
+        pNeedsLeft = nub (map snd (filter (\(rw, _) => rw == 1) pCells))
+        pOuterCorr = nub (map (\(rw, c) => (minus rw 2, c)) (filter (\(rw, _) => rw >= 2) pCells))
+        rightU = relColDemand (MkColDemand NeedSet (OnlyCols [])) right
+        (rNeedsLeft, rOuterCorr) = splitCorrZero rightU.corrCols
+        leftU = relColDemand (MkColDemand dem.mode (OnlyCols (nub (pNeedsLeft ++ rNeedsLeft)))) left
+        combined = mergeColUse leftU ({ corrCols := rOuterCorr } rightU)
+    in { corrCols $= (\cs => nub (pOuterCorr ++ cs)) } combined
+
+  armsColDemand : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> ColDemand -> List (Rel {r} renv cenv h) -> ColUse
+  armsColDemand _ [] = MkColUse emptyMap emptyMap [] []
+  armsColDemand dem (a :: as) = mergeColUse (relColDemand dem a) (armsColDemand dem as)
+
+  walkAtoms : {0 r : Roster} -> {0 rv, cv, out : List (Heading r)} -> ColMode -> Nat -> List (Nat, Nat) -> Atoms {r} rv cv out -> ColUse
+  walkAtoms _ i used AtomsNil =
+    let ccols = nub (map (\(rw, c) => (minus rw i, c)) (filter (\(rw, _) => rw >= i) used))
+    in MkColUse emptyMap emptyMap [] ccols
+  walkAtoms atomMode i used (AtomsSnoc rest a) =
+    let myCols = nub (map snd (filter (\(rw, _) => rw == i) used))
+        myDem = MkColDemand atomMode (OnlyCols myCols)
+        restU = walkAtoms atomMode (S i) used rest
+    in case a of
+         AtomRel (MkRelRef q _ _ _) =>
+           { tableDemands $= insertWithMap joinColDemand q myDem } restU
+         AtomDerived (MkDerivedRef q _ _) =>
+           { derivedDemands $= insertWithMap joinColDemand q myDem } restU
+         AtomLet _ ix =>
+           { letDemands $= addLetDemand (letPos ix) myDem } restU
+         AtomCall _ _ args =>
+           { corrCols $= (\cs => nub (namedArgsCols args ++ cs)) } restU
+         AtomRows _ _ => restU
+         AtomValues _ _ => restU
+  walkAtoms atomMode i used (AtomsBuiltin rest b _) =
+    let bCols = map (\(rw, c) => (S i + rw, c)) (builtinArgCols b)
+    in walkAtoms atomMode (S i) (bCols ++ used) rest
+
+||| Transitive base-table column demands of a closed relational term under an initial output demand,
+||| expanding every referenced derived relation (both `AtomDerived` and stored `AtomRel`) through `d`.
+||| Returns `Missing` (fail-closed) if any `AtomDerived` is missing from `d` or if expansion fuel runs out.
+export
+transitiveTableDemands : {0 r : Roster} -> {0 h : Heading r} -> Definitions r -> ColDemand -> Rel {r} [] [] h -> Lookup (TotalMap QualName ColDemand)
+transitiveTableDemands d dem term =
+  let init = relColDemand dem term
+  in go (S (mapSize d)) emptyMap init.tableDemands init.derivedDemands
+  where
+    allDerivedKnown : List (QualName, ColDemand) -> Bool
+    allDerivedKnown = all (\(q, _) => memberMap q d)
+
+    pendingOf : TotalMap QualName ColDemand -> TotalMap QualName ColDemand -> TotalMap QualName ColDemand
+             -> List (QualName, ColDemand, DefinitionOf r)
+    pendingOf processed tables deriveds =
+      let combined = unionMapWith joinColDemand tables deriveds in
+      concatMap (\(q, dq) => case lookupMap q d of
+        Missing => []
+        Found def => case lookupMap q processed of
+          Found old => if subsumedDemand dq old then [] else [(q, joinColDemand old dq, def)]
+          Missing => [(q, dq, def)]) (mapToList combined)
+
+    go : Nat -> TotalMap QualName ColDemand -> TotalMap QualName ColDemand -> TotalMap QualName ColDemand
+      -> Lookup (TotalMap QualName ColDemand)
+    go fuel processed tables deriveds =
+      if not (allDerivedKnown (mapToList deriveds)) then Missing
+      else case pendingOf processed tables deriveds of
+        [] => Found tables
+        pending@(_ :: _) => case fuel of
+          Z => Missing
+          S k =>
+            let step : (TotalMap QualName ColDemand, TotalMap QualName ColDemand, TotalMap QualName ColDemand)
+                    -> (QualName, ColDemand, DefinitionOf r)
+                    -> (TotalMap QualName ColDemand, TotalMap QualName ColDemand, TotalMap QualName ColDemand)
+                step (pr, ts, ds) (q, dq, def) =
+                  let u = relColDemand dq def.defBody
+                  in (insertMap q dq pr, unionMapWith joinColDemand ts u.tableDemands, unionMapWith joinColDemand ds u.derivedDemands)
+            in case foldl step (processed, tables, deriveds) pending of
+                 (processed', tables', deriveds') => go k processed' tables' deriveds'
+
+||| Whether computed table demands read relation `target` at all (`Missing` fails closed).
+export
+demandsReadRel : Lookup (TotalMap QualName ColDemand) -> QualName -> Bool
+demandsReadRel Missing _ = True
+demandsReadRel (Found m) target = memberMap target m
+
+||| Whether computed table demands read any column in `cols` of relation `target` (`Missing` fails closed).
+export
+demandsTouchColumns : Lookup (TotalMap QualName ColDemand) -> QualName -> List Nat -> Bool
+demandsTouchColumns Missing _ _ = True
+demandsTouchColumns (Found m) target cols = case lookupMap target m of
+  Missing => False
+  Found dem => case dem.cols of
+    AllCols => not (isNil cols)
+    OnlyCols cs => any (\c => elem c cols) cs
+
 ||| Transitive closure of physical relations read through stored derived definitions in `d`:
 ||| if `q` is a stored derived relation whose definition reads another stored derived relation `p`,
 ||| both `q` and `p` are included, so maintaining everything in the closure before a stratum that

@@ -5988,35 +5988,20 @@ unblockArmTerms d qh t xh delta tColToX dir arm0 = unblock (S (mapSize d)) qh ar
                  _ => Missing
 
 -- Precomputed schema-wide lookups shared across all writes and commit probes (avoiding O(W * P * R) repeated
--- `emptyRelations` and `advancedOwnersOf` scans).
+-- `emptyRelations` and `advancedOwnerColumns` scans).
 record ProbeSchemaCache where
   constructor MkProbeSchemaCache
   emptyRelSet : TotalMap QualName ()
-  advOwnersByMember : TotalMap QualName (List QualName)
+  advOwnersByMember : TotalMap QualName (List (QualName, NonEmpty Nat))
 
 probeSchemaCacheOf : (s : CheckedSchema) -> ProbeSchemaCache
 probeSchemaCacheOf s =
   let empties = foldl (\m, q => insertMap q () m) emptyMap (emptyRelations s)
-      adv = foldl addConstraint emptyMap (declarations (envOf s) KConstraint)
-   in MkProbeSchemaCache empties (mapValues reverse adv)
-  where
-    addConstraint : TotalMap QualName (List QualName) -> Decl (envOf s) KConstraint -> TotalMap QualName (List QualName)
-    addConstraint m k = case constraintRole s k of
-      SequenceOf sq =>
-        let mem = declName (envOf s) sq.member
-            own = declName (envOf s) sq.owner
-         in insertWithMap (\_, old => own :: old) mem [own] m
-      FoldOf fl =>
-        let mem = declName (envOf s) fl.member
-            own = declName (envOf s) fl.owner
-         in insertWithMap (\_, old => own :: old) mem [own] m
-      HierarchyOf hq =>
-        let mem = declName (envOf s) hq.relation
-         in insertWithMap (\_, old => mem :: old) mem [mem] m
-      _ => m
+   in MkProbeSchemaCache empties (advancedOwnerColumns s)
 
--- Family owners whose accumulator a change to `member` advances (mirrors Analysis.Catalogue.effectsOf).
-advancedOwnersIn : ProbeSchemaCache -> QualName -> List QualName
+-- Family owners and affected column positions (accumulators plus computed columns reading them) that a change
+-- to `member` advances (shared with Analysis.Catalogue via Check.Catalogue.advancedOwnerColumns).
+advancedOwnersIn : ProbeSchemaCache -> QualName -> List (QualName, NonEmpty Nat)
 advancedOwnersIn cache member = entriesAt member cache.advOwnersByMember
 
 movesMembersOp : Grizzle.Logical.Write.ChangeOp -> Bool
@@ -6052,20 +6037,27 @@ tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects re
   in if any (refusedGain reads) activePaired
        then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
        else
-         let hasOpaqueChanges = any (\(_, ch) => any (\(r', how) => andB (r' == relRefName ch.target) (how == ReadsOpaquely)) reads) activePaired in
+         let hasOpaqueChanges = any (\(_, ch) => any (\(r', how) => andB (r' == relRefName ch.target) (how == ReadsOpaquely)) reads) activePaired
+             anyAdvances = any (\(_, ch) => andB (movesMembersOp ch.op) (not (isNil (advancedOwnersIn pcache (relRefName ch.target))))) activePaired
+             bodyDemands = if anyAdvances then transitiveTableDemands d allSetDemand body else Found emptyMap in
          andThen (if hasOpaqueChanges
                     then mapOutcome flatten (gatherAll (armProbes d qh kh proj rejects) (unionArms body))
                     else Done []) $ \opaqueTerms =>
-         andThen (mapOutcome concat (gatherAll (nonOpaqueFor d qh kh proj rejects reads body) activePaired)) $ \nonOpqResults =>
-         andThen (mapOutcome concat (gatherAll (ownerGains d qh body reads) activePaired)) $ \postRows =>
-         andThen (mapOutcome concat (gatherAll (probeOfGained d qh kh proj rejects) postRows)) $ \advanced =>
-         let handledNonOpq = any fst nonOpqResults
-             nonOpqTerms = concatMap snd nonOpqResults
-             allTerms = opaqueTerms ++ nonOpqTerms ++ advanced
-         in case (allTerms, handledNonOpq) of
-              ([], False) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-              _ => gatherAll (\term => mapOutcome (\query => MkProbeReady ref owner kh query ReadsPlainly)
-                                                  (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)) allTerms
+         if andB hasOpaqueChanges (isNil opaqueTerms)
+           then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+           else
+             andThen (mapOutcome concat (gatherAll (nonOpaqueFor d qh kh proj rejects reads body) activePaired)) $ \nonOpqResults =>
+             andThen (gatherAll (ownerGains d qh body bodyDemands reads) activePaired) $ \ownerResults =>
+             let handledOwner = any fst ownerResults
+                 postRows = concatMap snd ownerResults in
+             andThen (mapOutcome concat (gatherAll (probeOfGained d qh kh proj rejects) postRows)) $ \advanced =>
+             let handledNonOpq = any fst nonOpqResults
+                 nonOpqTerms = concatMap snd nonOpqResults
+                 allTerms = opaqueTerms ++ nonOpqTerms ++ advanced
+             in case (allTerms, orB handledNonOpq handledOwner) of
+                  ([], False) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                  _ => gatherAll (\term => mapOutcome (\query => MkProbeReady ref owner kh query ReadsPlainly)
+                                                      (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)) allTerms
   where
     0 R : Roster
     R = SetRoster ls
@@ -6105,25 +6097,30 @@ tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects re
             rows => Done rows
         _ => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
 
-    -- Only plain inserts can use this path. An opaque or negative read, a missing
-    -- family pairing or a hierarchy requires its own proof of which rows changed.
+    -- Only plain inserts can use this path when the body actually reads an advanced column of the owner.
+    -- Owners whose advanced accumulator columns (and computed columns reading them) are disjoint from the
+    -- columns read by `body` (transitively through derived relations) provably gain 0 rows and are skipped.
     ownerGains : (d : Definitions R) -> (qh : Heading R) -> Rel {r = R} [] [] qh
-              -> List (QualName, ReadHow) -> (Change R [], Change R []) -> Outcome (List (Rel {r = R} [] [] qh))
-    ownerGains d qh body reads (orig, ch) =
+              -> Lookup (TotalMap QualName ColDemand) -> List (QualName, ReadHow) -> (Change R [], Change R [])
+              -> Outcome (Bool, List (Rel {r = R} [] [] qh))
+    ownerGains d qh body bodyDemands reads (orig, ch) =
       let t = relRefName ch.target
-          owners = if movesMembersOp ch.op
-                     then nub (filter (\o => elem o (map fst reads)) (advancedOwnersIn pcache t))
-                     else [] in
-      mapOutcome concat $ gatherAll (\o => case (ch.op, orig.guards, relationNamed (schemaOf ls) o) of
-        (InsertOp RefuseConflict, [], Found owner) =>
-          if o == t || any (\(name, how) => name == o && how /= ReadsPositively) reads
-            then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-            else let groups = filter (\(m, _) => m == t) (familiesOwnedBy (schemaOf ls) owner)
-                     parts = concatMap (\ir => map (\(_, ps) => (ir, ps)) groups) (filter (\ir => ir.target == t) irs) in
-                 case parts of
-                   [] => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-                   _ => mapOutcome concat $ gatherAll (ownerRows d qh body owner o) parts
-        _ => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)) owners
+          readNames = map fst reads
+          touched = if movesMembersOp ch.op
+                      then filter (\(o, _) => orB (elem o readNames) (demandsReadRel bodyDemands o)) (advancedOwnersIn pcache t)
+                      else []
+          (relevant, skipped) = partition (\(o, cols) => demandsTouchColumns bodyDemands o (neToList cols)) touched in
+      mapOutcome (\rss => (not (isNil skipped), concat rss)) $
+        gatherAll (\(o, _) => case (ch.op, orig.guards, relationNamed (schemaOf ls) o) of
+          (InsertOp RefuseConflict, [], Found owner) =>
+            if o == t || any (\(name, how) => name == o && how /= ReadsPositively) reads
+              then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+              else let groups = filter (\(m, _) => m == t) (familiesOwnedBy (schemaOf ls) owner)
+                       parts = concatMap (\ir => map (\(_, ps) => (ir, ps)) groups) (filter (\ir => ir.target == t) irs) in
+                   case parts of
+                     [] => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                     _ => mapOutcome concat $ gatherAll (ownerRows d qh body owner o) parts
+          _ => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)) relevant
 
     -- Turn a closed gained-row term of `qh` into a tuple-check probe term ready for `writeTerm`.
     probeOfGained : Definitions R -> (qh : Heading R) -> (kh : Heading R) -> Proj {r = R} [qh] (attributes kh)
@@ -6391,12 +6388,13 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
       h = heading (envOf (schemaOf ls)) (keyCheckRelation c)
       q = declName (envOf (schemaOf ls)) (keyCheckRelation c)
       reads = sideReadsOf d q
-      readNames = nub (map fst reads)
       activePaired = filter (\(_, ch) => not (memberMap (relRefName ch.target) pcache.emptyRelSet)) paired
-  in if any (refusedGain reads readNames) activePaired
+      anyAdvances = any (\(_, ch) => andB (movesMembersOp ch.op) (not (isNil (advancedOwnersIn pcache (relRefName ch.target))))) activePaired
+  in andThen (definitionAt d q h) $ \body =>
+     let bodyDemands = if anyAdvances then transitiveTableDemands d allSetDemand body else Found emptyMap in
+     if any (refusedGain bodyDemands reads) activePaired
        then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-       else andThen (definitionAt d q h) $ \body =>
-            andThen (mapOutcome concat (gatherAll (gainedFor d h reads body) activePaired)) $ \gainedTerms =>
+       else andThen (mapOutcome concat (gatherAll (gainedFor d h reads body) activePaired)) $ \gainedTerms =>
             andThen (mapOutcome concat $
                      gatherAll (\t => case arrivalSidesOf h t of
                                         Found ss => Done ss
@@ -6408,10 +6406,11 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
     0 R : Roster
     R = SetRoster ls
 
-    refusedGain : List (QualName, ReadHow) -> List QualName -> (Change R [], Change R []) -> Bool
-    refusedGain reads readNames (_, ch) =
+    refusedGain : Lookup (TotalMap QualName ColDemand) -> List (QualName, ReadHow) -> (Change R [], Change R []) -> Bool
+    refusedGain bodyDemands reads (_, ch) =
       let t = relRefName ch.target
-          advancesRead = andB (movesMembersOp ch.op) (any (\o => elem o readNames) (advancedOwnersIn pcache t))
+          advancesRead = andB (movesMembersOp ch.op)
+            (any (\(o, cols) => demandsTouchColumns bodyDemands o (neToList cols)) (advancedOwnersIn pcache t))
           opaque = case ch.op of
             InsertOp _ => False
             _ => any (\(r', how) => andB (r' == t) (how == ReadsOpaquely)) reads
@@ -6495,9 +6494,19 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
       pairs = neToList (pairedPositions k)
       childReads = sideReadsOf d child
       parentReads = sideReadsOf d parent
-      allReadNames = nub (map fst (childReads ++ parentReads))
       activePaired = filter (\(_, c) => not (memberMap (relRefName c.target) pcache.emptyRelSet)) paired
-  in if any (advancesAny allReadNames) activePaired
+      anyAdvances = any (\(_, c) => andB (movesMembersOp c.op) (not (isNil (advancedOwnersIn pcache (relRefName c.target))))) activePaired
+      sideTouches : QualName -> List Nat -> QualName -> List Nat -> Bool
+      sideTouches side baseCols =
+        if not anyAdvances then \_, _ => False
+        else case lookupMap side d of
+          Found def =>
+            let dem = transitiveTableDemands d allSetDemand def.defBody
+            in demandsTouchColumns dem
+          Missing => \o, cols => andB (o == side) (any (\p => elem p baseCols) cols)
+      childTouches = sideTouches child (nub (map fst pairs ++ sideReads (checkChildRows k)))
+      parentTouches = sideTouches parent (nub (map snd pairs ++ sideReads (checkParentRows k)))
+  in if any (advancesAny childTouches parentTouches) activePaired
        then refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
        else andThen (childArmsOf d child) $ \cArms =>
             andThen (mapOutcome concat (gatherAll (childGainsOf d child childReads) activePaired)) $ \gainedChildren =>
@@ -6519,9 +6528,11 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
     CH : Heading R
     CH = heading (envOf (schemaOf ls)) (checkChild k)
 
-    advancesAny : List QualName -> (Change R [], Change R []) -> Bool
-    advancesAny readNames (_, c) =
-      andB (movesMembersOp c.op) (any (\o => elem o readNames) (advancedOwnersIn pcache (relRefName c.target)))
+    advancesAny : (QualName -> List Nat -> Bool) -> (QualName -> List Nat -> Bool) -> (Change R [], Change R []) -> Bool
+    advancesAny childTouches parentTouches (_, c) =
+      andB (movesMembersOp c.op)
+        (any (\(o, cols) => let cs = neToList cols in orB (childTouches o cs) (parentTouches o cs))
+             (advancedOwnersIn pcache (relRefName c.target)))
 
     childArmsOf : Definitions R -> QualName -> Outcome (List (Rel {r = R} [] [] CH))
     childArmsOf d child = case lookupMap child d of

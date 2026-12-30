@@ -1939,7 +1939,7 @@ record CatSchemaCache (s : CheckedSchema) where
   liveTuples : List (DerivedTupleCheck s)
   liveAccTuples : List (AccumulatedTupleCheck s)
   liveKeys : List (DerivedKeyCheck s)
-  accumulatorsByMember : TotalMap QualName (List (QualName, Nat))
+  accumulatorsByMember : TotalMap QualName (List (QualName, NonEmpty Nat))
   hierarchiesByRel : TotalMap QualName (List (Decl (envOf s) KRelation, Nat))
 
 export
@@ -1947,39 +1947,31 @@ catSchemaCacheOf : (s : CheckedSchema) -> List (SetWiseCheck s) -> CatSchemaCach
 catSchemaCacheOf s checks =
   let empties = foldl (\m, q => insertMap q () m) emptyMap (emptyRelations s)
       mayHold = \r : Decl (envOf s) KRelation => not (memberMap (declName (envOf s) r) empties)
-      (accs, hiers) = foldl addConstraint (emptyMap, emptyMap) (declarations (envOf s) KConstraint)
+      hiers = foldl addHierarchy emptyMap (declarations (envOf s) KConstraint)
    in MkCatSchemaCache empties
         (filter (\k => mayHold (checkChild k)) checks)
         (filter (\c => mayHold (tupleCheckRelation c)) (derivedTupleChecks s))
         (filter (\c => mayHold (accTupleRelation c)) (accumulatedTupleChecks s))
         (filter (\c => mayHold (keyCheckRelation c)) (derivedKeyChecks s))
-        (mapValues reverse accs)
+        (advancedOwnerColumns s)
         (mapValues reverse hiers)
   where
-    addConstraint : (TotalMap QualName (List (QualName, Nat)), TotalMap QualName (List (Decl (envOf s) KRelation, Nat)))
-                 -> Decl (envOf s) KConstraint
-                 -> (TotalMap QualName (List (QualName, Nat)), TotalMap QualName (List (Decl (envOf s) KRelation, Nat)))
-    addConstraint (am, hm) k = case constraintRole s k of
-      SequenceOf q =>
-        let mem = declName (envOf s) q.member
-            entry = (declName (envOf s) q.owner, columnPos q.count)
-         in (insertWithMap (\_, old => entry :: old) mem [entry] am, hm)
-      FoldOf f =>
-        let mem = declName (envOf s) f.member
-            entry = (declName (envOf s) f.owner, columnPos f.end)
-         in (insertWithMap (\_, old => entry :: old) mem [entry] am, hm)
+    addHierarchy : TotalMap QualName (List (Decl (envOf s) KRelation, Nat))
+                -> Decl (envOf s) KConstraint
+                -> TotalMap QualName (List (Decl (envOf s) KRelation, Nat))
+    addHierarchy hm k = case constraintRole s k of
       HierarchyOf q =>
         let mem = declName (envOf s) q.relation
-            pos = columnPos q.count
-            aEntry = (mem, pos)
-            hEntry = (q.relation, pos)
-         in (insertWithMap (\_, old => aEntry :: old) mem [aEntry] am,
-             insertWithMap (\_, old => hEntry :: old) mem [hEntry] hm)
-      _ => (am, hm)
+            hEntry = (q.relation, columnPos q.count)
+         in insertWithMap (\_, old => hEntry :: old) mem [hEntry] hm
+      _ => hm
 
-effectsOfWith : TotalMap QualName (List (QualName, Nat)) -> {0 ls : List (Heading r)} -> List (Write.Change r ls) -> Effects
-effectsOfWith accMap changes =
-  MkEffects (foldl (\m, c => foldl (\m', (q, es) => insertWithMap (++) q es m') m ((relRefName c.target, changeEffects c) :: advances c)) emptyMap changes)
+splitEffectsWith : TotalMap QualName (List (QualName, NonEmpty Nat)) -> {0 ls : List (Heading r)}
+                -> List (Write.Change r ls) -> (Effects, TotalMap QualName (List (NonEmpty Nat)))
+splitEffectsWith accMap changes =
+  let direct = MkEffects (foldl (\m, c => insertWithMap (++) (relRefName c.target) (changeEffects c) m) emptyMap changes)
+      advs = foldl addAdv emptyMap changes
+  in (direct, advs)
   where
     movesMembers : Write.Change r ls -> Bool
     movesMembers c = case c.op of
@@ -1988,8 +1980,17 @@ effectsOfWith accMap changes =
       DeleteOp => True
       DeleteUnderOp => True
       UpdateOp => False
-    advances : Write.Change r ls -> List (QualName, List WriteEffect)
-    advances c = if movesMembers c then map (\(o, p) => (o, [Updates (MkNonEmpty p [])])) (lookupOr [] (lookupMap (relRefName c.target) accMap)) else []
+    addAdv : TotalMap QualName (List (NonEmpty Nat)) -> Write.Change r ls -> TotalMap QualName (List (NonEmpty Nat))
+    addAdv m c = if movesMembers c
+      then foldl (\m', (o, ps) => insertWithMap (++) o [ps] m') m (lookupOr [] (lookupMap (relRefName c.target) accMap))
+      else m
+
+combineEffects : Effects -> TotalMap QualName (List (NonEmpty Nat)) -> Effects
+combineEffects direct advs =
+  MkEffects (foldl (\m, (o, pss) => insertWithMap (++) o (map Updates pss) m) direct.byRelation (mapToList advs))
+
+effectsOfWith : TotalMap QualName (List (QualName, NonEmpty Nat)) -> {0 ls : List (Heading r)} -> List (Write.Change r ls) -> Effects
+effectsOfWith accMap changes = let (direct, advs) = splitEffectsWith accMap changes in combineEffects direct advs
 
 effectsOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (Write.Change (rosterOf (envOf s)) ls) -> Effects
 effectsOf s changes = effectsOfWith (catSchemaCacheOf s []).accumulatorsByMember changes
@@ -2814,45 +2815,60 @@ record Gains where
   arrive : Bool
   otherwise : Bool
 
-gainsOfWith : Definitions r -> Effects -> (unchanged : QualName -> Bool) -> (none : QualName -> QualName -> Bool) -> QualName -> Gains
-gainsOfWith d effects unchanged none q =
+effectsFor : Effects -> TotalMap QualName (List (NonEmpty Nat)) -> (QualName -> List Nat -> Bool) -> QualName -> List WriteEffect
+effectsFor direct advs readsAdv t =
+  effectsAt direct t
+    ++ concatMap (\cs => if readsAdv t (neToList cs) then [Updates cs] else []) (lookupOr [] (lookupMap t advs))
+
+gainsOfAt : Definitions r -> (QualName -> List WriteEffect) -> (unchanged : QualName -> Bool) -> (none : QualName -> QualName -> Bool) -> QualName -> Gains
+gainsOfAt d effAt unchanged none q =
   if unchanged q then MkGains False False
   else
     let reads = sideReadsOf d q in
-    MkGains (any (\(t, how) => andB (how == ReadsPositively) (andB (inserts (effectsAt effects t)) (not (none t q)))) reads)
-            (any (\(t, how) => let es = effectsAt effects t in case how of
+    MkGains (any (\(t, how) => andB (how == ReadsPositively) (andB (inserts (effAt t)) (not (none t q)))) reads)
+            (any (\(t, how) => let es = effAt t in case how of
                     ReadsPositively => any (\e => case e of { Updates _ => True; _ => False }) es
                     ReadsNegatively => removes es
                     ReadsOpaquely => not (isNil es)) reads)
 
+gainsOfWith : Definitions r -> Effects -> (unchanged : QualName -> Bool) -> (none : QualName -> QualName -> Bool) -> QualName -> Gains
+gainsOfWith d effects = gainsOfAt d (effectsAt effects)
+
 gainsOf : Definitions r -> Effects -> (none : QualName -> QualName -> Bool) -> QualName -> Gains
 gainsOf d effects none = gainsOfWith d effects (\_ => False) none
 
-definedProbesWith : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> Effects
-                 -> (unchanged : QualName -> Bool) -> (parentNoLeavers : QualName -> Bool)
-                 -> (none : QualName -> QualName -> Bool) -> (kept : QualName -> QualName -> Bool)
-                 -> SetWiseCheck s -> List (CommitProbe s)
-definedProbesWith d effects unchanged parentNoLeavers none kept k =
+definedProbesAt : {s : CheckedSchema} -> Definitions (rosterOf (envOf s))
+               -> (childEffAt : QualName -> List WriteEffect) -> (parentEffAt : QualName -> List WriteEffect)
+               -> (unchanged : QualName -> Bool) -> (parentNoLeavers : QualName -> Bool)
+               -> (none : QualName -> QualName -> Bool) -> (kept : QualName -> QualName -> Bool)
+               -> SetWiseCheck s -> List (CommitProbe s)
+definedProbesAt d childEffAt parentEffAt unchanged parentNoLeavers none kept k =
   let child = declName (envOf s) (checkChild k)
       parent = declName (envOf s) (checkParent k)
       parentReads = sideReadsOf d parent
-      gains = gainsOfWith d effects unchanged none child
+      gains = gainsOfAt d childEffAt unchanged none child
       parentSafe = parentNoLeavers parent
       losesOtherwise =
         if parentSafe then False
-        else any (\(q, how) => let es = effectsAt effects q in case how of
+        else any (\(q, how) => let es = parentEffAt q in case how of
                     ReadsPositively => removes es
                     ReadsNegatively => any (\e => case e of { Updates _ => True; _ => False }) es
                     ReadsOpaquely => not (isNil es)) parentReads
       inserted =
         if parentSafe then []
-        else nub (map fst (filter (\(q, how) => andB (how == ReadsNegatively) (andB (inserts (effectsAt effects q)) (not (kept q parent)))) parentReads))
+        else nub (map fst (filter (\(q, how) => andB (how == ReadsNegatively) (andB (inserts (parentEffAt q)) (not (kept q parent)))) parentReads))
   in (if gains.arrive then [MkCommitProbe k SeekParentOfArrivals] else [])
        ++ (if orB gains.otherwise losesOtherwise
              then [MkCommitProbe k SeekChildrenOfLeavers]
              else case inserted of
                     [] => []
                     (q :: qs) => [DerivedLeavers k (MkNonEmpty q qs)])
+
+definedProbesWith : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> Effects
+                 -> (unchanged : QualName -> Bool) -> (parentNoLeavers : QualName -> Bool)
+                 -> (none : QualName -> QualName -> Bool) -> (kept : QualName -> QualName -> Bool)
+                 -> SetWiseCheck s -> List (CommitProbe s)
+definedProbesWith d effects = definedProbesAt d (effectsAt effects) (effectsAt effects)
 
 export
 definedProbes : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> Effects -> (none : QualName -> QualName -> Bool)
@@ -2863,18 +2879,40 @@ definedProbes d effects = definedProbesWith d effects (\_ => False) (\_ => False
 -- then per probed tuple constraint over a derived relation and probed derived key, one per way the write makes the
 -- relation gain rows. Arrivals the write's founded keys prove empty (arrivalsNone), leavers they prove none of
 -- (leaversNone), and derived relations proved unchanged or leaver-free by FreshKeyInvariance are probed by none.
-probesFor : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> Effects -> List (Founded s) -> List (SetWiseCheck s)
+-- Accumulator advances on an owner are retained only for consumers whose transitively read columns intersect the
+-- advanced accumulator columns (or any computed column reading them).
+probesFor : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> Effects -> TotalMap QualName (List (NonEmpty Nat))
+         -> List (Founded s) -> List (SetWiseCheck s)
          -> List (DerivedTupleCheck s) -> List (DenialIR s) -> List (AccumulatedTupleCheck s) -> List (DerivedKeyCheck s) -> List (CommitProbe s)
-probesFor s d effects founded checks tuples denials accTuples keys =
-  let invs = computeInvariances s d checks effects founded in
-  concatMap (probesOf invs) checks
-    ++ concatMap (\c => gained invs (tupleCheckRelation c) (DerivedTupleProbe c)) tuples
+probesFor s d direct advs founded checks tuples denials accTuples keys =
+  let effects = combineEffects direct advs
+      invs = computeInvariances s d checks effects founded in
+  concatMap (probesOf effects invs) checks
+    ++ concatMap (\c => gained effects invs (tupleCheckRelation c) (DerivedTupleProbe c)) tuples
     ++ concatMap (denialGained invs) denials
-    ++ concatMap accProbe accTuples
-    ++ concatMap (\c => gained invs (keyCheckRelation c) (DerivedKeyProbe c)) keys
+    ++ concatMap (accProbe effects) accTuples
+    ++ concatMap (\c => gained effects invs (keyCheckRelation c) (DerivedKeyProbe c)) keys
   where
-    accProbe : AccumulatedTupleCheck s -> List (CommitProbe s)
-    accProbe c =
+    derivedEffAt : QualName -> QualName -> List WriteEffect
+    derivedEffAt q =
+      if mapSize advs == 0 then effectsAt direct
+      else let dem = case lookupMap q d of
+                 Found def => transitiveTableDemands d allSetDemand def.defBody
+                 Missing => Missing
+           in effectsFor direct advs (demandsTouchColumns dem)
+
+    sideEffAt : QualName -> List Nat -> QualName -> List WriteEffect
+    sideEffAt q baseCols =
+      if mapSize advs == 0 then effectsAt direct
+      else case lookupMap q d of
+        Found def =>
+          let dem = transitiveTableDemands d allSetDemand def.defBody
+          in effectsFor direct advs (demandsTouchColumns dem)
+        Missing =>
+          effectsFor direct advs (\o, cols => andB (o == q) (any (\c => elem c baseCols) cols))
+
+    accProbe : Effects -> AccumulatedTupleCheck s -> List (CommitProbe s)
+    accProbe effects c =
       let deps = tupleCheckDeps s (accTupleRelation c) (accTupleCheckOf c)
           es = effectsAt effects (declName (envOf s) (accTupleRelation c))
           touched = any (\e => case e of
@@ -2882,13 +2920,17 @@ probesFor s d effects founded checks tuples denials accTuples keys =
             Updates cols => any (\p => elem p deps) (neToList cols)
             Deletes => False) es
       in if touched then [AccumulatedTupleProbe c] else []
-    none : List GroupInvariance -> QualName -> QualName -> Bool
-    none invs t q = arrivalsNoneWith s d checks effects founded invs t q
+    none : Effects -> List GroupInvariance -> QualName -> QualName -> Bool
+    none effects invs t q = arrivalsNoneWith s d checks effects founded invs t q
     denialGained : List GroupInvariance -> DenialIR s -> List (CommitProbe s)
     denialGained _ dc =
       let reads = readsOf d dc.denialBody
-          arrive = any (\(t, how) => andB (how == ReadsPositively) (inserts (effectsAt effects t))) reads
-          otherwise = any (\(t, how) => let es = effectsAt effects t in case how of
+          effAt =
+            if mapSize advs == 0 then effectsAt direct
+            else let dem = transitiveTableDemands d allSetDemand dc.denialBody
+                 in effectsFor direct advs (demandsTouchColumns dem)
+          arrive = any (\(t, how) => andB (how == ReadsPositively) (inserts (effAt t))) reads
+          otherwise = any (\(t, how) => let es = effAt t in case how of
             ReadsPositively => any (\e => case e of { Updates _ => True; _ => False }) es
             ReadsNegatively => removes es
             ReadsOpaquely => not (isNil es)) reads
@@ -2897,10 +2939,10 @@ probesFor s d effects founded checks tuples denials accTuples keys =
            (t :: ts) => map (\p => DenialProbe dc p (MkNonEmpty t ts))
                             ((if arrive then [RowsArrive] else []) ++ (if otherwise then [RowsGainedOtherwise] else []))
     -- one probe per way the write makes the derived relation gain rows, each with the relations its definition reads
-    gained : List GroupInvariance -> Decl (envOf s) KRelation -> (DerivedGain -> NonEmpty QualName -> CommitProbe s) -> List (CommitProbe s)
-    gained invs r probe =
+    gained : Effects -> List GroupInvariance -> Decl (envOf s) KRelation -> (DerivedGain -> NonEmpty QualName -> CommitProbe s) -> List (CommitProbe s)
+    gained effects invs r probe =
       let q = declName (envOf s) r
-          gains = gainsOfWith d effects (unchangedIn invs) (none invs) q
+          gains = gainsOfAt d (derivedEffAt q) (unchangedIn invs) (none effects invs) q
       in case nub (map fst (sideReadsOf d q)) of
            [] => []
            (t :: ts) => map (\p => probe p (MkNonEmpty t ts))
@@ -2909,9 +2951,13 @@ probesFor s d effects founded checks tuples denials accTuples keys =
     shapeOf k = setWiseViolation (declName (envOf s) (checkChild k)) (keyPositions s (checkChild k)) (shapeRows (checkChildRows k))
                                  (declName (envOf s) (checkParent k)) (keyPositions s (checkParent k)) (shapeRows (checkParentRows k))
                                  (pairedPositions k)
-    probesOf : List GroupInvariance -> SetWiseCheck s -> List (CommitProbe s)
-    probesOf invs k = case checkObligation k of
-      ProbeThroughDefinitions => definedProbesWith d effects (unchangedIn invs) (noLeaversIn invs) (none invs) (leaversNoneWith s d checks founded invs) k
+    probesOf : Effects -> List GroupInvariance -> SetWiseCheck s -> List (CommitProbe s)
+    probesOf effects invs k = case checkObligation k of
+      ProbeThroughDefinitions =>
+        let pairs = neToList (pairedPositions k)
+            childEff = sideEffAt (declName (envOf s) (checkChild k)) (nub (map fst pairs ++ sideReads (checkChildRows k)))
+            parentEff = sideEffAt (declName (envOf s) (checkParent k)) (nub (map snd pairs ++ sideReads (checkParentRows k)))
+        in definedProbesAt d childEff parentEff (unchangedIn invs) (noLeaversIn invs) (none effects invs) (leaversNoneWith s d checks founded invs) k
       _ => map (MkCommitProbe k) (setWiseProbes effects (shapeOf k))
 
 ||| A write's commit-time probes in its catalogue statements' order (catalogueOf's last statements of the write): each
@@ -2925,7 +2971,8 @@ export
 commitProbesWith : {s : CheckedSchema} -> CatSchemaCache s -> Definitions (rosterOf (envOf s)) -> List (DenialIR s) -> (founded : List (Founded s))
                 -> WriteIR (rosterOf (envOf s)) -> List (CommitProbe s)
 commitProbesWith cache d denials founded w =
-  probesFor s d (effectsOfWith cache.accumulatorsByMember (filter (\c => not (memberMap (relRefName c.target) cache.emptySet)) (writeChanges w))) founded
+  let (direct, advs) = splitEffectsWith cache.accumulatorsByMember (filter (\c => not (memberMap (relRefName c.target) cache.emptySet)) (writeChanges w)) in
+  probesFor s d direct advs founded
     cache.liveChecks
     cache.liveTuples
     denials

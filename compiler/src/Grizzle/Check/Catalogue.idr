@@ -5708,6 +5708,58 @@ tupleCheckDeps s r tc =
         else []
   in nub (direct ++ concatMap fromComputed cols)
 
+||| Every column position of `r` whose stored value changes when stored column `pos` changes: `pos` itself,
+||| plus every computed column of `r` whose term reads `pos` (Check.Schema.Computed forbids a computed column
+||| from reading another computed column, so one hop is exact).
+export
+affectedColumnDeps : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Nat -> NonEmpty Nat
+affectedColumnDeps s r pos =
+  let cols = neToList (columns s r)
+      matchPos : Column s r -> List String
+      matchPos c = if columnPos c == pos then [identNameText (columnName s c)] else []
+      targetNames = concatMap matchPos cols
+      fromComputed : Column s r -> List Nat
+      fromComputed c = case columnRole s c of
+        Computed rt => if any (\nm => elem nm targetNames) (computedInputs rt) then [columnPos c] else []
+        _ => []
+      dependents = concatMap fromComputed cols
+  in MkNonEmpty pos (nub (filter (/= pos) dependents))
+
+||| For each family or hierarchy member relation, every owner relation whose accumulator column(s) a member
+||| insert, put, or delete advances, paired with all affected heading positions on that owner (each advanced
+||| accumulator column plus any computed column reading it), coalesced to one entry per owner.
+export
+advancedOwnerColumns : (s : CheckedSchema) -> TotalMap QualName (List (QualName, NonEmpty Nat))
+advancedOwnerColumns s = foldl addConstraint emptyMap (declarations (envOf s) KConstraint)
+  where
+    mergeCols : NonEmpty Nat -> NonEmpty Nat -> NonEmpty Nat
+    mergeCols (MkNonEmpty h t) more =
+      MkNonEmpty h (nub (t ++ filter (/= h) (neToList more)))
+
+    addOwner : QualName -> NonEmpty Nat -> List (QualName, NonEmpty Nat) -> List (QualName, NonEmpty Nat)
+    addOwner o ps [] = [(o, ps)]
+    addOwner o ps ((o', ps') :: rest) =
+      if o == o' then (o', mergeCols ps' ps) :: rest
+      else (o', ps') :: addOwner o ps rest
+
+    recordAdvance : QualName -> QualName -> NonEmpty Nat -> TotalMap QualName (List (QualName, NonEmpty Nat))
+                 -> TotalMap QualName (List (QualName, NonEmpty Nat))
+    recordAdvance mem own ps m = insertWithMap (\_, old => addOwner own ps old) mem [(own, ps)] m
+
+    addConstraint : TotalMap QualName (List (QualName, NonEmpty Nat)) -> Decl (envOf s) KConstraint
+                 -> TotalMap QualName (List (QualName, NonEmpty Nat))
+    addConstraint m k = case constraintRole s k of
+      SequenceOf sq =>
+        recordAdvance (declName (envOf s) sq.member) (declName (envOf s) sq.owner)
+                      (affectedColumnDeps s sq.owner (columnPos sq.count)) m
+      FoldOf fl =>
+        recordAdvance (declName (envOf s) fl.member) (declName (envOf s) fl.owner)
+                      (affectedColumnDeps s fl.owner (columnPos fl.end)) m
+      HierarchyOf hq =>
+        recordAdvance (declName (envOf s) hq.relation) (declName (envOf s) hq.relation)
+                      (affectedColumnDeps s hq.relation (columnPos hq.count)) m
+      _ => m
+
 ||| A type an admission pass reads off a program's node (a parameter's, a relation parameter's attribute), resolved
 ||| against the catalogue by the admission's name table: its scalar type, or its refusals at the node (an unknown
 ||| declaration, a refused pattern).
