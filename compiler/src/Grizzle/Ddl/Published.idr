@@ -340,7 +340,7 @@ resolvePubLayouts priorSumsFor publishers externals k =
           let pubAttrs = attributes (heading (envOf pubS) (publicationRelation pubS pubDecl)) in
           mapOutcome (\pubCells => \colName =>
             case findFirst (\a => attrNameText a.attributeName == colName) pubAttrs of
-              Found pa => layoutOfScalar pubS pubCb pubCells (S (length pubCells)) pa.attributeTy
+              Found pa => layoutOfScalar pubS pubCb pubCells (S (length pubCells + declarationCount (envOf pubS) KRefinement)) pa.attributeTy
               Missing => Internal (MkIce InDdlPublished (Missed (LookupMember MAttribute (SubjectRelation (contractRelation k))))))
             (sumCells pubNs pubS)
     Missing => case findFirst (\ext => ext.root == contractPublisher k) externals of

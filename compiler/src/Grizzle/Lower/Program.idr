@@ -4117,7 +4117,7 @@ buildExternalCatalog priorSums ordinal contract i plans =
         (hd ** MkRelRef _ _ keys _) =>
           let pCols = publishedColumns (spellerOf (rosterNames (envOf (schemaOf ls)))) (typePin (schemaOf ls)) hd
               attrs = attributes hd in
-          andThen (traverseO (\(pc, attr) => mapOutcome (MkExternalColumn pc) (layoutOfScalar (schemaOf ls) cb cells (S (length cells)) attr.attributeTy)) (zip pCols attrs)) (\extCols =>
+          andThen (traverseO (\(pc, attr) => mapOutcome (MkExternalColumn pc) (layoutOfScalar (schemaOf ls) cb cells (S (length cells + declarationCount (envOf (schemaOf ls)) KRefinement)) attr.attributeTy)) (zip pCols attrs)) (\extCols =>
           case extCols of
             [] => ice (WasEmpty (EmptyOf MColumn) (SubjectDecl (MkDeclPath DeclPublication pubName)))
             (c0 :: cs) =>
