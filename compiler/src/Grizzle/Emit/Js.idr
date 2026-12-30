@@ -169,32 +169,61 @@ programMembers p logins = valueOf (shape p)
         isVectorScalar (VectorOf _ _ _) = True
         isVectorScalar (DomainOf _ inner) = isVectorScalar inner
         isVectorScalar _ = False
-        -- one arm field's array column: its element's wire and the column's element type (a vector arm field stages
-        -- as text[] with fixed built-in TEXTOID = 25, cast back to vector(d) in LoadStage.armArray)
-        armField : PropKey -> PropKey -> (PropKey, Wire) -> (SqlIdent, SqlType) -> Outcome CopyCell
-        armField k arm (f, EnumCodes _ hs) (_, TyArray (TyBuiltin TInt2)) = Done (CopySumField k arm f (ElementHandle hs) (builtinOid TInt2))
-        armField k arm (f, w) (_, TyArray et) = case readScalar w of
-          IsScalar sw =>
-            if isVectorScalar sw
-              then case et of
-                TyBuiltin TText => Done (CopySumField k arm f (ElementScalar sw) (builtinOid TText))
-                _ => mismatch
-              else mapOutcome (CopySumField k arm f (ElementScalar sw)) (elementOid et)
-          NotScalar what => nonScalar what k
-        armField _ _ _ _ = mismatch
-        -- every arm's fields, in the wire's order, each taking the next column
-        armCells : PropKey -> List (PropKey, List (PropKey, Wire)) -> List (SqlIdent, SqlType) -> Outcome (List CopyCell, List (SqlIdent, SqlType))
-        armCells _ [] cols = Done ([], cols)
-        armCells k ((_, []) :: arms) cols = armCells k arms cols
-        armCells k ((arm, f :: afs) :: arms) (c :: cols) =
-          andThen (armField k arm f c) (\cell => mapOutcome (\(more, rest) => (cell :: more, rest)) (armCells k ((arm, afs) :: arms) cols))
-        armCells _ ((_, _ :: _) :: _) [] = mismatch
+        snocStep : List1 (PropKey, PropKey) -> (PropKey, PropKey) -> List1 (PropKey, PropKey)
+        snocStep (x ::: xs) y = x ::: (xs ++ [y])
+        -- one arm field's staged column(s): an enumeration or scalar consumes one array column (vector as text[]),
+        -- while a nested sum consumes an int2[] tag column followed recursively by its arms' flattened array columns.
+        mutual
+          armFieldCells : List1 (PropKey, PropKey) -> (PropKey, Wire) -> List (SqlIdent, SqlType)
+                       -> Outcome (List CopyCell, List (SqlIdent, SqlType))
+          armFieldCells steps (f, EnumCodes _ hs) ((_, TyArray (TyBuiltin TInt2)) :: cols) =
+            Done ([CopySumField steps f (ElementHandle hs) (builtinOid TInt2)], cols)
+          armFieldCells _ (_, EnumCodes _ _) _ = mismatch
+          armFieldCells steps (f, Sum hs _ ((arm0, afs0) ::: moreArms)) ((_, TyArray (TyBuiltin TInt2)) :: cols) =
+            let tagCell = CopySumField steps f (ElementSumTag hs) (builtinOid TInt2) in
+            andThen (armFieldsCells (snocStep steps (f, arm0)) afs0 cols) (\(cs0, cols0) =>
+              mapOutcome (\(more, rest) => (tagCell :: cs0 ++ more, rest))
+                (nestedArmCells steps f moreArms cols0))
+          armFieldCells _ (_, Sum _ _ _) _ = mismatch
+          armFieldCells steps (f, w) ((_, TyArray et) :: cols) = case readScalar w of
+            IsScalar sw =>
+              if isVectorScalar sw
+                then case et of
+                  TyBuiltin TText => Done ([CopySumField steps f (ElementScalar sw) (builtinOid TText)], cols)
+                  _ => mismatch
+                else mapOutcome (\oid => ([CopySumField steps f (ElementScalar sw) oid], cols)) (elementOid et)
+            NotScalar what => nonScalar what (fst (head steps))
+          armFieldCells _ _ _ = mismatch
+
+          armFieldsCells : List1 (PropKey, PropKey) -> List (PropKey, Wire) -> List (SqlIdent, SqlType)
+                        -> Outcome (List CopyCell, List (SqlIdent, SqlType))
+          armFieldsCells _ [] cols = Done ([], cols)
+          armFieldsCells steps (f :: fs) cols =
+            andThen (armFieldCells steps f cols) (\(cs1, cols1) =>
+              mapOutcome (\(cs2, cols2) => (cs1 ++ cs2, cols2)) (armFieldsCells steps fs cols1))
+
+          nestedArmCells : List1 (PropKey, PropKey) -> PropKey -> List (PropKey, List (PropKey, Wire)) -> List (SqlIdent, SqlType)
+                        -> Outcome (List CopyCell, List (SqlIdent, SqlType))
+          nestedArmCells _ _ [] cols = Done ([], cols)
+          nestedArmCells steps f ((arm, afs) :: arms) cols =
+            andThen (armFieldsCells (snocStep steps (f, arm)) afs cols) (\(cs1, cols1) =>
+              mapOutcome (\(cs2, cols2) => (cs1 ++ cs2, cols2)) (nestedArmCells steps f arms cols1))
+
+          rootArmCells : PropKey -> List (PropKey, List (PropKey, Wire)) -> List (SqlIdent, SqlType)
+                      -> Outcome (List CopyCell, List (SqlIdent, SqlType))
+          rootArmCells _ [] cols = Done ([], cols)
+          rootArmCells k ((arm, afs) :: arms) cols =
+            andThen (armFieldsCells ((k, arm) ::: []) afs cols) (\(cs1, cols1) =>
+              mapOutcome (\(cs2, cols2) => (cs1 ++ cs2, cols2)) (rootArmCells k arms cols1))
+
         cellsOf : List (PropKey, Wire) -> List (SqlIdent, SqlType) -> Outcome (List CopyCell)
         cellsOf [] [] = Done []
         cellsOf [] (_ :: _) = mismatch
         cellsOf (_ :: _) [] = mismatch
-        cellsOf ((k, Sum hs _ arms) :: more) ((_, TyBuiltin TInt2) :: cols) =
-          andThen (armCells k (forget arms) cols) (\(cells, rest) => mapOutcome (\cs => CopySumTag k hs :: cells ++ cs) (cellsOf more rest))
+        cellsOf ((k, Sum hs _ ((arm0, afs0) ::: moreArms)) :: more) ((_, TyBuiltin TInt2) :: cols) =
+          andThen (armFieldsCells ((k, arm0) ::: []) afs0 cols) (\(cs0, cols0) =>
+            andThen (rootArmCells k moreArms cols0) (\(cells, rest) =>
+              mapOutcome (\cs => CopySumTag k hs :: cs0 ++ cells ++ cs) (cellsOf more rest)))
         cellsOf ((_, Sum _ _ _) :: _) (_ :: _) = mismatch
         cellsOf ((k, EnumCodes _ hs) :: more) ((c, TyBuiltin TInt2) :: cols) =
           andThen (named k c) (\() => mapOutcome (CopyHandle k hs ::) (cellsOf more cols))

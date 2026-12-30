@@ -356,7 +356,7 @@ data CatalogFn
   | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnPgCurrentSnapshot | FnPgSnapshotXmax | FnNow | FnRight
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
-  | FnTimestamptzSend | FnCurrentDatabase | FnHasDatabasePrivilege | FnJsonbExtractPathText
+  | FnTimestamptzSend | FnInetSend | FnCidrSend | FnCurrentDatabase | FnHasDatabasePrivilege | FnJsonbExtractPathText
   | FnRecordImageNe | FnNumNulls | FnReverse | FnStringToArray | FnRegexpReplace | FnInt8Xor | FnDatePart | FnTimezone
   | FnRegexpCount | FnInt4And | FnIsEmpty | FnLowerInf | FnUpperInf | FnIsFinite
 
@@ -435,6 +435,8 @@ catalogFnName FnDateSend = "date_send"
 catalogFnName FnTimeSend = "time_send"
 catalogFnName FnTimestampSend = "timestamp_send"
 catalogFnName FnTimestamptzSend = "timestamptz_send"
+catalogFnName FnInetSend = "inet_send"
+catalogFnName FnCidrSend = "cidr_send"
 catalogFnName FnCurrentDatabase = "current_database"
 catalogFnName FnHasDatabasePrivilege = "has_database_privilege"
 catalogFnName FnJsonbExtractPathText = "jsonb_extract_path_text"
@@ -663,6 +665,9 @@ mutual
     ||| the tag, or a value made of that arm). The sum's domain CHECK holds the tagged arm's array to exactly one
     ||| element at index 1, every field present (Ddl.Objects' sum objects), so the element is never NULL there.
     ESumArm : (cell : SqlExpr p NotNull) -> (arm : SqlIdent) -> SqlExpr p NotNull
+    ||| `(arr)[1]`: the one element of a 1-based single-element staged array, read only under a `cardinality(arr) = 1`
+    ||| and `num_nulls((arr)[1]) = 0` guard (staged nested sums and sum-typed lock keys).
+    EArrayFirst : (arr : SqlExpr p NotNull) -> SqlExpr p NotNull
     EUnOp : UnOp -> SqlExpr p NotNull -> SqlExpr p NotNull
     EBinOp : BinOp -> SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull
     ECast : SqlExpr p NotNull -> SqlType -> SqlExpr p NotNull
@@ -975,6 +980,7 @@ mutual
   wExpr (EExcluded _) = none
   wExpr (EFieldAccess e _) = wExpr e
   wExpr (ESumArm e _) = wExpr e
+  wExpr (EArrayFirst e) = wExpr e
   wExpr (EUnOp _ e) = wExpr e
   wExpr (EBinOp _ a b) = join (wExpr a) (wExpr b)
   wExpr (ECast e _) = wExpr e

@@ -58,6 +58,7 @@ lower run grizzle-lower-client ClientTest
 lower run grizzle-lower-enum EnumCodesTest
 lower run grizzle-lower-fixtures BoundaryFixtures
 lower run grizzle-lower-latent LatentLowerTest
+lower run grizzle-lower-load-codecs LoadCodecsTest
 lower run grizzle-lower-lawcheck LawCheckTest
 lower run grizzle-lower-locks LockSwapTest ProgramControl AdviceControl
 lower run grizzle-lower-qti QtiLower

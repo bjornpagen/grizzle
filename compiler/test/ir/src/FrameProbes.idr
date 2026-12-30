@@ -58,8 +58,10 @@ cases : List (List1 (SendTy R))
 cases =
   [ SendText ::: [], SendBytea ::: [], SendSha256 ::: [], SendBool ::: [], SendInt2 ::: [], SendInt4 ::: [], SendInt8 ::: []
   , SendNatural ::: [], SendNumeric NumericAny ::: [], SendUuid ::: [], SendDate ::: [], SendTimestamp ::: []
+  , SendInet ::: [], SendCidr ::: []
   , SendEnum kindSlot ::: []
   , SendText ::: [SendText], SendEnum kindSlot ::: [SendText], SendSha256 ::: [SendEnum kindSlot, SendNatural]
+  , SendInet ::: [SendCidr, SendText]
   , SendText ::: [SendInt8, SendBytea, SendTimestamp, SendNumeric NumericAny, SendBool] ]
 
 ||| A type as the probes name it to the test.
@@ -76,6 +78,8 @@ typeName (SendNumeric _) = "numeric"
 typeName SendUuid = "uuid"
 typeName SendDate = "date"
 typeName SendTimestamp = "timestamptz"
+typeName SendInet = "inet"
+typeName SendCidr = "cidr"
 typeName (SendEnum _) = "enum"
 
 ||| The digest's SELECT over parameters $1..$n, each cast to its type: its value as hex.

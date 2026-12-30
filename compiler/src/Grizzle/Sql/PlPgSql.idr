@@ -186,6 +186,7 @@ mutual
   plainExpr (EExcluded _) = True
   plainExpr (EFieldAccess e _) = plainExpr e
   plainExpr (ESumArm e _) = plainExpr e
+  plainExpr (EArrayFirst e) = plainExpr e
   plainExpr (EUnOp _ e) = plainExpr e
   plainExpr (EBinOp _ a b) = plainAnd (plainExpr a) (plainExpr b)
   plainExpr (ECast e _) = plainExpr e
@@ -675,6 +676,7 @@ mutual
   exprHasAgg (EAggOfGroup _) = True
   exprHasAgg (EFieldAccess x _) = exprHasAgg x
   exprHasAgg (ESumArm x _) = exprHasAgg x
+  exprHasAgg (EArrayFirst x) = exprHasAgg x
   exprHasAgg (EUnOp _ x) = exprHasAgg x
   exprHasAgg (EBinOp _ l r) = exprHasAgg l || exprHasAgg r
   exprHasAgg (ECast x _) = exprHasAgg x

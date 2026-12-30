@@ -123,6 +123,7 @@ mutual
   rExpr (EExcluded _) = None
   rExpr (EFieldAccess e _) = rExpr e
   rExpr (ESumArm e _) = rExpr e
+  rExpr (EArrayFirst e) = rExpr e
   rExpr (EUnOp _ e) = rExpr e
   rExpr (EBinOp _ a b) = Both (rExpr a) (rExpr b)
   rExpr (ECast e _) = rExpr e

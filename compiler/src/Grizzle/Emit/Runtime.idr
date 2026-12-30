@@ -255,9 +255,8 @@ data NotCopy : Kit -> Type where
   EncodeNotCopy : NotCopy EncodeKit
   JsonNotCopy   : NotCopy JsonKit
 
-||| A fixed scalar packages/run writes in PostgreSQL's binary form (`wire.write<Tag>`): inet, cidr and money have none
-||| (their binary forms are address-family and locale formats the runtime does not write), so a COPY of them cannot be
-||| stated.
+||| A fixed scalar packages/run writes in PostgreSQL's binary form (`wire.write<Tag>`): money has none (its binary form
+||| is locale-dependent), so a COPY of it cannot be stated.
 public export
 data BinaryWriter : FixedTag -> Type where
   BinBool      : BinaryWriter TagBool
@@ -273,6 +272,8 @@ data BinaryWriter : FixedTag -> Type where
   BinDate      : BinaryWriter TagDate
   BinDateRange : BinaryWriter TagDateRange
   BinUuid      : BinaryWriter TagUuid
+  BinInet      : BinaryWriter TagInet
+  BinCidr      : BinaryWriter TagCidr
   BinSha256    : BinaryWriter TagSha256
 
 ||| Whether the runtime writes a fixed scalar's binary form (the scalar is the index, so a miss names it).
@@ -297,8 +298,8 @@ binaryWriter TagDate      = Writes BinDate
 binaryWriter TagDateRange = Writes BinDateRange
 binaryWriter TagUuid      = Writes BinUuid
 binaryWriter TagSha256    = Writes BinSha256
-binaryWriter TagInet      = NoBinary
-binaryWriter TagCidr      = NoBinary
+binaryWriter TagInet      = Writes BinInet
+binaryWriter TagCidr      = Writes BinCidr
 binaryWriter TagMoney     = NoBinary
 
 ||| Which kit checks a fixed scalar by `c.<tag>(value, path)`: an encoder and a JSON reader every one, a COPY stream
@@ -334,6 +335,9 @@ data Method : Kit -> Nat -> Type where
   ||| `c.armField(value, tag, oid, element)`: a staged array of a sum's arm field, its one element `element(arm, c)` where
   ||| the value is in the arm `tag`, else empty, of the built-in type `oid`.
   MArmField          : Method CopyKit 4
+  ||| `c.armIn(value, tag, oid, next)`: enters an enclosing sum arm when staging a nested sum field, returning `next(arm, c)`
+  ||| when `value` is in `tag` and an empty binary array of `oid` otherwise.
+  MArmIn             : Method CopyKit 4
   ||| `c.vectorText(value, dimensions, path)`: a pgvector `vector(dimensions)` as UTF-8 text (`[x1,x2,...]`) for a
   ||| staged sum arm's `text[]` column (where pgvector's extension OID is not fixed across databases).
   MVectorText        : Method CopyKit 3
@@ -390,6 +394,7 @@ methodName MVector            = "vector"
 methodName MVectorNonZero     = "vectorNonZero"
 methodName MHandle            = "handle"
 methodName MArmField          = "armField"
+methodName MArmIn             = "armIn"
 methodName MVectorText        = "vectorText"
 methodName MVectorNonZeroText = "vectorNonZeroText"
 methodName MByteaText         = "byteaText"
@@ -535,7 +540,7 @@ allMembers =
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, member AuthorizeSnapshot, value NoParams, member KitDetailKeys
   , member DenFlow, member DenKind, member DenKindTyped, member DenBind, member DenBindExpected, member DenBindLoad ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
-  ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method CopyKit MArmField, method CopyKit MVectorText, method CopyKit MVectorNonZeroText]
+  ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method CopyKit MArmField, method CopyKit MArmIn, method CopyKit MVectorText, method CopyKit MVectorNonZeroText]
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed
   ++ bounded JsonKit ++ map (\t => method JsonKit (MScalar t (EveryScalar JsonNotCopy))) allFixed
   ++ bounded CopyKit ++ copyScalars

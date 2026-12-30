@@ -267,6 +267,7 @@
 							"compiler/test/lower/golden/let-fenced/jobs.schema.g.ts",
 							"compiler/test/lower/golden/lets/lets.schema.g.ts",
 							"compiler/test/lower/golden/live-entry/shop.schema.g.ts",
+							"compiler/test/lower/golden/load-codecs/load_codecs.schema.g.ts",
 							"compiler/test/lower/golden/load-guarded/guarded.schema.g.ts",
 							"compiler/test/lower/golden/load-sets/sets.schema.g.ts",
 							"compiler/test/lower/golden/load/load.schema.g.ts",

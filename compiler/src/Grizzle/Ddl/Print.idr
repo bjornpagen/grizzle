@@ -143,6 +143,7 @@ mutual
   substValue v EDomainValue           = v
   substValue v (EFieldAccess e f)     = EFieldAccess (substValue v e) f
   substValue v (ESumArm e a)          = ESumArm (substValue v e) a
+  substValue v (EArrayFirst e)        = EArrayFirst (substValue v e)
   substValue v (EUnOp o e)            = EUnOp o (substValue v e)
   substValue v (EBinOp o a b)         = EBinOp o (substValue v a) (substValue v b)
   substValue v (ECast e t)            = ECast (substValue v e) t

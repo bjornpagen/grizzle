@@ -43,6 +43,7 @@ mutual
   rExpr _ (EExcluded c) = pure (EExcluded c)
   rExpr f (EFieldAccess e c) = (\e' => EFieldAccess e' c) <$> rExpr f e
   rExpr f (ESumArm e a) = (\e' => ESumArm e' a) <$> rExpr f e
+  rExpr f (EArrayFirst e) = EArrayFirst <$> rExpr f e
   rExpr f (EUnOp o e) = EUnOp o <$> rExpr f e
   rExpr f (EBinOp o a b) = EBinOp o <$> rExpr f a <*> rExpr f b
   rExpr f (ECast e t) = (\e' => ECast e' t) <$> rExpr f e
@@ -305,6 +306,7 @@ mutual
   mExpr _ (EExcluded c) = EExcluded c
   mExpr f (EFieldAccess e c) = EFieldAccess (mExpr f e) c
   mExpr f (ESumArm e a) = ESumArm (mExpr f e) a
+  mExpr f (EArrayFirst e) = EArrayFirst (mExpr f e)
   mExpr f (EUnOp o e) = EUnOp o (mExpr f e)
   mExpr f (EBinOp o a b) = EBinOp o (mExpr f a) (mExpr f b)
   mExpr f (ECast e t) = ECast (mExpr f e) t

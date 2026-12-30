@@ -13,6 +13,7 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import type { regex } from "arkregex"
 import { Array as Arr, Data, Option, Record as Rec, String as Str } from "effect"
 import * as calendar from "#run/calendar.ts"
+import * as network from "#run/network.ts"
 import type {
 	BidirectionalFrom,
 	Cells,
@@ -456,8 +457,8 @@ export interface Checked {
 	readonly dateRange: (value: calendar.DateRange, path: ReadonlyArray<string>) => calendar.DateRange
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => bigint
 	readonly uuid: (value: string, path: ReadonlyArray<string>) => string
-	readonly inet: (value: string, path: ReadonlyArray<string>) => string
-	readonly cidr: (value: string, path: ReadonlyArray<string>) => string
+	readonly inet: (value: string, path: ReadonlyArray<string>) => network.NetworkAddress
+	readonly cidr: (value: string, path: ReadonlyArray<string>) => network.NetworkAddress
 	readonly money: (value: string, path: ReadonlyArray<string>) => string
 	readonly bytea: (
 		value: Uint8Array,
@@ -628,8 +629,20 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			calendar.finiteTimestamp(value) ? spend(value, 8, path) : refuse(path, "a finite timestamp"),
 		uuid: (value, path) =>
 			uuidShape(value) ? spend(value, 16, path) : refuse(path, "a lower-case hyphenated uuid"),
-		inet: (value, path) => sized(noNul(value, path), path),
-		cidr: (value, path) => sized(noNul(value, path), path),
+		inet: (value, path) => {
+			const clean = noNul(value, path)
+			const read = network.parseInet(clean)
+			return read.tag === "Read"
+				? spend(read.value, 4 + read.value.addr.byteLength, path)
+				: refuse(path, read.fault)
+		},
+		cidr: (value, path) => {
+			const clean = noNul(value, path)
+			const read = network.parseCidr(clean)
+			return read.tag === "Read"
+				? spend(read.value, 4 + read.value.addr.byteLength, path)
+				: refuse(path, read.fault)
+		},
 		money: (value, path) => sized(noNul(value, path), path),
 		bytea: (value, maxBytes, content, path) => {
 			if (value.length > maxBytes) {
@@ -873,8 +886,8 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		dateRange: (value, path) => keyPart.dateRange(v.dateRange(value, path)),
 		timestamp: (value, path) => keyPart.timestamp(v.timestamp(value, path)),
 		uuid: v.uuid,
-		inet: v.inet,
-		cidr: v.cidr,
+		inet: (value, path) => v.inet(value, path).text,
+		cidr: (value, path) => v.cidr(value, path).text,
 		money: v.money,
 		bytea: v.bytea,
 		sha256: v.sha256,
@@ -999,6 +1012,8 @@ export interface CopyCheck {
 	readonly dateRange: (value: calendar.DateRange, path: ReadonlyArray<string>) => Uint8Array
 	readonly timestamp: (value: bigint, path: ReadonlyArray<string>) => Uint8Array
 	readonly uuid: (value: string, path: ReadonlyArray<string>) => Uint8Array
+	readonly inet: (value: string, path: ReadonlyArray<string>) => Uint8Array
+	readonly cidr: (value: string, path: ReadonlyArray<string>) => Uint8Array
 	readonly bytea: Checked["bytea"]
 	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Uint8Array
 	/** A pgvector `vector(dimensions)` in pgvector binary COPY format (`vector_recv`). */
@@ -1041,6 +1056,16 @@ export interface CopyCheck {
 		oid: number,
 		element: (arm: Extract<V, { readonly tag: T }>, c: CopyCheck) => Uint8Array
 	) => Uint8Array
+	/**
+	 * Enters an enclosing sum arm when staging a nested sum field: calls `next(arm, c)` when `value` is in arm `tag`,
+	 * otherwise emits an empty binary array of `oid`.
+	 */
+	readonly armIn: <V extends { readonly tag: string }, T extends V["tag"]>(
+		value: V,
+		tag: T,
+		oid: number,
+		next: (arm: Extract<V, { readonly tag: T }>, c: CopyCheck) => Uint8Array
+	) => Uint8Array
 }
 
 /** Whether a sum value is in the arm `tag`. */
@@ -1070,6 +1095,8 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 		dateRange: (value, path) => wire.writeDateRange(v.dateRange(value, path)),
 		timestamp: (value, path) => wire.writeTimestamp(v.timestamp(value, path)),
 		uuid: (value, path) => wire.writeUuid(v.uuid(value, path)),
+		inet: (value, path) => network.encodeNetwork(v.inet(value, path)),
+		cidr: (value, path) => network.encodeNetwork(v.cidr(value, path)),
 		bytea: v.bytea,
 		sha256: v.sha256,
 		vector: (value, dimensions, path) => wire.writeVector(v.vector(value, dimensions, path)),
@@ -1088,7 +1115,9 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 				}
 			}),
 		armField: (value, tag, oid, element) =>
-			wire.writeArray(inArm(value, tag) ? [element(value, c)] : [], oid)
+			wire.writeArray(inArm(value, tag) ? [element(value, c)] : [], oid),
+		armIn: (value, tag, oid, next) =>
+			inArm(value, tag) ? next(value, c) : wire.writeArray([], oid)
 	}
 	return c
 }

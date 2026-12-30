@@ -1394,6 +1394,8 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     expr (EFieldAccess e f) = (parens (fst (expr e)) <+> pu PDot <+> ident f, PAtom)
     expr (ESumArm e a) =
       (parens (parens (fst (expr e)) <+> pu PDot <+> ident a) <+> pu PLBracket <+> lit (LitInt 1) <+> pu PRBracket, PAtom)
+    expr (EArrayFirst e) =
+      (parens (fst (expr e)) <+> pu PLBracket <+> lit (LitInt 1) <+> pu PRBracket, PAtom)
     expr (EUnOp OpNot e) = (kw KNot <~> at PNot e, PNot)
     expr (EUnOp OpNeg e) = (pu PMinus <+> at PCast e, PNeg)
     expr (EBinOp o a b) = (at (leftNeed o) a <~> opSym o <~> at (tighter (opPrec o)) b, opPrec o)
@@ -2435,6 +2437,7 @@ mutual
   noAggExpr (EExcluded _) = True
   noAggExpr (EFieldAccess e _) = noAggExpr e
   noAggExpr (ESumArm e _) = noAggExpr e
+  noAggExpr (EArrayFirst e) = noAggExpr e
   noAggExpr (EUnOp _ e) = noAggExpr e
   noAggExpr (EBinOp _ a b) = noAggExpr a && noAggExpr b
   noAggExpr (ECast e _) = noAggExpr e

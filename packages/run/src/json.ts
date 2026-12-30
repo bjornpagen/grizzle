@@ -275,8 +275,8 @@ const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck =>
 				path
 			),
 		uuid: (json, path) => v.uuid(stringOf(json, path), path),
-		inet: (json, path) => v.inet(stringOf(json, path), path),
-		cidr: (json, path) => v.cidr(stringOf(json, path), path),
+		inet: (json, path) => v.inet(stringOf(json, path), path).text,
+		cidr: (json, path) => v.cidr(stringOf(json, path), path).text,
 		money: (json, path) => v.money(stringOf(json, path), path),
 		bytea: (json, maxBytes, content, path) =>
 			v.bytea(base64Of(json, path), maxBytes, content, path),

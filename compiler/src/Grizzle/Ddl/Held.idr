@@ -191,6 +191,7 @@ mutual
   reqsExpr (EExcluded _) acc = acc
   reqsExpr (EFieldAccess e _) acc = reqsExpr e acc
   reqsExpr (ESumArm e _) acc = reqsExpr e acc
+  reqsExpr (EArrayFirst e) acc = reqsExpr e acc
   reqsExpr (EUnOp _ e) acc = reqsExpr e acc
   reqsExpr (EBinOp _ a b) acc = reqsExpr a (reqsExpr b acc)
   reqsExpr (ECast e ty) acc = reqsType ty (reqsExpr e acc)

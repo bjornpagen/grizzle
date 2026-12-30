@@ -164,7 +164,8 @@ cases =
   , MkCase "fixtures/added-param.desc" "golden/added-param/" "shop"
   , MkCase "fixtures/unserved-reads.desc" "golden/unserved-reads/" "shop"
   , MkCase "fixtures/exists-any.desc" "golden/exists-any/" "shop"
-  , MkCase "fixtures/vector.desc" "golden/vector/" "vector" ]
+  , MkCase "fixtures/vector.desc" "golden/vector/" "vector"
+  , MkCase "fixtures/load-codecs.desc" "golden/load-codecs/" "load_codecs" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)

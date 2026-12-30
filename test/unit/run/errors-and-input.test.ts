@@ -205,7 +205,19 @@ export const nulBytesAreRefusedAtEveryTextCodecBoundary = property.explore(nulGe
 	>,
 	check: (_, c: Case<NulFeature>) => (d) =>
 		Effect.sync(() => {
-			const value = d.withNul ? `${d.before}\u0000${d.after}` : `${d.before}${d.after}`
+			const cleanFor = (): string => {
+				switch (d.kind) {
+					case "inet":
+						return "192.0.2.1/24"
+					case "cidr":
+						return "192.0.2.0/24"
+					case "text":
+					case "textNfc":
+					case "money":
+						return `${d.before}${d.after}`
+				}
+			}
+			const value = d.withNul ? `${d.before}\u0000${d.after}` : cleanFor()
 			if (!d.withNul) {
 				c.note("clean text")
 			} else if (d.before === "") {
@@ -251,13 +263,25 @@ export const nulBytesAreRefusedAtEveryTextCodecBoundary = property.explore(nulGe
 				} as const
 				assert.deepEqual(enc, expected, `kit.encode ${d.kind} refuses NUL`)
 				assert.deepEqual(dec, expected, `json.decode ${d.kind} refuses NUL`)
-				if (d.kind === "text" || d.kind === "textNfc") {
+				const copyKind = d.kind
+				if (copyKind !== "money") {
 					const copied = R.kit.copy(
 						[{ rows: [value] }],
 						(doc) => doc.rows,
 						["rows"],
 						256,
-						(r, k, p) => [d.kind === "text" ? k.text(r, 128, p) : k.textNfc(r, 128, p)]
+						(r, k, p) => {
+							switch (copyKind) {
+								case "text":
+									return [k.text(r, 128, p)]
+								case "textNfc":
+									return [k.textNfc(r, 128, p)]
+								case "inet":
+									return [k.inet(r, p)]
+								case "cidr":
+									return [k.cidr(r, p)]
+							}
+						}
 					)
 					assert.deepEqual(
 						copied,
@@ -265,12 +289,34 @@ export const nulBytesAreRefusedAtEveryTextCodecBoundary = property.explore(nulGe
 							tag: "InputRefused",
 							fault: { path: ["0", "rows", "0"], fault: "text with no NUL" }
 						},
-						`kit.copy ${d.kind} refuses NUL`
+						`kit.copy ${copyKind} refuses NUL`
 					)
 				}
 			} else {
 				assert.equal(enc.tag, "Encoded", `kit.encode ${d.kind} accepts clean text`)
 				assert.equal(dec.tag, "Encoded", `json.decode ${d.kind} accepts clean text`)
+				const copyKind = d.kind
+				if (copyKind !== "money") {
+					const copied = R.kit.copy(
+						[{ rows: [value] }],
+						(doc) => doc.rows,
+						["rows"],
+						256,
+						(r, k, p) => {
+							switch (copyKind) {
+								case "text":
+									return [k.text(r, 128, p)]
+								case "textNfc":
+									return [k.textNfc(r, 128, p)]
+								case "inet":
+									return [k.inet(r, p)]
+								case "cidr":
+									return [k.cidr(r, p)]
+							}
+						}
+					)
+					assert.equal(copied.tag, "Encoded", `kit.copy ${copyKind} accepts clean value`)
+				}
 			}
 		}),
 	oracle: {

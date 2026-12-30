@@ -3089,11 +3089,11 @@ writeFacts s cache defs storage checks denials keyings lockeds w =
   andThen (gatherAll (leaverKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\leaverKeys =>
   andThen (gatherAll (probeBinds (zip (map rowsOf [0 .. length changes]) changes)) lockeds) (\lockedBinds =>
     let probes = concatMap (probeStatement defs (readerBinds (concat childKeys)) (leaverBinds (concat leaverKeys)) (lockedArriveOf lockedBinds) (lockedLeaveOf lockedBinds)) (commitProbesWith cache defs denials (foundedBy s w) w)
-        loadLeads = loadLawStatements probes
         splits = zip [0 .. length changes] readsPer in
+    andThen (loadLawStatements (zip (map rowsOf [0 .. length changes]) changes) probes) (\loadLeads =>
     case bodiesOf 0 0 fills splits loadLeads interMaint stmts (strata w) of
       (b :: bs) => Done (MkProgramFacts w.path (WriteBody (MkNonEmpty b bs) (closingOf closingMaint rb probes)))
-      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path)))))))))))
+      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path))))))))))))
   where
     changes : List (Write.Change (rosterOf (envOf s)) w.letEnv)
     changes = writeChanges w
@@ -3151,20 +3151,77 @@ writeFacts s cache defs storage checks denials keyings lockeds w =
     -- secondary unique keys, foreign-key parent tables, and commit-time probe tables) using plain unlocked SELECTs
     -- before calling the per-call write function. Recording them as ProgramAccess PredSel right after stratum 0's split
     -- reads exposes every rw-conflict with concurrent writers to SummaryGraph so LoadApply's LockStatement protects the
-    -- judged tables before LoadLaws runs. neHead is PredSel (opWrites = False), so Plan.WriteFacts skips it.
-    loadLawStatements : List Statement -> List Statement
-    loadLawStatements probes = case w.mode of
-      CallMode => []
+    -- judged tables before LoadLaws runs. Each read keeps the group bindings that confine the rows LoadLaws inspects
+    -- (target PK replay lies in the target's lock group when the target has no secondary unique index; immediate FKs
+    -- bind the parent's declared lock group when all lead columns are paired; commit-time probes carry their computed
+    -- bindings), filtered to bindings needing no split read (LoadApply takes locks before any table read). neHead is
+    -- PredSel (opWrites = False), so Plan.WriteFacts skips it.
+    loadLawStatements : List (InputRows, Write.Change (rosterOf (envOf s)) w.letEnv) -> List Statement -> Outcome (List Statement)
+    loadLawStatements cs probes = case w.mode of
+      CallMode => Done []
       LoadMode =>
-        let targets = map (\c => relRefName c.target) changes
-            fkParents = concatMap (\c => case relationNamed s (relRefName c.target) of
-                          Found r => map (\a => a.rel.relName) (foreignKeyChecks s r c)
-                          Missing => []) changes
-            probeRels = concatMap (\st => map (\a => a.rel.relName) (neToList st.accesses)) probes
-            allRels = nub (targets ++ fkParents ++ probeRels) in
-        case map (\q => MkAccess (MkRelRef q) (PredSel AllAttrs AllAttrs) [] ProgramAccess) allRels of
-          [] => []
-          (a :: as) => [MkStatement (MkNonEmpty a as)]
+        andThen (gatherAll targetEntry cs) (\targets =>
+        andThen (gatherAll fkEntries cs) (\fks =>
+          let probeEntries = concatMap (\st => map (\a => (a.rel.relName, filter noRead a.binds)) (neToList st.accesses)) probes
+              allEntries = dedupEntries [] (targets ++ concat fks ++ probeEntries) in
+          Done (case map (\(q, bs) => MkAccess (MkRelRef q) (PredSel AllAttrs AllAttrs) bs ProgramAccess) allEntries of
+            [] => []
+            (a :: as) => [MkStatement (MkNonEmpty a as)])))
+      where
+        noRead : GroupBinding -> Bool
+        noRead b = keyNeedsRead b.bindKey == 0
+
+        sameBinding : GroupBinding -> GroupBinding -> Bool
+        sameBinding a b = andB (a.bindGroup == b.bindGroup) (a.bindKey == b.bindKey)
+
+        sameBindings : List GroupBinding -> List GroupBinding -> Bool
+        sameBindings [] [] = True
+        sameBindings (a :: as) (b :: bs) = andB (sameBinding a b) (sameBindings as bs)
+        sameBindings _ _ = False
+
+        sameEntry : (QualName, List GroupBinding) -> (QualName, List GroupBinding) -> Bool
+        sameEntry (q1, bs1) (q2, bs2) = andB (q1 == q2) (sameBindings bs1 bs2)
+
+        dedupEntries : List (QualName, List GroupBinding) -> List (QualName, List GroupBinding) -> List (QualName, List GroupBinding)
+        dedupEntries acc [] = reverse acc
+        dedupEntries acc (e :: es) =
+          if any (sameEntry e) acc then dedupEntries acc es else dedupEntries (e :: acc) es
+
+        targetEntry : (InputRows, Write.Change (rosterOf (envOf s)) w.letEnv) -> Outcome (QualName, List GroupBinding)
+        targetEntry (rows, c) =
+          let q = relRefName c.target in
+          case relationNamed s q of
+            Missing => Done (q, [])
+            Found r =>
+              if hasSecondaryUnique s r
+                then Done (q, [])
+                else mapOutcome (\bs => (q, filter noRead bs)) (bindingOf s rows c r)
+
+        writesPaired : Write.Change (rosterOf (envOf s)) w.letEnv -> List Nat -> Bool
+        writesPaired c ps = case c.op of
+          InsertOp _ => True
+          PutOp => True
+          UpdateOp => any (\p => elem p ps) (setPositions c)
+          DeleteOp => False
+          DeleteUnderOp => False
+
+        fkEntry : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> CheckedInclusion s -> Outcome (List (QualName, List GroupBinding))
+        fkEntry rows c (NativeInclusion inc) = case nativeEnforcement inc of
+          AtCommit => Done []
+          Immediate _ =>
+            let pairs = map (\pr => (columnPos pr.childColumn, columnPos pr.parentColumn)) (neToList (nativePairs inc))
+                cps = map fst pairs in
+            if writesPaired c cps
+              then let parent = nativeParent inc
+                       at = \pPos => mapLookup fst (findFirst (\pr => snd pr == pPos) pairs) in
+                   mapOutcome (\bs => [(declName (envOf s) parent, filter noRead bs)]) (pairedGroupOf s rows c parent at)
+              else Done []
+        fkEntry _ _ (SetWise _) = Done []
+
+        fkEntries : (InputRows, Write.Change (rosterOf (envOf s)) w.letEnv) -> Outcome (List (QualName, List GroupBinding))
+        fkEntries (rows, c) = case relationNamed s (relRefName c.target) of
+          Missing => Done []
+          Found r => mapOutcome concat (gatherAll (fkEntry rows c) (inclusionsOut s r))
 
     positionsOfList : Nat -> List a -> List Nat
     positionsOfList _ [] = []

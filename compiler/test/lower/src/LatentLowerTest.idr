@@ -3,10 +3,10 @@
 |||      SelectExpr / SelectTerm) extract key labels from the first arm's core and print valid judge SQL.
 |||   2. LATENT-2 (Lower.Program.selectLabelsOf + end-to-end write readBack): write read-backs projecting
 |||      ItemMark (SelectTerm _ (Labelled x)) lower cleanly on both BodySingle and BodyUnion.
-|||   3. LATENT-8 (Lower.LoadStage + Emit.Js + Emit.Codecs): LoadMode binary COPY refuses inet, cidr, money
-|||      (root-level, refined, and in sum arms) cleanly with CopiedWithoutBinaryForm instead of ICEing with
-|||      NoBinaryForm, while CallMode, root-level WVector binary COPY, and sum-arm WVector (bare and refined,
-|||      staged as text[] cast back to vector(d)) succeed end-to-end.
+|||   3. LATENT-8 (Lower.LoadStage + Emit.Js + Emit.Codecs): LoadMode binary COPY refuses money (root-level, refined,
+|||      and in sum arms) cleanly with CopiedWithoutBinaryForm instead of ICEing with NoBinaryForm, while inet, cidr,
+|||      CallMode, root-level WVector binary COPY, and sum-arm WVector (bare and refined, staged as text[] cast back to
+|||      vector(d)) succeed end-to-end.
 module LatentLowerTest
 
 import Data.List
@@ -187,13 +187,20 @@ checkLatent8CopyScalar sw wantTy colName =
 
 checkLatent8CopyEncoderSumArm : Either String ()
 checkLatent8CopyEncoderSumArm =
-  let cell = CopySumField (propKey "payload") (propKey "net") (propKey "addr") (ElementScalar (ScalarOf WCidr)) (builtinOid TCidr) in
-  expectNoBinary SpellCidr "payload.addr" (copyEncoder 65536 (propKey "rows") (cell ::: []))
+  let cell = CopySumField ((propKey "payload", propKey "cost") ::: []) (propKey "price") (ElementScalar (ScalarOf WMoney)) (builtinOid TMoney) in
+  expectNoBinary SpellMoney "payload.price" (copyEncoder 65536 (propKey "rows") (cell ::: []))
 
-checkLatent8CopyScalarControl : Either String ()
-checkLatent8CopyScalarControl = case copyScalar (ScalarOf WInt8) (local PElem) (Under (param PPath) [propKey "n"]) of
+checkLatent8CopyScalarOk : ScalarWire -> String -> Either String ()
+checkLatent8CopyScalarOk sw colName = case copyScalar sw (local PElem) (Under (param PPath) [propKey colName]) of
   Done _ => Right ()
-  other => Left ("expected Done for WInt8 copyScalar, got " ++ failOf other)
+  other => Left ("expected Done for copyScalar " ++ colName ++ ", got " ++ failOf other)
+
+checkLatent8CopyEncoderSumArmOk : ScalarWire -> BuiltinType -> Either String ()
+checkLatent8CopyEncoderSumArmOk sw bt =
+  let cell = CopySumField ((propKey "payload", propKey "net") ::: []) (propKey "addr") (ElementScalar sw) (builtinOid bt) in
+  case copyEncoder 65536 (propKey "rows") (cell ::: []) of
+    Done _ => Right ()
+    other => Left ("expected Done for sum arm copyEncoder, got " ++ failOf other)
 
 -- Direct Emit.Js.programMembers tests for Vector inside a Sum arm: staged as TyArray (TyBuiltin TText) emits
 -- armField(..., 25, (a, c) => c.vectorNonZeroText(...)); a mismatched TyArray (TyVector 3) stage column fails closed.
@@ -509,21 +516,22 @@ main = do
         , ("LATENT-2 selectLabelsOf BodySingle + SelectTerm", checkLatent2SelectLabelsSingle)
         , ("LATENT-2 selectLabelsOf BodyUnion + SelectTerm", checkLatent2SelectLabelsUnion)
         , ("LATENT-2 end-to-end write readBack projecting ItemMark", checkLatent2EndToEnd pg)
-        , ("LATENT-8 copyScalar WInet refuses cleanly", checkLatent8CopyScalar (ScalarOf WInet) SpellInet "ip")
-        , ("LATENT-8 copyScalar WCidr refuses cleanly", checkLatent8CopyScalar (ScalarOf WCidr) SpellCidr "net")
+        , ("LATENT-8 copyScalar WInet succeeds", checkLatent8CopyScalarOk (ScalarOf WInet) "ip")
+        , ("LATENT-8 copyScalar WCidr succeeds", checkLatent8CopyScalarOk (ScalarOf WCidr) "net")
         , ("LATENT-8 copyScalar WMoney refuses cleanly", checkLatent8CopyScalar (ScalarOf WMoney) SpellMoney "price")
-        , ("LATENT-8 copyScalar DomainOf(WInet) refuses cleanly", checkLatent8CopyScalar (DomainOf dom (ScalarOf WInet)) SpellInet "ip")
-        , ("LATENT-8 copyEncoder sum arm WCidr refuses cleanly", checkLatent8CopyEncoderSumArm)
-        , ("LATENT-8 copyScalar control WInt8 succeeds", checkLatent8CopyScalarControl)
+        , ("LATENT-8 copyScalar DomainOf(WInet) succeeds", checkLatent8CopyScalarOk (DomainOf dom (ScalarOf WInet)) "ip")
+        , ("LATENT-8 copyEncoder sum arm WCidr succeeds", checkLatent8CopyEncoderSumArmOk (ScalarOf WCidr) TCidr)
+        , ("LATENT-8 copyEncoder sum arm WMoney refuses cleanly", checkLatent8CopyEncoderSumArm)
+        , ("LATENT-8 copyScalar control WInt8 succeeds", checkLatent8CopyScalarOk (ScalarOf WInt8) "n")
         , ("LATENT-8 Emit.Js programMembers sum arm Vector wire text[] succeeds", checkJsVectorSumArmTextStaged (Vector 3 Refl NonZeroVector))
         , ("LATENT-8 Emit.Js programMembers sum arm Domain(Vector) wire text[] succeeds", checkJsVectorSumArmTextStaged (Domain vecDom (Vector 3 Refl NonZeroVector)))
         , ("LATENT-8 Emit.Js programMembers sum arm mismatched TyVector stage fails closed", checkJsVectorSumArmMismatchedStage (Vector 3 Refl NonZeroVector))
         , ("LATENT-8 Emit.Js programMembers sum arm non-vector with TyVector stage fails closed", checkJsVectorSumArmMismatchedStage (Scalar WFloat4))
-        , ("LATENT-8 end-to-end LoadMode inet refuses cleanly", checkEndToEndRefused pg SpellInet "ip" (loadScalarDesc "load" "ip" "{\"kind\":\"inet\"}"))
-        , ("LATENT-8 end-to-end LoadMode cidr refuses cleanly", checkEndToEndRefused pg SpellCidr "net" (loadScalarDesc "load" "net" "{\"kind\":\"cidr\"}"))
+        , ("LATENT-8 end-to-end LoadMode inet succeeds", checkEndToEndOk pg (loadScalarDesc "load" "ip" "{\"kind\":\"inet\"}"))
+        , ("LATENT-8 end-to-end LoadMode cidr succeeds", checkEndToEndOk pg (loadScalarDesc "load" "net" "{\"kind\":\"cidr\"}"))
         , ("LATENT-8 end-to-end LoadMode money param refuses cleanly", checkEndToEndRefused pg SpellMoney "price" (loadParamOnlyDesc "price" "{\"kind\":\"money\"}"))
-        , ("LATENT-8 end-to-end LoadMode refined inet refuses cleanly", checkEndToEndRefused pg SpellInet "ip" (loadRefinedDesc "ip" "{\"kind\":\"inet\"}"))
-        , ("LATENT-8 end-to-end LoadMode sum arm inet refuses cleanly", checkEndToEndRefused pg SpellInet "payload" (loadSumArmDesc "{\"kind\":\"inet\"}"))
+        , ("LATENT-8 end-to-end LoadMode refined inet succeeds", checkEndToEndOk pg (loadRefinedDesc "ip" "{\"kind\":\"inet\"}"))
+        , ("LATENT-8 end-to-end LoadMode sum arm inet succeeds", checkEndToEndOk pg (loadSumArmDesc "{\"kind\":\"inet\"}"))
         , ("LATENT-8 end-to-end LoadMode sum arm vector(3) lowers via text[] binary COPY", checkSumVectorLowersBinaryCopy pg (loadSumArmDesc "{\"dimensions\":3,\"kind\":\"vector\"}"))
         , ("LATENT-8 end-to-end LoadMode sum arm refined vector(3) lowers via text[] binary COPY", checkSumVectorLowersBinaryCopy pg loadSumRefinedVectorDesc)
         , ("LATENT-8 control CallMode inet succeeds", checkEndToEndOk pg (loadScalarDesc "call" "ip" "{\"kind\":\"inet\"}"))

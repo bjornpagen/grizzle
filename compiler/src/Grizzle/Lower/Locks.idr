@@ -30,6 +30,7 @@ module Grizzle.Lower.Locks
 import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Interface
@@ -54,15 +55,24 @@ import Grizzle.Schema.Names
 ------------------------------------------------------------------------------------------------------------------------
 -- Where a function receives its inputs
 
+||| How a staging table's attribute is read by a lock statement:
+||| - StagedScalarField col: a built-in, refinement or enumeration column staged directly at its base type under `col`;
+||| - StagedSumField tagCol arms: a sum staged as its int2 tag (`tagCol`, scalar at root or 1-element array when nested)
+|||   and its slotted arms (each arm's tag code and its fields' types and staged array representations).
+public export
+data StagedLockField : (0 r : Roster) -> Type where
+  StagedScalarField : (col : SqlIdent) -> StagedLockField r
+  StagedSumField    : (tagCol : SqlIdent) -> (arms : List (Nat, List (ScalarTy r, StagedLockField r))) -> StagedLockField r
+
 ||| How a write or apply function receives one input of its program, as Lower.Program lays its signature out: a scalar
 ||| input is one parameter; a call's relation input is one parameter, an array of its heading's row type (ROW-ABI, `rows`
 ||| its attributes in the row type's order); a load's relation input is a staging table whose rows of this transaction are
-||| the input.
+||| the input, each attribute paired with its staged lock field.
 public export
 data InputAt : (0 r : Roster) -> Type where
   ScalarParam : (param : SqlIdent) -> (ty : ScalarTy r) -> InputAt r
   RowsArray : (param : SqlIdent) -> (fields : List1 (Attribute r)) -> InputAt r
-  StagingTableRows : (table : QualIdent) -> (fields : List (Attribute r)) -> InputAt r
+  StagingTableRows : (table : QualIdent) -> (fields : List (Attribute r, StagedLockField r)) -> InputAt r
 
 ||| The function's signature as the lock statement reads it: each program input by name, and each claim's type. Claims
 ||| are no parameters: the prologue set them, the function copied them into `grizzle_w.claims`, and a claim's value is
@@ -165,7 +175,10 @@ keyValueExpr ref sig t term = case term of
     Missing => Left (lockIce ref (Missed . LookupMember MRead))
   KeyBatchField input field => case lookupAssoc input sig.inputs of
     Found (RowsArray _ fs) => fieldTerm (forget fs) field
-    Found (StagingTableRows _ fs) => fieldTerm fs field
+    Found (StagingTableRows _ fs) => case findFirst (\(a, _) => attrNameText a.attributeName == field) fs of
+      Found (spec, StagedScalarField col) => slot spec.attributeTy (ECol rowsAlias col)
+      Found _ => Left (lockIce ref (Missed . LookupMember MField))
+      Missing => Left (lockIce ref (Missed . LookupMember MField))
     Found (ScalarParam _ _) => Left (lockIce ref (Missed . LookupMember MParameter))
     Missing => Left (lockIce ref (Missed . LookupMember MParameter))
   where
@@ -179,9 +192,93 @@ keyValueExpr ref sig t term = case term of
         slot spec.attributeTy (ECol rowsAlias c)
       Missing => Left (lockIce ref (Missed . LookupMember MField))
 
+-- Length-frames a bytea expression `b` as `int8send(octet_length(b)::int8) || b`, matching Scalar.Sql.frameSql.
+lengthFrame : SqlExpr 0 NotNull -> SqlExpr 0 NotNull
+lengthFrame b =
+  EBinOp OpConcat
+    (EFnCall (Catalog FnInt8Send) [ECast (EFnCall (Catalog FnOctetLength) [b]) (TyBuiltin TInt8)])
+    b
+
+-- Guards that a staged array column holds one non-null element at index 1.
+arraySingleOk : SqlIdent -> SqlIdent -> SqlExpr 0 NotNull
+arraySingleOk alias col =
+  let arr = ECol alias col in
+  EBinOp OpAnd
+    (EBinOp OpEq (EFnCall (Catalog FnCardinality) [arr]) (ELit (LitInt 1)))
+    (EBinOp OpEq (EFnCall (Catalog FnNumNulls) [EArrayFirst arr]) (ELit (LitInt 0)))
+
+stagedFieldLeadCol : StagedLockField r -> SqlIdent
+stagedFieldLeadCol (StagedScalarField col) = col
+stagedFieldLeadCol (StagedSumField tagCol _) = tagCol
+
+conjAll : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
+conjAll x xs = foldl (EBinOp OpAnd) x xs
+
+-- Frames a staged sum (top-level when `nested = False`, inside an arm array when `nested = True`) directly from its
+-- staged base columns without casting into any domain, producing bytes identical to Scalar.Sql.frameSql on every valid
+-- sum value while never raising a domain CHECK violation or evaluating to NULL on invalid staged rows before prepass.
+mutual
+  frameStagedField : Signature r -> SqlIdent -> ScalarTy r -> StagedLockField r -> Lookup (SqlExpr 0 NotNull)
+  frameStagedField sig alias ty (StagedScalarField col) =
+    keyFrame sig ty (EArrayFirst (ECol alias col))
+  frameStagedField sig alias _ (StagedSumField tagCol arms) =
+    frameStagedSum sig alias True tagCol arms
+
+  frameStagedArmFields : Signature r -> SqlIdent -> List (ScalarTy r, StagedLockField r) -> Lookup (List (SqlExpr 0 NotNull))
+  frameStagedArmFields _ _ [] = Found []
+  frameStagedArmFields sig alias ((ty, sf) :: rest) =
+    case (frameStagedField sig alias ty sf, frameStagedArmFields sig alias rest) of
+      (Found e, Found es) => Found (e :: es)
+      _ => Missing
+
+  frameStagedArms : Signature r -> SqlIdent -> List (Nat, List (ScalarTy r, StagedLockField r))
+                 -> Lookup (List (SqlExpr 0 NotNull, SqlExpr 0 NotNull))
+  frameStagedArms _ _ [] = Found []
+  frameStagedArms sig alias ((code, fs) :: rest) =
+    case (frameStagedArmFields sig alias fs, frameStagedArms sig alias rest) of
+      (Found es, Found more) =>
+        let payload = case (es, map (arraySingleOk alias . stagedFieldLeadCol . snd) fs) of
+              (e :: esRest, g :: gsRest) =>
+                ECase ((conjAll g gsRest, foldl (EBinOp OpConcat) e esRest) ::: []) (ELit (LitBytes emptyBytes))
+              _ => ELit (LitBytes emptyBytes) in
+        Found ((ELit (LitInt (natToInteger code)), payload) :: more)
+      _ => Missing
+
+  frameStagedSum : Signature r -> SqlIdent -> (nested : Bool) -> SqlIdent
+                -> List (Nat, List (ScalarTy r, StagedLockField r)) -> Lookup (SqlExpr 0 NotNull)
+  frameStagedSum sig alias nested tagCol arms =
+    let tagExpr = if nested then EArrayFirst (ECol alias tagCol) else ECol alias tagCol
+        tagBytes = EFnCall (Catalog FnInt2Send) [tagExpr] in
+    case frameStagedArms sig alias arms of
+      Missing => Missing
+      Found [] => Found (lengthFrame tagBytes)
+      Found (w :: ws) =>
+        Found (lengthFrame (EBinOp OpConcat tagBytes (ECaseSimple tagExpr (w ::: ws) (ELit (LitBytes emptyBytes)))))
+
 -- A term's framed binary value, framed by its key slot's type: a parameter, a field or a claim of another type is
--- refused here, never framed by its own type into another lock id.
+-- refused here, never framed by its own type into another lock id. A staged sum attribute frames directly from its
+-- staged tag and arm arrays, matching Scalar.Sql.frameSql byte for byte without casting into any domain before prepass.
 termExpr : LockGroupRef -> Signature r -> (t : TypeSpelling) -> KeyTerm t -> Either Ice (SqlExpr 0 NotNull)
+termExpr ref sig t term@(KeyBatchField input field) = case lookupAssoc input sig.inputs of
+  Found (StagingTableRows _ fs) =>
+    slotTypeOf ref sig t >>= \ty =>
+    case findFirst (\(a, _) => attrNameText a.attributeName == field) fs of
+      Found (spec, sf) =>
+        let f = spellIn sig.speller spec.attributeTy in
+        if f /= t then Left (lockIce ref (\_ => Mistyping (TermType t f)))
+        else case sf of
+          StagedScalarField col => case keyFrame sig ty (ECol rowsAlias col) of
+            Found b => Right b
+            Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellIn sig.speller ty))))
+          StagedSumField tagCol arms => case sendTyOf sig.layout ty of
+            Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellIn sig.speller ty))))
+            Found _ => case frameStagedSum sig rowsAlias False tagCol arms of
+              Found b => Right b
+              Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellIn sig.speller ty))))
+      Missing => Left (lockIce ref (Missed . LookupMember MField))
+  _ => slotTypeOf ref sig t >>= \ty => keyValueExpr ref sig t term >>= \e => case keyFrame sig ty e of
+    Found b => Right b
+    Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellIn sig.speller ty))))
 termExpr ref sig t term = slotTypeOf ref sig t >>= \ty => keyValueExpr ref sig t term >>= \e => case keyFrame sig ty e of
   Found b => Right b
   Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellIn sig.speller ty))))

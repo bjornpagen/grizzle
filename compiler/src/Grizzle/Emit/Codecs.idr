@@ -487,8 +487,8 @@ writeScalar k nc w v p = case scalarCall {k} w of
   FixedCall t       => EKit (MScalar t (EveryScalar nc)) [v, pathExpr p]
 
 ||| A COPY column's check and binary form (`c.<tag>(value, path)` on CopyCheck), under the budget `R.kit.copy` holds; a
-||| fixed scalar the runtime writes in no binary form (inet, cidr, money) is refused naming its type and column, never
-||| an internal error.
+||| fixed scalar the runtime writes in no binary form (money) is refused naming its type and column, never an internal
+||| error.
 public export
 copyScalar : ScalarWire -> TsExpr -> MemberPath -> Outcome TsExpr
 copyScalar w v p = case scalarCall {k = CopyKit} w of
@@ -713,23 +713,26 @@ preparedEncoder _        _  [] = ERunValue NoParams
 preparedEncoder maxBytes ms ps =
   EArrow [param PInput] (ERun KitEncode [bits64Expr maxBytes, EKitArrow [] UsesKit [] (EParams (map (paramExpr ms) ps))])
 
-||| What a staged array of a sum's arm field holds per element: a scalar's binary form, or an enumeration's code.
+||| What a staged array of a sum's arm field holds per element: a scalar's binary form, an enumeration's code, or a
+||| nested sum's tag code.
 public export
 data ElementWire : Type where
   ElementScalar : ScalarWire -> ElementWire
   ElementHandle : (handles : List (Nat, PropKey)) -> ElementWire
+  ElementSumTag : (tags : List1 (Nat, PropKey)) -> ElementWire
 
 ||| One column a load's COPY writes for each row of its relation input, past the stage's own `__o`, `__document` and
 ||| `__settled` (Lower.LoadStage lays them out; packages/run's `kit.copy` writes those three): a scalar field its own
-||| column; an enumeration's field its code (int2); a sum field its tag's code (int2), then one array per field of each
-||| arm with fields, in the wire's order, holding the field where the value is in that arm and nothing otherwise, its
+||| column; an enumeration's field its code (int2); a sum field its tag's code (int2), then one array per leaf field of
+||| each arm with fields (recursively flattening nested sums through `steps` into `int2[]` tags and 1-D leaf arrays), in
+||| the wire's order, holding the field where every enclosing arm along `steps` is active and nothing otherwise, its
 ||| elements of the built-in type `oid` (the stage column's element type, so COPY reads exactly that array type).
 public export
 data CopyCell : Type where
   CopyScalar   : (field : PropKey) -> ScalarWire -> CopyCell
   CopyHandle   : (field : PropKey) -> (handles : List (Nat, PropKey)) -> CopyCell
   CopySumTag   : (field : PropKey) -> (tags : List1 (Nat, PropKey)) -> CopyCell
-  CopySumField : (field : PropKey) -> (arm : PropKey) -> (armField : PropKey) -> ElementWire -> (oid : Bits32) -> CopyCell
+  CopySumField : (steps : List1 (PropKey, PropKey)) -> (armField : PropKey) -> ElementWire -> (oid : Bits32) -> CopyCell
 
 ||| A built-in type's OID, fixed by PostgreSQL's catalog (pg_type.dat): what a binary array names its elements by.
 export
@@ -792,17 +795,24 @@ copyEncoder maxBytes member cs =
   where
     at : List PropKey -> MemberPath
     at ks = Under (param PPath) ks
-    element : ElementWire -> TsExpr -> MemberPath -> Outcome TsExpr
-    element (ElementScalar w) v p = copyScalarAt InArmArray w v p
-    element (ElementHandle hs) v p = Done (EKit {k = CopyKit} MHandle [v, handleCodes hs, pathExpr p])
+    element : ElementWire -> TsExpr -> List PropKey -> Outcome TsExpr
+    element (ElementScalar w) v ks = copyScalarAt InArmArray w v (at ks)
+    element (ElementHandle hs) v ks = Done (EKit {k = CopyKit} MHandle [v, handleCodes hs, pathExpr (at ks)])
+    element (ElementSumTag hs) v ks = Done (EKit {k = CopyKit} MHandle [EProp v "tag", handleCodes (forget hs), pathExpr (at (ks ++ ["tag"]))])
+    nestSteps : TsExpr -> List PropKey -> (PropKey, PropKey) -> List (PropKey, PropKey) -> PropKey -> ElementWire -> Bits32 -> Outcome TsExpr
+    nestSteps recv pathPrefix (k, arm) [] f el oid =
+      mapOutcome
+        (\e => EKit MArmField [EProp recv k, EString (keyText arm), EInteger (cast oid), EKitArrow [param PArm] UsesKit [] e])
+        (element el (EProp (local PArm) f) (pathPrefix ++ [k, f]))
+    nestSteps recv pathPrefix (k, arm) (next :: rest) f el oid =
+      mapOutcome
+        (\inner => EKit MArmIn [EProp recv k, EString (keyText arm), EInteger (cast oid), EKitArrow [param PArm] UsesKit [] inner])
+        (nestSteps (local PArm) (pathPrefix ++ [k]) next rest f el oid)
     cell : CopyCell -> Outcome TsExpr
     cell (CopyScalar k w) = copyScalar w (EProp (local PElem) k) (at [k])
     cell (CopyHandle k hs) = Done (EKit {k = CopyKit} MHandle [EProp (local PElem) k, handleCodes hs, pathExpr (at [k])])
     cell (CopySumTag k hs) = Done (EKit {k = CopyKit} MHandle [EProp (EProp (local PElem) k) "tag", handleCodes (forget hs), pathExpr (at [k, "tag"])])
-    cell (CopySumField k arm f el oid) =
-      mapOutcome
-        (\e => EKit MArmField [EProp (local PElem) k, EString (keyText arm), EInteger (cast oid), EKitArrow [param PArm] UsesKit [] e])
-        (element el (EProp (local PArm) f) (at [k, f]))
+    cell (CopySumField (step0 ::: stepsRest) f el oid) = nestSteps (local PElem) [] step0 stepsRest f el oid
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Keys: page cursors and violating rows

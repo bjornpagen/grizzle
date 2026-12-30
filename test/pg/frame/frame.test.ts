@@ -15,6 +15,7 @@
  * ends in zeros.
  */
 
+import { wire } from "@bjornpagen/grizzle-run"
 import { framed } from "@bjornpagen/grizzle-text/framing"
 import { isArray, isObject, type Json, readJson } from "@bjornpagen/grizzle-text/json"
 import { sha256 } from "@bjornpagen/grizzle-text/sha256"
@@ -42,6 +43,7 @@ import {
 	Array as Arr,
 	DateTime,
 	Effect,
+	Number as Num,
 	Option,
 	Record as Rec,
 	Stream,
@@ -282,6 +284,57 @@ const valueGen = (type: string): Gen<Value> => {
 					BigInt(s.draw(int(0, 999)))
 				return { param: timestampText(micros), form: bigEndian(micros, 8) }
 			}
+		case "inet":
+			return (s) => {
+				const v6 = s.draw(int(0, 1)) === 1
+				if (!v6) {
+					const octets = [
+						s.draw(int(0, 255)),
+						s.draw(int(0, 255)),
+						s.draw(int(0, 255)),
+						s.draw(int(0, 255))
+					]
+					const addr = Arr.join(Arr.map(octets, String), ".")
+					const bare = s.draw(int(0, 2)) === 0
+					const text = bare ? addr : `${addr}/${String(s.draw(int(0, 32)))}`
+					return { param: text, form: wire.writeInet(text) }
+				}
+				const groups = Array.from({ length: 8 }, () => s.draw(int(0, 0xffff)).toString(16))
+				const addr = Arr.join(groups, ":")
+				const bare = s.draw(int(0, 2)) === 0
+				const text = bare ? addr : `${addr}/${String(s.draw(int(0, 128)))}`
+				return { param: text, form: wire.writeInet(text) }
+			}
+		case "cidr":
+			return (s) => {
+				const v6 = s.draw(int(0, 1)) === 1
+				if (!v6) {
+					const bits = s.draw(int(0, 32))
+					const raw = [
+						s.draw(int(0, 255)),
+						s.draw(int(0, 255)),
+						s.draw(int(0, 255)),
+						s.draw(int(0, 255))
+					]
+					const masked = Arr.map(raw, (o, i) => {
+						const kept = Num.clamp(bits - i * 8, { minimum: 0, maximum: 8 })
+						return kept === 0 ? 0 : o & ((0xff << (8 - kept)) & 0xff)
+					})
+					const text = `${Arr.join(Arr.map(masked, String), ".")}/${String(bits)}`
+					return { param: text, form: wire.writeCidr(text) }
+				}
+				const bits = s.draw(int(0, 128))
+				const rawBytes = Array.from({ length: 16 }, () => s.draw(int(0, 255)))
+				const maskedBytes = Arr.map(rawBytes, (b, i) => {
+					const kept = Num.clamp(bits - i * 8, { minimum: 0, maximum: 8 })
+					return kept === 0 ? 0 : b & ((0xff << (8 - kept)) & 0xff)
+				})
+				const groups = Array.from({ length: 8 }, (_, i) =>
+					(((maskedBytes[i * 2] ?? 0) << 8) | (maskedBytes[i * 2 + 1] ?? 0)).toString(16)
+				)
+				const text = `${Arr.join(groups, ":")}/${String(bits)}`
+				return { param: text, form: wire.writeCidr(text) }
+			}
 		default:
 			return () => {
 				assert.fail(`the frame printer names a type no form is written for here: ${type}`)
@@ -303,6 +356,8 @@ const typeNames = [
 	"uuid",
 	"date",
 	"timestamptz",
+	"inet",
+	"cidr",
 	"enum"
 ] as const
 

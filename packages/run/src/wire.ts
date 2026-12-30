@@ -12,6 +12,7 @@ import { Sha256 } from "@bjornpagen/grizzle-text/digest"
 import { regex } from "arkregex"
 import { Array as Arr, Data, Number as Num, Option, String as Str } from "effect"
 import * as calendar from "#run/calendar.ts"
+import * as network from "#run/network.ts"
 
 /** Bytes a reader cannot have been sent for its type: a defect of the generated module or of the server. */
 export class WireUnreadable extends Data.TaggedError("WireUnreadable")<{
@@ -439,6 +440,24 @@ export const writeTimestamp = (epochMicros: bigint): Uint8Array =>
 /** A `uuid`'s binary form from its hyphenated text. */
 export const writeUuid = (value: string): Uint8Array =>
 	Uint8Array.fromHex(Str.replaceAll("-", "")(value))
+
+/** An `inet`'s binary form (`network_recv` / `inet_send`). */
+export const writeInet = (value: string): Uint8Array => {
+	const read = network.parseInet(value)
+	if (read.tag === "Refused") {
+		throw unreadable(`not an inet: ${value}`)
+	}
+	return network.encodeNetwork(read.value)
+}
+
+/** A `cidr`'s binary form (`network_recv` / `cidr_send`), requiring zero host bits past the prefix length. */
+export const writeCidr = (value: string): Uint8Array => {
+	const read = network.parseCidr(value)
+	if (read.tag === "Refused") {
+		throw unreadable(`not a cidr (${read.fault}): ${value}`)
+	}
+	return network.encodeNetwork(read.value)
+}
 
 const isDigits = (s: string): boolean => s.length > 0 && allIn(s, "0", "9", "0")
 

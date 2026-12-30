@@ -4,10 +4,11 @@
 ||| IMMUTABLE: text is its UTF-8 bytes (through the installed IMMUTABLE utf8_bytes helper: `textsend` follows the
 ||| session's client_encoding and `convert_to` is STABLE), an integer its big-endian two's complement, a timestamp its
 ||| microseconds since 2000-01-01 UTC, a date its days since then, numeric through trim_scale (so 1.0 and 1.00, which
-||| `=` equates, frame alike), an enumeration its stable code, bytes and a sha256 themselves, and a sum (Logical.SumCell's
-||| cell) its tag's code, then each field of its one present arm framed at its base: its arms' fields must all have
-||| forms. Only these types are SendTy's members: float4 and float8 are not (`float8send` tells -0 from +0, which `=`
-||| equates), nor are money, inet, cidr, ranges, vectors, searches, sets and refinements (a refinement is framed at its
+||| `=` equates, frame alike), an enumeration its stable code, bytes and a sha256 themselves, inet and cidr their
+||| `network_send` bytes (`[family, bits, is_cidr, nb, addr]`, IMMUTABLE and injective on equality), and a sum
+||| (Logical.SumCell's cell) its tag's code, then each field of its one present arm framed at its base: its arms' fields
+||| must all have forms. Only these types are SendTy's members: float4 and float8 are not (`float8send` tells -0 from +0,
+||| which `=` equates), nor are money, ranges, vectors, searches, sets and refinements (a refinement is framed at its
 ||| base). A digest's
 ||| argument types are SendTys, so a digest over any other type cannot be written: `sendTyOf` is the one admission.
 module Grizzle.Scalar.Send
@@ -24,7 +25,7 @@ import Grizzle.Name
 ||| A type with a binary form: the types a digest or a lock key frames.
 public export
 data SendTy : (0 r : Roster) -> Type where
-  SendBool, SendInt2, SendInt4, SendInt8, SendNatural, SendText, SendBytea, SendSha256, SendUuid, SendDate, SendTimestamp : SendTy r
+  SendBool, SendInt2, SendInt4, SendInt8, SendNatural, SendText, SendBytea, SendSha256, SendUuid, SendDate, SendTimestamp, SendInet, SendCidr : SendTy r
   SendNumeric : NumericPrecision -> SendTy r
   SendEnum : Slot r KEnum -> SendTy r
   ||| A sum: its arms with fields in its cell's order (each arm's handle and its fields' forms, field i at
@@ -46,6 +47,8 @@ sendScalar SendSha256 = TySha256
 sendScalar SendUuid = TyUuid
 sendScalar SendDate = TyDate
 sendScalar SendTimestamp = TyTimestamp
+sendScalar SendInet = TyInet
+sendScalar SendCidr = TyCidr
 sendScalar (SendEnum d) = TyEnum d
 sendScalar (SendSum d _) = TySum d
 
@@ -111,8 +114,8 @@ sendTyOf l = go l.sums
         TyFloat4 => Missing
         TyFloat8 => Missing
         TyMoney => Missing
-        TyInet => Missing
-        TyCidr => Missing
+        TyInet => Found SendInet
+        TyCidr => Found SendCidr
         TyRange _ => Missing
         TyVector _ _ => Missing
         TySearch _ => Missing
@@ -180,6 +183,8 @@ mutual
   sendFormWith _ SendUuid e = Plain (cat FnUuidSend e)
   sendFormWith _ SendDate e = Plain (cat FnDateSend e)
   sendFormWith _ SendTimestamp e = Plain (cat FnTimestamptzSend e)
+  sendFormWith _ SendInet e = Plain (cat FnInetSend e)
+  sendFormWith _ SendCidr e = Plain (cat FnCidrSend e)
   sendFormWith _ (SendEnum _) e = Plain (cat FnInt2Send (ECast e (TyBuiltin TInt2)))
   sendFormWith slotOf (SendSum d as) e =
     SumOf (cat FnInt2Send (ECast (EFieldAccess e (cellAt 0)) (TyBuiltin TInt2))) (sumArms slotOf d e 1 [] as)
