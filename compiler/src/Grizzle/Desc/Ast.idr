@@ -2065,6 +2065,30 @@ entries : {m : Nat} -> Stack m -> List LayerEntry -> List LayerEntry
 entries Lin acc = acc
 entries {m = S k} (st :< l) acc = entries st (MkLayerEntry k l.schema.name l.schema.bases.names (map finToNat l.bases) :: acc)
 
+||| A logical schema layer mapped to a shared PostgreSQL schema named differently from the layer.
+public export
+record PgSchemaBinding where
+  constructor MkPgSchemaBinding
+  layer : Name
+  pgSchema : Name
+
+public export
+Eq PgSchemaBinding where
+  MkPgSchemaBinding l1 p1 == MkPgSchemaBinding l2 p2 = l1 == l2 && p1 == p2
+
+||| A binding's canonical JSON node, as Grizzle.Desc.Spec writes it.
+public export
+pgBindingJson : PgSchemaBinding -> Json
+pgBindingJson (MkPgSchemaBinding l p) = JObject [("layer", JString l.text), ("pgSchema", JString p.text)]
+
+||| Physical PostgreSQL schema layout of an installation: every layer in its own PostgreSQL schema
+||| (`OwnPgSchemas`, omitted on the wire so single-layer-per-schema descriptions stay byte-identical),
+||| or a non-empty canonical set of layer -> PostgreSQL schema overrides (`MappedPgSchemas`).
+public export
+data PgSchemaLayout : Type where
+  OwnPgSchemas : PgSchemaLayout
+  MappedPgSchemas : (bindings : NonEmpty PgSchemaBinding) -> PgSchemaLayout
+
 ||| Why layers make no stack, each at its layer's position as built (`base` the base's position in its layer's bases).
 public export
 data LayerFault : Type where
@@ -2079,6 +2103,14 @@ data LayerFault : Type where
   LayersOutOfOrder : LayerFault
   ||| A layer whose bases are not the layers their names name (a stack built by hand).
   BasesMisnamed : LayerFault
+  ||| A pgSchema binding naming no layer of the installation.
+  PgSchemaUnknownLayer : (binding : Nat) -> Name -> LayerFault
+  ||| A second pgSchema binding for the same layer.
+  PgSchemaDuplicateLayer : (binding : Nat) -> Name -> LayerFault
+  ||| A pgSchema binding naming the layer's own name (canonical form omits identity mappings).
+  PgSchemaSameAsLayer : (binding : Nat) -> Name -> LayerFault
+  ||| pgSchema bindings not in canonical ascending order.
+  PgSchemasOutOfOrder : LayerFault
 
 ||| The first base of a layer naming no layer of a stack, or the bases' positions in it.
 public export
@@ -2239,56 +2271,141 @@ export
            -> stackInOrder (itemsOf st) = Right (n ** st)
 restackOf ss n st e = rewrite neListEq (itemsOf st) ss (trans (itemsList st) (inOrderItems ss n st e)) in e
 
+||| First fault among a description's pgSchema bindings against `st`: unknown layer, duplicate layer, or identity mapping.
+public export
+pgBindingFault : {m : Nat} -> Stack m -> Nat -> List Name -> List PgSchemaBinding -> Lookup LayerFault
+pgBindingFault _ _ _ [] = Missing
+pgBindingFault st i seen (MkPgSchemaBinding l p :: rest) =
+  case nameIndex st l of
+    Missing => Found (PgSchemaUnknownLayer i l)
+    Found _ =>
+      if elem l seen then Found (PgSchemaDuplicateLayer i l)
+      else if p == l then Found (PgSchemaSameAsLayer i l)
+      else pgBindingFault st (S i) (l :: seen) rest
+
+||| Whether a non-empty list of pgSchema bindings is strictly ascending by canonical JSON text.
+public export
+pgBindingsOrdered : NonEmpty PgSchemaBinding -> Bool
+pgBindingsOrdered bs = ascendingFrom AtFirst (map pgBindingJson (neToList bs))
+
+||| First fault of a description's pgSchema layout against its stack (Missing for OwnPgSchemas).
+public export
+pgSchemaFault : {n : Nat} -> Stack (S n) -> PgSchemaLayout -> Lookup LayerFault
+pgSchemaFault _ OwnPgSchemas = Missing
+pgSchemaFault st (MappedPgSchemas bs) =
+  case pgBindingFault st 0 [] (neToList bs) of
+    Found f => Found f
+    Missing => if pgBindingsOrdered bs then Missing else Found PgSchemasOutOfOrder
+
 ||| The schema description: its layers, each after its bases, the root the last, every layer reached from the root,
 ||| the names distinct and the layers in their one order (each after its bases, the least name first among those that
-||| may come next). Its stack is the one its own layers stack to, read in order (`restacks`), so the layers alone
-||| determine it, as the wire holds them. Built by `stackLayers` (or the reader); read by `layerList` and `rootLayer`.
+||| may come next), together with its physical PostgreSQL schema layout (`OwnPgSchemas` when every layer keeps its own
+||| PostgreSQL schema, or a canonical non-empty set of layer -> PostgreSQL schema overrides). Its stack is the one its
+||| own layers stack to, read in order (`restacks`), so the layers alone determine it, as the wire holds them. Built by
+||| `stackLayers` / `stackLayersWith` (or the reader); read by `layerList`, `rootLayer`, and `pgLayout`.
 public export
 data SemanticDesc : Type where
-  MkSemanticDesc : {below : Nat} -> (layers : Stack (S below)) -> (0 restacks : stackInOrder (itemsOf layers) = Right (below ** layers))
-                -> (0 sound : firstLayerFault layers = Missing) -> SemanticDesc
+  MkSemanticDesc : {below : Nat} -> (layers : Stack (S below)) -> (pgSchemas : PgSchemaLayout)
+                -> (0 restacks : stackInOrder (itemsOf layers) = Right (below ** layers))
+                -> (0 sound : firstLayerFault layers = Missing)
+                -> (0 pgSound : pgSchemaFault layers pgSchemas = Missing) -> SemanticDesc
 
 ||| The description's layers, each after its bases, the root last.
 public export
 layerList : SemanticDesc -> NonEmpty SchemaDesc
-layerList (MkSemanticDesc (st :< top) _ _) = layersAbove st top.schema []
+layerList (MkSemanticDesc (st :< top) _ _ _ _) = layersAbove st top.schema []
 
 ||| The description's root layer: the last.
 public export
 rootLayer : SemanticDesc -> SchemaDesc
-rootLayer (MkSemanticDesc (_ :< top) _ _) = top.schema
+rootLayer (MkSemanticDesc (_ :< top) _ _ _ _) = top.schema
 
-||| The description of one layer of no base.
+||| The description's physical PostgreSQL schema layout.
+public export
+pgLayout : SemanticDesc -> PgSchemaLayout
+pgLayout (MkSemanticDesc _ pg _ _ _) = pg
+
+||| The physical PostgreSQL schema name for a logical layer `layer` in `d` (its mapped `pgSchema` if bound, else `layer`).
+public export
+pgSchemaOfLayer : SemanticDesc -> Name -> Name
+pgSchemaOfLayer d layer = case pgLayout d of
+  OwnPgSchemas => layer
+  MappedPgSchemas bs => go (neToList bs)
+  where
+    go : List PgSchemaBinding -> Name
+    go [] = layer
+    go (MkPgSchemaBinding l p :: rest) = if l == layer then p else go rest
+
+||| The physical PostgreSQL schema name text for a logical layer name text in `d`.
+public export
+pgSchemaTextOf : SemanticDesc -> String -> String
+pgSchemaTextOf d layerText = case pgLayout d of
+  OwnPgSchemas => layerText
+  MappedPgSchemas bs => go (neToList bs)
+  where
+    go : List PgSchemaBinding -> String
+    go [] = layerText
+    go (MkPgSchemaBinding l p :: rest) = if l.text == layerText then p.text else go rest
+
+||| The description of one layer of no base (in its own PostgreSQL schema).
 public export
 oneLayer : (s : SchemaDesc) -> {auto 0 noBase : s.bases.names = []} -> SemanticDesc
-oneLayer s = MkSemanticDesc (Lin :< MkStackedLayer s []) (rewrite noBase in Refl) (rewrite noBase in Refl)
+oneLayer s = MkSemanticDesc (Lin :< MkStackedLayer s []) OwnPgSchemas (rewrite noBase in Refl) (rewrite noBase in Refl) Refl
+
+||| A stack whose top is its root, sealed as a description with a pgSchema layout when neither has a fault.
+public export
+sealedWithLayout : {n : Nat} -> (st : Stack (S n)) -> (pg : PgSchemaLayout)
+                -> (r : Lookup LayerFault) -> firstLayerFault st = r
+                -> (rp : Lookup LayerFault) -> pgSchemaFault st pg = rp
+                -> (0 restacks : stackInOrder (itemsOf st) = Right (n ** st)) -> Either LayerFault SemanticDesc
+sealedWithLayout st pg Missing p Missing qp restacks = Right (MkSemanticDesc st pg restacks p qp)
+sealedWithLayout _ _ (Found f) _ _ _ _ = Left f
+sealedWithLayout _ _ Missing _ (Found f) _ _ = Left f
 
 ||| A stack whose top is its root, sealed as a description when its first fault is none.
 public export
 sealedWith : {n : Nat} -> (st : Stack (S n)) -> (r : Lookup LayerFault) -> firstLayerFault st = r
           -> (0 restacks : stackInOrder (itemsOf st) = Right (n ** st)) -> Either LayerFault SemanticDesc
-sealedWith st Missing p restacks = Right (MkSemanticDesc st restacks p)
-sealedWith st (Found f) _ _ = Left f
+sealedWith st r p restacks = sealedWithLayout st OwnPgSchemas r p Missing Refl restacks
+
+||| Layers stacked in the order given with a pgSchema layout, sealed.
+public export
+restackedWith : PgSchemaLayout -> NonEmpty SchemaDesc -> Either LayerFault SemanticDesc
+restackedWith pg ss with (stackInOrder ss) proof e
+  restackedWith pg ss | Left f = Left f
+  restackedWith pg ss | Right (n ** st) = sealedWithLayout st pg (firstLayerFault st) Refl (pgSchemaFault st pg) Refl (restackOf ss n st e)
 
 ||| Layers stacked in the order given, sealed: the stack they read to, so the one its own layers restack to.
 public export
 restacked : NonEmpty SchemaDesc -> Either LayerFault SemanticDesc
-restacked ss with (stackInOrder ss) proof e
-  restacked ss | Left f = Left f
-  restacked ss | Right (n ** st) = sealedWith st (firstLayerFault st) Refl (restackOf ss n st e)
+restacked = restackedWith OwnPgSchemas
+
+sortPgBindings : PgSchemaLayout -> PgSchemaLayout
+sortPgBindings OwnPgSchemas = OwnPgSchemas
+sortPgBindings (MappedPgSchemas bs) =
+  let sorted = map snd (sortSet compareCanonical (map (\b => (pgBindingJson b, b)) (neToList bs))) in
+  case sorted of
+    (x :: xs) => MappedPgSchemas (MkNonEmpty x xs)
+    [] => OwnPgSchemas
+
+||| The description of layers given in any order with a pgSchema layout: stacked in their one order (Kahn's), bindings
+||| canonically sorted, then sealed.
+public export
+stackLayersWith : PgSchemaLayout -> NonEmpty SchemaDesc -> Either LayerFault SemanticDesc
+stackLayersWith pg (MkNonEmpty s ss) = case repeatedName 0 [] (s :: ss) of
+  Found f => Left f
+  Missing => case leastReady Lin 0 (fromList (s :: ss)) of
+    Left f => Left f
+    Right (i, first, bs) => case stackFrom (length ss) (deleteAt i (fromList (s :: ss))) (Lin :< MkStackedLayer first bs) of
+      Left f => Left f
+      Right (n ** st) => restackedWith (sortPgBindings pg) (itemsOf st)
 
 ||| The description of layers given in any order: stacked in their one order (Kahn's, below), each after its bases, the
 ||| root the last, then read back in that order (restacked); refused at a repeated name, a base naming no layer (or one
 ||| on a cycle), or a layer the root does not reach.
 public export
 stackLayers : NonEmpty SchemaDesc -> Either LayerFault SemanticDesc
-stackLayers (MkNonEmpty s ss) = case repeatedName 0 [] (s :: ss) of
-  Found f => Left f
-  Missing => case leastReady Lin 0 (fromList (s :: ss)) of
-    Left f => Left f
-    Right (i, first, bs) => case stackFrom (length ss) (deleteAt i (fromList (s :: ss))) (Lin :< MkStackedLayer first bs) of
-      Left f => Left f
-      Right (n ** st) => restacked (itemsOf st)
+stackLayers = stackLayersWith OwnPgSchemas
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 1. The compile input and its sidecars (never hashed)

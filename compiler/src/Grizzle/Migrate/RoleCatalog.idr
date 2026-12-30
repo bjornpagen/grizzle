@@ -6,6 +6,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Role
@@ -90,6 +91,23 @@ catalog objs = do
   rs <- foldlM declare emptyMap objs
   foldlM (\sc, obj => attach sc obj.key obj.deps) (MkRoleTable rs emptyMap emptyMap) objs
 
+relocateRoleTarget : QualCatalog -> QualCatalog -> ObjKey -> ObjKey
+relocateRoleTarget oldQ newQ k = case k of
+  PolicyKey q n => if q == oldQ then PolicyKey newQ n else k
+  GrantObjKey (ColumnKey r p q c) => if q == oldQ then GrantObjKey (ColumnKey r p newQ c) else k
+  GrantObjKey (DeleteKey r q) => if q == oldQ then GrantObjKey (DeleteKey r newQ) else k
+  GrantObjKey (LockShareKey r q) => if q == oldQ then GrantObjKey (LockShareKey r newQ) else k
+  _ => k
+
+relocateTableRoles : QualIdent -> SqlIdent -> RoleTable -> RoleTable
+relocateTableRoles t s sc =
+  let oldQ = catalogQual t
+      newQ = MkQualCatalog (catalogName s) (catalogName t.name)
+      rekey = relocateRoleTarget oldQ newQ
+      out' = mapFromList (map (\(k, v) => (rekey k, v)) (mapToList sc.outgoing))
+      in' = mapValues (\users => mapFromList (map (\(k, v) => (rekey k, v)) (mapToList users))) sc.incoming in
+  { outgoing := out', incoming := in' } sc
+
 -- A retained role cannot be dropped and recreated with the same spelling. That would
 -- silently change the identity on which existing sessions and memberships depend.
 advanceRoles : Roles -> RoleTable -> DdlChange ev -> Either RoleFault RoleTable
@@ -129,7 +147,9 @@ advanceRoles _ rs (DropDefault _ _) = Right rs
 advanceRoles _ rs (DropColumn _ _ _ _) = Right rs
 advanceRoles _ rs (RenameTable _ _) = Right rs
 advanceRoles _ rs (RenameColumn _ _ _ _ _) = Right rs
-advanceRoles _ rs (MoveToSchema _ _) = Right rs
+advanceRoles _ rs (MoveToSchema t s) = Right (relocateTableRoles t s rs)
+advanceRoles _ rs (MoveDomainToSchema _ _) = Right rs
+advanceRoles _ rs (MoveTypeToSchema _ _) = Right rs
 advanceRoles {ev} _ sc (ReplaceView v) = replaceUses {ev} sc (DbView v)
 advanceRoles {ev} _ sc (TransferReplaceView v) = replaceUses {ev} sc (DbView v)
 advanceRoles _ rs (AlterDomainAddNotValid _ _) = Right rs

@@ -504,9 +504,15 @@ export interface Member extends Decl {
 	readonly member: true
 }
 
-/** A schema layer: its name, the layers below it, and where it was declared. */
+/** Physical PostgreSQL schema target for a logical schema layer: its own name (default), or a shared schema name. */
+export type PgSchemaTarget =
+	| { readonly kind: "own" }
+	| { readonly kind: "shared"; readonly pgSchema: string; readonly span: SourceSpan }
+
+/** A schema layer: its name, its physical PostgreSQL schema target, the layers below it, and where it was declared. */
 export interface SchemaInfo {
 	readonly name: string
+	readonly pgSchema: PgSchemaTarget
 	readonly bases: ReadonlyArray<SchemaInfo>
 	readonly span: SourceSpan
 	/** Its members: its relations, then its statements, as listed. */

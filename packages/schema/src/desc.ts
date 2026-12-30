@@ -137,12 +137,25 @@ export const declKinds = [
 export type DeclKind = (typeof declKinds)[number]
 
 /**
- * One installation: its root schema layer's name, and every layer the root reaches, each once, each after all its
- * bases, the root last; among layers that may come next, the least name first. Hashed: no span, path or module.
+ * One installation: its root schema layer's name, every layer the root reaches, each once, each after all its
+ * bases, the root last (among layers that may come next, the least name first), and — when any layer targets a
+ * shared PostgreSQL schema other than its own name — its non-empty `pgSchemas` mapping. Hashed: no span, path or module.
  */
-export interface SemanticDesc {
-	readonly root: string
-	readonly schemas: NonEmpty<Schema>
+export type SemanticDesc =
+	| {
+			readonly root: string
+			readonly schemas: NonEmpty<Schema>
+	  }
+	| {
+			readonly pgSchemas: NonEmpty<PgSchemaBinding>
+			readonly root: string
+			readonly schemas: NonEmpty<Schema>
+	  }
+
+/** One logical schema layer mapped to a shared PostgreSQL schema named differently from the layer. */
+export interface PgSchemaBinding {
+	readonly layer: string
+	readonly pgSchema: string
 }
 
 /**

@@ -1472,7 +1472,9 @@ export Encoded FlowDesc where encoding = encodeOut encodeKnot (SObj flowObj)
 
 -- 2.1 The schema layers and the description
 export Encoded SchemaDesc where encoding = encodeOut encodeKnot (SObj schemaObj)
+export Encoded PgSchemaBinding where encoding = encodeOut encodeKnot (SObj pgSchemaBindingObj)
 export Encoded RawDesc where encoding = encodeOut encodeKnot (SObj descriptionObj)
+export Encoded MappedRawDesc where encoding = encodeOut encodeKnot (SObj mappedDescriptionObj)
 export Encoded SemanticDesc where encoding = encodeDescJson
 
 -- 1. The compile input's sidecars
@@ -1482,6 +1484,14 @@ export Encoded EmitMap where encoding = encodeOut encodeKnot (SObj emitMapObj)
 ------------------------------------------------------------------------------------------------------------------------
 -- Steps: the description's root
 ------------------------------------------------------------------------------------------------------------------------
+
+export
+pgSchemaBindingLayer : {b : PgSchemaBinding} -> At b -> At b.layer
+pgSchemaBindingLayer {b = MkPgSchemaBinding l p} = shapeStep pgSchemaBindingObj.shape (Here [l, p]) (InRecord MHere)
+
+export
+pgSchemaBindingPgSchema : {b : PgSchemaBinding} -> At b -> At b.pgSchema
+pgSchemaBindingPgSchema {b = MkPgSchemaBinding l p} = shapeStep pgSchemaBindingObj.shape (Here [l, p]) (InRecord (MThere MHere))
 
 ||| The description as written: its root's name.
 export
@@ -1493,19 +1503,41 @@ export
 rawSchemas : {r : RawDesc} -> At r -> At r.schemas
 rawSchemas {r = MkRawDesc n ss} = shapeStep descriptionObj.shape (Here [n, ss]) (InRecord (MThere MHere))
 
--- The description is written as `toRaw d`, so its written form stands at its own place.
+||| A mapped description as written: its pgSchema bindings.
+export
+mappedRawPgSchemas : {r : MappedRawDesc} -> At r -> At r.pgSchemas
+mappedRawPgSchemas {r = MkMappedRawDesc bs n ss} = shapeStep mappedDescriptionObj.shape (Here [bs, n, ss]) (InRecord MHere)
+
+||| A mapped description as written: its root's name.
+export
+mappedRawRoot : {r : MappedRawDesc} -> At r -> At r.root
+mappedRawRoot {r = MkMappedRawDesc bs n ss} = shapeStep mappedDescriptionObj.shape (Here [bs, n, ss]) (InRecord (MThere MHere))
+
+||| A mapped description as written: its layers.
+export
+mappedRawSchemas : {r : MappedRawDesc} -> At r -> At r.schemas
+mappedRawSchemas {r = MkMappedRawDesc bs n ss} = shapeStep mappedDescriptionObj.shape (Here [bs, n, ss]) (InRecord (MThere (MThere MHere)))
+
+-- The description is written as `toRaw d` (when OwnPgSchemas) or `MkMappedRawDesc bs ...` (when MappedPgSchemas bs).
 rawOf : {0 d : SemanticDesc} -> At d -> At (toRaw d)
 rawOf (MkAt t ns) = MkAt t ns
 
-||| The root's name: the root layer's (the description is written as `toRaw d`).
+mappedRawOf : {0 d : SemanticDesc} -> (bs : NonEmpty PgSchemaBinding) -> At d -> At (MkMappedRawDesc bs (rootLayer d).name (layerList d))
+mappedRawOf _ (MkAt t ns) = MkAt t ns
+
+||| The root's name: the root layer's.
 export
 descriptionRoot : {d : SemanticDesc} -> At d -> At (rootLayer d).name
-descriptionRoot a = rawRoot (rawOf a)
+descriptionRoot {d} a = case pgLayout d of
+  OwnPgSchemas => rawRoot (rawOf a)
+  MappedPgSchemas bs => mappedRawRoot (mappedRawOf bs a)
 
 ||| The layers, each after its bases, the root last.
 export
 descriptionSchemas : {d : SemanticDesc} -> At d -> At (layerList d)
-descriptionSchemas a = rawSchemas (rawOf a)
+descriptionSchemas {d} a = case pgLayout d of
+  OwnPgSchemas => rawSchemas (rawOf a)
+  MappedPgSchemas bs => mappedRawSchemas (mappedRawOf bs a)
 
 
 ------------------------------------------------------------------------------------------------------------------------

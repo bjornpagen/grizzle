@@ -238,6 +238,16 @@ descFile = do
       (emitTy, _) = tsOf (SObj emitMapObj)
       (filesTy, _) = tsOf {v = Outer} (SList Set (SLeaf LProjectPath))
       (spansTy, _) = tsOf (SList Sequence (SObj rawSpanObj))
+      (ownMs, ownDs) = case descriptionObj.shape of { Record fs _ => fieldsTs fs; _ => ([], []) }
+      (mappedMs, mappedDs) = case mappedDescriptionObj.shape of { Record fs _ => fieldsTs fs; _ => ([], []) }
+      semanticDescDecl = DReady descriptionTs.name.text
+        (lines' (docLines "" descriptionTs.doc ++
+          [ "export type " ++ descriptionTs.name.text ++ " ="
+          , "\t| {" ] ++ concatMap (memberLines "\t\t\t") ownMs ++
+          [ "\t  }"
+          , "\t| {" ] ++ concatMap (memberLines "\t\t\t") mappedMs ++
+          [ "\t  }" ]))
+        (mappedDs ++ ownDs)
       compileInput = lines' (docLines "" compileInputTs.doc ++
         [ "export interface " ++ compileInputTs.name.text ++ " {", "\treadonly format: typeof descFormat"
         , "\treadonly version: typeof descVersion", "\treadonly description: " ++ descTy
@@ -245,7 +255,7 @@ descFile = do
       spanTable = lines' (docLines "" spanTableTs.doc ++
         [ "export interface " ++ spanTableTs.name.text ++ " {", "\treadonly files: " ++ filesTy
         , "\treadonly spans: " ++ spansTy, "}" ])
-  decls <- emitAll 100000 [DObj rawSpanObj, DObj emitMapObj, DObj descriptionObj] []
+  decls <- emitAll 100000 [DObj rawSpanObj, DObj emitMapObj, semanticDescDecl] []
   let opening = lines' (docLines "" (withOrigin descTsDoc) ++ [""] ++ docLines "" descFormatTsDoc ++
         [ "export const descFormat = " ++ quoteJson formatName, "export const descVersion = " ++ show formatVersion, ""
         , "export type NonEmpty<T> = readonly [T, ...Array<T>]" ])
@@ -374,6 +384,7 @@ shapeHelpers =
   , "\t| { readonly t: \"enum\"; readonly values: ReadonlyArray<string | number> }"
   , "\t| { readonly t: \"record\"; readonly members: Readonly<Record<string, Shape>> }"
   , "\t| { readonly t: \"sum\"; readonly arms: Readonly<Record<string, Readonly<Record<string, Shape>>>> }"
+  , "\t| { readonly t: \"branch\"; readonly key: string; readonly whenPresent: Shape; readonly whenAbsent: Shape }"
   , "\t| { readonly t: \"array\"; readonly order: \"set\" | \"seq\"; readonly nonEmpty: boolean; readonly of: Shape }"
   , "\t| { readonly t: \"ref\"; readonly name: ShapeName }"
   , ""
@@ -386,6 +397,7 @@ shapeHelpers =
   , "const oneOf = (values: ReadonlyArray<string | number>): Shape => ({ t: \"enum\", values })"
   , "const rec = (members: Readonly<Record<string, Shape>>): Shape => ({ t: \"record\", members })"
   , "const sum = (arms: Readonly<Record<string, Readonly<Record<string, Shape>>>>): Shape => ({ t: \"sum\", arms })"
+  , "const branch = (key: string, whenPresent: Shape, whenAbsent: Shape): Shape => ({ t: \"branch\", key, whenPresent, whenAbsent })"
   , "const set = (of: Shape): Shape => ({ t: \"array\", order: \"set\", nonEmpty: false, of })"
   , "const set1 = (of: Shape): Shape => ({ t: \"array\", order: \"set\", nonEmpty: true, of })"
   , "const seq = (of: Shape): Shape => ({ t: \"array\", order: \"seq\", nonEmpty: false, of })"
@@ -406,7 +418,8 @@ shapeFile = do
       (spansSh, spansDeps) = shOf (SList Sequence (SObj rawSpanObj))
       (emitSh, emitDeps) = shOf (SObj emitMapObj)
       (descSh, descDeps) = shOf (SObj descriptionObj)
-  (_, consts, imps) <- objConsts 100000 (descDeps ++ spansDeps ++ emitDeps) ([], [], knotImports)
+      (mappedDescSh, mappedDescDeps) = shOf (SObj mappedDescriptionObj)
+  (_, consts, imps) <- objConsts 100000 (descDeps ++ mappedDescDeps ++ spansDeps ++ emitDeps) ([], [], knotImports)
   let imports = dedupSorted (["descFormat", "descVersion"] ++ imps)
       opening = docLines "" (withOrigin shapeTsDoc) ++
         [ "", "import {" ] ++ map (\i => "\t" ++ i ++ ",") (init' imports) ++ map ("\t" ++) (last' imports) ++
@@ -423,7 +436,7 @@ shapeFile = do
     [ "", "/** The knots' shapes, by name: every reference resolves here. */"
     , "export const shapes: Readonly<Record<ShapeName, Shape>> = {" ] ++
     map (++ ",") (init' knotLines) ++ last' knotLines ++
-    [ "}", "", "export const descShape: Shape = " ++ descSh, "" ] ++ compileInput))
+    [ "}", "", "export const descShape: Shape = branch(\"pgSchemas\", " ++ mappedDescSh ++ ", " ++ descSh ++ ")", "" ] ++ compileInput))
   where
     init' : List String -> List String
     init' [] = []

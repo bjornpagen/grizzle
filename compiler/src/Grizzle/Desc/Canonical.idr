@@ -789,26 +789,100 @@ boolUip Refl Refl = Refl
 0 nameExt : (a, b : Name) -> a.text = b.text -> a = b
 nameExt (MkName t p) (MkName t q) Refl = rewrite boolUip p q in Refl
 
-||| A sealed stack is written as its top's name and its layers.
-0 sealedRaw : (st : Stack (S n)) -> (r : Lookup LayerFault) -> (p : firstLayerFault st = r) -> (rs : stackInOrder (itemsOf st) = Right (n ** st))
-           -> (d : SemanticDesc) -> sealOf st r p rs = Holds d -> ((toRaw d).root = topName st, neToList (toRaw d).schemas = stackItems st)
-sealedRaw (st :< top) Missing p rs _ Refl = (Refl, aboveItems st top.schema [])
-sealedRaw st (Found f) p rs d prf = absurd prf
+||| A sealed stack is written as its top's name, its layers, and its pgSchema layout.
+0 sealedRawWith : (st : Stack (S n)) -> (pg : PgSchemaLayout) -> (r : Lookup LayerFault) -> (p : firstLayerFault st = r)
+               -> (rp : Lookup LayerFault) -> (qp : pgSchemaFault st pg = rp)
+               -> (rs : stackInOrder (itemsOf st) = Right (n ** st)) -> (d : SemanticDesc)
+               -> sealOfWith st pg r p rp qp rs = Holds d
+               -> (pgLayout d = pg, (rootLayer d).name = topName st, neToList (layerList d) = stackItems st)
+sealedRawWith (st :< top) pg Missing p Missing qp rs _ Refl = (Refl, Refl, aboveItems st top.schema [])
+sealedRawWith st pg (Found f) p rp qp rs d prf = absurd prf
+sealedRawWith st pg Missing p (Found f) qp rs d prf = absurd prf
 
 0 rawEta : (r : RawDesc) -> r = MkRawDesc r.root r.schemas
 rawEta (MkRawDesc _ _) = Refl
 
+0 mappedRawEta : (r : MappedRawDesc) -> r = MkMappedRawDesc r.pgSchemas r.root r.schemas
+mappedRawEta (MkMappedRawDesc _ _ _) = Refl
+
 ||| A description the reader stacked is written as it was read.
-0 stackedRaw : PrimLaws -> (raw : RawDesc) -> (d : SemanticDesc) -> stackDesc raw = Holds d -> toRaw d = raw
+0 stackedRaw : PrimLaws -> (raw : RawDesc) -> (d : SemanticDesc) -> stackDesc raw = Holds d -> toRawForm d = RawOwn raw
 stackedRaw l (MkRawDesc root ss) d prf with (stackInOrder ss) proof e
   stackedRaw l (MkRawDesc root ss) d prf | Left _ = absurd prf
   stackedRaw l (MkRawDesc root ss) d prf | Right (n ** st) with ((topName st).text == root.text) proof et
     stackedRaw l (MkRawDesc root ss) d prf | Right (n ** st) | False = absurd prf
     stackedRaw l (MkRawDesc root ss) d prf | Right (n ** st) | True =
-      let (rootIs, itemsAre) = sealedRaw st (firstLayerFault st) Refl _ d prf
+      let (pgIs, rootIs, itemsAre) = sealedRawWith st OwnPgSchemas (firstLayerFault st) Refl Missing Refl _ d prf
           sameRoot = trans rootIs (nameExt (topName st) root (l.textEq _ _ et))
-          sameLayers = neListEq (toRaw d).schemas ss (trans itemsAre (inOrderItems ss n st e)) in
-      rewrite sym sameRoot in rewrite sym sameLayers in rawEta (toRaw d)
+          sameLayers = neListEq (layerList d) ss (trans itemsAre (inOrderItems ss n st e)) in
+      unfold d pgIs sameRoot sameLayers
+      where
+        0 unfold : (x : SemanticDesc) -> pgLayout x = OwnPgSchemas -> (rootLayer x).name = root -> layerList x = ss
+                -> toRawForm x = RawOwn (MkRawDesc root ss)
+        unfold (MkSemanticDesc (_ :< top) OwnPgSchemas _ _ _) Refl rEq lEq =
+          rewrite rEq in rewrite lEq in Refl
+        unfold (MkSemanticDesc _ (MappedPgSchemas _) _ _ _) pgEq _ _ = case pgEq of Refl impossible
+
+0 stackedMappedRaw : PrimLaws -> (raw : MappedRawDesc) -> (d : SemanticDesc) -> stackDescMapped raw = Holds d -> toRawForm d = RawMapped raw
+stackedMappedRaw l (MkMappedRawDesc bs root ss) d prf with (stackInOrder ss) proof e
+  stackedMappedRaw l (MkMappedRawDesc bs root ss) d prf | Left _ = absurd prf
+  stackedMappedRaw l (MkMappedRawDesc bs root ss) d prf | Right (n ** st) with ((topName st).text == root.text) proof et
+    stackedMappedRaw l (MkMappedRawDesc bs root ss) d prf | Right (n ** st) | False = absurd prf
+    stackedMappedRaw l (MkMappedRawDesc bs root ss) d prf | Right (n ** st) | True =
+      let (pgIs, rootIs, itemsAre) = sealedRawWith st (MappedPgSchemas bs) (firstLayerFault st) Refl (pgSchemaFault st (MappedPgSchemas bs)) Refl _ d prf
+          sameRoot = trans rootIs (nameExt (topName st) root (l.textEq _ _ et))
+          sameLayers = neListEq (layerList d) ss (trans itemsAre (inOrderItems ss n st e)) in
+      unfold d pgIs sameRoot sameLayers
+      where
+        0 unfold : (x : SemanticDesc) -> pgLayout x = MappedPgSchemas bs -> (rootLayer x).name = root -> layerList x = ss
+                -> toRawForm x = RawMapped (MkMappedRawDesc bs root ss)
+        unfold (MkSemanticDesc (_ :< top) (MappedPgSchemas bs') _ _ _) pgEq rEq lEq =
+          case pgEq of
+            Refl => rewrite rEq in rewrite lEq in Refl
+        unfold (MkSemanticDesc _ OwnPgSchemas _ _ _) pgEq _ _ = case pgEq of Refl impossible
+
+0 stackedRawForm : PrimLaws -> (raw : RawDescForm) -> (d : SemanticDesc) -> stackDescForm raw = Holds d -> toRawForm d = raw
+stackedRawForm l (RawOwn r) d prf = stackedRaw l r d prf
+stackedRawForm l (RawMapped r) d prf = stackedMappedRaw l r d prf
+
+0 mapCHolds : (f : a -> b) -> (r : Checked a) -> mapC f r = Holds y -> (x : a ** (r = Holds x, f x = y))
+mapCHolds f (Holds x) Refl = (x ** (Refl, Refl))
+mapCHolds f (Fails _ _) prf = absurd prf
+
+0 readDescFormWritten : PrimLaws -> (h : Here) -> (j : Json) -> (raw : RawDescForm)
+                     -> readDescForm h j = Holds raw -> encodeRawForm raw = j
+readDescFormWritten l h (JObject ((k, v) :: rest)) raw prf with (k == "pgSchemas")
+  readDescFormWritten l h (JObject ((k, v) :: rest)) raw prf | True =
+    let (mr ** (mrHold0, eq)) = mapCHolds RawMapped (readObj Grizzle.Desc.Spec.mappedDescriptionObj h (JObject ((k, v) :: rest))) prf
+        mrHold = trans (sym (readObjIs Grizzle.Desc.Spec.mappedDescriptionObj h (JObject ((k, v) :: rest)))) mrHold0 in
+    rewrite sym eq in
+    canonOut l (SObj Grizzle.Desc.Spec.mappedDescriptionObj) h (JObject ((k, v) :: rest)) mr (readingHolds _ mrHold)
+  readDescFormWritten l h (JObject ((k, v) :: rest)) raw prf | False =
+    let (r ** (rHold0, eq)) = mapCHolds RawOwn (readObj Grizzle.Desc.Spec.descriptionObj h (JObject ((k, v) :: rest))) prf
+        rHold = trans (sym (readObjIs Grizzle.Desc.Spec.descriptionObj h (JObject ((k, v) :: rest)))) rHold0 in
+    rewrite sym eq in
+    canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) h (JObject ((k, v) :: rest)) r (readingHolds _ rHold)
+readDescFormWritten l h (JObject []) raw prf =
+  let (r ** (rHold0, eq)) = mapCHolds RawOwn (readObj Grizzle.Desc.Spec.descriptionObj h (JObject [])) prf
+      rHold = trans (sym (readObjIs Grizzle.Desc.Spec.descriptionObj h (JObject []))) rHold0 in
+  rewrite sym eq in canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) h (JObject []) r (readingHolds _ rHold)
+readDescFormWritten l h (JArray xs) raw prf =
+  let (r ** (rHold0, eq)) = mapCHolds RawOwn (readObj Grizzle.Desc.Spec.descriptionObj h (JArray xs)) prf
+      rHold = trans (sym (readObjIs Grizzle.Desc.Spec.descriptionObj h (JArray xs))) rHold0 in
+  rewrite sym eq in canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) h (JArray xs) r (readingHolds _ rHold)
+readDescFormWritten l h (JString s) raw prf =
+  let (r ** (rHold0, eq)) = mapCHolds RawOwn (readObj Grizzle.Desc.Spec.descriptionObj h (JString s)) prf
+      rHold = trans (sym (readObjIs Grizzle.Desc.Spec.descriptionObj h (JString s))) rHold0 in
+  rewrite sym eq in canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) h (JString s) r (readingHolds _ rHold)
+readDescFormWritten l h (JInt n) raw prf =
+  let (r ** (rHold0, eq)) = mapCHolds RawOwn (readObj Grizzle.Desc.Spec.descriptionObj h (JInt n)) prf
+      rHold = trans (sym (readObjIs Grizzle.Desc.Spec.descriptionObj h (JInt n))) rHold0 in
+  rewrite sym eq in canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) h (JInt n) r (readingHolds _ rHold)
+readDescFormWritten l h (JBool b) raw prf =
+  let (r ** (rHold0, eq)) = mapCHolds RawOwn (readObj Grizzle.Desc.Spec.descriptionObj h (JBool b)) prf
+      rHold = trans (sym (readObjIs Grizzle.Desc.Spec.descriptionObj h (JBool b))) rHold0 in
+  rewrite sym eq in canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) h (JBool b) r (readingHolds _ rHold)
+
 ||| The compile input's members, as read, written back (its format and version members as they were).
 public export
 record MembersWritten (ms : List JsonMember) (i : CompileInput) where
@@ -822,15 +896,14 @@ record MembersWritten (ms : List JsonMember) (i : CompileInput) where
 inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf
   with (andB (k1 == "description") (andB (k2 == "emit") (andB (k3 == "format") (andB (k4 == "spans") (k5 == "version"))))) proof keys
   inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf | True =
-    let MkBoundHolds raw rawHold0 rest = bindHolds (readObj Grizzle.Desc.Spec.descriptionObj [AtKey descriptionMember] dj) _ prf
-        rawHold = trans (sym (readObjIs Grizzle.Desc.Spec.descriptionObj [AtKey descriptionMember] dj)) rawHold0
+    let MkBoundHolds raw rawHold rest = bindHolds (readDescForm [AtKey descriptionMember] dj) _ prf
         MkBoundHolds e eHold0 rest' = bindHolds (readObj Grizzle.Desc.Spec.emitMapObj [AtKey "emit"] ej) _ rest
         eHold = trans (sym (readObjIs Grizzle.Desc.Spec.emitMapObj [AtKey "emit"] ej)) eHold0
-        MkBoundHolds d dHold rest'' = bindHolds (stackDesc raw) _ rest'
+        MkBoundHolds d dHold rest'' = bindHolds (stackDescForm raw) _ rest'
         MkBoundHolds t tHold built = bindHolds (spanTable (descNodes d) [AtKey "spans"] sj) _ rest''
         iIs = holdsInjective built
-        rawWritten = canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) [AtKey descriptionMember] dj raw (readingHolds _ rawHold)
-        dWritten = trans (descAs d) (trans (cong (encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj)) (stackedRaw l raw d dHold)) rawWritten)
+        rawWritten = readDescFormWritten l [AtKey descriptionMember] dj raw rawHold
+        dWritten = trans (descAs d) (trans (cong encodeRawForm (stackedRawForm l raw d dHold)) rawWritten)
         eWritten = canonOut l (SObj Grizzle.Desc.Spec.emitMapObj) [AtKey "emit"] ej e (readingHolds _ eHold)
         tWritten = spanTableWritten l (descNodes d) [AtKey "spans"] sj t tHold
         k1Is = l.textEq k1 "description" (andBLeft keys)
@@ -1987,6 +2060,65 @@ layersWritten (x :: xs) (y :: ys) prf = let (h, t) = consInjective prf in MoreLa
 layersWritten [] (_ :: _) prf = case prf of Refl impossible
 layersWritten (_ :: _) [] prf = case prf of Refl impossible
 
+0 pgBindingFaultAlike : {m : Nat} -> {st, st' : Stack m} -> StackAlike st st' -> (i : Nat) -> (seen : List Name) -> (bs : List PgSchemaBinding)
+                     -> pgBindingFault st i seen bs = pgBindingFault st' i seen bs
+pgBindingFaultAlike _ _ _ [] = Refl
+pgBindingFaultAlike r i seen (MkPgSchemaBinding l p :: rest) with (nameIndex st' l) proof e
+  pgBindingFaultAlike r i seen (MkPgSchemaBinding l p :: rest) | Missing =
+    rewrite nameIndexAlike r l in rewrite e in Refl
+  pgBindingFaultAlike r i seen (MkPgSchemaBinding l p :: rest) | Found _ =
+    rewrite nameIndexAlike r l in rewrite e in
+    case checkBool (elem l seen) of
+      IsTrue e1 => rewrite e1 in Refl
+      IsFalse e1 => rewrite e1 in
+        case checkBool (p == l) of
+          IsTrue e2 => rewrite e2 in Refl
+          IsFalse e2 => rewrite e2 in pgBindingFaultAlike r (S i) (l :: seen) rest
+
+0 pgSchemaFaultAlike : {n : Nat} -> {st, st' : Stack (S n)} -> StackAlike st st' -> (pg : PgSchemaLayout)
+                    -> pgSchemaFault st pg = pgSchemaFault st' pg
+pgSchemaFaultAlike _ OwnPgSchemas = Refl
+pgSchemaFaultAlike {st} {st'} r (MappedPgSchemas bs) = go (pgBindingFaultAlike r 0 [] (neToList bs))
+  where
+    0 go : pgBindingFault st 0 [] (neToList bs) = pgBindingFault st' 0 [] (neToList bs)
+        -> pgSchemaFault st (MappedPgSchemas bs) = pgSchemaFault st' (MappedPgSchemas bs)
+    go eq with (pgBindingFault st 0 [] (neToList bs)) | (pgBindingFault st' 0 [] (neToList bs))
+      go Refl | Found f | Found f = Refl
+      go Refl | Missing | Missing with (pgBindingsOrdered bs)
+        go Refl | Missing | Missing | True = Refl
+        go Refl | Missing | Missing | False = Refl
+      go eq | Found _ | Missing = case eq of Refl impossible
+      go eq | Missing | Found _ = case eq of Refl impossible
+
+0 pgBindingFaultMissingOrdered : {n : Nat} -> (st : Stack (S n)) -> (bs : Base.Prelude.NonEmpty PgSchemaBinding)
+                              -> pgSchemaFault st (MappedPgSchemas bs) = Missing -> pgBindingsOrdered bs = True
+pgBindingFaultMissingOrdered st bs prf with (pgBindingFault st 0 [] (neToList bs))
+  pgBindingFaultMissingOrdered st bs prf | Found f = case prf of Refl impossible
+  pgBindingFaultMissingOrdered st bs prf | Missing with (pgBindingsOrdered bs)
+    pgBindingFaultMissingOrdered st bs Refl | Missing | True = Refl
+    pgBindingFaultMissingOrdered st bs prf | Missing | False = case prf of Refl impossible
+
+0 pgBindingOut : (b : PgSchemaBinding) -> encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.pgSchemaBindingObj) b = Grizzle.Desc.Ast.pgBindingJson b
+pgBindingOut (MkPgSchemaBinding l p) = Refl
+
+0 pgBindingsOutList : (bs : List PgSchemaBinding)
+                   -> encodeOutList Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.pgSchemaBindingObj) bs = map Grizzle.Desc.Ast.pgBindingJson bs
+pgBindingsOutList [] = Refl
+pgBindingsOutList (b :: bs) = cong2 (::) (pgBindingOut b) (pgBindingsOutList bs)
+
+0 pgBindingWritten : (a, b : PgSchemaBinding) -> Grizzle.Desc.Ast.pgBindingJson a = Grizzle.Desc.Ast.pgBindingJson b -> a = b
+pgBindingWritten (MkPgSchemaBinding l1 p1) (MkPgSchemaBinding l2 p2) prf =
+  rewrite nameExt l1 l2 (stringInjective (cong (memberOf (wire "layer")) prf)) in
+  rewrite nameExt p1 p2 (stringInjective (cong (memberOf (wire "pgSchema")) prf)) in Refl
+
+0 pgBindingsWritten : (xs, ys : List PgSchemaBinding) -> map Grizzle.Desc.Ast.pgBindingJson xs = map Grizzle.Desc.Ast.pgBindingJson ys -> xs = ys
+pgBindingsWritten [] [] _ = Refl
+pgBindingsWritten (x :: xs) (y :: ys) prf =
+  let (h, t) = consInjective prf in
+  cong2 (::) (pgBindingWritten x y h) (pgBindingsWritten xs ys t)
+pgBindingsWritten [] (_ :: _) prf = case prf of Refl impossible
+pgBindingsWritten (_ :: _) [] prf = case prf of Refl impossible
+
 ||| Two descriptions written alike name one root and layers alike.
 0 rawWritten : (r, r' : RawDesc) -> encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj) r
                                   = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj) r'
@@ -1994,6 +2126,21 @@ layersWritten (_ :: _) [] prf = case prf of Refl impossible
 rawWritten (MkRawDesc root (MkNonEmpty s ss)) (MkRawDesc root' (MkNonEmpty t ts)) prf =
   let (h, rest) = consInjective (arrayInjective (cong (memberOf (wire "schemas")) prf)) in
   (stringInjective (cong (memberOf (wire "root")) prf), MoreLayers (layerWritten s t h) (layersWritten ss ts rest))
+
+||| Two mapped descriptions (whose pgSchemas are already ordered) written alike hold the same pgSchemas, root, and layers alike.
+0 mappedRawWritten : (r, r' : MappedRawDesc)
+                  -> pgBindingsOrdered r.pgSchemas = True -> pgBindingsOrdered r'.pgSchemas = True
+                  -> encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.mappedDescriptionObj) r
+                   = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.mappedDescriptionObj) r'
+                  -> (r.pgSchemas = r'.pgSchemas, r.root.text = r'.root.text, LayersAlike (neToList r.schemas) (neToList r'.schemas))
+mappedRawWritten (MkMappedRawDesc (MkNonEmpty b bs) root (MkNonEmpty s ss)) (MkMappedRawDesc (MkNonEmpty b' bs') root' (MkNonEmpty t ts)) ord1 ord2 prf =
+  let pgEq0 = cong (memberOf (wire "pgSchemas")) prf
+      lhsSet = trans (cong setJson (cong2 (::) (pgBindingOut b) (pgBindingsOutList bs))) (setAscending (pgBindingJson b :: map pgBindingJson bs) ord1)
+      rhsSet = trans (cong setJson (cong2 (::) (pgBindingOut b') (pgBindingsOutList bs'))) (setAscending (pgBindingJson b' :: map pgBindingJson bs') ord2)
+      pgArrEq = arrayInjective (trans (sym lhsSet) (trans pgEq0 rhsSet))
+      sameB = neListEq (MkNonEmpty b bs) (MkNonEmpty b' bs') (pgBindingsWritten (b :: bs) (b' :: bs') pgArrEq)
+      (h, rest) = consInjective (arrayInjective (cong (memberOf (wire "schemas")) prf)) in
+  (sameB, stringInjective (cong (memberOf (wire "root")) prf), MoreLayers (layerWritten s t h) (layersWritten ss ts rest))
 
 ||| A stack read in order alike to a sound one, whose top the root names: the reader stacks the description.
 0 stackHolds : PrimLaws -> (root : Name) -> (ss : Base.Prelude.NonEmpty SchemaDesc) -> (n : Nat) -> (st : Stack (S n))
@@ -2008,19 +2155,49 @@ stackHolds l root ss n st e rootIs sound with (stackInOrder ss)
       stackHolds l root ss n st Refl rootIs sound | Right (n ** st) | False =
         absurd (trans (sym et) (rewrite rootIs in l.textRefl root.text))
 
+0 stackMappedHolds : PrimLaws -> (bs : Base.Prelude.NonEmpty PgSchemaBinding) -> (root : Name) -> (ss : Base.Prelude.NonEmpty SchemaDesc)
+                  -> (n : Nat) -> (st : Stack (S n))
+                  -> stackInOrder ss = Right (n ** st) -> (topName st).text = root.text -> firstLayerFault st = Missing
+                  -> pgSchemaFault st (MappedPgSchemas bs) = Missing
+                  -> (d : SemanticDesc ** stackDescMapped (MkMappedRawDesc bs root ss) = Holds d)
+stackMappedHolds l bs root ss n st e rootIs sound pgSound with (stackInOrder ss)
+  stackMappedHolds l bs root ss n st e rootIs sound pgSound | Left _ = case e of Refl impossible
+  stackMappedHolds l bs root ss n st Refl rootIs sound pgSound | Right (n ** st) with ((topName st).text == root.text) proof et
+      stackMappedHolds l bs root ss n st Refl rootIs sound pgSound | Right (n ** st) | True with (firstLayerFault st) proof ef
+        stackMappedHolds l bs root ss n st Refl rootIs sound pgSound | Right (n ** st) | True | Missing with (pgSchemaFault st (MappedPgSchemas bs)) proof ep
+          stackMappedHolds l bs root ss n st Refl rootIs sound pgSound | Right (n ** st) | True | Missing | Missing = (_ ** Refl)
+          stackMappedHolds l bs root ss n st Refl rootIs sound pgSound | Right (n ** st) | True | Missing | Found _ = case pgSound of Refl impossible
+        stackMappedHolds l bs root ss n st Refl rootIs sound pgSound | Right (n ** st) | True | Found _ = case sound of Refl impossible
+      stackMappedHolds l bs root ss n st Refl rootIs sound pgSound | Right (n ** st) | False =
+        absurd (trans (sym et) (rewrite rootIs in l.textRefl root.text))
+
 0 topAlike : {n : Nat} -> {0 st, st' : Stack (S n)} -> StackAlike st st' -> (topName st).text = (topName st').text
 topAlike (AlikeSnoc _ (nm, _) _) = cong (.text) nm
 
-||| Every description written is read back and stacked: its layers, read in the order written, stack alike to its own
-||| (its restacking, by construction), so to a sound stack whose top its root names.
-export
-0 descAccepted : PrimLaws -> (d : SemanticDesc) -> (raw : RawDesc)
-              -> encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj) raw = encodeDescJson d
-              -> (d' : SemanticDesc ** stackDesc raw = Holds d')
-descAccepted l (MkSemanticDesc {below} (st :< top) restacks sound) (MkRawDesc root ss) prf =
-  let (rootIs, alike) = rawWritten (toRaw (MkSemanticDesc (st :< top) restacks sound)) (MkRawDesc root ss) (trans (sym (descAs _)) (sym prf))
+firstKey : Json -> String
+firstKey (JObject ((k, _) :: _)) = k
+firstKey _ = ""
+
+0 descFormAccepted : PrimLaws -> (d : SemanticDesc) -> (raw : RawDescForm)
+                  -> encodeRawForm raw = encodeDescJson d
+                  -> (pgOrd : case raw of { RawOwn _ => (); RawMapped r => pgBindingsOrdered r.pgSchemas = True })
+                  -> (d' : SemanticDesc ** stackDescForm raw = Holds d')
+descFormAccepted l (MkSemanticDesc {below} (st :< top) OwnPgSchemas restacks sound pgSound) (RawOwn (MkRawDesc root ss)) prf _ =
+  let (rootIs, alike) = rawWritten (MkRawDesc top.schema.name (layersAbove st top.schema [])) (MkRawDesc root ss) (trans (sym (descAs _)) (sym prf))
       (st' ** (e, sa)) = inOrderAlike (itemsOf (st :< top)) ss alike below (st :< top) restacks in
   stackHolds l root ss below st' e (trans (sym (topAlike sa)) rootIs) (trans (sym (faultAlike sa)) sound)
+descFormAccepted l (MkSemanticDesc {below} (st :< top) (MappedPgSchemas bs) restacks sound pgSound) (RawMapped (MkMappedRawDesc bs' root ss)) prf ord' =
+  let ord1 = pgBindingFaultMissingOrdered (st :< top) bs pgSound
+      (sameB, rootIs, alike) =
+        mappedRawWritten (MkMappedRawDesc bs top.schema.name (layersAbove st top.schema [])) (MkMappedRawDesc bs' root ss)
+          ord1 ord' (trans (sym (descAs _)) (sym prf))
+      (st' ** (e, sa)) = inOrderAlike (itemsOf (st :< top)) ss alike below (st :< top) restacks
+      pgSound' = replace {p = \x => pgSchemaFault st' (MappedPgSchemas x) = Missing} sameB (trans (sym (pgSchemaFaultAlike sa (MappedPgSchemas bs))) pgSound) in
+  stackMappedHolds l bs' root ss below st' e (trans (sym (topAlike sa)) rootIs) (trans (sym (faultAlike sa)) sound) pgSound'
+descFormAccepted l d@(MkSemanticDesc (_ :< _) OwnPgSchemas _ _ _) (RawMapped (MkMappedRawDesc _ _ _)) prf _ =
+  case cong firstKey (trans prf (descAs d)) of Refl impossible
+descFormAccepted l d@(MkSemanticDesc (_ :< _) (MappedPgSchemas _) _ _ _) (RawOwn (MkRawDesc _ _)) prf _ =
+  case cong firstKey (trans prf (descAs d)) of Refl impossible
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Acceptance: the span table
@@ -2155,17 +2332,135 @@ objRead l o h x j e =
       got = replace {p = \k => readIn (SObj o) h k = Got acc.fst} (sym e) acc.snd in
   (acc.fst ** (trans (readObjIs o h j) (cong fromReading (trans (readOfIs o h j) got)), trans (sym (readInIs (SObj o) h j)) got))
 
+0 decodeSet1Ordered : PrimLaws -> {0 a : Type} -> (s : Spec Outer a) -> (h : Here) -> (j : Json) -> (ne : NonEmpty a)
+                   -> decode KnotArms Grizzle.Desc.Spec.knotShape (SList1 Set s) h j = Got ne
+                   -> ascendingFrom AtFirst (encodeOut Grizzle.Desc.Spec.encodeKnot s (neHead ne) :: encodeOutList Grizzle.Desc.Spec.encodeKnot s (neTail ne)) = True
+decodeSet1Ordered l s h (JArray (j0 :: js)) _ prf with (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtIndex 0 :: h) j0) proof g0
+  decodeSet1Ordered l s h (JArray (j0 :: js)) _ prf | Bad _ _ = absurd prf
+  decodeSet1Ordered l s h (JArray (j0 :: js)) _ prf | Got x0 with (decodeSet KnotArms Grizzle.Desc.Spec.knotShape s h 1 (AfterNode j0) js) proof gs
+    decodeSet1Ordered l s h (JArray (j0 :: js)) _ prf | Got x0 | Bad _ _ = absurd prf
+    decodeSet1Ordered l s h (JArray (j0 :: js)) _ Refl | Got x0 | Got xs =
+      let eq0 = canonOut l s (AtIndex 0 :: h) j0 x0 g0
+          (eqs, asc) = canonSetOut l s h 1 (AfterNode j0) js xs gs in
+      rewrite eq0 in rewrite eqs in asc
+decodeSet1Ordered _ _ _ (JArray []) _ prf = absurd prf
+decodeSet1Ordered _ _ _ (JObject _) _ prf = absurd prf
+decodeSet1Ordered _ _ _ (JString _) _ prf = absurd prf
+decodeSet1Ordered _ _ _ (JInt _) _ prf = absurd prf
+decodeSet1Ordered _ _ _ (JBool _) _ prf = absurd prf
+
+0 firstFieldGot : {0 a, r : Type} -> {0 ts : List Type}
+               -> (n : WireName) -> (doc : DescTsDoc) -> (s : Spec Outer a) -> (rest : Fields Outer NoKind ts)
+               -> (build : All (a :: ts) -> r)
+               -> (h : Here) -> (ms : List JsonMember) -> (out : r)
+               -> mapR build (decodeFields KnotArms Grizzle.Desc.Spec.knotShape (FMember n doc s rest) h "" ms) = Got out
+               -> (x : a ** xs : All ts ** jv : Json ** k : String ** (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtKey k :: h) jv = Got x, build (x :: xs) = out))
+firstFieldGot n doc s rest build h [] out prf = absurd prf
+firstFieldGot n doc s rest build h ((k, jv) :: ms) out prf with (n.text == k)
+  firstFieldGot n doc s rest build h ((k, jv) :: ms) out prf | True =
+    let (all ** (fg, eq)) = mapGot (bindR (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtKey k :: h) jv) (\x => mapR (x ::) (decodeFields KnotArms Grizzle.Desc.Spec.knotShape rest h "" ms))) build prf
+        MkBoundGot x gx restR = bindGot (decode KnotArms Grizzle.Desc.Spec.knotShape s (AtKey k :: h) jv) (\x => mapR (x ::) (decodeFields KnotArms Grizzle.Desc.Spec.knotShape rest h "" ms)) fg
+        (xs ** (_, eqA)) = mapGot (decodeFields KnotArms Grizzle.Desc.Spec.knotShape rest h "" ms) (x ::) restR in
+    (x ** xs ** jv ** k ** (gx, trans (cong build eqA) eq))
+  firstFieldGot n doc s rest build h ((k, jv) :: ms) out prf | False with (compareNames k n.text == LT)
+    firstFieldGot n doc s rest build h ((k, jv) :: ms) out prf | False | True = absurd prf
+    firstFieldGot n doc s rest build h ((k, jv) :: ms) out prf | False | False = absurd prf
+
+0 objFirstSet1Ordered : PrimLaws -> {0 a, r : Type} -> {0 ts : List Type}
+                     -> {decl : DescTsDecl} -> {n : WireName} -> {doc : DescTsDoc} -> {s : Spec Outer a} -> {rest : Fields Outer NoKind ts}
+                     -> {build : All (NonEmpty a :: ts) -> r}
+                     -> {0 from : r -> Choice [NonEmpty a :: ts]} -> {0 fi : _} -> {0 cv : _} -> {0 asc : _}
+                     -> (o : Obj r) -> (0 eq : o = MkObj decl (Record (FMember n doc (SList1 Set s) rest) build) from fi cv asc)
+                     -> (h : Here) -> (j : Json) -> (out : r)
+                     -> decode KnotArms Grizzle.Desc.Spec.knotShape (SObj o) h j = Got out
+                     -> (ne : NonEmpty a ** xs : All ts ** (build (ne :: xs) = out, ascendingFrom AtFirst (encodeOut Grizzle.Desc.Spec.encodeKnot s (neHead ne) :: encodeOutList Grizzle.Desc.Spec.encodeKnot s (neTail ne)) = True))
+objFirstSet1Ordered l (MkObj _ (Record (FMember n doc (SList1 Set s) rest) build) _ _ _ _) Refl h (JObject ms) out prf =
+  let (ne ** xs ** jv ** k ** (neGot, eq)) = firstFieldGot n doc (SList1 Set s) rest build h ms out prf in
+  (ne ** xs ** (eq, decodeSet1Ordered l s (AtKey k :: h) jv ne neGot))
+objFirstSet1Ordered _ (MkObj _ (Record (FMember _ _ (SList1 Set _) _) _) _ _ _ _) Refl _ (JArray _) _ prf = absurd prf
+objFirstSet1Ordered _ (MkObj _ (Record (FMember _ _ (SList1 Set _) _) _) _ _ _ _) Refl _ (JString _) _ prf = absurd prf
+objFirstSet1Ordered _ (MkObj _ (Record (FMember _ _ (SList1 Set _) _) _) _ _ _ _) Refl _ (JInt _) _ prf = absurd prf
+objFirstSet1Ordered _ (MkObj _ (Record (FMember _ _ (SList1 Set _) _) _) _ _ _ _) Refl _ (JBool _) _ prf = absurd prf
+
+0 mappedPgOrdered : PrimLaws -> (h : Here) -> (j : Json) -> (mr : MappedRawDesc)
+                 -> decode KnotArms Grizzle.Desc.Spec.knotShape (SObj Grizzle.Desc.Spec.mappedDescriptionObj) h j = Got mr
+                 -> pgBindingsOrdered mr.pgSchemas = True
+mappedPgOrdered l h j mr prf =
+  let (MkNonEmpty b bs ** [r, ss] ** (eq, asc)) = objFirstSet1Ordered l Grizzle.Desc.Spec.mappedDescriptionObj Refl h j mr prf in
+  replace {p = \m => pgBindingsOrdered m.pgSchemas = True} eq
+    (replace {p = \ks => ascendingFrom AtFirst ks = True} (cong2 (::) (pgBindingOut b) (pgBindingsOutList bs)) asc)
+
+0 objFirstKey : {0 a, r : Type} -> {0 ts : List Type}
+             -> {decl : DescTsDecl} -> {n : WireName} -> {doc : DescTsDoc} -> {s : Spec Outer a} -> {rest : Fields Outer NoKind ts}
+             -> {build : All (a :: ts) -> r}
+             -> {from : r -> Choice [a :: ts]} -> {0 fi : _} -> {0 cv : _} -> {0 asc : _}
+             -> (o : Obj r) -> (0 eq : o = MkObj decl (Record (FMember n doc s rest) build) from fi cv asc)
+             -> (x : r)
+             -> (v : Json ** ms : List JsonMember ** encodeOut Grizzle.Desc.Spec.encodeKnot (SObj o) x = JObject ((n.text, v) :: ms))
+objFirstKey (MkObj _ (Record (FMember _ _ _ _) _) from _ _ _) Refl x with (from x)
+  objFirstKey (MkObj _ (Record (FMember _ _ _ _) _) from _ _ _) Refl x | Here (_ :: _) = (_ ** _ ** Refl)
+
+0 readDescFormOwn : (h : Here) -> (v : Json) -> (rest : List JsonMember) -> (r : RawDesc)
+                 -> readObj Grizzle.Desc.Spec.descriptionObj h (JObject (("root", v) :: rest)) = Holds r
+                 -> readDescForm h (JObject (("root", v) :: rest)) = Holds (RawOwn r)
+readDescFormOwn h v rest r prf = rewrite prf in Refl
+
+0 readDescFormMapped : (h : Here) -> (v : Json) -> (rest : List JsonMember) -> (r : MappedRawDesc)
+                    -> readObj Grizzle.Desc.Spec.mappedDescriptionObj h (JObject (("pgSchemas", v) :: rest)) = Holds r
+                    -> readDescForm h (JObject (("pgSchemas", v) :: rest)) = Holds (RawMapped r)
+readDescFormMapped h v rest r prf = rewrite prf in Refl
+
+0 toRawFormOwn : (d : SemanticDesc) -> pgLayout d = OwnPgSchemas
+              -> toRawForm d = RawOwn (MkRawDesc (rootLayer d).name (layerList d))
+toRawFormOwn (MkSemanticDesc (_ :< _) OwnPgSchemas _ _ _) Refl = Refl
+toRawFormOwn (MkSemanticDesc _ (MappedPgSchemas _) _ _ _) eq = case eq of Refl impossible
+
+0 toRawFormMapped : (d : SemanticDesc) -> (bs : Base.Prelude.NonEmpty PgSchemaBinding) -> pgLayout d = MappedPgSchemas bs
+                 -> toRawForm d = RawMapped (MkMappedRawDesc bs (rootLayer d).name (layerList d))
+toRawFormMapped (MkSemanticDesc (_ :< _) (MappedPgSchemas bs) _ _ _) bs Refl = Refl
+toRawFormMapped (MkSemanticDesc _ OwnPgSchemas _ _ _) _ eq = case eq of Refl impossible
+
+0 descFormReadOwn : PrimLaws -> (d : SemanticDesc) -> (h : Here) -> pgLayout d = OwnPgSchemas
+                 -> (raw : RawDescForm ** (readDescForm h (encodeDescJson d) = Holds raw, encodeRawForm raw = encodeDescJson d, case raw of { RawOwn _ => (); RawMapped r => pgBindingsOrdered r.pgSchemas = True }))
+descFormReadOwn l d h pgEq =
+  let asOwn = trans (descAs d) (cong encodeRawForm (toRawFormOwn d pgEq))
+      (raw ** (descHolds, rawGot)) = objRead l Grizzle.Desc.Spec.descriptionObj h (MkRawDesc (rootLayer d).name (layerList d)) (encodeDescJson d) asOwn
+      rawEq = canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) h (encodeDescJson d) raw rawGot
+      (v ** rest ** headEq) = objFirstKey Grizzle.Desc.Spec.descriptionObj Refl (MkRawDesc (rootLayer d).name (layerList d))
+      jEq = trans asOwn headEq
+      formHolds = replace {p = \j => readDescForm h j = Holds (RawOwn raw)} (sym jEq)
+                    (readDescFormOwn h v rest raw (replace {p = \j => readObj Grizzle.Desc.Spec.descriptionObj h j = Holds raw} jEq descHolds)) in
+  (RawOwn raw ** (formHolds, rawEq, ()))
+
+0 descFormReadMapped : PrimLaws -> (d : SemanticDesc) -> (h : Here) -> (bs : Base.Prelude.NonEmpty PgSchemaBinding) -> pgLayout d = MappedPgSchemas bs
+                    -> (raw : RawDescForm ** (readDescForm h (encodeDescJson d) = Holds raw, encodeRawForm raw = encodeDescJson d, case raw of { RawOwn _ => (); RawMapped r => pgBindingsOrdered r.pgSchemas = True }))
+descFormReadMapped l d h bs pgEq =
+  let asMapped = trans (descAs d) (cong encodeRawForm (toRawFormMapped d bs pgEq))
+      (raw ** (descHolds, rawGot)) = objRead l Grizzle.Desc.Spec.mappedDescriptionObj h (MkMappedRawDesc bs (rootLayer d).name (layerList d)) (encodeDescJson d) asMapped
+      rawEq = canonOut l (SObj Grizzle.Desc.Spec.mappedDescriptionObj) h (encodeDescJson d) raw rawGot
+      ord = mappedPgOrdered l h (encodeDescJson d) raw rawGot
+      (v ** rest ** headEq) = objFirstKey Grizzle.Desc.Spec.mappedDescriptionObj Refl (MkMappedRawDesc bs (rootLayer d).name (layerList d))
+      jEq = trans asMapped headEq
+      formHolds = replace {p = \j => readDescForm h j = Holds (RawMapped raw)} (sym jEq)
+                    (readDescFormMapped h v rest raw (replace {p = \j => readObj Grizzle.Desc.Spec.mappedDescriptionObj h j = Holds raw} jEq descHolds)) in
+  (RawMapped raw ** (formHolds, rawEq, ord))
+
+0 descFormRead : PrimLaws -> (d : SemanticDesc) -> (h : Here)
+              -> (raw : RawDescForm ** (readDescForm h (encodeDescJson d) = Holds raw, encodeRawForm raw = encodeDescJson d, case raw of { RawOwn _ => (); RawMapped r => pgBindingsOrdered r.pgSchemas = True }))
+descFormRead l d h with (pgLayout d) proof pgEq
+  descFormRead l d h | OwnPgSchemas = descFormReadOwn l d h pgEq
+  descFormRead l d h | MappedPgSchemas bs = descFormReadMapped l d h bs pgEq
+
 ||| Acceptance: every compile input the AST holds is written as a text the reader reads. Its envelope is its own format
-||| and version; its description is read and stacked (descAccepted), counting the nodes the written one counts (the
+||| and version; its description is read and stacked (descFormAccepted), counting the nodes the written one counts (the
 ||| description read is written as the one written); its emit map is read; its span table is read against that count
 ||| (spanAccepted). With canonicality, every compile input's text is the one text of the value it reads to.
 export
 0 accepted : PrimLaws -> (i : CompileInput) -> (i' : CompileInput ** decodeDesc (encodeInputJson i) = Decoded i')
 accepted l (MkCompileInput d t e) =
-  let (raw ** (descHolds, rawGot)) = objRead l Grizzle.Desc.Spec.descriptionObj [AtKey descriptionMember] (toRaw d) (encodeDescJson d) (descAs d)
-      rawEq = canonOut l (SObj Grizzle.Desc.Spec.descriptionObj) [AtKey descriptionMember] (encodeDescJson d) raw rawGot
-      (d' ** stacked) = descAccepted l d raw rawEq
-      sameJson = trans (descAs d') (trans (cong (encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj)) (stackedRaw l raw d' stacked)) rawEq)
+  let (raw ** (descHolds, rawEq, pgOrd)) = descFormRead l d [AtKey descriptionMember]
+      (d' ** stacked) = descFormAccepted l d raw rawEq pgOrd
+      sameJson = trans (descAs d') (trans (cong encodeRawForm (stackedRawForm l raw d' stacked)) rawEq)
       sameNodes = trans (descNodesAs d') (trans (cong objectCount sameJson) (sym (descNodesAs d)))
       (e' ** (emitHolds, _)) = objRead l Grizzle.Desc.Spec.emitMapObj [AtKey "emit"] e (emitMap e) (emitAs e)
       (t' ** spansRead) = spanAccepted l (descNodes d') [AtKey "spans"] (replace {p = SpanTable} (sym sameNodes) t)

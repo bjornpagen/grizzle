@@ -118,6 +118,8 @@ data DdlOpKind
   | CreateExtension
   -- A law's check over the rows a folder's tables hold (Ddl.Alter CheckLaw): one SELECT, run in a DO block.
   | SelectRows
+  | SetDomainSchema
+  | SetTypeSchema
 
 ||| A distinct number for every statement kind (with its argument): 0, 1, ... in declaration order. Injective, by its
 ||| left inverse `fromOpNumber` (`fromOpNumberLeftInverse`), so `Eq` and `Ord` over it are equality and an order.
@@ -199,6 +201,8 @@ ddlOpNumber GrantOnDatabase                   = 72
 ddlOpNumber RevokeOnDatabase                  = 73
 ddlOpNumber CreateExtension                   = 74
 ddlOpNumber SelectRows                        = 75
+ddlOpNumber SetDomainSchema                   = 76
+ddlOpNumber SetTypeSchema                     = 77
 
 ||| The statement kind of a number, the inverse of `ddlOpNumber`.
 public export
@@ -279,6 +283,8 @@ fromOpNumber 72 = Found GrantOnDatabase
 fromOpNumber 73 = Found RevokeOnDatabase
 fromOpNumber 74 = Found CreateExtension
 fromOpNumber 75 = Found SelectRows
+fromOpNumber 76 = Found SetDomainSchema
+fromOpNumber 77 = Found SetTypeSchema
 fromOpNumber _ = Missing
 
 ||| `fromOpNumber` undoes `ddlOpNumber`, so no two kinds share a number.
@@ -360,6 +366,8 @@ fromOpNumberLeftInverse GrantOnDatabase                   = Refl
 fromOpNumberLeftInverse RevokeOnDatabase                  = Refl
 fromOpNumberLeftInverse CreateExtension                   = Refl
 fromOpNumberLeftInverse SelectRows                        = Refl
+fromOpNumberLeftInverse SetDomainSchema                   = Refl
+fromOpNumberLeftInverse SetTypeSchema                     = Refl
 
 public export
 Eq DdlOpKind where
@@ -448,12 +456,14 @@ allDdlOpKinds =
   , GrantOnDatabase
   , RevokeOnDatabase
   , CreateExtension
-  , SelectRows ]
+  , SelectRows
+  , SetDomainSchema
+  , SetTypeSchema ]
 
-||| Whether a list holds exactly the kinds numbered `n`, `n + 1`, ... through the last number, 75, in that order.
+||| Whether a list holds exactly the kinds numbered `n`, `n + 1`, ... through the last number, 77, in that order.
 public export
 numberedFrom : Bits32 -> List DdlOpKind -> Bool
-numberedFrom n [] = n == 76
+numberedFrom n [] = n == 78
 numberedFrom n (k :: ks) = ddlOpNumber k == n && numberedFrom (n + 1) ks
 
 ||| `allDdlOpKinds` is the kinds numbered 0 through 75, in `ddlOpNumber` order: no entry repeated, none out of order.
@@ -541,3 +551,5 @@ allDdlOpKindsElem GrantOnDatabase                   = There (There (There (There
 allDdlOpKindsElem RevokeOnDatabase                  = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem CreateExtension                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem SelectRows                        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem SetDomainSchema                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem SetTypeSchema                     = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))

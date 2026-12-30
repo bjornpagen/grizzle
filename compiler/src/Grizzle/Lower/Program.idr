@@ -172,6 +172,17 @@ author s = case identName s of
   IsIdentName u => Found u
   NotIdentName _ => Missing
 
+||| The installation's spelling of a named type (a refinement, enumeration, sum or set's element) routed through the
+||| checked schema's physical PostgreSQL schema mapping, with prior installed sum cell layouts from the committed snapshot.
+export
+sqlNamesOfEnv : SchemaEnv -> (QualName -> Lookup PriorSumLayout) -> RootName -> Codebook -> SqlNames
+sqlNamesOfEnv env priorSums r cb = MkSqlNames r named (enumCodeOf cb) priorSums (\_, _ => Missing) InStatement
+  where
+    named : QualName -> QualIdent
+    named q = case (pgSchemaFor env q.schema, author q.name.userNameText) of
+      (Found l, Found n) => spellIn (UserSchema l) (UserRelation n)
+      _ => MkQualIdent unspellable unspellable
+
 ||| The installation's spelling of a named type (a refinement, enumeration, sum or set's element) in its layer, with
 ||| prior installed sum cell layouts from the committed snapshot.
 export
@@ -238,6 +249,7 @@ public export
 record WireEnv (0 r : Roster) where
   constructor MkWireEnv
   codebook : Codebook
+  sqlNames : SqlNames
   speller : RosterSpell r
   refinements : Slot r KRefinement -> (WireType r, DomainBounds)
   sums : Slot r KSum -> (Slot r KEnum, List (List PropKey), NonEmpty (Name, List (Name, WireType r)))
@@ -320,7 +332,7 @@ wireEnvOfWith : SqlNames -> Codebook -> (cs : CheckedSchema) -> WireEnv (rosterO
 wireEnvOfWith ns cb cs =
   let cells : List (SumCell (rosterOf (envOf cs)))
       cells = case sumCells ns cs of { Done xs => xs; _ => [] } in
-  MkWireEnv cb (spellerOf (rosterNames (envOf cs))) refinement (sum cells) (declarationCount (envOf cs) KSum)
+  MkWireEnv cb ns (spellerOf (rosterNames (envOf cs))) refinement (sum cells) (declarationCount (envOf cs) KSum)
   where
     typedWire : Typed (rosterOf (envOf cs)) -> WireType (rosterOf (envOf cs))
     typedWire t = MkWireType t.ty t.bytes (contentOfFacts t.facts)
@@ -344,7 +356,7 @@ wireEnvOfWith ns cb cs =
 ||| The catalogue's wire facts by declaration for a fresh installation (no prior sum history).
 export
 wireEnvOf : Codebook -> (cs : CheckedSchema) -> WireEnv (rosterOf (envOf cs))
-wireEnvOf cb cs = wireEnvOfWith (sqlNamesOf (schemaRoot (envOf cs)) cb) cb cs
+wireEnvOf cb cs = wireEnvOfWith (sqlNamesOfEnv (envOf cs) (\_ => Missing) (schemaRoot (envOf cs)) cb) cb cs
 
 ||| An enumeration's live handle as its wire states it: its code and its label, a member key.
 handleKey : (Nat, String) -> (Nat, PropKey)
@@ -382,9 +394,7 @@ plainWire _ p (MkWireType TyBytea b ContentUtf8) = case b of
   AtMostBytes n => if n >= 1 && n <= 134217727 then Done (Bytea (cast n) ContentUtf8)
                    else notYet p (Utf8ByteaBoundOutside 134217727)
 plainWire env _ (MkWireType (TyEnum d) _ _) = let q = env.speller.slotName d in case enumCodesOf env.codebook q of
-  Found r => case (author q.schema.schemaText, author q.name.userNameText) of
-    (Found l, Found e) => Done (EnumCodes (wireTypeText (TyNamed (spellIn (UserSchema l) (UserRelation e)))) (map handleKey (liveHandles r)))
-    _ => ice (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclEnumeration q))))
+  Found r => Done (EnumCodes (wireTypeText (TyNamed (env.sqlNames.namedType q))) (map handleKey (liveHandles r)))
   Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration q))))
 plainWire _ p (MkWireType (TyRefinement _) _ _) = notYet p NestedRefinement
 -- a caller pattern travels as its source's text (NFC, of no byte bound): the write function admits it, a read's statement
@@ -477,7 +487,7 @@ spellingOfWith priorSums i = spellingIn (schemaOf (installationLogical i)) (inst
     spellingIn : (cs : CheckedSchema) -> Codebook -> ((QualName -> QualIdent) -> Outcome Watched) -> Outcome (Spelling (rosterOf (envOf cs)))
     spellingIn cs cb watchedBy =
       let root = schemaRoot (envOf cs) in
-      andThen (baseRender cs (sqlNamesOfWith priorSums root cb)) (\render =>
+      andThen (baseRender cs (sqlNamesOfEnv (envOf cs) priorSums root cb)) (\render =>
       mapOutcome (\watched => MkSpelling render (statementSpelling root) (constraintRefIdent cs) computedCheckIdent watched)
         (watchedBy render.catTable))
 
@@ -1679,6 +1689,10 @@ refusalsOf cs changes env sts probes founded =
           NotIdentName _ => ice (Unadmitted (AdmittedName WholeInstallation))
         _ => Done []
       _ => Done []
+    pgQual : QualName -> QualName
+    pgQual q = case pgSchemaFor (envOf cs) q.schema of
+      Found u => MkQualName (MkSchemaName (identNameText u)) q.name
+      Missing => q
     patternsFor : Decl (envOf cs) KRelation -> Outcome (List (RefusalSpec ev k))
     patternsFor r =
       let q = declName (envOf cs) r
@@ -1691,7 +1705,7 @@ refusalsOf cs changes env sts probes founded =
           map (\(field, tag) =>
             let name = columnCheckIdent t field tag
                 cid = "column " ++ q.schema.schemaText ++ "." ++ identNameText t ++ "." ++ identNameText field ++ " " ++ identNameText tag in
-            MkRefusalSpec (checkSqlstate CheckViolation) (identText name) cid (c ::: rest) (ViolatingColumn q)) tags)
+            MkRefusalSpec (checkSqlstate CheckViolation) (identText name) cid (c ::: rest) (ViolatingColumn (pgQual q))) tags)
           (traverseO keyCol cols))
     -- A child can need new coverage or a parent can withdraw it. The server checks PERIOD
     -- across all parents at commit. Its localized DETAIL is not a typed child key.
@@ -1716,7 +1730,7 @@ refusalsOf cs changes env sts probes founded =
           cid = constraintId (ConstraintDecl (declName (envOf cs) ref.constraint)) in
       andThen (keyCol col) (\c => mapOutcome (\rest =>
         MkRefusalSpec (conditionSqlstate ForeignKeyViolation) (identText name) cid (c ::: rest)
-          (ViolatingPeriod child)) (traverseO keyCol cols))
+          (ViolatingPeriod (pgQual child))) (traverseO keyCol cols))
     -- An update or delete by key: its unheld keys (P0002) and its doubled keys (21000), each its own refusal under the
     -- key constraint, keyed by the relation's key columns.
     keyed : KeyedRefusals -> Outcome (List Entry)

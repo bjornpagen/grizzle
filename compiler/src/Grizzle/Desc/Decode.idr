@@ -108,6 +108,10 @@ faultMessage (SpanFileOutside n) = "names no file of files, which has " ++ show 
 faultMessage SpansNotAscending = "is not after the span before it"
 faultMessage (InLayers LayersOutOfOrder) = "is not in its one order: each layer after its bases, the least name first among those that may come next"
 faultMessage (InLayers BasesMisnamed) = "names bases other than the layers their names name"
+faultMessage (InLayers (PgSchemaUnknownLayer _ n)) = "names no layer of this installation: " ++ n.text
+faultMessage (InLayers (PgSchemaDuplicateLayer _ n)) = "maps a layer twice: " ++ n.text
+faultMessage (InLayers (PgSchemaSameAsLayer _ n)) = "maps layer " ++ n.text ++ " to its own name (omit identity pgSchema bindings)"
+faultMessage (InLayers PgSchemasOutOfOrder) = "is not in canonical order"
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The reading result
@@ -136,6 +140,11 @@ public export
 bindC : Checked a -> (a -> Checked b) -> Checked b
 bindC (Holds x) f = f x
 bindC (Fails p e) _ = Fails p e
+
+public export
+mapC : (a -> b) -> Checked a -> Checked b
+mapC f (Holds x) = Holds (f x)
+mapC _ (Fails p e) = Fails p e
 
 public export
 fromReading : Reading a -> Checked a
@@ -247,31 +256,46 @@ spanTable _ h _ = fails h (InNode NotObject)
 -- What the specs do not state
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A layer fault at its node: the layer, its name or its base (paths relative to the compile input).
+||| A layer fault at its node: the layer, its name, its base, or its pgSchema binding (paths relative to the compile input).
 public export
 layerFails : LayerFault -> Checked a
 layerFails f = fails (pathOf f) (InLayers f)
   where
     at : Nat -> Here
     at i = [AtIndex i, AtKey "schemas", AtKey descriptionMember]
+    atPg : Nat -> Here
+    atPg i = [AtIndex i, AtKey "pgSchemas", AtKey descriptionMember]
     pathOf : LayerFault -> Here
     pathOf (LayerRepeated i _) = AtKey "name" :: at i
     pathOf (BaseNotEarlier i b _) = AtIndex b :: AtKey "bases" :: at i
     pathOf (LayerUnreached i _) = at i
     pathOf LayersOutOfOrder = [AtKey "schemas", AtKey descriptionMember]
     pathOf BasesMisnamed = [AtKey "schemas", AtKey descriptionMember]
+    pathOf (PgSchemaUnknownLayer i _) = AtKey "layer" :: atPg i
+    pathOf (PgSchemaDuplicateLayer i _) = AtKey "layer" :: atPg i
+    pathOf (PgSchemaSameAsLayer i _) = AtKey "pgSchema" :: atPg i
+    pathOf PgSchemasOutOfOrder = [AtKey "pgSchemas", AtKey descriptionMember]
 
 ||| The top layer's name.
 public export
 topName : Stack (S n) -> Name
 topName (_ :< top) = top.schema.name
 
+||| A stack sealed as a description with its pgSchema layout, its first fault refused.
+public export
+sealOfWith : {n : Nat} -> (st : Stack (S n)) -> (pg : PgSchemaLayout)
+          -> (r : Lookup LayerFault) -> firstLayerFault st = r
+          -> (rp : Lookup LayerFault) -> pgSchemaFault st pg = rp
+          -> (0 restacks : stackInOrder (itemsOf st) = Right (n ** st)) -> Checked SemanticDesc
+sealOfWith st pg Missing p Missing qp rs = Holds (MkSemanticDesc st pg rs p qp)
+sealOfWith _ _ (Found f) _ _ _ _ = layerFails f
+sealOfWith _ _ Missing _ (Found f) _ _ = layerFails f
+
 ||| A stack sealed as a description, its first fault refused.
 public export
 sealOf : {n : Nat} -> (st : Stack (S n)) -> (r : Lookup LayerFault) -> firstLayerFault st = r
      -> (0 restacks : stackInOrder (itemsOf st) = Right (n ** st)) -> Checked SemanticDesc
-sealOf st Missing p rs = Holds (MkSemanticDesc st rs p)
-sealOf st (Found f) _ _ = layerFails f
+sealOf st r p rs = sealOfWith st OwnPgSchemas r p Missing Refl rs
 
 ||| The description as written, stacked: its layers in the order written, each base naming an earlier layer, the root
 ||| the last layer and reaching every layer, the layers in their one order.
@@ -282,6 +306,22 @@ stackDesc (MkRawDesc root ss) with (stackInOrder ss) proof e
   stackDesc (MkRawDesc root ss) | Right (n ** st) =
     if (topName st).text == root.text then sealOf st (firstLayerFault st) Refl (restackOf ss n st e)
     else fails [AtKey "root", AtKey descriptionMember] (RootNotLast (topName st))
+
+||| A description with explicit pgSchema bindings, stacked and checked.
+public export
+stackDescMapped : MappedRawDesc -> Checked SemanticDesc
+stackDescMapped (MkMappedRawDesc bs root ss) with (stackInOrder ss) proof e
+  stackDescMapped (MkMappedRawDesc bs root ss) | Left f = layerFails f
+  stackDescMapped (MkMappedRawDesc bs root ss) | Right (n ** st) =
+    if (topName st).text == root.text
+      then sealOfWith st (MappedPgSchemas bs) (firstLayerFault st) Refl (pgSchemaFault st (MappedPgSchemas bs)) Refl (restackOf ss n st e)
+      else fails [AtKey "root", AtKey descriptionMember] (RootNotLast (topName st))
+
+||| Either wire form of the description, stacked and checked.
+public export
+stackDescForm : RawDescForm -> Checked SemanticDesc
+stackDescForm (RawOwn raw) = stackDesc raw
+stackDescForm (RawMapped raw) = stackDescMapped raw
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The reader
@@ -302,14 +342,22 @@ export
 0 readObjIs : (o : Obj a) -> (h : Here) -> (j : Json) -> readObj o h j = fromReading (readOf o h j)
 readObjIs o h j = Refl
 
+||| Reads the description object in either wire form: with `pgSchemas` when its first member is `"pgSchemas"`, else plain.
+public export
+readDescForm : Here -> Json -> Checked RawDescForm
+readDescForm h j@(JObject ((k, _) :: _)) =
+  if k == "pgSchemas" then mapC RawMapped (readObj mappedDescriptionObj h j)
+  else mapC RawOwn (readObj descriptionObj h j)
+readDescForm h j = mapC RawOwn (readObj descriptionObj h j)
+
 ||| The compile input's members after its envelope, in canonical order: `description`, `emit`, `format`, `spans`,
 ||| `version`.
 public export
 input : List (String, Json) -> Checked CompileInput
 input [(k1, dj), (k2, ej), (k3, _), (k4, sj), (k5, _)] =
   if andB (k1 == "description") (andB (k2 == "emit") (andB (k3 == "format") (andB (k4 == "spans") (k5 == "version")))) then
-  bindC (readObj descriptionObj [AtKey descriptionMember] dj) (\raw => bindC (readObj emitMapObj [AtKey "emit"] ej) (\e =>
-  bindC (stackDesc raw) (\d => bindC (spanTable (descNodes d) [AtKey "spans"] sj) (\t => Holds (MkCompileInput d t e)))))
+  bindC (readDescForm [AtKey descriptionMember] dj) (\raw => bindC (readObj emitMapObj [AtKey "emit"] ej) (\e =>
+  bindC (stackDescForm raw) (\d => bindC (spanTable (descNodes d) [AtKey "spans"] sj) (\t => Holds (MkCompileInput d t e)))))
   else Fails [] (InNode (MissingMember (missingOf ["description", "emit", "format", "spans", "version"] [k1, k2, k3, k4, k5])))
   where
     missingOf : List String -> List String -> String
@@ -361,7 +409,6 @@ decodeInputBytes bs = case readCanonical bs of
 export
 decodeDescription : Json -> Either (JsonPath, String) SemanticDesc
 decodeDescription j =
-  case bindC (fromReading (decode KnotArms knotShape (SObj descriptionObj) [] j)) (\d =>
-       stackDesc d) of
+  case bindC (readDescForm [] j) stackDescForm of
   Fails p e => Left (p, faultMessage e)
   Holds d => Right d

@@ -3257,7 +3257,8 @@ WHERE datname = current_database()
 			},
 			{
 				file: "packages/cli/src/apply.ts",
-				original: "\t\t\t\t\tyield* verifyFencedRows(root, foreign.rows)",
+				original:
+					"\t\t\t\t\tyield* verifyFencedRows(\n\t\t\t\t\t\troot,\n\t\t\t\t\t\tforeign.rows,\n\t\t\t\t\t\talreadyApplied ? new Set<string>() : retiringSchemas\n\t\t\t\t\t)",
 				replacement: "",
 				why: "Removing commitOnlineFolder's owner-fence check lets a migrating role bridge schemas during an online commit."
 			},

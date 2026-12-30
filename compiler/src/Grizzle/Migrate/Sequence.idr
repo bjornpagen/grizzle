@@ -77,6 +77,10 @@ data Effect : Type -> Type where
   Redeps   : (key : k) -> (deps : List k) -> Effect k
   ||| A change to installed objects that leaves the catalog as it is.
   Requires : List k -> Effect k
+  ||| Zero-copy schema relocation (`ALTER TABLE/DOMAIN/TYPE ... SET SCHEMA`): moves `from` to `to`, swaps
+  ||| `oldSchema` for `newSchema` in `from`'s dependencies, moves every attached object via `relocateAttached`,
+  ||| and updates every standing object's dependencies across all moved keys.
+  Relocates : (from : k) -> (to : k) -> (oldSchema : k) -> (newSchema : k) -> (relocateAttached : k -> k) -> Effect k
   ||| A change whose effect on the catalog is not modelled yet: never in order.
   Unmodeled : DdlOpKind -> Effect k
 
@@ -115,6 +119,7 @@ record Store (k : Type) (s : Type) (a : Type) where
   find         : k -> s -> Lookup (Entry k a)
   put          : k -> Entry k a -> s -> s
   remove       : k -> s -> s
+  entries      : s -> List (k, Entry k a)
   noneAttached : a
   attach       : k -> a -> a
   detach       : k -> a -> a
@@ -287,6 +292,85 @@ redepOn st x ds c (Found (MkEntry o old u at)) =
   thenStep (bumpAll st x (map fst ds) c1) (\c2 =>
   Proceeds (st.put x (MkEntry o ds u at) c2)))
 
+public export
+ordEq : Ord k => k -> k -> Bool
+ordEq a b = case compare a b of
+  EQ => True
+  _ => False
+
+public export
+inKeyList : Ord k => k -> List k -> Bool
+inKeyList _ [] = False
+inKeyList x (y :: ys) = if ordEq x y then True else inKeyList x ys
+
+public export
+distinctKeyList : Ord k => List k -> Bool
+distinctKeyList [] = True
+distinctKeyList (x :: xs) = if inKeyList x xs then False else distinctKeyList xs
+
+public export
+renameInPairs : Ord k => List (k, k) -> k -> k
+renameInPairs [] x = x
+renameInPairs ((src, dst) :: ps) x = if ordEq x src then dst else renameInPairs ps x
+
+mutual
+  public export
+  checkAbsentAll : Store k s a -> List k -> s -> Step k ()
+  checkAbsentAll _ [] _ = Proceeds ()
+  checkAbsentAll st (t :: ts) c = checkAbsentFound st t ts c (st.find t c)
+
+  public export
+  checkAbsentFound : Store k s a -> k -> List k -> s -> Lookup (Entry k a) -> Step k ()
+  checkAbsentFound st _ ts c Missing = checkAbsentAll st ts c
+  checkAbsentFound _ t _ _ (Found _) = Halts (CreatedPresent t)
+
+public export
+buildAttached : Store k s a -> (k -> k) -> List k -> a -> a
+buildAttached _ _ [] acc = acc
+buildAttached st f (x :: xs) acc = buildAttached st f xs (st.attach (f x) acc)
+
+public export
+relocateFromDep : Ord k => k -> k -> List (k, k) -> k -> k
+relocateFromDep oldSch newSch pairs d = if ordEq d oldSch then newSch else renameInPairs pairs d
+
+public export
+relocateUserCount : Ord k => k -> k -> k -> Nat -> Nat
+relocateUserCount oldSch newSch x u = if ordEq x oldSch then minus u 1 else if ordEq x newSch then S u else u
+
+public export
+relocateEntries : Ord k => Store k s a -> k -> k -> k -> k -> (k -> k) -> a -> List (k, k) -> List (k, Entry k a) -> s -> s
+relocateEntries _ _ _ _ _ _ _ _ [] acc = acc
+relocateEntries st from to oldSch newSch relAtt fromAtt pairs ((k, MkEntry own deps u att) :: rest) acc =
+  if ordEq k from then
+    let ds' = st.canon to (map (relocateFromDep oldSch newSch pairs) (map fst deps))
+        att' = buildAttached st relAtt (st.attachedKeys fromAtt) st.noneAttached in
+    relocateEntries st from to oldSch newSch relAtt fromAtt pairs rest (st.put to (MkEntry Freestanding ds' u att') acc)
+  else if st.isAttached k fromAtt then
+    let k' = relAtt k
+        ds' = st.canon k' (map (renameInPairs pairs) (map fst deps)) in
+    relocateEntries st from to oldSch newSch relAtt fromAtt pairs rest (st.put k' (MkEntry (AttachedTo to) ds' u att) acc)
+  else
+    let u' = relocateUserCount oldSch newSch k u
+        ds' = st.canon k (map (renameInPairs pairs) (map fst deps)) in
+    relocateEntries st from to oldSch newSch relAtt fromAtt pairs rest (st.put k (MkEntry own ds' u' att) acc)
+
+public export
+relocateOn : Ord k => Store k s a -> k -> k -> k -> k -> (k -> k) -> s -> Lookup (Entry k a) -> Step k s
+relocateOn _ from _ _ _ _ _ Missing = Halts (AlteredAbsent from)
+relocateOn _ from _ _ _ _ _ (Found (MkEntry (AttachedTo p) _ _ _)) = Halts (OwnerAttached from p)
+relocateOn st from to oldSch newSch relAtt c (Found (MkEntry Freestanding fromDeps _ fromAtt)) =
+  if ordEq from to || ordEq oldSch newSch then Halts (CreatedPresent to)
+  else if not (inKeyList oldSch (map fst fromDeps)) then Halts (DependencyAbsent from oldSch)
+  else
+    let attKeys = st.attachedKeys fromAtt
+        pairs = (from, to) :: map (\a => (a, relAtt a)) attKeys
+        targets = map snd pairs in
+    if not (distinctKeyList targets) then Halts (CreatedPresent to)
+    else
+      thenStep (requireAll st [oldSch, newSch] c) (\c1 =>
+      thenStep (checkAbsentAll st targets c1) (\_ =>
+      Proceeds (relocateEntries st from to oldSch newSch relAtt fromAtt pairs (st.entries c1) st.empty)))
+
 ||| One effect's step.
 public export
 stepWith : Ord k => Store k s a -> Effect k -> s -> Step k s
@@ -294,6 +378,7 @@ stepWith st (Creates x o ds) c = createOn st x o (st.canon x ds) c (st.find x c)
 stepWith st (Drops x) c = dropOn st x c (st.find x c)
 stepWith st (Redeps x ds) c = redepOn st x (st.canon x ds) c (st.find x c)
 stepWith st (Requires xs) c = requireAll st xs c
+stepWith st (Relocates from to oldSch newSch relAtt) c = relocateOn st from to oldSch newSch relAtt c (st.find from c)
 stepWith _ (Unmodeled op) _ = Halts (UnmodeledChange op)
 
 -- A catalog built from its objects ------------------------------------------------------------------------------------
@@ -362,7 +447,7 @@ canonKeys x ds = deleteEntry x (insertEntries [] (unitKeys ds))
 public export
 specStore : Ord k => Store k (Catalog k) (KeySet k)
 specStore =
-  MkStore [] lookupEntry (insertEntry const) deleteEntry [] (\x, a => insertEntry const x () a) deleteEntry
+  MkStore [] lookupEntry (insertEntry const) deleteEntry id [] (\x, a => insertEntry const x () a) deleteEntry
     (\x, a => isFound (lookupEntry x a)) (map fst) canonKeys
 
 ||| A list of effects stepped by a step function, each in order where it stands, from one catalog to another.
@@ -409,12 +494,26 @@ creates (MkDescribed x o ds) = Creates x o ds
 redeps : Described ObjKey -> Effect ObjKey
 redeps (MkDescribed x _ ds) = Redeps x ds
 
+||| Relocate an object key attached to a table moving from `oldTbl` to `newTbl` (index, FK, RLS, policy, table/column grant).
+public export
+relocateTableAttached : (oldTbl, newTbl : QualCatalog) -> ObjKey -> ObjKey
+relocateTableAttached oldTbl newTbl k = case k of
+  IndexKey (MkQualCatalog s n) => if s == oldTbl.schema then IndexKey (MkQualCatalog newTbl.schema n) else k
+  ConstraintKey q n => if q == oldTbl then ConstraintKey newTbl n else k
+  RlsEnableKey q => if q == oldTbl then RlsEnableKey newTbl else k
+  PolicyKey q n => if q == oldTbl then PolicyKey newTbl n else k
+  GrantObjKey (ColumnKey r p q c) => if q == oldTbl then GrantObjKey (ColumnKey r p newTbl c) else k
+  GrantObjKey (DeleteKey r q) => if q == oldTbl then GrantObjKey (DeleteKey r newTbl) else k
+  GrantObjKey (LockShareKey r q) => if q == oldTbl then GrantObjKey (LockShareKey r newTbl) else k
+  _ => k
+
 ||| What each change does to the catalog. A constraint added or validated, a default dropped, a function's caller
 ||| revoked and a domain's CHECK added, dropped or validated change no catalog object (a CHECK, key or NOT NULL is part
 ||| of its table, an EXECUTE privilege of its function), so they require the objects they name standing. A replaced
 ||| view, function or policy depends on what its new definition reads; a table a column or constraint was dropped from, on
-||| what the change says it is left depending on. A rename, a move to another schema and a column added or dropped with
-||| grants on it are never in order until their effect is modelled here.
+||| what the change says it is left depending on. A schema move relocates the table/domain/type, its schema dependency,
+||| every attached object, and every standing dependent's reference (`Relocates`). A rename and a column added or dropped
+||| with grants on it are never in order until their effect is modelled here.
 public export
 effectOf : {0 ev : Evidence} -> DdlChange ev -> Effect ObjKey
 effectOf (Create o _)                          = creates (describeObject o)
@@ -440,7 +539,18 @@ effectOf c@(DropColumn t _ g after)            = case columnGrantsList g of
   _  => Unmodeled (opKindOf c)
 effectOf c@(RenameTable _ _)                   = Unmodeled (opKindOf c)
 effectOf c@(RenameColumn _ _ _ _ _)            = Unmodeled (opKindOf c)
-effectOf c@(MoveToSchema _ _)                  = Unmodeled (opKindOf c)
+effectOf (MoveToSchema t s) =
+  let oldQ = catalogQual t
+      newQ = MkQualCatalog (catalogName s) (catalogName t.name) in
+  Relocates (TypeRelKey oldQ) (TypeRelKey newQ) (SchemaKey oldQ.schema) (SchemaKey newQ.schema) (relocateTableAttached oldQ newQ)
+effectOf (MoveDomainToSchema d s) =
+  let oldQ = catalogQual d
+      newQ = MkQualCatalog (catalogName s) (catalogName d.name) in
+  Relocates (TypeRelKey oldQ) (TypeRelKey newQ) (SchemaKey oldQ.schema) (SchemaKey newQ.schema) id
+effectOf (MoveTypeToSchema t s) =
+  let oldQ = catalogQual t
+      newQ = MkQualCatalog (catalogName s) (catalogName t.name) in
+  Relocates (TypeRelKey oldQ) (TypeRelKey newQ) (SchemaKey oldQ.schema) (SchemaKey newQ.schema) id
 effectOf (ReplaceView v)                       = redeps (describeObject {ev} (DbView v))
 effectOf (TransferReplaceView v)               = redeps (describeObject {ev} (DbView v))
 effectOf (ReplaceFunction f)                   = redeps (describeObject {ev} (DbFunction f))

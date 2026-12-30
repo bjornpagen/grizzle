@@ -35,7 +35,7 @@ fastCanon x ds = mapToList (deleteMap x (mapFromList (unitKeys ds)))
 public export
 fastStore : Ord k => Store k (FastCatalog k) (TotalMap k ())
 fastStore =
-  MkStore emptyMap lookupMap (insertWithMap Prelude.const) deleteMap emptyMap (\x, a => insertWithMap Prelude.const x () a) deleteMap
+  MkStore emptyMap lookupMap (insertWithMap Prelude.const) deleteMap mapToList emptyMap (\x, a => insertWithMap Prelude.const x () a) deleteMap
     memberMap (\a => map fst (mapToList a)) fastCanon
 
 ||| An entry as the specification holds it: its attached keys as their sorted list.
@@ -468,6 +468,101 @@ redepOnSim laws x ds m inv _ _ (BothFound {own} {deps} {cnt} {att} asc) =
   thenMirror _ _ _ _ (bumpSim laws x (map fst ds) m1 inv1) (\m2, inv2 =>
     putMirror laws x own ds cnt att _ Refl asc m2 inv2))
 
+mutual
+  0 checkAbsentSim : {k : Type} -> {auto o : Ord k} -> OrdLaws k Prelude.compare -> (ts : List k) -> (m : FastCatalog k) -> Inv m
+                  -> SameProceeds (checkAbsentAll Sequencing.fastStore ts m) (checkAbsentAll Sequence.specStore ts (view m))
+  checkAbsentSim _ [] _ _ = \_, eq => eq
+  checkAbsentSim laws (t :: ts) m inv = checkAbsentFoundSim laws t ts m inv _ _ (findSim laws t m inv)
+
+  0 checkAbsentFoundSim : {k : Type} -> {auto o : Ord k} -> OrdLaws k Prelude.compare -> (t : k) -> (ts : List k) -> (m : FastCatalog k) -> Inv m
+                       -> (r1 : _) -> (r2 : _) -> FindRel Prelude.compare r1 r2
+                       -> SameProceeds (checkAbsentFound Sequencing.fastStore t ts m r1) (checkAbsentFound Sequence.specStore t ts (view m) r2)
+  checkAbsentFoundSim laws _ ts m inv _ _ BothMissing = checkAbsentSim laws ts m inv
+  checkAbsentFoundSim _ _ _ _ _ _ _ (BothFound _) = haltsSame
+
+0 buildAttachedSim : {k : Type} -> {auto o : Ord k} -> OrdLaws k Prelude.compare -> (f : k -> k) -> (xs : List k)
+                  -> (a : TotalMap k ()) -> (sa : KeySet k) -> mapToList a = sa -> KeysAscend Prelude.compare (mapToList a)
+                  -> ( mapToList (buildAttached Sequencing.fastStore f xs a) = buildAttached Sequence.specStore f xs sa
+                     , KeysAscend Prelude.compare (mapToList (buildAttached Sequencing.fastStore f xs a)) )
+buildAttachedSim _ _ [] _ _ same asc = (same, asc)
+buildAttachedSim laws f (x :: xs) a sa same asc =
+  let (aeq, aasc) = attachSim laws (f x) a asc in
+  buildAttachedSim laws f xs (insertWithMap Prelude.const (f x) () a) (insertEntry Prelude.const (f x) () sa)
+    (trans aeq (cong (insertEntry Prelude.const (f x) ()) same)) aasc
+
+0 relocateEntriesSim : {k : Type} -> {auto o : Ord k} -> OrdLaws k Prelude.compare
+                    -> (from, to, oldSch, newSch : k) -> (relAtt : k -> k)
+                    -> (fromAtt : TotalMap k ()) -> KeysAscend Prelude.compare (mapToList fromAtt)
+                    -> (pairs : List (k, k))
+                    -> (xs : List (k, Entry k (TotalMap k ()))) -> AttachedAscend xs
+                    -> (acc : FastCatalog k) -> (accSpec : Catalog k) -> view acc = accSpec -> Inv acc
+                    -> ( view (relocateEntries Sequencing.fastStore from to oldSch newSch relAtt fromAtt pairs xs acc)
+                         = relocateEntries Sequence.specStore from to oldSch newSch relAtt (mapToList fromAtt) pairs (mapEntryValues Sequencing.viewEntry xs) accSpec
+                       , Inv (relocateEntries Sequencing.fastStore from to oldSch newSch relAtt fromAtt pairs xs acc) )
+relocateEntriesSim _ _ _ _ _ _ _ _ _ [] _ _ _ veq inv = (veq, inv)
+relocateEntriesSim laws from to oldSch newSch relAtt fromAtt fasc pairs ((x, MkEntry own deps u att) :: rest) (aasc, arest) acc accSpec veq inv
+  with (ordEq x from)
+  _ | True =
+    let (beq, basc) = buildAttachedSim laws relAtt (map fst (mapToList fromAtt)) emptyMap [] (toListEmpty {k} {v = ()}) emptyAscend
+        (peq, pinv) = putSim laws to
+                        (MkEntry Freestanding
+                          (fastCanon to (map (relocateFromDep oldSch newSch pairs) (map fst deps)))
+                          u
+                          (buildAttached Sequencing.fastStore relAtt (map fst (mapToList fromAtt)) emptyMap))
+                        acc inv basc
+        veq' = trans peq
+                 (trans (cong (\d => insertEntry Prelude.const to (MkEntry Freestanding d u (mapToList (buildAttached Sequencing.fastStore relAtt (map fst (mapToList fromAtt)) emptyMap))) (view acc))
+                           (canonSim laws to (map (relocateFromDep oldSch newSch pairs) (map fst deps))))
+                        (cong2 (\at, a => insertEntry Prelude.const to (MkEntry Freestanding (canonKeys to (map (relocateFromDep oldSch newSch pairs) (map fst deps))) u at) a)
+                           beq veq)) in
+    relocateEntriesSim laws from to oldSch newSch relAtt fromAtt fasc pairs rest arest _ _ veq' pinv
+  _ | False with (memberMap x fromAtt) proof mem
+    _ | True =
+      let (peq, pinv) = putSim laws (relAtt x)
+                          (MkEntry (AttachedTo to) (fastCanon (relAtt x) (map (renameInPairs pairs) (map fst deps))) u att)
+                          acc inv aasc
+          memS = trans (sym (memberToList laws x fromAtt fasc)) mem
+          veq' = trans peq
+                   (cong2 (\d, a => insertEntry Prelude.const (relAtt x) (MkEntry (AttachedTo to) d u (mapToList att)) a)
+                      (canonSim laws (relAtt x) (map (renameInPairs pairs) (map fst deps))) veq) in
+      rewrite memS in
+      relocateEntriesSim laws from to oldSch newSch relAtt fromAtt fasc pairs rest arest _ _ veq' pinv
+    _ | False =
+      let (peq, pinv) = putSim laws x
+                          (MkEntry own (fastCanon x (map (renameInPairs pairs) (map fst deps)))
+                            (relocateUserCount oldSch newSch x u)
+                            att)
+                          acc inv aasc
+          memS = trans (sym (memberToList laws x fromAtt fasc)) mem
+          veq' = trans peq
+                   (cong2 (\d, a => insertEntry Prelude.const x (MkEntry own d (relocateUserCount oldSch newSch x u) (mapToList att)) a)
+                      (canonSim laws x (map (renameInPairs pairs) (map fst deps))) veq) in
+      rewrite memS in
+      relocateEntriesSim laws from to oldSch newSch relAtt fromAtt fasc pairs rest arest _ _ veq' pinv
+
+0 relocateOnSim : {k : Type} -> {auto o : Ord k} -> OrdLaws k Prelude.compare
+               -> (from, to, oldSch, newSch : k) -> (relAtt : k -> k) -> (m : FastCatalog k) -> Inv m
+               -> (r1 : _) -> (r2 : _) -> FindRel Prelude.compare r1 r2
+               -> Mirrors (relocateOn Sequencing.fastStore from to oldSch newSch relAtt m r1)
+                          (relocateOn Sequence.specStore from to oldSch newSch relAtt (view m) r2)
+relocateOnSim _ _ _ _ _ _ _ _ _ _ BothMissing = haltsMirror
+relocateOnSim _ _ _ _ _ _ _ _ _ _ (BothFound {own = AttachedTo _} _) = haltsMirror
+relocateOnSim laws from to oldSch newSch relAtt m inv _ _ (BothFound {own = Freestanding} {deps = fromDeps} {att = fromAtt} fasc)
+  with (ordEq from to || ordEq oldSch newSch)
+  _ | True = haltsMirror
+  _ | False with (not (inKeyList oldSch (map fst fromDeps)))
+    _ | True = haltsMirror
+    _ | False with (not (distinctKeyList (map snd ((from, to) :: map (\a => (a, relAtt a)) (map fst (mapToList fromAtt))))))
+      _ | True = haltsMirror
+      _ | False =
+        thenMirror _ _ _ _ (requireSim laws [oldSch, newSch] m inv) (\m1, inv1 =>
+        thenSameMirror _ _ _ _ (checkAbsentSim laws (map snd ((from, to) :: map (\a => (a, relAtt a)) (map fst (mapToList fromAtt)))) m1 inv1) (\_ =>
+          let (e0, i0) = emptySim {k}
+              (req, rinv) = relocateEntriesSim laws from to oldSch newSch relAtt fromAtt fasc
+                              ((from, to) :: map (\a => (a, relAtt a)) (map fst (mapToList fromAtt)))
+                              (mapToList m1) (snd inv1) emptyMap [] e0 i0 in
+          mirrorsRight (cong Proceeds req) (proceedsMirror rinv)))
+
 ||| Every effect's map step mirrors the specification's.
 export
 0 stepSim : {k : Type} -> {auto o : Ord k} -> OrdLaws k Prelude.compare -> (e : Effect k) -> (m : FastCatalog k) -> Inv m
@@ -480,6 +575,8 @@ stepSim laws (Redeps x ds) m inv =
   mirrorsLeft (cong (\c => redepOn Sequencing.fastStore x c m (lookupMap x m)) (sym (canonSim laws x ds)))
     (redepOnSim laws x (canonKeys x ds) m inv _ _ (findSim laws x m inv))
 stepSim laws (Requires xs) m inv = requireSim laws xs m inv
+stepSim laws (Relocates from to oldSch newSch relAtt) m inv =
+  relocateOnSim laws from to oldSch newSch relAtt m inv _ _ (findSim laws from m inv)
 stepSim laws (Unmodeled _) m inv = haltsMirror
 
 -- The catalog built, mirrored -----------------------------------------------------------------------------------------

@@ -1699,8 +1699,19 @@ mutual
 public export
 descriptionTs : DescTsDecl
 descriptionTs = descTs "SemanticDesc"
-  [ "One installation: its root schema layer's name, and every layer the root reaches, each once, each after all its"
-  , "bases, the root last; among layers that may come next, the least name first. Hashed: no span, path or module." ]
+  [ "One installation: its root schema layer's name, every layer the root reaches, each once, each after all its"
+  , "bases, the root last (among layers that may come next, the least name first), and — when any layer targets a"
+  , "shared PostgreSQL schema other than its own name — its non-empty `pgSchemas` mapping. Hashed: no span, path or module." ]
+
+public export
+pgSchemaBindingTs : DescTsDecl
+pgSchemaBindingTs = descTs "PgSchemaBinding"
+  [ "One logical schema layer mapped to a shared PostgreSQL schema named differently from the layer." ]
+
+public export
+mappedDescriptionTs : DescTsDecl
+mappedDescriptionTs = descTs "MappedSemanticDesc"
+  [ "A semantic description with one or more logical layers mapped to shared PostgreSQL schemas." ]
 
 public export
 schemaTs : DescTsDecl
@@ -3988,24 +3999,62 @@ emitMapObj : Obj EmitMap
 emitMapObj = recordObj emitMapTs (member "exports" (setOf (obj (sumObj exportTs exportArms exportFrom exportInj exportCovers Refl))) none)
   (\[es] => MkEmitMap es) (\(MkEmitMap es) => [es]) (\[_] => Refl) (\(MkEmitMap _) => Refl) Refl
 
-||| The description as written: its root's name and its layers, in order. The reader stacks it (Grizzle.Desc.Decode),
-||| the writer writes a description's own (toRaw).
+||| A single layer -> shared PostgreSQL schema override on the wire.
+public export
+pgSchemaBindingObj : Obj PgSchemaBinding
+pgSchemaBindingObj = recordObj pgSchemaBindingTs (member "layer" nameS $ member "pgSchema" nameS none)
+  (\[l, p] => MkPgSchemaBinding l p) (\(MkPgSchemaBinding l p) => [l, p]) (\[_, _] => Refl) (\(MkPgSchemaBinding _ _) => Refl) Refl
+
+||| The description as written when every layer uses its own PostgreSQL schema: its root's name and its layers, in order.
 public export
 record RawDesc where
   constructor MkRawDesc
   root : Name
   schemas : NonEmpty SchemaDesc
 
+||| The description as written when one or more layers map to a shared PostgreSQL schema: the non-empty canonical set
+||| of overrides (`pgSchemas`), its root's name, and its layers, in order.
+public export
+record MappedRawDesc where
+  constructor MkMappedRawDesc
+  pgSchemas : NonEmpty PgSchemaBinding
+  root : Name
+  schemas : NonEmpty SchemaDesc
+
+||| Either wire form of a semantic description: plain (every layer in its own PostgreSQL schema, byte-identical to
+||| single-layer-per-schema v44 descriptions) or mapped (with a non-empty `pgSchemas` set).
+public export
+data RawDescForm : Type where
+  RawOwn : RawDesc -> RawDescForm
+  RawMapped : MappedRawDesc -> RawDescForm
+
 ||| A description as written: its root's name, the last layer's, and its layers in their one order.
 public export
 toRaw : SemanticDesc -> RawDesc
 toRaw d = MkRawDesc (rootLayer d).name (layerList d)
 
-||| The description: its root's name and its layers, in their one order (stacked by the reader beside the spec).
+||| A description in its exact wire form (plain when `OwnPgSchemas`, mapped when `MappedPgSchemas`).
+public export
+toRawForm : SemanticDesc -> RawDescForm
+toRawForm d = case pgLayout d of
+  OwnPgSchemas => RawOwn (MkRawDesc (rootLayer d).name (layerList d))
+  MappedPgSchemas bs => RawMapped (MkMappedRawDesc bs (rootLayer d).name (layerList d))
+
+||| The description (default layout: every layer in its own PostgreSQL schema): its root's name and its layers, in their
+||| one order (stacked by the reader beside the spec).
 public export
 descriptionObj : Obj RawDesc
 descriptionObj = recordObj descriptionTs (member "root" nameS $ member "schemas" (seq1 (obj schemaObj)) none)
   (\[r, ss] => MkRawDesc r ss) (\(MkRawDesc r ss) => [r, ss]) (\[_, _] => Refl) (\(MkRawDesc _ _) => Refl) Refl
+
+||| The description with explicit shared PostgreSQL schema mappings: `pgSchemas` (a non-empty canonical set), `root`,
+||| and `schemas`.
+public export
+mappedDescriptionObj : Obj MappedRawDesc
+mappedDescriptionObj = recordObj mappedDescriptionTs
+  (member "pgSchemas" (set1 (obj pgSchemaBindingObj)) $ member "root" nameS $ member "schemas" (seq1 (obj schemaObj)) none)
+  (\[pg, r, ss] => MkMappedRawDesc pg r ss) (\(MkMappedRawDesc pg r ss) => [pg, r, ss])
+  (\[_, _, _] => Refl) (\(MkMappedRawDesc _ _ _) => Refl) Refl
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The knots' writers agree with their specs

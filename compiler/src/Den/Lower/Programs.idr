@@ -1559,8 +1559,8 @@ expandFlows d = case flowPaths d of
     case expandedLayers of
       [] => Internal (MkIce InDenLower (Missed (LookupMember MLayer WholeInstallation)))
       (e0 :: rest) =>
-        -- each layer keeps its name and bases, so the expanded layers stack as the description's did
-        case stackLayers (MkNonEmpty e0.schema (map (.schema) rest)) of
+        -- each layer keeps its name, bases, and pgSchema layout, so the expanded layers stack as the description's did
+        case stackLayersWith (pgLayout d) (MkNonEmpty e0.schema (map (.schema) rest)) of
           Right expanded =>
             let allExp = e0 :: rest
                 origin = concatMap (.origin) allExp

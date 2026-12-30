@@ -187,6 +187,9 @@ conflictJson c@(BesideNotRobust r) =
 conflictJson c@(BesideRowCycle rs) =
   JObject [ ("kind", JString "rowCycle"), ("message", JString (renderDoc (besideDoc c)))
           , ("relations", JArray (map JString (neToList rs))) ]
+conflictJson c@(BesideSchemaMoved f t) =
+  JObject [ ("from", JString f), ("kind", JString "schemaMoved")
+          , ("message", JString (renderDoc (besideDoc c))), ("to", JString t) ]
 
 verdictJson : GenerationVerdict -> Json
 verdictJson VerdictFirst = JObject [("kind", JString "first")]

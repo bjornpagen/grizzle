@@ -254,6 +254,12 @@ export const canonical = (shape: Shape, v: unknown, path: string): Written => {
 				: refused(path, "expected an object")
 		case "sum":
 			return sumText(shape.arms, v, path)
+		case "branch":
+			return isRecord(v)
+				? Object.hasOwn(v, shape.key)
+					? canonical(shape.whenPresent, v, path)
+					: canonical(shape.whenAbsent, v, path)
+				: refused(path, "expected an object")
 		case "array":
 			return arrayText(shape, v, path)
 		case "ref":
@@ -313,6 +319,10 @@ const sortedValue = (
 			moved(r, out)
 			return out
 		}
+		case "branch":
+			return isRecord(v) && Object.hasOwn(v, shape.key)
+				? sortedValue(shape.whenPresent, v, moved)
+				: sortedValue(shape.whenAbsent, v, moved)
 		case "array": {
 			const items: ReadonlyArray<unknown> = Array.isArray(v) ? v : []
 			const a = items.map((e) => sortedValue(shape.of, e, moved))
@@ -356,6 +366,11 @@ export const preorder = (shape: Shape, v: unknown): ReadonlyArray<object> => {
 				}
 				return
 			}
+			case "branch":
+				if (isRecord(x)) {
+					walk(Object.hasOwn(x, s.key) ? s.whenPresent : s.whenAbsent, x)
+				}
+				return
 			case "array":
 				for (const e of Array.isArray(x) ? x : []) {
 					walk(s.of, e)

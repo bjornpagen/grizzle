@@ -688,13 +688,19 @@ const lockOf = (
 
 /**
  * Validates the owner fence rows: a role owning anything outside the installations the transaction migrates would
- * bridge two installations by ownership (GZ0924).
+ * bridge two installations by ownership (GZ0924). Schemas present in an installation's currently-installed committed
+ * snapshot that are dropped by pending folders of this migration run (`retiringSchemas`) belong to this project and
+ * are actively being removed.
  */
 const verifyFencedRows = (
 	root: string,
-	rows: ReadonlyArray<ReadonlyArray<string>>
+	rows: ReadonlyArray<ReadonlyArray<string>>,
+	retiringSchemas: ReadonlySet<string>
 ): Effect.Effect<void, CliError> => {
-	const schemas = Arr.map(rows, (row) => row[0] ?? "")
+	const schemas = Arr.filter(
+		Arr.map(rows, (row) => row[0] ?? ""),
+		(s) => !retiringSchemas.has(s)
+	)
 	return Arr.isReadonlyArrayNonEmpty(schemas)
 		? new OwnerBridges({ at: root, foreign: schemas }).pipe(cliError, Effect.fail)
 		: Effect.void
@@ -1003,6 +1009,8 @@ interface Stated {
 	readonly advice: "Off" | "On"
 	/** The roles the snapshot's objects create, by name: the installation's own. */
 	readonly roles: ReadonlyArray<string>
+	/** The schemas the snapshot's objects create, by name: the installation's own. */
+	readonly schemas: ReadonlyArray<string>
 }
 
 const memberAt = (v: unknown, key: string): unknown =>
@@ -1057,6 +1065,14 @@ const statedOf = (
 				? Result.succeed(name)
 				: Result.failVoid
 		})
+		const schemas = Arr.filterMap(Arr.isArray(objects) ? objects : [], (o) => {
+			const key = memberAt(o, "key")
+			const parts = memberAt(key, "parts")
+			const name = Arr.isArray(parts) ? parts[0] : undefined
+			return memberAt(key, "class") === "schema" && typeof name === "string"
+				? Result.succeed(name)
+				: Result.failVoid
+		})
 		const priorAccepted =
 			prior._tag === "Some"
 				? new Set(Arr.map(prior.value.stated.accepted, (c) => c.id))
@@ -1104,7 +1120,8 @@ const statedOf = (
 					contract,
 					accepted: contracts,
 					advice: advice === "off" ? "Off" : "On",
-					roles
+					roles,
+					schemas
 				}
 			: yield* cliError(
 					new Diverged({
@@ -1981,6 +1998,24 @@ export type ParsedPreFinalDdl =
 			readonly tableSchema: string
 			readonly tableName: string
 			readonly columnName: string
+	  }
+	| {
+			readonly kind: "moveTableToSchema"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly targetSchema: string
+	  }
+	| {
+			readonly kind: "moveDomainToSchema"
+			readonly domainSchema: string
+			readonly domainName: string
+			readonly targetSchema: string
+	  }
+	| {
+			readonly kind: "moveTypeToSchema"
+			readonly typeSchema: string
+			readonly typeName: string
+			readonly targetSchema: string
 	  }
 	| {
 			readonly kind: "alterTableRls"
@@ -3148,6 +3183,42 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 				}
 			}
 		}
+		const afterSet = matchSqlKeyword(sql, domQual.next, "SET")
+		if (Option.isSome(afterSet)) {
+			const afterSch = matchSqlKeyword(sql, afterSet.value, "SCHEMA")
+			const tgt = Option.isSome(afterSch)
+				? readPgIdent(sql, afterSch.value)
+				: { kind: "none" as const }
+			if (tgt.kind !== "none" && isSingleStatementEnd(sql, tgt.next)) {
+				return {
+					kind: "moveDomainToSchema",
+					domainSchema: domQual.schema,
+					domainName: domQual.name,
+					targetSchema: tgt.name
+				}
+			}
+		}
+		return { kind: "other" }
+	}
+	const afterType = matchSqlKeyword(sql, afterAlter.value, "TYPE")
+	if (Option.isSome(afterType)) {
+		const typeQual = readPgQualIdent(sql, afterType.value)
+		if (typeQual.kind === "none") {
+			return { kind: "other" }
+		}
+		const afterSet = matchSqlKeyword(sql, typeQual.next, "SET")
+		const afterSch = Option.flatMap(afterSet, (n) => matchSqlKeyword(sql, n, "SCHEMA"))
+		const tgt = Option.isSome(afterSch)
+			? readPgIdent(sql, afterSch.value)
+			: { kind: "none" as const }
+		if (tgt.kind !== "none" && isSingleStatementEnd(sql, tgt.next)) {
+			return {
+				kind: "moveTypeToSchema",
+				typeSchema: typeQual.schema,
+				typeName: typeQual.name,
+				targetSchema: tgt.name
+			}
+		}
 		return { kind: "other" }
 	}
 	const afterTable = matchSqlKeyword(sql, afterAlter.value, "TABLE")
@@ -3162,6 +3233,21 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 	const tblQual = readPgQualIdent(sql, cursor)
 	if (tblQual.kind === "none") {
 		return { kind: "other" }
+	}
+	const afterSet = matchSqlKeyword(sql, tblQual.next, "SET")
+	if (Option.isSome(afterSet)) {
+		const afterSch = matchSqlKeyword(sql, afterSet.value, "SCHEMA")
+		const tgt = Option.isSome(afterSch)
+			? readPgIdent(sql, afterSch.value)
+			: { kind: "none" as const }
+		if (tgt.kind !== "none" && isSingleStatementEnd(sql, tgt.next)) {
+			return {
+				kind: "moveTableToSchema",
+				tableSchema: tblQual.schema,
+				tableName: tblQual.name,
+				targetSchema: tgt.name
+			}
+		}
 	}
 	const afterEnable = matchSqlKeyword(sql, tblQual.next, "ENABLE")
 	const afterDisable = Option.isNone(afterEnable)
@@ -3516,6 +3602,58 @@ interface PendingOnlineFolder {
 	readonly admin: Admin
 	readonly earlier: ReadonlyArray<Folder>
 	readonly folder: Folder
+	readonly retiringSchemas: ReadonlySet<string>
+}
+
+/**
+ * Schemas present in `earlier`'s latest committed snapshot that are dropped by `f` (absent from `f`'s snapshot):
+ * legitimately owned by this installation until `f`'s final transaction drops them.
+ */
+const retiringSchemasForFolder = (
+	earlier: ReadonlyArray<Folder>,
+	f: Folder
+): ReadonlySet<string> => {
+	const prev = Arr.last(earlier)
+	if (prev._tag !== "Some") {
+		return new Set<string>()
+	}
+	const nextSchemas = new Set(f.stated.schemas)
+	const retiring = new Set<string>()
+	for (const s of prev.value.stated.schemas) {
+		if (!nextSchemas.has(s)) {
+			retiring.add(s)
+		}
+	}
+	return retiring
+}
+
+/**
+ * Schemas currently owned by locked installations in their currently-installed committed snapshots that are absent
+ * from their final target snapshots (and therefore actively being dropped by pending folders of this migration run).
+ */
+const retiringSchemasOfLocked = (locked: ReadonlyArray<Locked>): ReadonlySet<string> => {
+	const retiring = new Set<string>()
+	for (const l of locked) {
+		if (l.state.kind !== "locked") {
+			continue
+		}
+		const appliedCount = l.state.snapshot.generations.length
+		if (appliedCount === 0 || appliedCount >= l.folders.length) {
+			continue
+		}
+		const current = l.folders[appliedCount - 1]
+		const target = l.folders[l.folders.length - 1]
+		if (current === undefined || target === undefined) {
+			continue
+		}
+		const targetSchemas = new Set(target.stated.schemas)
+		for (const s of current.stated.schemas) {
+			if (!targetSchemas.has(s)) {
+				retiring.add(s)
+			}
+		}
+	}
+	return retiring
 }
 
 /** Each installation's folders decided, in order, with what each decision was. */
@@ -3840,6 +3978,63 @@ const shouldSkipPreFinalDdl = (
 		case "clearStoredTable":
 		case "guardedFirstTxBlock":
 			return Effect.succeed(false)
+		case "moveTableToSchema":
+			return Effect.gen(function* () {
+				const src = yield* statement(
+					db,
+					`${fileAt}: inspecting source table ${parsed.tableSchema}.${parsed.tableName}`,
+					relationKindQuery,
+					[parsed.tableSchema, parsed.tableName]
+				)
+				if (src.rows.length > 0) {
+					return false
+				}
+				const dst = yield* statement(
+					db,
+					`${fileAt}: inspecting moved table ${parsed.targetSchema}.${parsed.tableName}`,
+					relationKindQuery,
+					[parsed.targetSchema, parsed.tableName]
+				)
+				return dst.rows[0]?.[0] === "r"
+			})
+		case "moveDomainToSchema":
+			return Effect.gen(function* () {
+				const src = yield* statement(
+					db,
+					`${fileAt}: inspecting source domain ${parsed.domainSchema}.${parsed.domainName}`,
+					pgTypeKindQuery,
+					[parsed.domainSchema, parsed.domainName]
+				)
+				if (src.rows.length > 0) {
+					return false
+				}
+				const dst = yield* statement(
+					db,
+					`${fileAt}: inspecting moved domain ${parsed.targetSchema}.${parsed.domainName}`,
+					pgTypeKindQuery,
+					[parsed.targetSchema, parsed.domainName]
+				)
+				return dst.rows[0]?.[0] === "d"
+			})
+		case "moveTypeToSchema":
+			return Effect.gen(function* () {
+				const src = yield* statement(
+					db,
+					`${fileAt}: inspecting source type ${parsed.typeSchema}.${parsed.typeName}`,
+					pgTypeKindQuery,
+					[parsed.typeSchema, parsed.typeName]
+				)
+				if (src.rows.length > 0) {
+					return false
+				}
+				const dst = yield* statement(
+					db,
+					`${fileAt}: inspecting moved type ${parsed.targetSchema}.${parsed.typeName}`,
+					pgTypeKindQuery,
+					[parsed.targetSchema, parsed.typeName]
+				)
+				return dst.rows[0]?.[0] === "c"
+			})
 		case "alterTableRls":
 			return parsed.enabled
 				? Effect.succeed(false)
@@ -4221,6 +4416,30 @@ const preFinalCatalogProbeOf = (
 		case "clearStoredTable":
 		case "guardedFirstTxBlock":
 			return { kind: "alwaysRun" }
+		case "moveTableToSchema":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting source table ${parsed.tableSchema}.${parsed.tableName}`,
+				text: relationKindQuery,
+				values: [parsed.tableSchema, parsed.tableName],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+		case "moveDomainToSchema":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting source domain ${parsed.domainSchema}.${parsed.domainName}`,
+				text: pgTypeKindQuery,
+				values: [parsed.domainSchema, parsed.domainName],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+		case "moveTypeToSchema":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting source type ${parsed.typeSchema}.${parsed.typeName}`,
+				text: pgTypeKindQuery,
+				values: [parsed.typeSchema, parsed.typeName],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
 		case "alterTableRls":
 			return parsed.enabled
 				? { kind: "alwaysRun" }
@@ -4822,6 +5041,10 @@ export const planPreFinalTxSegment = (
 			case "guardedFirstTxBlock":
 				sawAlwaysRun = true
 				break
+			case "moveTableToSchema":
+			case "moveDomainToSchema":
+			case "moveTypeToSchema":
+				return { kind: "perFile" }
 			case "alterTableRls": {
 				if (parsed.enabled) {
 					sawAlwaysRun = true
@@ -5451,7 +5674,8 @@ const commitOnlineFolder = (
 	earlier: ReadonlyArray<Folder>,
 	f: Folder,
 	finalTxFiles: ReadonlyArray<FolderFile>,
-	until: bigint
+	until: bigint,
+	retiringSchemas: ReadonlySet<string>
 ): Effect.Effect<"applied" | "alreadyApplied", CliError> => {
 	const db = metered.connection
 	const at = `migrations/${root}/${f.folder}`
@@ -5518,7 +5742,6 @@ const commitOnlineFolder = (
 				Effect.gen(function* () {
 					yield* entered.release.answer
 					const foreign = yield* entered.foreign.answer
-					yield* verifyFencedRows(root, foreign.rows)
 					const recorded = yield* entered.generations.answer
 					const folders = Arr.map(recorded.rows, ([, folder = ""]) => folder)
 					const gap = Arr.findFirstIndex(
@@ -5536,7 +5759,13 @@ const commitOnlineFolder = (
 					const applied = yield* entered.applied.answer
 					const names = Arr.map(earlier, (folder) => folder.folder)
 					const through = [...names, f.folder]
-					if (sameStringList(Arr.take(folders, through.length), through)) {
+					const alreadyApplied = sameStringList(Arr.take(folders, through.length), through)
+					yield* verifyFencedRows(
+						root,
+						foreign.rows,
+						alreadyApplied ? new Set<string>() : retiringSchemas
+					)
+					if (alreadyApplied) {
 						return "alreadyApplied" as const
 					}
 					if (!sameStringList(folders, names)) {
@@ -5658,7 +5887,8 @@ const applyOnlineFolder = (
 	h: AdminHistory,
 	earlier: ReadonlyArray<Folder>,
 	f: Folder,
-	until: bigint
+	until: bigint,
+	retiringSchemas: ReadonlySet<string>
 ): Effect.Effect<"applied" | "alreadyApplied", CliError> =>
 	Effect.gen(function* () {
 		const recordedRows = yield* acquireOnlineAdvisoryLock(metered, root, h, until)
@@ -5680,7 +5910,16 @@ const applyOnlineFolder = (
 				yield* runNoTransactionFile(metered, at, segment.file)
 			}
 		}
-		return yield* commitOnlineFolder(metered, root, h, earlier, f, finalTxFiles, until)
+		return yield* commitOnlineFolder(
+			metered,
+			root,
+			h,
+			earlier,
+			f,
+			finalTxFiles,
+			until,
+			retiringSchemas
+		)
 	}).pipe(Effect.scoped)
 
 /**
@@ -5749,11 +5988,14 @@ const enterTransaction = (
 			fences: ReadonlyArray<{
 				readonly root: string
 				readonly rows: ReadonlyArray<ReadonlyArray<string>>
-			}>
+			}>,
+			retiringSchemas: ReadonlySet<string>
 		): Effect.Effect<void, CliError> =>
 			Effect.gen(function* () {
 				for (const fence of fences) {
-					yield* verifyFencedRows(fence.root, fence.rows).pipe(Effect.tapError(() => rollback))
+					yield* verifyFencedRows(fence.root, fence.rows, retiringSchemas).pipe(
+						Effect.tapError(() => rollback)
+					)
 				}
 			})
 
@@ -5879,7 +6121,6 @@ const enterTransaction = (
 					const foreign = yield* item.foreign.answer.pipe(Effect.tapError(() => rollback))
 					fenceRows.push({ root: item.loaded.root, rows: foreign.rows })
 				}
-				yield* checkFences(fenceRows)
 				const locked: Array<Locked> = []
 				for (const item of flight.histories) {
 					const genAns = yield* item.generations.answer.pipe(Effect.tapError(() => rollback))
@@ -5905,6 +6146,7 @@ const enterTransaction = (
 						}
 					})
 				}
+				yield* checkFences(fenceRows, retiringSchemasOfLocked(locked))
 				return { kind: "entered" as const, locked, lockSavepoint: "Clear" }
 			})
 
@@ -5951,7 +6193,7 @@ const enterTransaction = (
 				if (asked === "held") {
 					return { kind: "contended" as const, root: only.root }
 				}
-				yield* checkFences([{ root: only.root, rows: foreign.rows }])
+				yield* checkFences([{ root: only.root, rows: foreign.rows }], new Set<string>())
 				return {
 					kind: "entered" as const,
 					locked: [
@@ -5963,11 +6205,15 @@ const enterTransaction = (
 					lockSavepoint: "Standing"
 				}
 			}
-			yield* checkFences([{ root: only.root, rows: foreign.rows }])
 			const snapshot = yield* readLockedSnapshotAfterLock(only.root, h, connectGrantability)
+			const lockedOnly: ReadonlyArray<Locked> = [{ ...only, state: { kind: "locked", snapshot } }]
+			yield* checkFences(
+				[{ root: only.root, rows: foreign.rows }],
+				retiringSchemasOfLocked(lockedOnly)
+			)
 			return {
 				kind: "entered" as const,
-				locked: [{ ...only, state: { kind: "locked", snapshot } }],
+				locked: lockedOnly,
 				lockSavepoint: "Clear"
 			}
 		}
@@ -6108,7 +6354,8 @@ const enterTransaction = (
 			}
 		}
 		yield* checkFences(
-			Arr.map(initRoots, (item) => ({ root: item.loaded.root, rows: item.foreignRows }))
+			Arr.map(initRoots, (item) => ({ root: item.loaded.root, rows: item.foreignRows })),
+			retiringSchemasOfLocked(locked)
 		)
 		return { kind: "entered" as const, locked, lockSavepoint }
 	})
@@ -6357,10 +6604,14 @@ const migrateWithCrossingConfig = (
 									}
 									yield* judge(verifyLeasesFrom(at, stated, rootState.live))
 									yield* flushPending()
+									const retiringSchemas = new Set<string>([
+										...retiringSchemasOfLocked(locked),
+										...retiringSchemasForFolder(earlier, f)
+									])
 									return {
 										kind: passMode === "v1Prefix" ? ("onlineV1" as const) : ("online" as const),
 										decided,
-										target: { root: l.root, admin: l.admin, earlier, folder: f }
+										target: { root: l.root, admin: l.admin, earlier, folder: f, retiringSchemas }
 									}
 								}
 								const retired = Arr.filter(
@@ -6523,10 +6774,14 @@ const migrateWithCrossingConfig = (
 								}
 								yield* judge(verifyLeasesFrom(at, stated, rootState.live))
 								yield* flushPending()
+								const retiringSchemas = new Set<string>([
+									...retiringSchemasOfLocked(locked),
+									...retiringSchemasForFolder(earlier, f)
+								])
 								return {
 									kind: passMode === "v1Prefix" ? ("onlineV1" as const) : ("online" as const),
 									decided,
-									target: { root: l.root, admin: l.admin, earlier, folder: f }
+									target: { root: l.root, admin: l.admin, earlier, folder: f, retiringSchemas }
 								}
 							}
 							const retired = Arr.filter(
@@ -6870,7 +7125,8 @@ const migrateWithCrossingConfig = (
 								v1HistoryOf(pass.target.admin),
 								pass.target.earlier,
 								pass.target.folder,
-								until
+								until,
+								pass.target.retiringSchemas
 							)
 							if (status === "applied") {
 								appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)
@@ -6963,7 +7219,8 @@ const migrateWithCrossingConfig = (
 						pass.target.admin.history,
 						pass.target.earlier,
 						pass.target.folder,
-						until
+						until,
+						pass.target.retiringSchemas
 					)
 					if (status === "applied") {
 						appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)

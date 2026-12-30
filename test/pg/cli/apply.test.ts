@@ -546,7 +546,7 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 			{
 				file: "packages/cli/src/apply.ts",
 				original:
-					"\t\t\t\t\tyield* verifyFencedRows(fence.root, fence.rows).pipe(Effect.tapError(() => rollback))\n",
+					"\t\t\t\t\tyield* verifyFencedRows(fence.root, fence.rows, retiringSchemas).pipe(\n\t\t\t\t\t\tEffect.tapError(() => rollback)\n\t\t\t\t\t)\n",
 				replacement: "",
 				why: "A migrating role owning another installation's schema migrates this one, one owner bridging both."
 			},

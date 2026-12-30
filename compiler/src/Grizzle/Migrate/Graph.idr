@@ -223,15 +223,22 @@ mergeNominal (o :: olds) (n :: news) =
           else if sameObject o n then mergeNominal olds news
           else Changed o n :: mergeNominal olds news
 
-mergeContent : List StoredObject -> List StoredObject -> (List ContentChange, List GraphFault)
-mergeContent [] news = (map Install news, [])
-mergeContent olds [] = (map Unreferenced olds, [])
-mergeContent (o :: olds) (n :: news) =
+isPublishedSourceView : StoredObject -> Bool
+isPublishedSourceView o = case (o.kind, o.key) of
+  (KView, TypeRelKey q) => isPublishedSchema (catalogText q.schema) && contentIn PublishedSpace q.name
+  _ => False
+
+mergeContent : Bool -> List StoredObject -> List StoredObject -> (List NominalChange, List ContentChange, List GraphFault)
+mergeContent _ [] news = ([], map Install news, [])
+mergeContent _ olds [] = ([], map Unreferenced olds, [])
+mergeContent allowMovedSourceViews (o :: olds) (n :: news) =
   case compare o.key n.key of
-    LT => let (cs, fs) = mergeContent olds (n :: news) in (Unreferenced o :: cs, fs)
-    GT => let (cs, fs) = mergeContent (o :: olds) news in (Install n :: cs, fs)
-    EQ => let (cs, fs) = mergeContent olds news in
-          if sameObject o n && kindTag o.kind == kindTag n.kind then (cs, fs) else (cs, ContentDiffers o.key :: fs)
+    LT => let (vs, cs, fs) = mergeContent allowMovedSourceViews olds (n :: news) in (vs, Unreferenced o :: cs, fs)
+    GT => let (vs, cs, fs) = mergeContent allowMovedSourceViews (o :: olds) news in (vs, Install n :: cs, fs)
+    EQ => let (vs, cs, fs) = mergeContent allowMovedSourceViews olds news in
+          if sameObject o n && kindTag o.kind == kindTag n.kind then (vs, cs, fs)
+          else if allowMovedSourceViews && isPublishedSourceView o && isPublishedSourceView n then (Changed o n :: vs, cs, fs)
+          else (vs, cs, ContentDiffers o.key :: fs)
 
 split : TotalMap ObjKey () -> List StoredObject -> (List StoredObject, List StoredObject)
 split cs [] = ([], [])
@@ -241,10 +248,13 @@ split cs (o :: os) =
     Nominal          => (o :: ns, ct)
     ContentAddressed => (ns, o :: ct)
 
-||| The diff of the previous snapshot's objects and the next plan's, stored after being renamed back.
+||| The diff of the previous snapshot's objects and the next plan's, stored after being renamed back. When
+||| `allowMovedSourceViews` is true (a migration containing schema moves), a `PublishedSchema` source view whose
+||| underlying base table moved schemas keeps its content-addressed name and emits a nominal `Changed` entry so
+||| `ReplaceView` refreshes it in place while preserving consumer imports.
 export
-diffStored : (previous : List StoredObject) -> (nextRenamedBack : List StoredObject) -> GraphDiff
-diffStored olds news =
+diffStoredWith : (allowMovedSourceViews : Bool) -> (previous : List StoredObject) -> (nextRenamedBack : List StoredObject) -> GraphDiff
+diffStoredWith allowMovedSourceViews olds news =
   let oldCs = contentKeys olds
       newCs = contentKeys news
       sortedOlds = keyed olds
@@ -255,10 +265,15 @@ diffStored olds news =
       newKeysC = mapFromList (map (\o => (o.key, ())) newC)
       crossed = map (\o => AddressingChanged o.key)
                     (filter (\o => memberMap o.key newKeysC) oldN ++ filter (\o => memberMap o.key newKeysN) oldC)
-      (contentCs, contentFaults) = mergeContent oldC newC in
+      (movedSourceViews, contentCs, contentFaults) = mergeContent allowMovedSourceViews oldC newC in
   case twiceIn sortedOlds ++ twiceIn sortedNews ++ crossed ++ contentFaults of
-    [] => Diffed (mergeNominal oldN newN) contentCs
+    [] => Diffed (mergeNominal oldN newN ++ movedSourceViews) contentCs
     (f :: fs) => Malformed (MkNonEmpty f fs)
+
+||| The diff of the previous snapshot's objects and the next plan's, stored after being renamed back.
+export
+diffStored : (previous : List StoredObject) -> (nextRenamedBack : List StoredObject) -> GraphDiff
+diffStored = diffStoredWith False
 
 -- Which bindings apply
 

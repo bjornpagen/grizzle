@@ -45,28 +45,30 @@ ofNoRow ps ts =
     isArray (TyArray _) = True
     isArray _ = False
 
--- The tables a program's statements write or lock, and the ones it only reads, by its catalogue facts.
-stepTables : Catalogue -> DeclPath -> Outcome (List QualIdent, List QualIdent)
-stepTables cat path =
+-- The tables a program's statements write or lock, and the ones it only reads, by its catalogue facts,
+-- routed through the installation's physical PostgreSQL schema mapping.
+stepTables : SemanticDesc -> Catalogue -> DeclPath -> Outcome (List QualIdent, List QualIdent)
+stepTables desc cat path =
   let accesses = concatMap (\p => if p.path == path then concatMap (\s => neToList s.accesses) (neToList (programStatements p)) else [])
                            cat.programs
       written = nub (map (.rel.relName) (filter (\a => opWrites a.op) accesses))
-      read = filter (\r => not (elem r written)) (nub (map (.rel.relName) accesses)) in
-  andThen (traverseO tableIdentOf written) (\ws => mapOutcome (\rs => (ws, rs)) (traverseO tableIdentOf read))
+      read = filter (\r => not (elem r written)) (nub (map (.rel.relName) accesses))
+      physTable = tableIdentOfWith (\sc => pgSchemaTextOf desc sc.schemaText) in
+  andThen (traverseO physTable written) (\ws => mapOutcome (\rs => (ws, rs)) (traverseO physTable read))
 
 ||| A step's call: the installed write function of the step's program that its principal calls (its read role the
 ||| function's one caller), on its arguments, refused when no such function is installed (GZ1019), when the arguments are
 ||| not its parameters in number (GZ1020), or when they are rows of no row (GZ1021).
 export
-stepCall : (root : RootName) -> (objects : List (DbObject ev)) -> Catalogue -> DataStep -> Outcome (DdlChange ev)
-stepCall root objects cat s =
+stepCall : SemanticDesc -> (root : RootName) -> (objects : List (DbObject ev)) -> Catalogue -> DataStep -> Outcome (DdlChange ev)
+stepCall desc root objects cat s =
     let caller = spell (Grizzle.Name.ReadRole root s.principal) in
     case concatMap (calledBy caller) objects of
       [w] => case argsOf (writeSpec w).arity s.args of
         Missing => stepRefusal (StepArity s.program (writeSpec w).arity (length s.args))
         Found args =>
           if ofNoRow (writeSpec w).params args then stepRefusal (StepEmpty s.program) else
-          mapOutcome (\(ws, rs) => CallProgram w s.claims args ws rs) (stepTables cat (writeSpec w).path)
+          mapOutcome (\(ws, rs) => CallProgram w s.claims args ws rs) (stepTables desc cat (writeSpec w).path)
       [] => stepRefusal (StepUnserved s.program s.principal)
       _ => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
   where

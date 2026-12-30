@@ -73,12 +73,12 @@ projecting g source columns =
     [] NoLimit NoOffset
 
 -- An installation's SqlNames for spelling declared types and reading enumeration codes in barrier view conversions.
-sqlNamesFor : (QualName -> Lookup PriorSumLayout) -> RootName -> Codebook -> SqlNames
-sqlNamesFor priorSums r cb = MkSqlNames r named (enumCodeOf cb) priorSums (\_, _ => Missing) InStatement
+sqlNamesFor : SchemaEnv -> (QualName -> Lookup PriorSumLayout) -> RootName -> Codebook -> SqlNames
+sqlNamesFor env priorSums r cb = MkSqlNames r named (enumCodeOf cb) priorSums (\_, _ => Missing) InStatement
   where
     named : QualName -> QualIdent
-    named q = case (identName q.schema.schemaText, identName q.name.userNameText) of
-      (IsIdentName l, IsIdentName n) => spellIn (UserSchema l) (UserRelation n)
+    named q = case (pgSchemaFor env q.schema, identName q.name.userNameText) of
+      (Found l, IsIdentName n) => spellIn (UserSchema l) (UserRelation n)
       _ => MkQualIdent (spell (Variable 4294967295)) (spell (Variable 4294967295))
 
 -- A non-empty list split into its elements before the last, and its last.
@@ -265,7 +265,7 @@ resolvePubLayouts priorSumsFor publishers externals k =
     Found (_, pubInst) =>
       let pubS = installationSchema pubInst
           pubCb = installationCodebook pubInst
-          pubNs = sqlNamesFor (priorSumsFor (contractPublisher k)) (contractPublisher k) pubCb in
+          pubNs = sqlNamesFor (envOf pubS) (priorSumsFor (contractPublisher k)) (contractPublisher k) pubCb in
       case findFirst (\p => declName (envOf pubS) p == contractPublication k) (declarations (envOf pubS) KPublication) of
         Missing => Internal (MkIce InDdlPublished (Missed (LookupDecl (MkDeclPath DeclPublication (contractPublication k)))))
         Found pubDecl =>
@@ -303,7 +303,7 @@ projectBarrier priorSumsFor consumerRoot consumerInst publishers externals k ali
       if not hasChecked
         then Done (projecting alias source columns, [])
         else
-          let conNs = sqlNamesFor (priorSumsFor consumerRoot) consumerRoot conCb in
+          let conNs = sqlNamesFor (envOf conS) (priorSumsFor consumerRoot) consumerRoot conCb in
           andThen (resolvePubLayouts priorSumsFor publishers externals k) (\pubLayoutOf =>
           andThen (sumCells conNs conS) (\conCells =>
           andThen (traverseO (projectOne conS conCb conCells conNs pubLayoutOf conAttrs) (neToList columns)) (\items =>
@@ -421,10 +421,15 @@ record DerivedSource where
   body : SelectStmt 0
   reads : List (QualName, List AttrName)
 
+admittedPgLayer : SchemaEnv -> QualName -> Outcome IdentName
+admittedPgLayer env q = case pgSchemaFor env q.schema of
+  Found u => Done u
+  Missing => admitted (LayerOf q)
+
 -- The publisher role's grants and RLS read policy on one table a derived publication's body reads.
-readsOf : RoleRef PublisherRole -> (QualName, List AttrName) -> Outcome (List (GrantObj PublisherRole), List (DbObject ev))
-readsOf owner (q, as) =
-  andThen (admitted (LayerOf q)) (\layer =>
+readsOf : SchemaEnv -> RoleRef PublisherRole -> (QualName, List AttrName) -> Outcome (List (GrantObj PublisherRole), List (DbObject ev))
+readsOf env owner (q, as) =
+  andThen (admittedPgLayer env q) (\layer =>
   andThen (admitted (NameOf q)) (\table =>
   case concatMap (\a => case a of { Authored u => [u]; Positional _ _ => [] }) as of
     [] => Done ([], [])
@@ -478,12 +483,12 @@ sourceOf root bundleRoots s derived p =
   case definition s r of
     DerivedBody _ => case findFirst (\d => d.publication == pub) derived of
       Found d =>
-        andThen (mapOutcome (\xs => (concatMap Builtin.fst xs, concatMap Builtin.snd xs)) (traverseO (readsOf owner) d.reads)) (\(reach, policies) =>
+        andThen (mapOutcome (\xs => (concatMap Builtin.fst xs, concatMap Builtin.snd xs)) (traverseO (readsOf (envOf s) owner) d.reads)) (\(reach, policies) =>
           let offers = externalOffersOf root bundleRoots view columns Nothing recs in
           Done (granted reach ++ policies ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) d.body)] ++ offers))
       Missing => Internal (MkIce InDdlPublished (Missed (LookupDecl (MkDeclPath DeclPublication pub))))
     _ =>
-      andThen (admitted (LayerOf rel)) (\layer =>
+      andThen (admittedPgLayer (envOf s) rel) (\layer =>
       andThen (admitted (NameOf rel)) (\table =>
       let base = spellIn (UserSchema layer) (UserRelation table)
           reach = reading base columns owner
@@ -544,11 +549,14 @@ bindingsOf priorSumsFor consumerRoot consumerInst publishers externals k =
 -- inclusion's is (ConstraintName.foreignKeyIdent), onto the publisher's relation's primary key, NO ACTION, so
 -- PostgreSQL refuses a child row naming no published row and a DELETE (or key change) of a published row a child names,
 -- whoever runs it (23503), and a DROP of a referenced column (2BP01).
-referenceOf : BundleReference -> Outcome (DbObject ev)
-referenceOf b =
-  andThen (admitted (LayerOf (referenceChild b))) (\cl =>
+referenceOf : CheckedSchema -> List (RootName, CheckedInstallation) -> BundleReference -> Outcome (DbObject ev)
+referenceOf consumerSchema publishers b =
+  let pubLayer = case findFirst (\(_, pi) => isFound (relationNamed (installationSchema pi) (referenceTarget b))) publishers of
+        Found (_, pi) => admittedPgLayer (envOf (installationSchema pi)) (referenceTarget b)
+        Missing => admitted (LayerOf (referenceTarget b)) in
+  andThen (admittedPgLayer (envOf consumerSchema) (referenceChild b)) (\cl =>
   andThen (admitted (NameOf (referenceChild b))) (\cn =>
-  andThen (admitted (LayerOf (referenceTarget b))) (\pl =>
+  andThen pubLayer (\pl =>
   andThen (admitted (NameOf (referenceTarget b))) (\pn =>
   andThen (admitted (NameOf (referenceConstraint b))) (\kn =>
   andThen (pairsShape (neMap (\(c, p) => (spell (UserColumn c), spell (UserColumn p))) (referencePairs b)) NoAction) (\shape =>
@@ -569,7 +577,7 @@ publishedObjectsWithExternal priorSumsFor root inst bundleRoots publishers exter
   let s = installationSchema inst
       mine = filter (\k => contractConsumer k == root) contracts in
   andThen (traverseO (sourceOf root bundleRoots s derived) (declarations (envOf s) KPublication)) (\sources =>
-  andThen (traverseO referenceOf (filter (\b => referenceConsumer b == root) references)) (\keys =>
+  andThen (traverseO (referenceOf s publishers) (filter (\b => referenceConsumer b == root) references)) (\keys =>
   andThen (traverseO (bindingsOf priorSumsFor root inst publishers externals) mine) (\bound =>
   let publisher = case sources of
         [] => []

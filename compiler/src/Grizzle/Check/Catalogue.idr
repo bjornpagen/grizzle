@@ -2360,13 +2360,53 @@ typeNameCollisions layer = go []
         Missing => go seen rest
       Missing => go ((k, n) :: seen) rest
 
-nameRefusals : (0 ax : Holds AxNameDataLen) -> Lookup RootName -> List (Nat, SchemaDesc) -> List Refusal
-nameRefusals ax root layers =
+isReservedPgSchema : String -> Bool
+isReservedPgSchema s =
+  let cs = map toLower (unpack s)
+      lo = pack cs in
+  lo == "public" || lo == "information_schema" || isPrefixOf ['p', 'g', '_'] cs
+
+pgSchemaRefusals : SemanticDesc -> List Refusal
+pgSchemaRefusals d = case pgLayout d of
+  OwnPgSchemas => []
+  MappedPgSchemas bs =>
+    concatMap (\(k, MkPgSchemaBinding _ p) =>
+      let at = [AtKey "pgSchemas", AtIndex k] in
+      userNameAt at p ++ (if isReservedPgSchema p.text then [refuseAt at (ReservedName (ReservedPgSchema p.text))] else []))
+      (indexed (neToList bs))
+
+-- Group declarations that each print a PostgreSQL type or relation of their name in a physical PG schema
+-- (across all layers mapped to that physical PG schema) so cross-layer PG identifier collisions are refused at compile time.
+pgSchemaTypeCollisions : SemanticDesc -> List (Nat, SchemaDesc) -> List Refusal
+pgSchemaTypeCollisions d layers =
+  let groups : List (Name, List (DeclKind, Name, JsonPath))
+      groups = foldl addLayer [] layers in
+  concatMap (\(pg, items) => typeNameCollisions pg items) groups
+  where
+    layerItems : Nat -> SchemaDesc -> List (DeclKind, Name, JsonPath)
+    layerItems i s =
+      let lp = layerPath i
+          at : String -> Nat -> JsonPath
+          at member j = lp ++ [AtKey member, AtIndex j] in
+      map (\(j, x) => (DeclRelation, x.name, at "relations" j)) (indexed s.relations)
+        ++ map (\(j, x) => (DeclRefinement, x.name, at "refinements" j)) (indexed s.refinements)
+        ++ map (\(j, x) => (DeclEnumeration, x.name, at "enumerations" j)) (indexed s.enumerations)
+        ++ map (\(j, x) => (DeclSum, x.name, at "sums" j)) (indexed s.sums)
+    addTo : Name -> List (DeclKind, Name, JsonPath) -> List (Name, List (DeclKind, Name, JsonPath)) -> List (Name, List (DeclKind, Name, JsonPath))
+    addTo pg xs [] = [(pg, xs)]
+    addTo pg xs ((k, ys) :: rest) = if k == pg then (k, ys ++ xs) :: rest else (k, ys) :: addTo pg xs rest
+    addLayer : List (Name, List (DeclKind, Name, JsonPath)) -> (Nat, SchemaDesc) -> List (Name, List (DeclKind, Name, JsonPath))
+    addLayer acc (i, s) = addTo (pgSchemaOfLayer d s.name) (layerItems i s) acc
+
+nameRefusals : (0 ax : Holds AxNameDataLen) -> SemanticDesc -> Lookup RootName -> List (Nat, SchemaDesc) -> List Refusal
+nameRefusals ax d root layers =
   (case root of
      Found r => derivedAt ax [AtKey "root"] r.identNameText [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r,
                                                       HubRole r, ReaderOwnerRole r, ReaderSchema r, PublisherRole r, ImportRole r,
                                                       PublishedSchema r, ImportsSchema r]
      Missing => [])
+  ++ pgSchemaRefusals d
+  ++ pgSchemaTypeCollisions d layers
   ++ concatMap (\(i, s) => layerNames root i s) layers
   where
     allRefinements : List RefinementDesc
@@ -2486,11 +2526,6 @@ nameRefusals ax root layers =
           spelledByContent : String -> List (Nat, Name) -> List Refusal
           spelledByContent member xs = concatMap (\(j, n) => nameRuleAt (at member j) n) xs
       in userNameAt lp s.name
-         ++ typeNameCollisions s.name
-              (map (\(j, x) => (DeclRelation, x.name, at "relations" j)) (indexed s.relations)
-               ++ map (\(j, x) => (DeclRefinement, x.name, at "refinements" j)) (indexed s.refinements)
-               ++ map (\(j, x) => (DeclEnumeration, x.name, at "enumerations" j)) (indexed s.enumerations)
-               ++ map (\(j, x) => (DeclSum, x.name, at "sums" j)) (indexed s.sums))
          ++ held "refinements" (map (\(j, x) => (j, x.name)) (indexed s.refinements))
          ++ held "enumerations" (map (\(j, x) => (j, x.name)) (indexed s.enumerations))
          ++ held "sums" (map (\(j, x) => (j, x.name)) (indexed s.sums))
@@ -5887,8 +5922,14 @@ checkSchema pg input =
       rootName = case lastLookup layers of
         Found (_, s) => (case identName s.name.text of { IsIdentName u => Found u; NotIdentName _ => Missing })
         Missing => Missing
-      first = reverse idx.refusals ++ nameRefusals (axiomHolds pg AxNameDataLen) rootName layers
+      first = reverse idx.refusals ++ nameRefusals (axiomHolds pg AxNameDataLen) d rootName layers
               ++ (case rootName of { Found _ => []; Missing => userNameAt [AtKey "root"] (rootLayer d).name })
+      layerPgOf : Named KLayer -> IdentName
+      layerPgOf nm =
+        let pgText = pgSchemaTextOf d nm.namedName.schema.schemaText in
+        case identName pgText of
+          IsIdentName u => u
+          NotIdentName _ => namedIdent Refl nm
   in case namesOf nm of
    Refused rs => closeWith (refusing first) (Refused rs)
    Internal i => closeWith (refusing first) (Internal i)
@@ -5919,7 +5960,8 @@ checkSchema pg input =
      andThen (vectOfLength counts.nFunctions fs) (\fv =>
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv
-         MkBaseDecided h facts checks' sfacts = MkBaseDecided (mkEnvBase (MkRoster counts (map DPair.fst parts) arms ranges eqs ords) names bound (labelsOf parts) sigs fv cv sumv) (map (.facts) rv) checks sf
+         pgs = map layerPgOf names.layers
+         MkBaseDecided h facts checks' sfacts = MkBaseDecided (mkEnvBase (MkRoster counts (map DPair.fst parts) arms ranges eqs ords) names bound pgs (labelsOf parts) sigs fv cv sumv) (map (.facts) rv) checks sf
          sc = typeNamesFor h.roster h.names ds refs (map (.lDesc) lSums) lEnums pg
          groups = map (lockGroupOf sc) lGroups
          -- Resolve `TypeInferred` attributes on derived headings before constraints, erasure and publications read them.

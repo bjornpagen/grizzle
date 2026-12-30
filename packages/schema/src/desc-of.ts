@@ -200,6 +200,7 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 		const p = x.info.locus
 		if (p.kind === "layer") {
 			layerModules.set(p.info, x.module)
+			appendAll(refusals, x.info.refusals)
 			reachLayers(p.info, layers, refusals)
 		} else if (p.kind === "reads") {
 			readers.push(x)
@@ -322,7 +323,8 @@ const listedIn: { readonly [K in Lowered["kind"]]: keyof D.Schema } = {
 
 /** A lowered node's canonical text, at its shape in the description (its schema array's element). */
 const canonicalOf = (x: Lowered): string => {
-	const schemas = descShape.t === "record" ? descShape.members["schemas"] : undefined
+	const descRecord = descShape.t === "branch" ? descShape.whenAbsent : descShape
+	const schemas = descRecord.t === "record" ? descRecord.members["schemas"] : undefined
 	const schema = schemas?.t === "array" ? schemas.of : undefined
 	const listed = schema?.t === "record" ? schema.members[listedIn[x.kind]] : undefined
 	const shape = listed?.t === "array" ? listed.of : undefined
@@ -665,7 +667,21 @@ const inputOf = (
 	if (first === undefined) {
 		return []
 	}
-	const sorted = sortDesc({ root: top.name, schemas: [first, ...rest] }, (from, to) => {
+	const pgBindings: Array<D.PgSchemaBinding> = []
+	for (const s of layers) {
+		if (s.pgSchema.kind !== "shared" || s.pgSchema.pgSchema === s.name) {
+			continue
+		}
+		const node: D.PgSchemaBinding = { layer: s.name, pgSchema: s.pgSchema.pgSchema }
+		spans.set(node, s.pgSchema.span)
+		pgBindings.push(node)
+	}
+	const [firstBinding, ...restBindings] = pgBindings
+	const rawDescription: D.SemanticDesc =
+		firstBinding === undefined
+			? { root: top.name, schemas: [first, ...rest] }
+			: { pgSchemas: [firstBinding, ...restBindings], root: top.name, schemas: [first, ...rest] }
+	const sorted = sortDesc(rawDescription, (from, to) => {
 		const s = spans.get(from)
 		if (s !== undefined) {
 			spans.set(to, s)

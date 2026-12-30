@@ -743,6 +743,7 @@ public export
 data BesideConflict : Type where
   BesideNotRobust : (relation : String) -> BesideConflict
   BesideRowCycle : (relations : NonEmpty String) -> BesideConflict
+  BesideSchemaMoved : (from : String) -> (to : String) -> BesideConflict
 
 ||| Why a declared retirePredecessor retires nothing: the installation has no committed generation, the draft serves the
 ||| committed contract again (the data-only arm retires the predecessor by its own rule), or the two generations' write
@@ -1302,6 +1303,7 @@ systemColumnNamed _ = NoSystemColumn
 public export
 data Reserved : Type where
   SystemColumn : PgSystemColumn -> Reserved
+  ReservedPgSchema : (name : String) -> Reserved
 
 ||| A use only a relation the installation holds may be put to, which an imported relation is refused: a write's
 ||| target, a side of an integrity constraint other than an inclusion of a local relation into it; or the inclusion

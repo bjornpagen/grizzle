@@ -503,12 +503,14 @@ recheck pg s = case expandFlows (snapshotDesc s) `andThen` (\e => checkInstallat
 -- installation's declared retirement, the recorded lock plans of earlier accepted generations, and the target's lock
 -- plan (Migrate.Draft.windowOf / Migrate.Draft.survivingForBreaking). A stale retirement entry never runs
 -- `survivingForBreaking` (`checkAcross`).
-retainingOf : {cat : Catalogue} -> (contract : Bool) -> RetireDeclaration -> TotalMap Digest RecordedGeneration -> RobustPlan cat
+retainingOf : {cat : Catalogue} -> (contract : Bool) -> RetireDeclaration -> SemanticDesc -> TotalMap Digest RecordedGeneration -> RobustPlan cat
            -> History Snapshot -> InstallationContract -> List InstallationContract
-retainingOf _ (RetiresPredecessor _) _ _ Fresh _ = []
-retainingOf contract (RetiresPredecessor d) recorded locks (Installed s) bundle =
-  if d /= (snapshotGeneration s).ordinal then [] else survivingForBreaking recorded locks contract s bundle
-retainingOf contract NoRetirement _ _ prev bundle = windowOf contract prev bundle
+retainingOf _ (RetiresPredecessor _) _ _ _ Fresh _ = []
+retainingOf contract (RetiresPredecessor d) targetDesc recorded locks (Installed s) bundle =
+  if d /= (snapshotGeneration s).ordinal || not (null (schemaMoveConflicts s targetDesc (snapshotObjects s)))
+    then []
+    else survivingForBreaking recorded locks contract s bundle
+retainingOf contract NoRetirement _ _ _ prev bundle = windowOf contract prev bundle
 
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's
@@ -861,7 +863,7 @@ lawImportViewsOf root contracts =
 lawsOf : RootName -> Codebook -> (QualName -> Lookup PriorSumLayout) -> List ImportContract -> CheckedInstallation -> Outcome (List LawCheck)
 lawsOf root book priorSums contracts c =
   let ls = installationLogical c in
-  andThen (baseRender (schemaOf ls) (sqlNamesOfWith priorSums root book)) (\render => lawChecks ls render (lawImportViewsOf root contracts))
+  andThen (baseRender (schemaOf ls) (sqlNamesOfEnv (envOf (schemaOf ls)) priorSums root book)) (\render => lawChecks ls render (lawImportViewsOf root contracts))
 
 -- An installation's part prepared, from its one check and its one lowering under the current bundle: its target is the
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
@@ -897,7 +899,7 @@ preparedOf contract priorSumsFor b ks k@(MkChecked i prev c _ origin) =
             let earlier = case (i.retires, prev) of
                   (RetiresPredecessor _, Installed ch) => chainRecorded ch
                   _ => emptyMap
-                retaining = \contract => retainingOf contract i.retires earlier (loweredRobust lp) (snapshotsOf prev) bundle
+                retaining = \contract => retainingOf contract i.retires i.input.description earlier (loweredRobust lp) (snapshotsOf prev) bundle
                 objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing
                 pub = publisherOf c lp in
             Done (pub, MkPrepared k root bundle retaining laws (loweredDerivedSources lp) objects crossing pub
@@ -938,10 +940,16 @@ record Held where
 -- generation that reads them serves beside that reader's next. A kept view keeps its grants (Migrate.Draft revokes an
 -- authority object the target no longer states), so a committed reader reads through its views until it retires.
 keptOf : (contract : Bool) -> Held -> List Prepared -> Prepared -> List (DbObject Grizzle.Lower.Locks.bundleEvidence)
-keptOf contract h ps p = case filter (\(r, _) => r == p.root) h.crossing of
-  (_, (_, objs)) :: _ => if retains p || any readsAndRetains ps then objs else []
-  [] => []
+keptOf contract h ps p =
+  if schemaMoved p then []
+  else case filter (\(r, _) => r == p.root) h.crossing of
+    (_, (_, objs)) :: _ => if retains p || any readsAndRetains ps then objs else []
+    [] => []
   where
+    schemaMoved : Prepared -> Bool
+    schemaMoved q = case snapshotsOf q.checked.history of
+      Installed s => not (null (schemaMoveConflicts s q.checked.installation.input.description (snapshotObjects s)))
+      Fresh => False
     retains : Prepared -> Bool
     retains q = not (null (q.retaining contract))
     stillServingCommitted : Prepared -> Bool
@@ -1338,7 +1346,8 @@ coordinatedOf pg asked auth b ps =
                         (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all)
       schemasOf : Prepared -> List String
       schemasOf p =
-        map (\s => s.name.text) (neToList (layerList p.checked.installation.input.description))
+        let desc = p.checked.installation.input.description in
+        concatMap (\s => [s.name.text, pgSchemaTextOf desc s.name.text]) (neToList (layerList desc))
           ++ (case snapshotsOf p.checked.history of
                 Fresh => []
                 Installed snap => concatMap (\o => case o of
@@ -1428,7 +1437,7 @@ crossed pg x = case readSnapshot x.snapshot of
       andThen (checkInstallation pg (Installed (snapshotCodebook s)) (denNodesOf e.origin) (unspanned e.description (MkEmitMap []))) (\c =>
       let ls = installationLogical c in
       andThen (checkStamps (schemaOf ls)) (\stamps =>
-      andThen (baseRender (schemaOf ls) (sqlNamesOfWith (snapshotPriorSums s) (snapshotRoot s) (snapshotCodebook s))) (\render =>
+      andThen (baseRender (schemaOf ls) (sqlNamesOfEnv (envOf (schemaOf ls)) (snapshotPriorSums s) (snapshotRoot s) (snapshotCodebook s))) (\render =>
       andThen (lawChecks ls render emptyMap) (\laws =>
       andThen (variantLayouts (schemaOf ls) (snapshotCodebook s) render) (\layouts =>
       Done (case seedsOf layouts (snapshotRoot s) (schemaOf ls) stamps of

@@ -47,6 +47,7 @@ export type Shape =
 	| { readonly t: "enum"; readonly values: ReadonlyArray<string | number> }
 	| { readonly t: "record"; readonly members: Readonly<Record<string, Shape>> }
 	| { readonly t: "sum"; readonly arms: Readonly<Record<string, Readonly<Record<string, Shape>>>> }
+	| { readonly t: "branch"; readonly key: string; readonly whenPresent: Shape; readonly whenAbsent: Shape }
 	| { readonly t: "array"; readonly order: "set" | "seq"; readonly nonEmpty: boolean; readonly of: Shape }
 	| { readonly t: "ref"; readonly name: ShapeName }
 
@@ -59,6 +60,7 @@ const bool: Shape = { t: "bool" }
 const oneOf = (values: ReadonlyArray<string | number>): Shape => ({ t: "enum", values })
 const rec = (members: Readonly<Record<string, Shape>>): Shape => ({ t: "record", members })
 const sum = (arms: Readonly<Record<string, Readonly<Record<string, Shape>>>>): Shape => ({ t: "sum", arms })
+const branch = (key: string, whenPresent: Shape, whenAbsent: Shape): Shape => ({ t: "branch", key, whenPresent, whenAbsent })
 const set = (of: Shape): Shape => ({ t: "array", order: "set", nonEmpty: false, of })
 const set1 = (of: Shape): Shape => ({ t: "array", order: "set", nonEmpty: true, of })
 const seq = (of: Shape): Shape => ({ t: "array", order: "seq", nonEmpty: false, of })
@@ -453,6 +455,10 @@ const schemaShape: Shape = rec({ bases: set(str), claims: set(claimsShape), cons
 
 const semanticDescShape: Shape = rec({ root: str, schemas: seq1(schemaShape) })
 
+const pgSchemaBindingShape: Shape = rec({ layer: str, pgSchema: str })
+
+const mappedSemanticDescShape: Shape = rec({ pgSchemas: set1(pgSchemaBindingShape), root: str, schemas: seq1(schemaShape) })
+
 const nodeSpanShape: Shape = rec({ column: int, file: int, line: int, node: int })
 
 const exportShape: Shape = sum({
@@ -618,7 +624,7 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 	armSpawns: rec({ spawns: seq(ref("spawn")), tag: str })
 }
 
-export const descShape: Shape = semanticDescShape
+export const descShape: Shape = branch("pgSchemas", mappedSemanticDescShape, semanticDescShape)
 
 export const compileInputShape: Shape = rec({
 	format: oneOf([descFormat]),

@@ -49,6 +49,7 @@ import {
 	type Order,
 	memberLocus,
 	nonEmptyOf,
+	type PgSchemaTarget,
 	type Refusal,
 	refusedLowering,
 	refusedWhen,
@@ -2290,16 +2291,31 @@ export interface HoldsRelations<M extends Readonly<Record<string, AnyRelation>>>
 /** The relations a layer holds, as their union: `never` for a layer that holds none. */
 export type RelationsOf<L> = L extends HoldsRelations<infer M> ? M[keyof M] : never
 
+/** A defined schema layer with its typed relations and immutable `.pgSchema(name)` physical schema selector. */
+export interface DefinedLayer<N extends string, M extends Readonly<Record<string, AnyRelation>>>
+	extends Layer<N>, HoldsRelations<M> {
+	/**
+	 * Places this logical layer's PostgreSQL objects (tables, domains, enums, sums, indexes, constraints, policies)
+	 * in the shared PostgreSQL schema `schemaName` instead of a PostgreSQL schema named after the layer.
+	 */
+	readonly pgSchema: (schemaName: string) => DefinedLayer<N, M>
+}
+
+const ownPgSchema: PgSchemaTarget = { kind: "own" }
+
 const layerValue = <N extends string, R extends AnyRelation>(
 	name: string,
 	bases: ReadonlyArray<Layer<string> & HoldsRelations<Readonly<Record<string, R>>>>,
 	relations: ReadonlyArray<R>,
 	statements: ReadonlyArray<Member>,
-	relationNames: ReadonlyArray<N>
-): Layer<N> & HoldsRelations<RelationsByName<R>> => {
-	const span = here()
+	relationNames: ReadonlyArray<N>,
+	span: SourceSpan,
+	pgSchema: PgSchemaTarget,
+	refusals: ReadonlyArray<Refusal>
+): DefinedLayer<N, RelationsByName<R>> => {
 	const info: SchemaInfo = {
 		name,
+		pgSchema,
 		bases: bases.map((b) => b.info),
 		span,
 		members: [...relations, ...statements]
@@ -2312,7 +2328,29 @@ const layerValue = <N extends string, R extends AnyRelation>(
 				[...bases.flatMap((b) => Object.values(b.relations)), ...relations].map((r) => [r.name, r])
 			)
 		),
-		decl: declInfo("schema", { kind: "layer", info }, name, span, [], refusedLowering)
+		decl: declInfo("schema", { kind: "layer", info }, name, span, refusals, refusedLowering),
+		pgSchema: (schemaName) => {
+			const call = here()
+			const valid = typeof schemaName === "string" && schemaName.length > 0
+			return layerValue(
+				name,
+				bases,
+				relations,
+				statements,
+				relationNames,
+				span,
+				valid ? { kind: "shared", pgSchema: schemaName, span: call } : ownPgSchema,
+				[
+					...refusals,
+					...refusedWhen(
+						!valid,
+						"GZ0102",
+						call,
+						`schema ${name}'s pgSchema must be a non-empty PostgreSQL schema name`
+					)
+				]
+			)
+		}
 	}
 }
 
@@ -2321,13 +2359,16 @@ export const schema = <const Rs extends ReadonlyArray<AnyRelation>>(
 	name: string,
 	relations: Rs,
 	statements: ReadonlyArray<Member>
-): Layer<NamesOf<Rs>> & HoldsRelations<RelationsByName<Rs[number]>> =>
+): DefinedLayer<NamesOf<Rs>, RelationsByName<Rs[number]>> =>
 	layerValue<NamesOf<Rs>, Rs[number]>(
 		name,
 		[],
 		relations,
 		statements,
-		relations.map((r): NamesOf<Rs> => r.name)
+		relations.map((r): NamesOf<Rs> => r.name),
+		here(),
+		ownPgSchema,
+		[]
 	)
 
 /** A layer over `bases` (at least one): its rules read its own relations and every base's. */
@@ -2342,15 +2383,26 @@ export const layer = <
 	bases: Bs,
 	relations: Rs,
 	statements: ReadonlyArray<Member>
-): Layer<NamesOf<Rs> | Bs[number]["relationNames"][number]> &
-	HoldsRelations<RelationsByName<Rs[number] | RelationsOf<Bs[number]>>> =>
+): DefinedLayer<
+	NamesOf<Rs> | Bs[number]["relationNames"][number],
+	RelationsByName<Rs[number] | RelationsOf<Bs[number]>>
+> =>
 	layerValue<
 		NamesOf<Rs> | Bs[number]["relationNames"][number],
 		Rs[number] | RelationsOf<Bs[number]>
-	>(name, bases, relations, statements, [
-		...relations.map((r): NamesOf<Rs> => r.name),
-		...bases.flatMap((b): ReadonlyArray<Bs[number]["relationNames"][number]> => b.relationNames)
-	])
+	>(
+		name,
+		bases,
+		relations,
+		statements,
+		[
+			...relations.map((r): NamesOf<Rs> => r.name),
+			...bases.flatMap((b): ReadonlyArray<Bs[number]["relationNames"][number]> => b.relationNames)
+		],
+		here(),
+		ownPgSchema,
+		[]
+	)
 
 /** A record of entries whose keys and values its type states (claim.ts recordAs). */
 const recordOf = <R>(entries: ReadonlyArray<readonly [string, unknown]>): R =>

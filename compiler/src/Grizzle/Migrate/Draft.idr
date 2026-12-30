@@ -150,6 +150,257 @@ previousObjects : History Snapshot -> List StoredObject
 previousObjects Fresh = []
 previousObjects (Installed s) = upgradeInternalsV1ToV2 (snapshotRoot s) (snapshotAdviceMode s) (snapshotObjects s)
 
+-- Zero-copy SET SCHEMA relocation helpers ------------------------------------------------------------------------------
+
+data MoveKind = MoveKindDomain | MoveKindComposite | MoveKindTable
+
+Eq MoveKind where
+  MoveKindDomain == MoveKindDomain = True
+  MoveKindComposite == MoveKindComposite = True
+  MoveKindTable == MoveKindTable = True
+  _ == _ = False
+
+record SchemaMove where
+  constructor MkSchemaMove
+  moveKind  : MoveKind
+  oldQual   : QualIdent
+  newSchema : SqlIdent
+  oldKey    : ObjKey
+  newKey    : ObjKey
+
+moveChangeOf : SchemaMove -> DdlChange ev
+moveChangeOf (MkSchemaMove MoveKindDomain q s _ _)    = MoveDomainToSchema q s
+moveChangeOf (MkSchemaMove MoveKindComposite q s _ _) = MoveTypeToSchema q s
+moveChangeOf (MkSchemaMove MoveKindTable q s _ _)     = MoveToSchema q s
+
+quoteIdentSql : String -> String
+quoteIdentSql s = pack ('"' :: concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack s) ++ ['"'])
+
+replaceOneSubstr : List Char -> List Char -> List Char -> List Char
+replaceOneSubstr [] _ cs = cs
+replaceOneSubstr needle repl cs = go (S (length cs)) cs
+  where
+    stripP : List Char -> List Char -> Maybe (List Char)
+    stripP [] ys = Just ys
+    stripP (_ :: _) [] = Nothing
+    stripP (x :: xs) (y :: ys) = if x == y then stripP xs ys else Nothing
+
+    go : Nat -> List Char -> List Char
+    go Z xs = xs
+    go _ [] = []
+    go (S f) xs@(c :: rest) = case stripP needle xs of
+      Just after => repl ++ go f after
+      Nothing => c :: go f rest
+
+replaceSqlAll : List (List Char, List Char) -> String -> String
+replaceSqlAll [] s = s
+replaceSqlAll substs s = pack (foldl (\cs, (n, r) => replaceOneSubstr n r cs) (unpack s) substs)
+
+sortDedupKeys : List ObjKey -> List ObjKey
+sortDedupKeys ks = mapKeys (foldl (\m, k => insertMap k () m) emptyMap ks)
+
+||| Detect every installed user-schema domain, composite type, or table whose logical layer moved to a different
+||| physical PostgreSQL schema between `previous` and `targetDesc`, ordered domains -> composites -> tables.
+detectSchemaMoves : History Snapshot -> SemanticDesc -> List StoredObject -> List StoredObject -> List SchemaMove
+detectSchemaMoves Fresh _ _ _ = []
+detectSchemaMoves (Installed prevSnap) targetDesc olds news =
+  let prevDesc = snapshotDesc prevSnap
+      oldPgOf = foldl (\m, s => insertMap s.name.text (pgSchemaTextOf prevDesc s.name.text) m)
+                  (the (TotalMap String String) emptyMap) (neToList (layerList prevDesc))
+      oldByKey = mapFromList (map (\o => (o.key, o)) olds)
+      newByKey = mapFromList (map (\o => (o.key, o)) news)
+      raw = concatMap (layerMoves oldPgOf oldByKey newByKey) (neToList (layerList targetDesc))
+      doms = filter (\m => m.moveKind == MoveKindDomain) raw
+      comps = filter (\m => m.moveKind == MoveKindComposite) raw
+      tbls = filter (\m => m.moveKind == MoveKindTable) raw in
+  doms ++ comps ++ tbls
+  where
+    qualKeys : IdentName -> IdentName -> IdentName -> (QualIdent, SqlIdent, ObjKey, ObjKey)
+    qualKeys oldSch newSch decl =
+      let oldQ = spellIn (UserSchema oldSch) (UserRelation decl)
+          newS = spell (UserSchema newSch)
+          oldK = typeRelKey oldQ
+          newK = typeRelKey (MkQualIdent newS oldQ.name) in
+      (oldQ, newS, oldK, newK)
+
+    checkMove : TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> IdentName -> IdentName -> String
+             -> List SchemaMove
+    checkMove oldByKey newByKey oldSch newSch declName = case identName declName of
+      NotIdentName _ => []
+      IsIdentName declU =>
+        let (oldQ, newS, oldK, newK) = qualKeys oldSch newSch declU in
+        case (lookupMap oldK oldByKey, lookupMap newK newByKey) of
+          (Found o, Found n) => case (o.kind, n.kind) of
+            (KDomain, KDomain)       => [MkSchemaMove MoveKindDomain oldQ newS oldK newK]
+            (KComposite, KComposite) => [MkSchemaMove MoveKindComposite oldQ newS oldK newK]
+            (KTable, KTable)         => [MkSchemaMove MoveKindTable oldQ newS oldK newK]
+            _ => []
+          _ => []
+
+    layerMoves : TotalMap String String -> TotalMap ObjKey StoredObject -> TotalMap ObjKey StoredObject -> SchemaDesc -> List SchemaMove
+    layerMoves oldPgOf oldByKey newByKey s =
+      let newPg = pgSchemaTextOf targetDesc s.name.text in
+      case lookupMap s.name.text oldPgOf of
+        Missing => []
+        Found oldPg =>
+          if oldPg == newPg then []
+          else case (identName oldPg, identName newPg) of
+            (IsIdentName oldU, IsIdentName newU) =>
+              concatMap (\r => checkMove oldByKey newByKey oldU newU r.name.text) s.refinements
+                ++ concatMap (\e => checkMove oldByKey newByKey oldU newU e.name.text) s.enumerations
+                ++ concatMap (\sm => checkMove oldByKey newByKey oldU newU sm.name.text) s.sums
+                ++ concatMap (\r => checkMove oldByKey newByKey oldU newU r.name.text) s.relations
+            _ => []
+
+||| Distinct `(oldPgSchema, newPgSchema)` moves affecting at least one installed domain, composite, or table in
+||| `prevSnap` — every such move retires the committed generation's SQL referencing `oldPgSchema`.
+export
+schemaMoveConflicts : Snapshot -> SemanticDesc -> List StoredObject -> List BesideConflict
+schemaMoveConflicts prevSnap targetDesc olds =
+  let prevDesc = snapshotDesc prevSnap
+      oldPgOf = foldl (\m, s => insertMap s.name.text (pgSchemaTextOf prevDesc s.name.text) m)
+                  (the (TotalMap String String) emptyMap) (neToList (layerList prevDesc))
+      oldByKey = mapFromList (map (\o => (o.key, o)) olds)
+      pairs = concatMap (layerPairs oldPgOf oldByKey) (neToList (layerList targetDesc)) in
+  map (\(f, t) => BesideSchemaMoved f t) (dedupPairs [] pairs)
+  where
+    hasInstalled : TotalMap ObjKey StoredObject -> String -> String -> Bool
+    hasInstalled oldByKey sch decl = case (readCatalogName sch, readCatalogName decl) of
+      (Found sCat, Found dCat) => case lookupMap (TypeRelKey (MkQualCatalog sCat dCat)) oldByKey of
+        Found o => case o.kind of
+          KTable     => True
+          KDomain    => True
+          KComposite => True
+          _          => False
+        Missing => False
+      _ => False
+
+    layerPairs : TotalMap String String -> TotalMap ObjKey StoredObject -> SchemaDesc -> List (String, String)
+    layerPairs oldPgOf oldByKey s =
+      let newPg = pgSchemaTextOf targetDesc s.name.text in
+      case lookupMap s.name.text oldPgOf of
+        Missing => []
+        Found oldPg =>
+          if oldPg == newPg then []
+          else
+            let decls = map (.name.text) s.refinements ++ map (.name.text) s.enumerations
+                          ++ map (.name.text) s.sums ++ map (.name.text) s.relations in
+            if any (hasInstalled oldByKey oldPg) decls then [(oldPg, newPg)] else []
+
+    dedupPairs : List (String, String) -> List (String, String) -> List (String, String)
+    dedupPairs _ [] = []
+    dedupPairs seen (p :: ps) = if elem p seen then dedupPairs seen ps else p :: dedupPairs (p :: seen) ps
+
+relocatePart : List (List Char, List Char) -> StoredPart -> StoredPart
+relocatePart substs (MkStoredPart n d) = MkStoredPart n (replaceSqlAll substs d)
+
+relocateFill : List (List Char, List Char) -> StoredFill -> StoredFill
+relocateFill _ FillSupplied = FillSupplied
+relocateFill substs (FillGenerated s) = FillGenerated (replaceSqlAll substs s)
+relocateFill _ FillXact = FillXact
+
+relocateColumn : List (List Char, List Char) -> StoredColumn -> StoredColumn
+relocateColumn substs (MkStoredColumn n t nn f) = MkStoredColumn n (replaceSqlAll substs t) nn (relocateFill substs f)
+
+relocateConstraint : List (List Char, List Char) -> StoredConstraint -> StoredConstraint
+relocateConstraint substs (MkStoredConstraint k p) = MkStoredConstraint k (relocatePart substs p)
+
+relocateTableFill : List (List Char, List Char) -> StoredTableFill -> StoredTableFill
+relocateTableFill _ TableWritten = TableWritten
+relocateTableFill substs (TableFilled s) = TableFilled (replaceSqlAll substs s)
+
+relocateParts : {k : ObjKind} -> List (List Char, List Char) -> StoredParts k -> StoredParts k
+relocateParts substs (TableParts p cols pk cons fill) =
+  TableParts p (neMap (relocateColumn substs) cols) (relocatePart substs pk) (map (relocateConstraint substs) cons) (relocateTableFill substs fill)
+relocateParts substs (DomainParts base checks) =
+  DomainParts (replaceSqlAll substs base) (map (relocatePart substs) checks)
+relocateParts _ pts = pts
+
+||| Compute the exact post-move image of `olds` after executing `moves` (`ALTER DOMAIN/TYPE/TABLE ... SET SCHEMA`),
+||| relocating keys, owners, deps, and OID-tracked SQL spellings on moved objects and their attached/dependent table
+||| and domain definitions while keeping views and functions un-rewritten so views refresh cleanly (`ReplaceView`).
+applySchemaMoves : List SchemaMove -> List StoredObject -> List StoredObject
+applySchemaMoves [] olds = olds
+applySchemaMoves moves olds =
+  let movedByOld : TotalMap ObjKey SchemaMove
+      movedByOld = mapFromList (map (\m => (m.oldKey, m)) moves)
+      attachedPairs : List (ObjKey, ObjKey)
+      attachedPairs = concatMap (\o => case o.owner of
+        OwnedBy _ p => case lookupMap p movedByOld of
+          Found m =>
+            if m.moveKind == MoveKindTable then
+              let oldQ = catalogQual m.oldQual
+                  newQ = MkQualCatalog (catalogName m.newSchema) (catalogName m.oldQual.name)
+                  k' = relocateTableAttached oldQ newQ o.key in
+              if k' == o.key then [] else [(o.key, k')]
+            else []
+          Missing => []
+        OwnObject _ => []) olds
+      keyMap : TotalMap ObjKey ObjKey
+      keyMap = mapFromList (map (\m => (m.oldKey, m.newKey)) moves ++ attachedPairs)
+      rekey : ObjKey -> ObjKey
+      rekey k = case lookupMap k keyMap of
+        Found k' => k'
+        Missing => k
+      typeRelSubsts : List (List Char, List Char)
+      typeRelSubsts = map (\m =>
+        ( unpack (quoteIdentSql (identText m.oldQual.schema) ++ "." ++ quoteIdentSql (identText m.oldQual.name))
+        , unpack (quoteIdentSql (identText m.newSchema) ++ "." ++ quoteIdentSql (identText m.oldQual.name)) )) moves
+      indexSubsts : List (List Char, List Char)
+      indexSubsts = concatMap (\p => case p of
+        (IndexKey (MkQualCatalog s1 n1), IndexKey (MkQualCatalog s2 n2)) =>
+          [( unpack (quoteIdentSql (catalogText s1) ++ "." ++ quoteIdentSql (catalogText n1))
+           , unpack (quoteIdentSql (catalogText s2) ++ "." ++ quoteIdentSql (catalogText n2)) )]
+        _ => []) attachedPairs
+      substs = typeRelSubsts ++ indexSubsts in
+  map (relocateObj movedByOld keyMap rekey substs) olds
+  where
+    shouldRewriteSql : TotalMap ObjKey ObjKey -> ObjKind -> ObjKey -> Bool
+    shouldRewriteSql keyMap kind k =
+      if memberMap k keyMap then True
+      else case kind of
+        KTable      => True
+        KDomain     => True
+        KComposite  => True
+        KForeignKey => True
+        KIndex      => True
+        KPolicy     => True
+        _           => False
+
+    relocateOwner : {k : ObjKind} -> (ObjKey -> ObjKey) -> StoredOwner k -> StoredOwner k
+    relocateOwner _ (OwnObject st) = OwnObject st
+    relocateOwner rekey (OwnedBy att p) = OwnedBy att (rekey p)
+
+    rebuildStored : (k' : ObjKey) -> (kind : ObjKind) -> List ObjKey -> NonEmpty String -> String
+                 -> StoredParts kind -> StoredOwner kind -> StoredNaming -> (oldK : ObjKey)
+                 -> (0 prf : objClass oldK = kindClass kind) -> StoredObject
+    rebuildStored (TypeRelKey q) KTable ds st dr pts own nm _ _ = MkStoredObject (TypeRelKey q) KTable ds st dr pts own nm Refl
+    rebuildStored (TypeRelKey q) KDomain ds st dr pts own nm _ _ = MkStoredObject (TypeRelKey q) KDomain ds st dr pts own nm Refl
+    rebuildStored (TypeRelKey q) KComposite ds st dr pts own nm _ _ = MkStoredObject (TypeRelKey q) KComposite ds st dr pts own nm Refl
+    rebuildStored (IndexKey q) KIndex ds st dr pts own nm _ _ = MkStoredObject (IndexKey q) KIndex ds st dr pts own nm Refl
+    rebuildStored (ConstraintKey q n) KForeignKey ds st dr pts own nm _ _ = MkStoredObject (ConstraintKey q n) KForeignKey ds st dr pts own nm Refl
+    rebuildStored (RlsEnableKey q) KRlsEnable ds st dr pts own nm _ _ = MkStoredObject (RlsEnableKey q) KRlsEnable ds st dr pts own nm Refl
+    rebuildStored (PolicyKey q n) KPolicy ds st dr pts own nm _ _ = MkStoredObject (PolicyKey q n) KPolicy ds st dr pts own nm Refl
+    rebuildStored (GrantObjKey g) KGrant ds st dr pts own nm _ _ = MkStoredObject (GrantObjKey g) KGrant ds st dr pts own nm Refl
+    rebuildStored _ kind ds st dr pts own nm oldK prf = MkStoredObject oldK kind ds st dr pts own nm prf
+
+    relocateObj : TotalMap ObjKey SchemaMove -> TotalMap ObjKey ObjKey -> (ObjKey -> ObjKey)
+               -> List (List Char, List Char) -> StoredObject -> StoredObject
+    relocateObj movedByOld keyMap rekey substs (MkStoredObject k kind deps stmts dropSql parts own naming prf) =
+      let newDeps0 = case lookupMap k movedByOld of
+            Found m =>
+              let oldS = schemaKey m.oldQual.schema
+                  newS = schemaKey m.newSchema in
+              map (\d => if d == oldS then newS else rekey d) deps
+            Missing => map rekey deps
+          newDeps = sortDedupKeys newDeps0
+          newOwn = relocateOwner rekey own
+          rewriteSql = shouldRewriteSql keyMap kind k
+          newStmts = if rewriteSql then neMap (replaceSqlAll substs) stmts else stmts
+          newDrop = if rewriteSql then replaceSqlAll substs dropSql else dropSql
+          newParts = if rewriteSql then relocateParts substs parts else parts in
+      rebuildStored (rekey k) kind newDeps newStmts newDrop newParts newOwn naming k prf
+
 ||| Whether an object confers authority: a grant or a role membership. Revocation is atomic with the change that
 ||| revokes it (Bjorn, ruling 2): an authority object the next snapshot no longer holds is dropped in the migration's
 ||| own transaction, even when it is attached to a content-addressed object that stays installed (a table); the window
@@ -161,23 +412,33 @@ confersAuthority o = case o.kind of
   KMembership => True
   _           => False
 
+-- Content-addressed objects of `olds` that `next` no longer names.
+unnamedFrom : List StoredObject -> List StoredObject -> List StoredObject
+unnamedFrom olds next =
+  let names = mapFromList (map (\o => (o.key, ())) next) in
+  filter (\o => not (memberMap o.key names)) (contentObjects olds)
+
 -- The previous snapshot's content-addressed objects the target no longer names.
 unnamed : History Snapshot -> List StoredObject -> List StoredObject
-unnamed prior next =
-  let names = mapFromList (map (\o => (o.key, ())) next) in
-  filter (\o => not (memberMap o.key names)) (contentObjects (previousObjects prior))
+unnamed prior next = unnamedFrom (previousObjects prior) next
+
+retainedFrom : List StoredObject -> List StoredObject -> List StoredObject
+retainedFrom olds next = filter (not . confersAuthority) (unnamedFrom olds next)
+
+revokedFrom : List StoredObject -> List StoredObject -> List StoredObject
+revokedFrom olds next = filter confersAuthority (unnamedFrom olds next)
 
 ||| The previous snapshot's content-addressed objects the target no longer names that a migration may keep installed
 ||| (`keptRetained` decides which; the rest are released, `releasedOf`): every one but an authority object, which is
 ||| revoked (`revokedOf`).
 export
 retainedOf : History Snapshot -> List StoredObject -> List StoredObject
-retainedOf prior next = filter (not . confersAuthority) (unnamed prior next)
+retainedOf prior next = retainedFrom (previousObjects prior) next
 
 ||| The authority objects the target no longer names: revoked in the migration's own transaction.
 export
 revokedOf : History Snapshot -> List StoredObject -> List StoredObject
-revokedOf prior next = filter confersAuthority (unnamed prior next)
+revokedOf prior next = revokedFrom (previousObjects prior) next
 
 ||| The target's objects, each key once: equal objects two producers state (one reader's grant of a column two of its
 ||| bindings read, a column a policy lists twice) are one object, the first. Two different objects under one key are
@@ -253,13 +514,12 @@ isSourceSupport o = case o.kind of
 -- and the publisher support objects (schema, publisher role, grants) those kept views depend on, when the target no
 -- longer states them itself: kept installed while readers still point at them (until their barrier views move off them
 -- in this migration and the next migration sees no reader depending on them).
-keptSourcesOf : History Snapshot -> List StoredObject -> Target ev -> List StoredObject
-keptSourcesOf prior next goal = case readByOthersOf goal of
+keptSourcesFrom : List StoredObject -> List StoredObject -> Target ev -> List StoredObject
+keptSourcesFrom olds next goal = case readByOthersOf goal of
   [] => []
   others =>
     let othersSet = mapFromList (map (\k => (k, ())) others)
         nextNames = mapFromList (map (\o => (o.key, ())) next)
-        olds = previousObjects prior
         sources = filter (\o => isSourceView o && memberMap o.key othersSet && not (memberMap o.key nextNames)) olds in
     case sources of
       [] => []
@@ -267,6 +527,9 @@ keptSourcesOf prior next goal = case readByOthersOf goal of
         let depKeys = mapFromList (map (\k => (k, ())) (concatMap (.deps) sources))
             supports = filter (\o => isSourceSupport o && memberMap o.key depKeys && not (memberMap o.key nextNames)) olds in
         sources ++ supports
+
+keptSourcesOf : History Snapshot -> List StoredObject -> Target ev -> List StoredObject
+keptSourcesOf prior next goal = keptSourcesFrom (previousObjects prior) next goal
 
 -- A content-addressed table holds rows: never released by a migration.
 holdsRows : StoredObject -> Bool
@@ -330,12 +593,15 @@ keptRetained pool sources goal =
 ||| with the generation that used them, dropped in the migration's own transaction. The window keeps the committed
 ||| generation's own objects while the target keeps it serving beside (Compile.Pipeline also states a serving reader's
 ||| views in the target itself), so an object only an older generation used is released; a table never is.
-releasedOfWith : History Snapshot -> List StoredObject -> Target ev -> List StoredObject
-releasedOfWith prior next goal =
-  let sources = keptSourcesOf prior next goal
-      pool = retainedOf prior (next ++ sources)
+releasedFrom : List StoredObject -> List StoredObject -> Target ev -> List StoredObject
+releasedFrom olds next goal =
+  let sources = keptSourcesFrom olds next goal
+      pool = retainedFrom olds (next ++ sources)
       kept = keptRetained pool sources goal in
   filter (\o => not (memberMap o.key kept)) pool
+
+releasedOfWith : History Snapshot -> List StoredObject -> Target ev -> List StoredObject
+releasedOfWith prior next goal = releasedFrom (previousObjects prior) next goal
 
 export
 releasedOf : History Snapshot -> Target ev -> List StoredObject
@@ -606,16 +872,18 @@ export
 nextObjects : History Snapshot -> Target ev -> List StoredObject
 nextObjects prior goal =
   let next = map storedOf (targetObjects goal)
-      sources = keptSourcesOf prior next goal
-      pool = retainedOf prior (next ++ sources)
+      olds0 = previousObjects prior
+      moves = detectSchemaMoves prior goal.description olds0 next
+      olds = applySchemaMoves moves olds0
+      sources = keptSourcesFrom olds next goal
+      pool = retainedFrom olds (next ++ sources)
       kept = keptRetained pool sources goal
       keptPool = filter (\o => memberMap o.key kept) pool
       base = next ++ sources ++ keptPool in
   case goal.retained of
     [] => base
     _ :: _ =>
-      let olds = previousObjects prior
-          keptMap = mapFromList (map (\k => (k, ())) (keptKeys goal))
+      let keptMap = mapFromList (map (\k => (k, ())) (keptKeys goal))
           baseNames = mapFromList (map (\o => (o.key, ())) base)
           indexes = keptIndexesOf goal.adviceMode base keptMap baseNames olds
           roles = keptRolesOf keptMap baseNames olds
@@ -675,17 +943,23 @@ ApartFrom s t cs = checkAcross (snapshotRecorded s) t.locks = Conflicts cs
 public export
 data Admitted : History Snapshot -> Target ev -> Type where
   ServesFirst : Admitted Fresh goal
-  ServesBeside : (0 beside : RunsBeside (Installed s) goal) -> Admitted (Installed s) goal
+  ServesBeside : (0 beside : RunsBeside (Installed s) goal)
+              -> (0 noMoves : schemaMoveConflicts s goal.description (snapshotObjects s) = [])
+              -> Admitted (Installed s) goal
   RetiresCommitted : (conflicts : NonEmpty ConflictReason) -> (0 apart : ApartFrom s goal conflicts)
                   -> Admitted (Installed s) goal
+  RetiresForSchemaMove : (moves : NonEmpty BesideConflict)
+                      -> (0 moved : schemaMoveConflicts s goal.description (snapshotObjects s) = neToList moves)
+                      -> Admitted (Installed s) goal
 
 ||| An admission as `grizzle plan` answers it (Migrate.Auth.GenerationVerdict): the committed generation is the prior
-||| snapshot's own and the conflicts are the ones checkAcross found, neither stated beside its source.
+||| snapshot's own and the conflicts are the ones checkAcross found (or schema moves), neither stated beside its source.
 export
 verdictOf : (prior : History Snapshot) -> Admitted prior goal -> GenerationVerdict
 verdictOf Fresh ServesFirst = VerdictFirst
-verdictOf (Installed s) (ServesBeside _) = VerdictBeside (snapshotGeneration s).ordinal
+verdictOf (Installed s) (ServesBeside _ _) = VerdictBeside (snapshotGeneration s).ordinal
 verdictOf (Installed s) (RetiresCommitted cs _) = VerdictRetiring (snapshotGeneration s).ordinal (neMap besideConflict cs)
+verdictOf (Installed s) (RetiresForSchemaMove ms _) = VerdictRetiring (snapshotGeneration s).ordinal ms
 
 ||| A migration drafted from a previous snapshot to a target: nothing to write (the next snapshot is the committed
 ||| one), the snapshot alone written (the description or the bound contracts changed and no installed object did, or a
@@ -1271,6 +1545,8 @@ survivingGrants cands goalByKey =
 planViewChange : AlterIndex ev -> StoredObject -> AlterPlan ev
 planViewChange ix old@(MkStoredObject k KView ds _ _ _ _ _ _) =
   case lookupMap k ix.goalByKey of
+    Found (DbView v@(MkViewObj _ SourceBarrierView (PublisherOwns _ _) _)) =>
+      { inPlaceOthers := [ReplaceView v], protectedOldDeps := ds } emptyAlterPlan
     Found (DbView v@(MkViewObj _ ConsumerBarrierView (ImporterOwns _ _) _)) =>
       { inPlaceOthers := [ReplaceView v], protectedOldDeps := ds } emptyAlterPlan
     Found (DbView v@(MkViewObj _ ReaderBarrierView (ReaderOwns _ _) _)) =>
@@ -2702,21 +2978,44 @@ place (Installed s) t retires contract =
   where
     declared : Nat -> Bool -> Outcome (Keeps, Admitted (Installed s) t)
     declared n True = retireRefusal (RetireUnused n ServesCommittedContract)
-    declared n False = case across s t of
-      Together _ => retireRefusal (RetireUnused n GenerationsRunTogether)
-      Apart cs ok =>
-        let admitted = RetiresCommitted cs ok in
-        case survivingForBreaking (earlierRecordedOf t.committed) t.locks contract s t.contract of
-          [] => Done (KeepsAlone (AloneBreaking n), admitted)
-          (c :: more) => Done (KeepsBreakingRetained n (c ::: more), admitted)
+    declared n False = case schemaMoveConflicts s t.description (snapshotObjects s) of
+      (m :: ms) =>
+        case checkEqList (schemaMoveConflicts s t.description (snapshotObjects s)) (m :: ms) of
+          Just moved => Done (KeepsAlone (AloneBreaking n), RetiresForSchemaMove (MkNonEmpty m ms) moved)
+          Nothing => Internal (MkIce InMigrateDraft (Rejected WindowMisplaced WholeInstallation))
+      [] => case across s t of
+        Together _ => retireRefusal (RetireUnused n GenerationsRunTogether)
+        Apart cs ok =>
+          let admitted = RetiresCommitted cs ok in
+          case survivingForBreaking (earlierRecordedOf t.committed) t.locks contract s t.contract of
+            [] => Done (KeepsAlone (AloneBreaking n), admitted)
+            (c :: more) => Done (KeepsBreakingRetained n (c ::: more), admitted)
+      where
+        checkEqList : (a, b : List BesideConflict) -> Maybe (a = b)
+        checkEqList [] [] = Just Refl
+        checkEqList (BesideNotRobust x :: xs) (BesideNotRobust y :: ys) =
+          case (decEq x y, checkEqList xs ys) of
+            (Yes Refl, Just Refl) => Just Refl
+            _ => Nothing
+        checkEqList (BesideRowCycle (MkNonEmpty x xs) :: xr) (BesideRowCycle (MkNonEmpty y ys) :: yr) =
+          case (decEq x y, decEq xs ys, checkEqList xr yr) of
+            (Yes Refl, Yes Refl, Just Refl) => Just Refl
+            _ => Nothing
+        checkEqList (BesideSchemaMoved fx tx :: xs) (BesideSchemaMoved fy ty :: ys) =
+          case (decEq fx fy, decEq tx ty, checkEqList xs ys) of
+            (Yes Refl, Yes Refl, Just Refl) => Just Refl
+            _ => Nothing
+        checkEqList _ _ = Nothing
     undeclared : Nat -> Bool -> Outcome (Keeps, Admitted (Installed s) t)
-    undeclared n same = case across s t of
-      Together ok =>
-        let keeps = if contract
-                      then (if same then KeepsAlone AloneSame else KeepsPrevious (snapshotCurrent s))
-                      else keepsBesides (snapshotAccepted s) t.contract AloneSame in
-        Done (keeps, ServesBeside ok)
-      Apart cs _ => retireRefusal (RetireUndeclared n (neMap besideConflict cs))
+    undeclared n same with (schemaMoveConflicts s t.description (snapshotObjects s)) proof mvEq
+      undeclared n same | (m :: ms) = retireRefusal (RetireUndeclared n (MkNonEmpty m ms))
+      undeclared n same | [] = case across s t of
+        Together ok =>
+          let keeps = if contract
+                        then (if same then KeepsAlone AloneSame else KeepsPrevious (snapshotCurrent s))
+                        else keepsBesides (snapshotAccepted s) t.contract AloneSame in
+          Done (keeps, ServesBeside ok mvEq)
+        Apart cs _ => retireRefusal (RetireUndeclared n (neMap besideConflict cs))
 
 draftWithNextBody : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target ev) -> MigrationAuth
                  -> (goalObjs : List (DbObject ev)) -> (keeps : Keeps) -> (0 admitted : Admitted previous target)
@@ -2726,20 +3025,22 @@ draftWithNextBody : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (ta
 draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs nextEq =
   andThen (nextSnapshot previous target nextObjs keeps auth.contract steps) (\decided =>
   let next = nextOf decided
-      olds = previousObjects previous
-      news = snapshotObjects next in
-  case diffStored olds news of
+      olds0 = previousObjects previous
+      news = snapshotObjects next
+      moves = detectSchemaMoves previous target.description olds0 news
+      olds = applySchemaMoves moves olds0 in
+  case diffStoredWith (not (null moves)) olds news of
     Malformed _ => Internal (MkIce InMigrateDraft (Rejected SnapshotsDoNotDiff WholeInstallation))
     Diffed nominal content =>
       let createdKeys = mapFromList (map (\k => (k, ())) (concatMap (\c => case c of { Created n => [n.key]; _ => [] }) nominal))
           droppedAll = concatMap (\c => case c of { Dropped o => [o]; _ => [] }) nominal
           replaced = filter (\o => memberMap o.key createdKeys) droppedAll
-          revoked = revokedOf previous news
+          revoked = revokedFrom olds news
           dropped = filter (\o => not (memberMap o.key createdKeys)) droppedAll
           changed = concatMap (\c => case c of { Changed o _ => [o]; _ => [] }) nominal
           goalKeyMap = mapFromList (map (\o => (objKey o, ())) goalObjs)
           nextGoalStored = filter (\o => memberMap o.key goalKeyMap) news
-          released = releasedOfWith previous nextGoalStored target
+          released = releasedFrom olds nextGoalStored target
           keptFromOld = filter (\o => not (memberMap o.key goalKeyMap)) news
           holders = if null dropped && null changed
                       then MkDropHolders goalKeyMap emptyMap emptyMap
@@ -2756,9 +3057,9 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
           dropInputsOf : List StoredObject -> List StoredObject
           dropInputsOf rebuilt = dedupByKey (.key) (dropped ++ released ++ revoked ++ rebuilt)
           txPreFirst : AlterPlan ev -> Bool
-          txPreFirst alters = case ordered (.key) (.deps) (dropInputsOf (dedupByKey (.key) alters.rebuiltDrops)) of
+          txPreFirst alters = null moves && (case ordered (.key) (.deps) (dropInputsOf (dedupByKey (.key) alters.rebuiltDrops)) of
             Done dropOrder => txPreIsFirst (reverse dropOrder) alters
-            _ => False
+            _ => False)
           ap = planAllAlters auth txPreFirst holders olds news keptFromOld dropped goalObjs changed
           installs = concatMap (\c => case c of { Install n => [(n.key, ())]; _ => [] }) content
           creating = unionMapWith (\a, _ => a) createdKeys (mapFromList installs)
@@ -2779,18 +3080,27 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
               keyedCreateInputs = map (\o => (objKey o, o, objDeps o)) allCreateInputs in
           andThen (ordered (.key) (.deps) allDropInputs) (\dropOrder =>
           andThen (ordered fst (\kc => snd (snd kc)) keyedCreateInputs) (\createOrderK =>
-          let createOrder = map (fst . snd) createOrderK
+          let moveTargetSchemas = mapFromList (map (\m => (schemaKey m.newSchema, ())) moves)
+              (moveSchemaCreatesK, postMoveCreatesK) =
+                if null moves
+                  then (the (List (KeyedCreate ev)) [], createOrderK)
+                  else partition (\(k, o, _) => case o of
+                         DbSchema _ => memberMap k moveTargetSchemas
+                         _ => False) createOrderK
+              movePrefix = map (createChange creating . fst . snd) moveSchemaCreatesK ++ map moveChangeOf moves
+              createOrder = map (fst . snd) postMoveCreatesK
               emptyCreated = createdEmptyOf existingKeys createOrder steps
               lawSteps = map CheckLaw (newLaws previous emptyCreated target)
               alteredSet = mapFromList (map (\tk => (tk, ())) apDedup.alteredTableKeys)
               hasDroppedFkOnAltered = any (\o => case o.kind of
                 KForeignKey => any (\tk => memberMap tk alteredSet) o.deps
                 _ => False) dropped
-              rawSegs =
+              postMoveSegs =
                 if isLegacyAltersOnly apDedup && not hasDroppedFkOnAltered
                   then changeSegments existingKeys creating (reverse dropOrder) createOrder (apDedup.inPlaceOthers ++ apDedup.tablePre) (steps ++ lawSteps)
-                  else onlineAlterSegments creating (reverse dropOrder) createOrderK apDedup (steps ++ lawSteps)
-              splitSegs = splitExclusiveSegments olds news (filter (not . null) rawSegs) in
+                  else onlineAlterSegments creating (reverse dropOrder) postMoveCreatesK apDedup (steps ++ lawSteps)
+              rawSegs = if null movePrefix then postMoveSegs else movePrefix :: postMoveSegs
+              splitSegs = splitExclusiveSegments olds0 news (filter (not . null) rawSegs) in
           case splitSegs of
             [] => case sequenced {ev} (previousObjects previous) nextObjs [] of
               EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
@@ -2830,7 +3140,7 @@ draftWithNext pg previous target auth =
     else
   andThen (place previous target auth.retires auth.contract) (\(keeps, admitted) =>
   let goalObjs = targetObjects target in
-  andThen (traverseO (stepCall target.root goalObjs target.catalogue) auth.steps) (\steps =>
+  andThen (traverseO (stepCall target.description target.root goalObjs target.catalogue) auth.steps) (\steps =>
     mapOutcome (\(d, next) => MkPlaced admitted d next)
       (draftWithNextBody pg previous target auth goalObjs keeps admitted steps (nextObjects previous target) Refl)))
 

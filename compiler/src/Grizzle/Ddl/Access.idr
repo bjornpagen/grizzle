@@ -93,7 +93,7 @@ buildRosterGate cat advice side caller gate =
   andThen (claimCond alias (neHead gate.claims)) $ \c0 =>
   andThen (gatherAll (claimCond alias) (neTail gate.claims)) $ \cs =>
   andThen (gatherAll (constCond alias) gate.consts) $ \ks =>
-  andThen (gatherAll (\sc => mapOutcome (spell . UserSchema) (user (schemaText sc))) (claimSchemas ++ constSchemas)) $ \typeIdents =>
+  andThen (gatherAll (\sc => mapOutcome (spell . UserSchema) (case pgSchemaFor (envOf sch) sc of { Found u => Done u; Missing => user (schemaText sc) })) (claimSchemas ++ constSchemas)) $ \typeIdents =>
   andThen (user gate.roster.name.userNameText) $ \t =>
   andThen (user "policy") $ \pu =>
   andThen (user "policy_reader") $ \ou =>
@@ -380,8 +380,19 @@ authorityObjects cat roles views privileges advice =
     nubSchemas _ [] = []
     nubSchemas seen (s :: ss) = if elem s seen then nubSchemas seen ss else s :: nubSchemas (s :: seen) ss
 
-    usageGrant : (k : RoleKind) -> RoleRef k -> SchemaName -> Outcome (DbObject ev)
-    usageGrant k role sc = mapOutcome (\u => DbGrant k (GrantUsage (spell (UserSchema u)) role)) (user (schemaText sc))
+    pgSchemaIdent : SchemaName -> Outcome IdentName
+    pgSchemaIdent sc = case pgSchemaFor (envOf sch) sc of
+      Found u => Done u
+      Missing => user (schemaText sc)
+
+    nubIdentList : List IdentName -> List IdentName -> List IdentName
+    nubIdentList _ [] = []
+    nubIdentList seen (u :: us) = if elem u seen then nubIdentList seen us else u :: nubIdentList (u :: seen) us
+
+    usageGrants : (k : RoleKind) -> RoleRef k -> List SchemaName -> Outcome (List (DbObject ev))
+    usageGrants k role scs =
+      mapOutcome (\us => map (\u => DbGrant k (GrantUsage (spell (UserSchema u)) role)) (nubIdentList [] us))
+        (gatherAll pgSchemaIdent scs)
 
     -- Tables and columns read or updated for every family reached by a principal's writes.
     familyOf : (QualName, Privileges) -> Outcome (List ((QualName, QualIdent), (QualName, QualIdent), List SqlIdent, List SqlIdent, List SqlIdent))
@@ -442,8 +453,8 @@ authorityObjects cat roles views privileges advice =
         andThen (gatherAll (oneRelation p (readRole, writerRole) pols) pvs) (\relPairs =>
         let objs = concat (map fst relPairs)
             helpers = concat (map snd relPairs) in
-        andThen (gatherAll (usageGrant ReadRole readRole) readSchemas) (\readUsage =>
-        andThen (gatherAll (usageGrant WriterRole writerRole) writerSchemas) (\writerUsage =>
+        andThen (usageGrants ReadRole readRole readSchemas) (\readUsage =>
+        andThen (usageGrants WriterRole writerRole writerSchemas) (\writerUsage =>
           mapOutcome (\appends => (objs ++ appends ++ readUsage ++ writerUsage, helpers)) (appendObjects p writerRole pvs))))
     tableOf : DbObject ev -> List QualIdent
     tableOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = [t]

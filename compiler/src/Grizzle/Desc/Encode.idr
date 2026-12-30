@@ -46,10 +46,16 @@ relationJson = encodeOut encodeKnot (SObj relationObj)
 -- 2.1 The description and its schema layers
 ------------------------------------------------------------------------------------------------------------------------
 
+||| A description's wire form encoded from its spec.
+public export
+encodeRawForm : RawDescForm -> Json
+encodeRawForm (RawOwn r) = encodeOut encodeKnot (SObj descriptionObj) r
+encodeRawForm (RawMapped r) = encodeOut encodeKnot (SObj mappedDescriptionObj) r
+
 ||| The description's canonical value: written from its spec, its layers in their one order (the stack's).
 export
 encodeDescJson : SemanticDesc -> Json
-encodeDescJson d = encodeOut encodeKnot (SObj descriptionObj) (toRaw d)
+encodeDescJson d = encodeRawForm (toRawForm d)
 
 ||| The description's canonical text, the one text the digest is taken over.
 export
@@ -268,10 +274,9 @@ nodeIndex d path = case nodeIndexes d [path] of
 ------------------------------------------------------------------------------------------------------------------------
 -- What the writer writes, as equations (its definitions stay unexported, so a proof never unfolds the specs)
 ------------------------------------------------------------------------------------------------------------------------
-||| A description already in its layer order is written from its spec as it is.
-||| A description is written from its spec as it is written (toRaw).
+||| A description is written from its spec as its wire form (toRawForm).
 export
-0 descAs : (d : SemanticDesc) -> encodeDescJson d = encodeOut Grizzle.Desc.Spec.encodeKnot (SObj Grizzle.Desc.Spec.descriptionObj) (toRaw d)
+0 descAs : (d : SemanticDesc) -> encodeDescJson d = encodeRawForm (toRawForm d)
 descAs d = Refl
 
 ||| The emit map is written from its spec.

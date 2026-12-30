@@ -285,6 +285,7 @@ export type {
 	ReadOf,
 	Constant,
 	Constraint,
+	DefinedLayer,
 	Enumeration,
 	HoldsRelations,
 	Layer,

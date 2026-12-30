@@ -1067,6 +1067,8 @@ besideDoc (BesideNotRobust r) =
   "together they are not robust under READ COMMITTED: a counterflow link on " <+> Quote (QName r) <+> " lies on a dangerous cycle"
 besideDoc (BesideRowCycle rs) =
   "together they take row locks of " <+> joinDocs ", " (map (Quote . QName) (neToList rs)) <+> " in a cycle, so they can deadlock"
+besideDoc (BesideSchemaMoved f t) =
+  "objects move from PostgreSQL schema " <+> Quote (QName f) <+> " to " <+> Quote (QName t) <+> ", retiring committed SQL referencing " <+> Quote (QName f)
 
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
@@ -1101,6 +1103,7 @@ refusalDoc (PartialOperation op pre) =
 refusalDoc (NameTooLong n) =
   Shown n <+> " is " <+> numNat (utf8Length n) <+> " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten it"
 refusalDoc (ReservedName (SystemColumn c)) = quoted (systemColumnName c) <+> " is a PostgreSQL system column's name, which no attribute may take; rename the attribute"
+refusalDoc (ReservedName (ReservedPgSchema s)) = quoted s <+> " is a reserved PostgreSQL schema name; choose a user schema name for pgSchema"
 refusalDoc (DeclaredTwice k n first) =
   KindWord k <+> " " <+> qual n <+> " is declared twice: first in schema layer " <+> Quote (QSchema first) <+> "; rename one"
 refusalDoc (PolicyTwice p c n first) =

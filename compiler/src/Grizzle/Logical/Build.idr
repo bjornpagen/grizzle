@@ -558,7 +558,7 @@ baseRender cat names =
       fns = declarations (envOf cat) KFunction
       -- each declared relation, layer and function by its name, spelled once from its declaration's identifier
       tables = mapFromList (map (\r => ((declName (envOf cat) r).name, spell (UserRelation (declIdent (envOf cat) r)))) (declarations (envOf cat) KRelation))
-      schemas = mapFromList (map (\l => ((declName (envOf cat) l).schema, spell (UserSchema (declIdent (envOf cat) l)))) (declarations (envOf cat) KLayer))
+      schemas = mapFromList (map (\l => ((declName (envOf cat) l).schema, spell (UserSchema (pgSchemaOf (envOf cat) l)))) (declarations (envOf cat) KLayer))
       fnIdents = mapFromList (map (\f => ((declName (envOf cat) f).name.userNameText, spell (UserFunction (declIdent (envOf cat) f)))) fns)
       -- each declared function by its name: its layer and its arguments' declared order
       fnDecls = mapFromList (map (\f => ((declName (envOf cat) f).name.userNameText, ((declName (envOf cat) f).schema, map fst (fnSig (envOf cat) f).args))) fns) in

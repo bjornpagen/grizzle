@@ -145,6 +145,8 @@ opKindOf (DropColumn _ _ _ _)           = DropColumn
 opKindOf (RenameTable _ _)              = RenameTable
 opKindOf (RenameColumn _ _ _ _ _)         = RenameColumn
 opKindOf (MoveToSchema _ _)             = SetSchema
+opKindOf (MoveDomainToSchema _ _)       = SetDomainSchema
+opKindOf (MoveTypeToSchema _ _)         = SetTypeSchema
 opKindOf (ReplaceView _)                = ReplaceView
 opKindOf (TransferReplaceView _)        = ReplaceView
 opKindOf (ReplaceFunction _)            = ReplaceFunction
@@ -279,6 +281,8 @@ subjectsOf (DropColumn t _ _ _)         = on t
 subjectsOf (RenameTable t _)            = on t
 subjectsOf (RenameColumn t _ _ _ _)       = on t
 subjectsOf (MoveToSchema t _)           = on t
+subjectsOf (MoveDomainToSchema _ _)     = []
+subjectsOf (MoveTypeToSchema _ _)       = []
 subjectsOf (ReplaceView v)              =
   (Target, typeRelKey v.name) :: map (\k => (Source, k)) (reads (typeRelKey v.name) (DbView {ev} v))
 subjectsOf (TransferReplaceView v)      =
@@ -525,6 +529,24 @@ dropTableDomains tk (KnownHolders domSet compDoms compEmb td tcd d2t cd2t) =
       cd2t' = case lookupMap tk tcd of { Found oldCds => removeTableD2t tk oldCds cd2t; Missing => cd2t } in
   KnownHolders domSet compDoms compEmb (deleteMap tk td) (deleteMap tk tcd) d2t' cd2t'
 
+relocateDomainKey : ObjKey -> ObjKey -> DomainHolders -> DomainHolders
+relocateDomainKey _ _ UnknownHolders = UnknownHolders
+relocateDomainKey old new (KnownHolders domSet compDoms compEmb td tcd d2t cd2t) =
+  let swap : ObjKey -> ObjKey
+      swap k = if k == old then new else k
+      domSet' = if memberMap old domSet then insertMap new () (deleteMap old domSet) else domSet
+      compDoms' = mapValues (map swap) compDoms
+      compEmb' = mapValues (map swap) compEmb
+      td' = mapValues (map swap) td
+      tcd' = mapValues (map swap) tcd
+      d2t' = case lookupMap old d2t of
+        Found ts => insertMap new ts (deleteMap old d2t)
+        Missing => d2t
+      cd2t' = case lookupMap old cd2t of
+        Found ts => insertMap new ts (deleteMap old cd2t)
+        Missing => cd2t in
+  KnownHolders domSet' compDoms' compEmb' td' tcd' d2t' cd2t'
+
 relocateTableDomains : ObjKey -> ObjKey -> DomainHolders -> DomainHolders
 relocateTableDomains _ _ UnknownHolders = UnknownHolders
 relocateTableDomains old new (KnownHolders domSet compDoms compEmb td tcd d2t cd2t) =
@@ -595,6 +617,12 @@ advance p (MoveToSchema t s)                     =
   { liveFks $= map (relocatedFk t (MkQualIdent s t.name))
   , reshaped $= (\r => typeRelKey t :: movedKey t s :: r)
   , domainHolders $= relocateTableDomains (typeRelKey t) (movedKey t s) } p
+advance p (MoveDomainToSchema d s)               =
+  let old = typeRelKey d
+      new = movedKey d s in
+  { domains $= map (\k => if k == old then new else k)
+  , domainHolders $= relocateDomainKey old new } p
+advance p (MoveTypeToSchema _ _)                 = p
 advance p (Create (DbDomain d) _)                =
   { domains $= (typeRelKey d.name ::)
   , domainHolders $= addDomainToHolders (typeRelKey d.name) } p
@@ -994,6 +1022,8 @@ changeTxMode (DropColumn _ _ _ _) = ChangeInTx Refl
 changeTxMode (RenameTable _ _) = ChangeInTx Refl
 changeTxMode (RenameColumn _ _ _ _ _) = ChangeInTx Refl
 changeTxMode (MoveToSchema _ _) = ChangeInTx Refl
+changeTxMode (MoveDomainToSchema _ _) = ChangeInTx Refl
+changeTxMode (MoveTypeToSchema _ _) = ChangeInTx Refl
 changeTxMode (ReplaceView _) = ChangeInTx Refl
 changeTxMode (TransferReplaceView _) = ChangeInTx Refl
 changeTxMode (ReplaceFunction _) = ChangeInTx Refl

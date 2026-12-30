@@ -312,6 +312,14 @@ ddlProbe SelectRows =
   MkDdlProbe []
     "DO 'BEGIN IF (SELECT EXISTS (SELECT FROM probe_t AS c WHERE c.k < 0 AND NOT EXISTS (SELECT FROM probe_p AS p WHERE p.k = c.k))) THEN RAISE EXCEPTION USING ERRCODE = ''check_violation''; END IF; END'"
     (SameTransaction [(Target, "probe_t"), (Source, "probe_p")]) RelfilenodeOnly
+ddlProbe SetDomainSchema =
+  MkDdlProbe ["CREATE DOMAIN probe_dom AS int4"]
+    "ALTER DOMAIN probe_dom SET SCHEMA probe_s"
+    (SameTransaction []) RelfilenodeOnly
+ddlProbe SetTypeSchema =
+  MkDdlProbe ["CREATE TYPE probe_rec AS (a int4)"]
+    "ALTER TYPE probe_rec SET SCHEMA probe_s"
+    (SameTransaction []) RelfilenodeOnly
 
 -- The probes as the oracle's runner reads them
 

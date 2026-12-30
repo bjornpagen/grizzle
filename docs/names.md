@@ -22,8 +22,9 @@ introduces it.
 
 ### PostgreSQL schemas
 
-The top layer names the installation and its migration directory. Its bases keep their own PostgreSQL
-schemas. A layer with a committed history stays a separate root. Read across roots through a publication
+The top layer names the installation and its migration directory. By default its bases keep their own PostgreSQL
+schemas; a layer may target a shared PostgreSQL schema (`.pgSchema(...)`) so multiple logical layers share one
+PostgreSQL schema while keeping distinct logical layer names. A layer with a committed history stays a separate root. Read across roots through a publication
 and a pinned import. For example, the `qti` root owns `migrations/qti` and may include `qti_documents`.
 
 An authored schema keeps its declared name. Every generated schema starts with `__grizzle__`.

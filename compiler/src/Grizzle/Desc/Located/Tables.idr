@@ -128,7 +128,9 @@ data Outer
   | OFlowResource
   | OFlow
   | OSchema
+  | OPgSchemaBinding
   | ORaw
+  | OMappedRaw
   | OExport
   | OEmitMap
 
@@ -241,7 +243,9 @@ OuterTy OEdge = EdgeDesc
 OuterTy OFlowResource = FlowResourceDesc
 OuterTy OFlow = FlowDesc
 OuterTy OSchema = SchemaDesc
+OuterTy OPgSchemaBinding = PgSchemaBinding
 OuterTy ORaw = RawDesc
+OuterTy OMappedRaw = MappedRawDesc
 OuterTy OExport = Export
 OuterTy OEmitMap = EmitMap
 
@@ -354,7 +358,9 @@ OuterArms OEdge = edgeObj.arms
 OuterArms OFlowResource = flowResourceObj.arms
 OuterArms OFlow = flowObj.arms
 OuterArms OSchema = schemaObj.arms
+OuterArms OPgSchemaBinding = pgSchemaBindingObj.arms
 OuterArms ORaw = descriptionObj.arms
+OuterArms OMappedRaw = mappedDescriptionObj.arms
 OuterArms OExport = ExportArms
 OuterArms OEmitMap = emitMapObj.arms
 
@@ -467,7 +473,9 @@ outerShape OEdge = edgeObj.shape
 outerShape OFlowResource = flowResourceObj.shape
 outerShape OFlow = flowObj.shape
 outerShape OSchema = schemaObj.shape
+outerShape OPgSchemaBinding = pgSchemaBindingObj.shape
 outerShape ORaw = descriptionObj.shape
+outerShape OMappedRaw = mappedDescriptionObj.shape
 outerShape OExport = Sum exportArms
 outerShape OEmitMap = emitMapObj.shape
 
@@ -1079,8 +1087,13 @@ outerSteps OSchema FZ (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (F
 outerSteps OSchema FZ (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))))))) = \[b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w] => schemaSums {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w}
 outerSteps OSchema FZ (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))))))))))) = \[b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w] => schemaUpdatePrograms {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w}
 outerSteps OSchema FZ (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))))))))) = \[b, cl, co, en, enu, fl, fu, lg, lr, n, po, pr, ps, pu, q, re, rel, sn, su, up, w] => schemaWatches {s = MkSchema n b re enu su rel co lg fu cl po q sn up pr lr ps pu en fl w}
+outerSteps OPgSchemaBinding FZ FZ = \[l, p] => pgSchemaBindingLayer {b = MkPgSchemaBinding l p}
+outerSteps OPgSchemaBinding FZ (FS FZ) = \[l, p] => pgSchemaBindingPgSchema {b = MkPgSchemaBinding l p}
 outerSteps ORaw FZ FZ = \[n, ss] => rawRoot {r = MkRawDesc n ss}
 outerSteps ORaw FZ (FS FZ) = \[n, ss] => rawSchemas {r = MkRawDesc n ss}
+outerSteps OMappedRaw FZ FZ = \[bs, n, ss] => mappedRawPgSchemas {r = MkMappedRawDesc bs n ss}
+outerSteps OMappedRaw FZ (FS FZ) = \[bs, n, ss] => mappedRawRoot {r = MkMappedRawDesc bs n ss}
+outerSteps OMappedRaw FZ (FS (FS FZ)) = \[bs, n, ss] => mappedRawSchemas {r = MkMappedRawDesc bs n ss}
 outerSteps OExport FZ FZ = \[e, m, n] => exportExport {x = MkExport DeclSchema Refl n m e}
 outerSteps OExport FZ (FS FZ) = \[e, m, n] => exportModule {x = MkExport DeclSchema Refl n m e}
 outerSteps OExport FZ (FS (FS FZ)) = \[e, m, n] => exportNameAt {x = MkExport DeclSchema Refl n m e}
@@ -1268,6 +1281,8 @@ outerReach OEdge = ((), ((), ((), ((), ()))))
 outerReach OFlowResource = ((), ((), ()))
 outerReach OFlow = ((OEdge ** Refl), ((OTaskGroup ** Refl), ((), ((), ((OFlowResource ** Refl), ((ORoot ** Refl), ((OTask ** Refl), ((), ()))))))))
 outerReach OSchema = ((), ((OClaims ** Refl), ((OConstraint ** Refl), ((OEndpoint ** Refl), ((OEnumeration ** Refl), ((OFlow ** Refl), ((OFn ** Refl), ((OLockGroup ** Refl), ((OLoginRole ** Refl), ((), ((OPolicy ** Refl), ((OPrincipal ** Refl), ((OPsqlLogin ** Refl), ((OPublication ** Refl), ((OQuery ** Refl), ((ORefinement ** Refl), ((ORelation ** Refl), ((OSnapshot ** Refl), ((OSumType ** Refl), ((OUpdateProgram ** Refl), ((OWatch ** Refl), ())))))))))))))))))))))
+outerReach OPgSchemaBinding = ((), ((), ()))
 outerReach ORaw = ((), ((OSchema ** Refl), ()))
+outerReach OMappedRaw = ((OPgSchemaBinding ** Refl), ((), ((OSchema ** Refl), ())))
 outerReach OExport = (((), ((), ((), ()))), (((), ((), ((), ()))), (((), ((), ((), ()))), (((), ((), ((), ()))), (((), ((), ((), ()))), (((), ((), ((), ()))), (((), ((), ((), ()))), (((), ((), ((), ()))), (((), ((), ((), ()))), (((), ((), ((), ()))), (((), ((), ((), ()))), (((), ((), ((), ()))), (((), ((), ((), ()))), (((), ((), ((), ()))), ((), ((), ((), ())))))))))))))))))
 outerReach OEmitMap = ((OExport ** Refl), ())

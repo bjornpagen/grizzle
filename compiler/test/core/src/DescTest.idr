@@ -297,8 +297,12 @@ rSchema s =
 ||| The compile input with every set of the description and the emit map reversed, its layers given in reverse to
 ||| stackLayers (which stacks them in their one order). The span table, in its one order already, is carried to the
 ||| description stacked again (spansWithin: written alike, so every node it names is there).
+rPgLayout : PgSchemaLayout -> PgSchemaLayout
+rPgLayout OwnPgSchemas = OwnPgSchemas
+rPgLayout (MappedPgSchemas bs) = MappedPgSchemas (revNE bs)
+
 permuted : CompileInput -> Lookup CompileInput
-permuted i = case stackLayers (revNE (mapNE rSchema (layerList i.description))) of
+permuted i = case stackLayersWith (rPgLayout (pgLayout i.description)) (revNE (mapNE rSchema (layerList i.description))) of
   Right d => case spansWithin i.spans of
     Found t => Found (MkCompileInput d t (MkEmitMap (reverse i.emit.exports)))
     Missing => Missing

@@ -122,9 +122,13 @@ ownSchemas : CheckedSchema -> Outcome (List1 SqlIdent)
 ownSchemas s =
   let e = envOf s
       r = schemaRoot e in
-  mapOutcome (\layers => spell (InternalsSchema r) ::: spell (ReaderSchema r) :: spell (PublishedSchema r) :: spell (ImportsSchema r) :: layers)
-    (traverseO (\d => Done (spell (UserSchema (declIdent e d))))
+  mapOutcome (\layers => spell (InternalsSchema r) ::: spell (ReaderSchema r) :: spell (PublishedSchema r) :: spell (ImportsSchema r) :: nubSql [] layers)
+    (traverseO (\d => Done (spell (UserSchema (pgSchemaOf e d))))
                (declarations e KLayer))
+  where
+    nubSql : List SqlIdent -> List SqlIdent -> List SqlIdent
+    nubSql _ [] = []
+    nubSql seen (x :: xs) = if elem x seen then nubSql seen xs else x :: nubSql (x :: seen) xs
 
 ||| `admin/<root>.ts`: the runtime's import and `export const admin: R.Admin = R.frozen({...})`.
 export

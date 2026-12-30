@@ -321,6 +321,12 @@ export type Change =
 export type BesideConflict =
 	| { readonly kind: "notRobust"; readonly relation: string; readonly message: string }
 	| { readonly kind: "rowCycle"; readonly relations: NonEmpty<string>; readonly message: string }
+	| {
+			readonly kind: "schemaMoved"
+			readonly from: string
+			readonly to: string
+			readonly message: string
+	  }
 
 /**
  * One installation's verdict: how the generation its drafts advance to stands to its committed one, decided by the
@@ -1379,6 +1385,16 @@ const readConflict = (v: unknown): Read<BesideConflict> => {
 		return typeof message === "string" && typeof relation === "string"
 			? read({ kind: "notRobust", relation, message })
 			: malformed("a notRobust conflict's members are no strings")
+	}
+	if (v["kind"] === "schemaMoved") {
+		const r = exactly(v, ["from", "kind", "message", "to"], "a schemaMoved conflict")
+		if (r.kind === "malformed") {
+			return r
+		}
+		const { from, message, to } = r.value
+		return typeof from === "string" && typeof to === "string" && typeof message === "string"
+			? read({ kind: "schemaMoved", from, to, message })
+			: malformed("a schemaMoved conflict's members are no strings")
 	}
 	const r = exactly(v, ["kind", "message", "relations"], "a rowCycle conflict")
 	if (r.kind === "malformed") {

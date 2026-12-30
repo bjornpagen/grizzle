@@ -264,3 +264,9 @@ axiomOf InsertSelect =
 axiomOf SelectRows =
   inTx [eff Target AccessShare ScanRows, eff Source AccessShare ScanRows]
     "executor: a SELECT takes AccessShareLock on every table it reads"
+axiomOf SetDomainSchema =
+  inTx []
+    "commands/typecmds.c AlterTypeNamespace: updates pg_type.typnamespace and pg_depend only, no table lock"
+axiomOf SetTypeSchema =
+  inTx []
+    "commands/typecmds.c AlterTypeNamespace: updates pg_type.typnamespace and pg_depend only, no table lock"

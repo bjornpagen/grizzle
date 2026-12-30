@@ -17,6 +17,7 @@ import Data.Fin
 import Data.Vect
 import Decidable.Equality
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Desc.Ast
 import Grizzle.TypeSpelling
@@ -197,12 +198,15 @@ record EnvBase where
   roster : Roster
   names : KindTables roster.counts Named
   top : LayerRoot names.layers
+  layerPgSchemas : Vect roster.counts.nLayers IdentName
   labels : PerVect (\m => Vect m.labelCount Name) roster.enums
   refinements : Vect roster.counts.nRefinements (RefinementSig roster)
   functions : Vect roster.counts.nFunctions (FunctionSig roster)
   claims : Vect roster.counts.nClaims (ClaimsEntry roster)
   sums : PerVect (\k => Vect (S k) (SumArm roster)) roster.sumArmsLess
   fastNames : FastKindTables names
+  fastLayerPgSchemas : FastTable layerPgSchemas
+  pgSchemaByLayer : TotalMap SchemaName IdentName
   fastRefinements : FastTable refinements
   fastFunctions : FastTable functions
   fastClaims : FastTable claims
@@ -210,18 +214,24 @@ record EnvBase where
   fastRefOrder : FastTable roster.refinementOrder
   slotLists : KindSlotLists roster
 
+pgSchemaMapOf : Vect n (Named KLayer) -> Vect n IdentName -> TotalMap SchemaName IdentName
+pgSchemaMapOf [] [] = emptyMap
+pgSchemaMapOf (nm :: nms) (pg :: pgs) = insertMap nm.namedName.schema pg (pgSchemaMapOf nms pgs)
+
 ||| Construct an `EnvBase` with precomputed O(log n) lookup tables and slot lists.
 public export
 mkEnvBase : (roster : Roster) -> (names : KindTables roster.counts Named) -> LayerRoot names.layers
+         -> (layerPgSchemas : Vect roster.counts.nLayers IdentName)
          -> PerVect (\m => Vect m.labelCount Name) roster.enums
          -> (refinements : Vect roster.counts.nRefinements (RefinementSig roster))
          -> (functions : Vect roster.counts.nFunctions (FunctionSig roster))
          -> (claims : Vect roster.counts.nClaims (ClaimsEntry roster))
          -> PerVect (\k => Vect (S k) (SumArm roster)) roster.sumArmsLess
          -> EnvBase
-mkEnvBase ro nms top lbls refs fns clms sms =
-  MkEnvBase ro nms top lbls refs fns clms sms
-    (fastKindTables nms) (fastTable refs) (fastTable fns) (fastTable clms)
+mkEnvBase ro nms top pgs lbls refs fns clms sms =
+  MkEnvBase ro nms top pgs lbls refs fns clms sms
+    (fastKindTables nms) (fastTable pgs) (pgSchemaMapOf nms.layers pgs)
+    (fastTable refs) (fastTable fns) (fastTable clms)
     (fastTable ro.enums) (fastTable ro.refinementOrder) (kindSlotListsOf ro)
 
 ||| A relation's signature while the env is built: known, or pending (a derived relation whose heading is decided
@@ -325,6 +335,22 @@ declName e d = (named e d).namedName
 public export
 declIdent : (e : SchemaEnv) -> {k : SlotKind} -> {auto 0 held : identKind k = True} -> Decl e k -> IdentName
 declIdent e d = namedIdent held (named e d)
+
+||| The physical PostgreSQL schema identifier for a layer declaration (its declared `pgSchema` when overridden, else
+||| the layer's own identifier).
+public export
+pgSchemaOf : (e : SchemaEnv) -> Decl e KLayer -> IdentName
+pgSchemaOf e (MkDecl (MkSlot i)) = ftAt e.base.fastLayerPgSchemas i
+
+||| The physical PostgreSQL schema identifier for a logical `SchemaName` in `e` (O(log n) lookup, falling back to
+||| parsing `sc.schemaText` if absent).
+public export
+pgSchemaFor : (e : SchemaEnv) -> SchemaName -> Lookup IdentName
+pgSchemaFor e sc = case lookupMap sc e.base.pgSchemaByLayer of
+  Found u => Found u
+  Missing => case identName sc.schemaText of
+    IsIdentName u => Found u
+    NotIdentName _ => Missing
 
 ||| Where a declaration was written.
 export
