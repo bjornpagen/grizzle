@@ -133,12 +133,14 @@ checkCopyBinary at render col t = case t of
 --   type without a fixed built-in element OID for binary array COPY), read back as
 --   `(u.c__<i>)::__grizzle__shared__extensions.vector(d)` via PostgreSQL's explicit I/O cast (`vector_in`, exact
 --   IEEE-754 binary32 round-trip);
+-- - SetArmField col enumDomain fieldTy: staged as `text[]` (fixed built-in TEXTOID = 25), cast back to `enumDomain[]`;
 -- - NestedSumField nested: a nested sum recursively flattened into flat 1-D arrays (`int2[]` for its tag followed by
 --   each slotted arm's flattened field arrays), rebuilt inside its enclosing arm's composite.
 mutual
   data StagedArmField : (0 r : Roster) -> Type where
     DirectArmField : (col : SqlIdent) -> (sqlTy : SqlType) -> (fieldTy : ScalarTy r) -> StagedArmField r
     VectorArmField : (col : SqlIdent) -> (dimensions : Bits32) -> (fieldTy : ScalarTy r) -> StagedArmField r
+    SetArmField    : (col : SqlIdent) -> (enumDomain : QualIdent) -> (fieldTy : ScalarTy r) -> StagedArmField r
     NestedSumField : (nested : StagedSumTree r) -> StagedArmField r
 
   record StagedArm (0 r : Roster) where
@@ -161,6 +163,7 @@ isNestedArmField _ = False
 fieldLeadCol : StagedArmField r -> SqlIdent
 fieldLeadCol (DirectArmField col _ _) = col
 fieldLeadCol (VectorArmField col _ _) = col
+fieldLeadCol (SetArmField col _ _) = col
 fieldLeadCol (NestedSumField inner) = inner.tagCol
 
 mutual
@@ -189,6 +192,7 @@ mutual
   fieldsColumns [] = []
   fieldsColumns (DirectArmField col sqlTy _ :: fs) = (col, TyArray sqlTy) :: fieldsColumns fs
   fieldsColumns (VectorArmField col _ _ :: fs) = (col, TyArray (TyBuiltin TText)) :: fieldsColumns fs
+  fieldsColumns (SetArmField col _ _ :: fs) = (col, TyArray (TyBuiltin TText)) :: fieldsColumns fs
   fieldsColumns (NestedSumField inner :: fs) = sumTreeColumns True inner ++ fieldsColumns fs
 
 mutual
@@ -203,6 +207,7 @@ mutual
   fieldsArrayCols [] = []
   fieldsArrayCols (DirectArmField col _ _ :: fs) = col :: fieldsArrayCols fs
   fieldsArrayCols (VectorArmField col _ _ :: fs) = col :: fieldsArrayCols fs
+  fieldsArrayCols (SetArmField col _ _ :: fs) = col :: fieldsArrayCols fs
   fieldsArrayCols (NestedSumField (MkStagedSumTree _ tagCol arms) :: fs) = (tagCol :: armsArrayCols arms) ++ fieldsArrayCols fs
 
 mutual
@@ -217,6 +222,7 @@ mutual
   fieldsLockFields [] = []
   fieldsLockFields (DirectArmField col _ fty :: fs) = (fty, StagedScalarField col) :: fieldsLockFields fs
   fieldsLockFields (VectorArmField col _ fty :: fs) = (fty, StagedScalarField col) :: fieldsLockFields fs
+  fieldsLockFields (SetArmField col _ fty :: fs) = (fty, StagedScalarField col) :: fieldsLockFields fs
   fieldsLockFields (NestedSumField inner@(MkStagedSumTree c _ _) :: fs) = (TySum c.sumSlot, sumTreeLockField inner) :: fieldsLockFields fs
 
 -- The checks of a named domain, from the installation's objects.
@@ -280,6 +286,9 @@ mutual
   buildField cs render cells at name fuel j ty = case ty of
     TyRefinement d => scalarField (refinementBaseTy cs (MkDecl d)) ty
     TyEnum _ => Done (DirectArmField (spell (FenceColumn (cast j))) (TyBuiltin TInt2) ty, S j)
+    TySet sl =>
+      andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames (TyEnum sl))) (\dom =>
+        Done (SetArmField (spell (FenceColumn (cast j))) dom ty, S j))
     TySum d => case findFirst (\c => c.sumSlot == d) cells of
       Found innerC => mapOutcome (\(tree, j') => (NestedSumField tree, j')) (buildSumTree cs render cells at name fuel innerC j)
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclSum (render.catSpell.slotName d))))
@@ -288,6 +297,9 @@ mutual
       scalarField : ScalarTy (rosterOf (envOf cs)) -> ScalarTy (rosterOf (envOf cs))
                  -> Outcome (StagedArmField (rosterOf (envOf cs)), Nat)
       scalarField (TyVector d _) origTy = Done (VectorArmField (spell (FenceColumn (cast j))) d origTy, S j)
+      scalarField (TySet sl) origTy =
+        andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames (TyEnum sl))) (\dom =>
+          Done (SetArmField (spell (FenceColumn (cast j))) dom origTy, S j))
       scalarField baseTy origTy =
         andThen (checkCopyBinary at render name baseTy) (\() =>
           Done (DirectArmField (spell (FenceColumn (cast j))) (sqlTypeOf render.catSpell render.sqlNames baseTy) origTy, S j))
@@ -308,6 +320,7 @@ mutual
   readArmField : Nat -> SqlIdent -> SqlIdent -> Nat -> StagedArmField r -> SqlExpr 0 NotNull
   readArmField _ _ u i (DirectArmField _ _ _) = ECol u (spell (FenceColumn (cast i)))
   readArmField _ _ u i (VectorArmField _ d _) = ECast (ECol u (spell (FenceColumn (cast i)))) (TyVector d)
+  readArmField _ _ u i (SetArmField _ dom _) = ECast (ECol u (spell (FenceColumn (cast i)))) (TyArray (TyNamed dom))
   readArmField depth a u i (NestedSumField inner) =
     rebuildSumCell (S depth) a (ECol u (spell (FenceColumn (cast i)))) inner
 
@@ -440,6 +453,15 @@ sumStaged cs render domains sumObjs cells at name c next =
           StagedSum cell checks in
     Done (MkStagedColumns columns attr lockF, after))
 
+-- Checks that every element of a staged `int2[]` set column satisfies its enumeration domain's live-codes check
+-- (no NULL element, every code live in the enumeration's codebook): `raw <@ ARRAY[<live codes>]::int2[]`.
+setElementChecks : List DomainObj -> QualIdent -> SqlExpr 0 NotNull -> List (QualIdent, SqlIdent, SqlExpr 0 NotNull)
+setElementChecks domains enumDom raw = concatMap one (checksOf domains enumDom)
+  where
+    one : NamedCheck -> List (QualIdent, SqlIdent, SqlExpr 0 NotNull)
+    one (MkNamedCheck cname (PredCheck (EEqAny EDomainValue liveArr))) = [(enumDom, cname, EBinOp OpContainedBy raw liveArr)]
+    one _ = []
+
 -- One input attribute's staged columns, from column number `next` for a sum's parts.
 attrStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> List (SumCell (rosterOf (envOf cs)))
           -> JsonPath -> Attribute (rosterOf (envOf cs)) -> Nat -> Outcome (StagedColumns (rosterOf (envOf cs)), Nat)
@@ -447,9 +469,23 @@ attrStaged cs render domains sumObjs cells at a next = andThen (attrCol a) (\col
   TyRefinement d =>
     andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames a.attributeTy)) (\dom =>
       let baseTy = refinementBaseTy cs (MkDecl d) in
-      andThen (checkCopyBinary at render col baseTy) (\() =>
-        let base = sqlTypeOf render.catSpell render.sqlNames baseTy in
-        Done (MkStagedColumns [(col, base)] (\al => StagedDomain (ECol al col) dom) (StagedScalarField col), next)))
+      case baseTy of
+        TySet sl =>
+          andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames (TyEnum sl))) (\enumDom =>
+            let attr = \al =>
+                  let raw = ECol al col
+                      elemChecks = setElementChecks domains enumDom raw
+                      casted = ECast raw (TyArray (TyNamed enumDom))
+                      elemGuard = case map (\(_, _, h) => h) elemChecks of
+                                    [] => ELit (LitBool True)
+                                    (x :: xs) => conjAll x xs
+                      domChecks = map (\c => (dom, c.name, ECase ((elemGuard, checkExpr casted c.pred) ::: []) (ELit (LitBool False)))) (checksOf domains dom) in
+                  StagedSum (ECast casted (TyNamed dom)) (elemChecks ++ domChecks) in
+            Done (MkStagedColumns [(col, TyArray (TyBuiltin TInt2))] attr (StagedScalarField col), next))
+        _ =>
+          andThen (checkCopyBinary at render col baseTy) (\() =>
+            let base = sqlTypeOf render.catSpell render.sqlNames baseTy in
+            Done (MkStagedColumns [(col, base)] (\al => StagedDomain (ECol al col) dom) (StagedScalarField col), next)))
   TyRange (RangeRefined sl rb _) =>
     andThen (checkCopyBinary at render col a.attributeTy) (\() =>
     andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames (TyRefinement sl))) (\dom =>
@@ -465,6 +501,12 @@ attrStaged cs render domains sumObjs cells at a next = andThen (attrCol a) (\col
   TyEnum _ =>
     andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames a.attributeTy)) (\dom =>
       Done (MkStagedColumns [(col, TyBuiltin TInt2)] (\al => StagedDomain (ECol al col) dom) (StagedScalarField col), next))
+  TySet sl =>
+    andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames (TyEnum sl))) (\enumDom =>
+      let attr = \al =>
+            let raw = ECol al col in
+            StagedSum (ECast raw (TyArray (TyNamed enumDom))) (setElementChecks domains enumDom raw) in
+      Done (MkStagedColumns [(col, TyArray (TyBuiltin TInt2))] attr (StagedScalarField col), next))
   TySum d => case findFirst (\c => c.sumSlot == d) cells of
     Found c => sumStaged cs render domains sumObjs cells at col c next
     Missing => ice (Missed (LookupDecl (MkDeclPath DeclSum (render.catSpell.slotName d))))

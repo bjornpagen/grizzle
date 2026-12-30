@@ -142,6 +142,8 @@ data RMember : Nat -> Type where
   KitVerdictOf    : RMember 1
   ||| `R.kit.handleOf(cell, names)`: an enumeration code's handle, by the code's text (a code no live handle holds is a defect).
   KitHandleOf     : RMember 2
+  ||| `R.kit.handleSetOf(cell, names)`: a canonical ascending int2[] of enumeration codes as its handles (unknown, null, duplicate or unsorted codes are a defect).
+  KitHandleSetOf  : RMember 2
   ||| `R.kit.detailKeys(detail)`: the violating keys of an error's DETAIL.
   KitDetailKeys   : RMember 1
   ||| `R.wire.<tag>(cell)`: a cell's text as its value.
@@ -219,6 +221,7 @@ memberRef KitKeyText      = (Runtime, ["kit", "keyText"])
 memberRef (KitKeyPart t)  = (Runtime, ["kit", "keyPart", readName t])
 memberRef KitVerdictOf    = (Runtime, ["kit", "verdictOf"])
 memberRef KitHandleOf     = (Runtime, ["kit", "handleOf"])
+memberRef KitHandleSetOf  = (Runtime, ["kit", "handleSetOf"])
 memberRef KitDetailKeys   = (Runtime, ["kit", "detailKeys"])
 memberRef (WireRead t)    = (Runtime, ["wire", readName t])
 memberRef WireArray       = (Runtime, ["wire", "array"])
@@ -344,6 +347,12 @@ data Method : Kit -> Nat -> Type where
   ||| `c.handle(value, codes, path)`: an enumeration's handle, refused unless one of `codes`' keys; an encoder answers
   ||| its code's text, a JSON reader the handle, a COPY stream its code's int2.
   MHandle     : Method k 3
+  ||| `c.handleSet(values, codes, path)`: a set of distinct enumeration handles; refuses unknown or duplicate handles,
+  ||| sorts codes ascending (encoder: canonical array literal; JSON reader: handles in code order; COPY: binary int2[]).
+  MHandleSet  : Method k 3
+  ||| `c.handleSetText(values, codes, path)`: a set of distinct enumeration handles as UTF-8 array literal text for a
+  ||| staged sum arm's `text[]` column.
+  MHandleSetText : Method CopyKit 3
   ||| `c.armField(value, tag, oid, element)`: a staged array of a sum's arm field, its one element `element(arm, c)` where
   ||| the value is in the arm `tag`, else empty, of the built-in type `oid`.
   MArmField          : Method CopyKit 4
@@ -405,6 +414,8 @@ methodName MNumeric           = "numeric"
 methodName MVector            = "vector"
 methodName MVectorNonZero     = "vectorNonZero"
 methodName MHandle            = "handle"
+methodName MHandleSet         = "handleSet"
+methodName MHandleSetText     = "handleSetText"
 methodName MArmField          = "armField"
 methodName MArmIn             = "armIn"
 methodName MVectorText        = "vectorText"
@@ -547,12 +558,12 @@ export
 allMembers : List SurfaceEntry
 allMembers =
   [ member Frozen, member KitAt, member KitArmCell, member KitNarrow, member KitOne, member KitBackRead, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
-  , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitVerdictOf, member KitHandleOf, member WireArray
+  , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitVerdictOf, member KitHandleOf, member KitHandleSetOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCode, member JsonCanonical, member JsonCanonicalArm, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, member AuthorizeSnapshot, value NoParams, member KitDetailKeys
   , member DenFlow, member DenKind, member DenKindTyped, member DenBind, member DenBindExpected, member DenBindLoad ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
-  ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method CopyKit MArmField, method CopyKit MArmIn, method CopyKit MVectorText, method CopyKit MVectorNonZeroText]
+  ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method EncodeKit MHandleSet, method JsonKit MHandleSet, method CopyKit MHandleSet, method CopyKit MHandleSetText, method CopyKit MArmField, method CopyKit MArmIn, method CopyKit MVectorText, method CopyKit MVectorNonZeroText]
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed
   ++ bounded JsonKit ++ map (\t => method JsonKit (MScalar t (EveryScalar JsonNotCopy))) allFixed
   ++ bounded CopyKit ++ copyScalars

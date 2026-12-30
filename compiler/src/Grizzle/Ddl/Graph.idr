@@ -261,9 +261,8 @@ calledFunctions : DbObject ev -> List ObjKey
 calledFunctions (DbFunction f) = objectRefs (sourceRefs (fnSource f) [])
 calledFunctions (DbWriteFunction w) = objectRefs (writeBodyRefs (writeSpec w) [])
 calledFunctions (DbView v) = objectRefs (selectRefs v.query [])
-calledFunctions (DbTable t) = case t.fill of
-  FilledBy _ s => objectRefs (sqlBodyRefs (BodySelect s) [])
-  Written => []
+calledFunctions (DbDomain d) = objectRefs (foldr (\c => checkRefs c.pred) [] d.checks)
+calledFunctions (DbTable t) = objectRefs (columnsRefs (neToList t.columns) (constraintsRefs t.constraints (fillRefs t.fill)))
 calledFunctions _ = []
 
 ||| The objects that must exist before this one is created: what CREATE resolves at creation time (types, the

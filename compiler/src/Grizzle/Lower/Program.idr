@@ -396,6 +396,11 @@ plainWire _ p (MkWireType TyBytea b ContentUtf8) = case b of
 plainWire env _ (MkWireType (TyEnum d) _ _) = let q = env.speller.slotName d in case enumCodesOf env.codebook q of
   Found r => Done (EnumCodes (wireTypeText (TyNamed (env.sqlNames.namedType q))) (map handleKey (liveHandles r)))
   Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration q))))
+plainWire env _ (MkWireType (TySet d) _ _) = let q = env.speller.slotName d in case enumCodesOf env.codebook q of
+  Found r => case (author q.schema.schemaText, author q.name.userNameText) of
+    (Found l, Found e) => Done (EnumSet (wireTypeText (TyArray (TyNamed (spellIn (UserSchema l) (UserRelation e))))) (map handleKey (liveHandles r)))
+    _ => ice (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclEnumeration q))))
+  Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration q))))
 plainWire _ p (MkWireType (TyRefinement _) _ _) = notYet p NestedRefinement
 -- a caller pattern travels as its source's text (NFC, of no byte bound): the write function admits it, a read's statement
 -- compiles it under its mode
@@ -600,7 +605,9 @@ stmtParamType _ _ rowId (RowsArg _ h ** SentRows) = rowArrayType rowId h
 stmtParamType n ns _ (PageArg PageRows ** SentPage) = sqlTypeOf n ns TyInt8
 stmtParamType n ns _ (PageArg (AnchorPart _ t) ** SentPage) = sqlTypeOf n ns t
 stmtParamType n ns _ (PageArg PagePosition ** SentPage) = sqlTypeOf n ns TyInt8
-stmtParamType n ns _ (ParentField a ** SentParent) = TyArray (sqlTypeOf n ns a.attributeTy)
+stmtParamType n ns _ (ParentField a ** SentParent) = case sqlTypeOf n ns a.attributeTy of
+  TyArray _ => TyArray (TyBuiltin TText)
+  t => TyArray t
 
 ||| An input member by name, with its position.
 memberAt : (ms : List InputMember) -> String -> Lookup (Fin (length ms))
@@ -1132,7 +1139,7 @@ mintJudgeStmt root advice at writers binds fps st pk =
     paramTy : BodyParam args -> SqlType
     paramTy (FromArg i) = (index i fps).type
     paramTy (FromBundle _ _ ty) = ty
-    paramTy (FromLocal ty) = ty
+    paramTy (FromLocal ty _) = ty
     judgeParams : Bits32 -> List (Fin ar) -> List FnParam
     judgeParams _ [] = []
     judgeParams i (k :: ks) = MkFnParam (spell (ParamName i)) (paramTy (index k binds)) :: judgeParams (i + 1) ks
@@ -1279,7 +1286,7 @@ maintainCallOf root advice at writers binds fps st = case (probeLocalReads st, p
     paramTy : BodyParam args -> SqlType
     paramTy (FromArg i) = (index i fps).type
     paramTy (FromBundle _ _ ty) = ty
-    paramTy (FromLocal ty) = ty
+    paramTy (FromLocal ty _) = ty
     helperParams : Bits32 -> List (Fin ar) -> List FnParam
     helperParams _ [] = []
     helperParams i (k :: ks) = MkFnParam (spell (ParamName i)) (paramTy (index k binds)) :: helperParams (i + 1) ks
@@ -1427,7 +1434,9 @@ bindsOf n ns ps sent = traverseVect one (indexedV ps)
     rankOf k ((j, _) :: xs) = if k == j then Found FZ else mapLookup FS (rankOf k xs)
     one : (Fin (length ps), StmtParam r) -> Outcome (BodyParam (length sent))
     one (k, p) = case sentOrFilled p of
-      Left f => Done (FromLocal (TyArray (sqlTypeOf n ns (filledColumn f).attributeTy)))
+      Left f => case sqlTypeOf n ns (filledColumn f).attributeTy of
+        TyArray _ => Done (FromLocal (TyArray (TyBuiltin TText)) True)
+        t => Done (FromLocal (TyArray t) False)
       Right _ => case rankOf k sent of
         Found j => Done (FromArg j)
         Missing => ice (Missed (LookupMember MParameter WholeInstallation))
@@ -1545,7 +1554,9 @@ packWriteParams at root sp ns rowId ps sent =
       where
         one : (Fin (length ps), StmtParam r) -> Outcome (BodyParam (length cs))
         one (k, p) = case sentOrFilled p of
-          Left f => Done (FromLocal (TyArray (sqlTypeOf sp ns (filledColumn f).attributeTy)))
+          Left f => case sqlTypeOf sp ns (filledColumn f).attributeTy of
+            TyArray _ => Done (FromLocal (TyArray (TyBuiltin TText)) True)
+            t => Done (FromLocal (TyArray t) False)
           Right _ => case lookupInChunks k cs of
             Found (i, fld, ty) => Done (FromBundle i fld ty)
             Missing => ice (Missed (LookupMember MParameter WholeInstallation))
@@ -2241,17 +2252,14 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
     answeredColumns : {0 ar' : Nat} -> Bits32 -> List SqlType -> SelectStmt ar' -> List (Attribute (rosterOf (envOf cs)))
                    -> Outcome (List1 (SqlIdent, SqlIdent, SqlType), Bits32)
     answeredColumns k lead q as =
-      let at = (writeIR w).at in
       andThen (selectLabels q) (\labels =>
-      andThen (traverseO (\a => case sqlTypeOf env.speller ns a.attributeTy of
-                                  TyArray _ => notYet at ArrayColumnReadBack
-                                  t => Done t) as) (\own =>
-      let tys = lead ++ own in
+      let own = map (\a => sqlTypeOf env.speller ns a.attributeTy) as
+          tys = lead ++ own in
       case zip3 labels (map (\j => spell (OutColumn (k + cast j))) [0 .. length tys]) tys of
         (c :: more) =>
           if length labels /= length tys then ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
           else Done (c ::: more, k + cast (length tys))
-        [] => ice (WasEmpty (EmptyOf MColumn) (SubjectDecl (writeRef w).path))))
+        [] => ice (WasEmpty (EmptyOf MColumn) (SubjectDecl (writeRef w).path)))
 
     -- A read-back's children, each run in the function after its parent's rows, its OUT parameters numbered from `k` on
     -- (its parent-row ordinal, then its columns), then its own children's, depth first: its statement's parameters bound
@@ -3183,6 +3191,61 @@ writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer o
     writer (DbGrant WriterRole (GrantUpdate _ q _ w)) = if q == t then [w] else []
     writer _ = []
 
+dedupRoleRefs : List (RoleRef k) -> List (RoleRef k)
+dedupRoleRefs = nubBy (\a, b => roleIdent a == roleIdent b)
+
+mutual
+  helperChildStmts : ChildSpec ev k -> List (Stmt ev)
+  helperChildStmts (MkChildSpec _ _ sp _ grand) = sp.statement :: helperChildrenStmts grand
+
+  helperChildrenStmts : List (ChildSpec ev k) -> List (Stmt ev)
+  helperChildrenStmts [] = []
+  helperChildrenStmts (c :: cs) = helperChildStmts c ++ helperChildrenStmts cs
+
+helperPageStmts : PageSpec ev k -> List (Stmt ev)
+helperPageStmts (KeysetSpec f a _) = [f.statement, a.statement]
+helperPageStmts (BidirectionalSpec f a l b _) = [f.statement, a.statement, l.statement, b.statement]
+helperPageStmts (PositionedSpec at) = [at.statement]
+
+helperRefusalStmts : List (RefusalSpec ev k) -> List (Stmt ev)
+helperRefusalStmts = concatMap (\r => case r.violating of
+  ViolatingColumn _ => []
+  ViolatingPeriod _ => []
+  ViolatingFromDetail => []
+  ViolatingFromRead sp => [sp.statement])
+
+helperGateStmts : CallGate ev -> List (Stmt ev)
+helperGateStmts Ungated = []
+helperGateStmts (GatedBy s) = [s]
+
+helperProgStmts : ProgramSpec ev -> List (Stmt ev)
+helperProgStmts p =
+  helperGateStmts p.gate ++ case p.shape of
+    ReadCase _ sp kids _ => sp.statement :: helperChildrenStmts kids
+    RoleReadCase _ calls => map (\(_, sp) => sp.statement) (mapToList calls)
+    PageCase form kids _ => helperPageStmts form ++ helperChildrenStmts kids
+    SnapshotCase bodies _ => concatMap (\b => b.prepared.statement :: helperChildrenStmts b.children) (forget bodies)
+    RoleSnapshotCase _ calls =>
+      concatMap (\(_, bodies) => concatMap (\b => b.prepared.statement :: helperChildrenStmts b.children) (forget bodies)) (mapToList calls)
+    WriteCase rs _ _ _ _ _ => helperRefusalStmts rs
+    LoadCase _ rs _ _ _ => helperRefusalStmts rs
+
+stmtCallsKey : ObjKey -> Stmt ev -> Bool
+stmtCallsKey k st = case stmtBody st of
+  (_ ** body) => elem k (objectRefs (sqlBodyRefs body []))
+
+rolePairsOf : DdlRoles -> List (UserName, (RoleRef ReadRole, RoleRef WriterRole))
+rolePairsOf roles = concatMap one (grizzleRoles roles)
+  where
+    one : GrizzleRole -> List (UserName, (RoleRef ReadRole, RoleRef WriterRole))
+    one g = case rolesOf roles g.path of
+      Found rw => [(g.path.declName.name, rw)]
+      Missing => []
+
+readRolesMapOf : List (UserName, (RoleRef ReadRole, RoleRef WriterRole)) -> TotalMap UserName (List (RoleRef ReadRole))
+readRolesMapOf pairs =
+  mapValues reverse (foldl (\m, (u, (r, _)) => insertWithMap (\new, old => new ++ old) u [r] m) emptyMap pairs)
+
 ||| The installation's helpers, each defined one (Scalar.Helpers' helperDefinition) minted once in its internals schema
 ||| (Ddl.Function.mintHelper), in Name's order of the helpers, read off what calls it: a computed term's functions
 ||| (EXECUTE to the writer roles of every relation whose computed term calls it, `authority`'s INSERT and UPDATE grants
@@ -3190,41 +3253,162 @@ writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer o
 ||| every statement, its lock statement's key queries among them, EXECUTE to its owner; a psql entry of the `surface`,
 ||| EXECUTE to the reader owner). Every owner granted EXECUTE on a helper holds USAGE on the internals schema that holds
 ||| it. Every helper is defined (helperDefinition is total).
-helperObjects : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> RootName -> (authority : List (DbObject ev))
-             -> (surface : List (DbObject ev)) -> (functions : List (DbObject ev)) -> (tables : List (DbObject ev)) -> List (DbObject ev)
-helperObjects cs render root authority surface functions tables =
-  let rels = map (\r => (computedFns cs r, writersOf (render.catTable (declName (envOf cs) r)) authority)) (declarations (envOf cs) KRelation)
-      name = \h => spellIn (InternalsSchema root) (Fixed (FixedHelper h))
-      calls = \h, o => elem (fnKey (name h)) (calledFunctions o)
-      owners = \h => concatMap (\o => case o of { DbWriteFunction w => if calls h o then [writeOwnerRef w] else []; _ => [] }) functions
-      callers = \h => nubBy (\a, b => roleIdent a == roleIdent b)
-                        (concatMap (\(fs, ws) => if elem h (concatMap fnHelpers fs) then ws else []) rels ++ owners h)
-      computed = concatMap fnHelpers (concatMap fst rels)
-      surfaced = \h => any (calls h) surface
-      readers = \h => if surfaced h then [readerOwnerRef root] else []
-      -- A ReaderBarrierView runs functions in its query under the calling psql login's EXECUTE privilege, so each psql
-      -- login granted SELECT on a bare view calling helper `h` holds EXECUTE on `h`.
-      viewReaders = \v => nubBy (\a, b => roleIdent a == roleIdent b)
-                            (concatMap (\o => case o of
-                               { DbGrant PsqlLoginRole (GrantSelect q _ r) => if q == v then [r] else []
-                               ; _ => [] }) surface)
-      psqlCallers = \h => nubBy (\a, b => roleIdent a == roleIdent b)
-                            (concatMap (\o => case o of
-                               { DbView v => if calls h o then viewReaders v.name else []
-                               ; _ => [] }) surface)
-      -- a stored relation's maintenance (the internals role's) and its table's fill (the installer's) call a helper its
-      -- definition's computed head calls
-      maintained = \h => any (\o => case o of { DbFunction _ => calls h o; _ => False }) functions
-      filled = \h => any (calls h) tables
-      maintainers = \h => if maintained h then [roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())] else []
-      installed = filter (\h => elem h computed || surfaced h || not (isNil (owners h)) || maintained h || filled h) allHelpers
-      helpers = map (\h => DbFunction (mintHelper (name h) (helperDefinition h) (callers h) (readers h) (psqlCallers h) (maintainers h))) installed
-      writerUsage = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w))
-                      (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap owners installed)) in
-  -- the reader owner reaches a helper it executes through USAGE on the internals schema that holds it
-  helpers ++ writerUsage ++ (if any surfaced allHelpers
-                then [DbGrant ReaderOwnerRole (GrantUsage (spell (InternalsSchema root)) (readerOwnerRef root))]
-                else [])
+helperObjects : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> RootName -> DdlRoles -> List (ProgramSpec ev)
+             -> List ImportContract -> (authority : List (DbObject ev)) -> (surface : List (DbObject ev))
+             -> (functions : List (DbObject ev)) -> (tables : List (DbObject ev)) -> (domains : List (DbObject ev))
+             -> List (DbObject ev)
+helperObjects cs render root roles programs contracts authority surface functions tables domains =
+  helpers ++ writerUsage ++ readRoleUsage ++ psqlUsage ++ importUsage ++ readerOwnerUsage
+  where
+    internals : SqlIdent
+    internals = spell (InternalsSchema root)
+
+    helperName' : Helper -> QualIdent
+    helperName' h = spellIn (InternalsSchema root) (Fixed (FixedHelper h))
+
+    calls : Helper -> DbObject ev -> Bool
+    calls h o = elem (fnKey (helperName' h)) (calledFunctions o)
+
+    rels : List (List (ScalarFn (rosterOf (envOf cs))), List (RoleRef WriterRole))
+    rels = map (\r => (computedFns cs r, writersOf (render.catTable (declName (envOf cs) r)) authority)) (declarations (envOf cs) KRelation)
+
+    computed : List Helper
+    computed = concatMap fnHelpers (concatMap fst rels)
+
+    rolePairs : List (UserName, (RoleRef ReadRole, RoleRef WriterRole))
+    rolePairs = rolePairsOf roles
+
+    allReadRoles : List (RoleRef ReadRole)
+    allReadRoles = dedupRoleRefs (map (\(_, (r, _)) => r) rolePairs)
+
+    allWriters : List (RoleRef WriterRole)
+    allWriters = dedupRoleRefs (map (\(_, (_, w)) => w) rolePairs)
+
+    readRolesMap : TotalMap UserName (List (RoleRef ReadRole))
+    readRolesMap = readRolesMapOf rolePairs
+
+    readStmtCallers : Helper -> List (RoleRef ReadRole)
+    readStmtCallers h =
+      let k = fnKey (helperName' h) in
+      dedupRoleRefs (concatMap (\p =>
+        if any (stmtCallsKey k) (helperProgStmts p)
+          then concatMap (\u => entriesAt u readRolesMap) (roleNames p)
+          else []) programs)
+
+    owners : Helper -> List (RoleRef WriterRole)
+    owners h = concatMap one functions
+      where
+        one : DbObject ev -> List (RoleRef WriterRole)
+        one o@(DbWriteFunction w) = if calls h o then [writeOwnerRef w] else []
+        one _ = []
+
+    tableWriters : Helper -> List (RoleRef WriterRole)
+    tableWriters h = concatMap one tables
+      where
+        one : DbObject ev -> List (RoleRef WriterRole)
+        one o@(DbTable t) = if calls h o then writersOf t.name authority else []
+        one _ = []
+
+    domainCalled : Helper -> Bool
+    domainCalled h = any (calls h) domains
+
+    callers : Helper -> List (RoleRef WriterRole)
+    callers h =
+      dedupRoleRefs
+        (concatMap (\(fs, ws) => if elem h (concatMap fnHelpers fs) then ws else []) rels
+         ++ owners h ++ tableWriters h ++ (if domainCalled h then allWriters else []))
+
+    readCallers : Helper -> List (RoleRef ReadRole)
+    readCallers h = dedupRoleRefs (readStmtCallers h ++ (if domainCalled h then allReadRoles else []))
+
+    surfaced : Helper -> Bool
+    surfaced h = any (calls h) surface
+
+    hasReaderOwner : Bool
+    hasReaderOwner = not (isNil surface)
+
+    readers : Helper -> List (RoleRef ReaderOwnerRole)
+    readers h = if surfaced h || (domainCalled h && hasReaderOwner) then [readerOwnerRef root] else []
+
+    viewReaders : QualIdent -> List (RoleRef PsqlLoginRole)
+    viewReaders v = dedupRoleRefs (concatMap one surface)
+      where
+        one : DbObject ev -> List (RoleRef PsqlLoginRole)
+        one (DbGrant PsqlLoginRole (GrantSelect q _ r)) = if q == v then [r] else []
+        one _ = []
+
+    allPsqlLogins : List (RoleRef PsqlLoginRole)
+    allPsqlLogins = dedupRoleRefs (concatMap one surface)
+      where
+        one : DbObject ev -> List (RoleRef PsqlLoginRole)
+        one (DbRole r@(MkRoleObj _ PsqlLoginRole _)) = [roleRef r]
+        one _ = []
+
+    psqlCallers : Helper -> List (RoleRef PsqlLoginRole)
+    psqlCallers h =
+      dedupRoleRefs (concatMap one surface ++ (if domainCalled h then allPsqlLogins else []))
+      where
+        one : DbObject ev -> List (RoleRef PsqlLoginRole)
+        one o@(DbView v) = if calls h o then viewReaders v.name else []
+        one _ = []
+
+    maintained : Helper -> Bool
+    maintained h = any isMaint functions
+      where
+        isMaint : DbObject ev -> Bool
+        isMaint o@(DbFunction _) = calls h o
+        isMaint _ = False
+
+    filled : Helper -> Bool
+    filled h = any (calls h) tables
+
+    maintainers : Helper -> List (RoleRef InternalsRole)
+    maintainers h = if maintained h || domainCalled h then [roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())] else []
+
+    hasConsumerImports : Bool
+    hasConsumerImports = any (\k => contractConsumer k == root) contracts
+
+    importers : Helper -> List (RoleRef ImportRole)
+    importers h = if domainCalled h && hasConsumerImports then [importRole root] else []
+
+    isInstalled : Helper -> Bool
+    isInstalled h =
+      elem h computed || surfaced h || not (isNil (owners h)) || not (isNil (tableWriters h))
+        || not (isNil (readStmtCallers h)) || maintained h || filled h || domainCalled h
+
+    installed : List Helper
+    installed = filter isInstalled allHelpers
+
+    helpers : List (DbObject ev)
+    helpers = map (\h => DbFunction (mintHelper (helperName' h) (helperDefinition h) (callers h) (readCallers h) (readers h) (psqlCallers h) (maintainers h) (importers h))) installed
+
+    writerUsage : List (DbObject ev)
+    writerUsage =
+      map (\w => DbGrant WriterRole (GrantUsage internals w))
+        (dedupRoleRefs (concatMap owners installed ++ concatMap tableWriters installed
+                        ++ concatMap (\h => if domainCalled h then allWriters else []) installed))
+
+    readRoleUsage : List (DbObject ev)
+    readRoleUsage =
+      map (\r => DbGrant ReadRole (GrantUsage internals r))
+        (dedupRoleRefs (concatMap (\h => if domainCalled h then allReadRoles else []) installed))
+
+    psqlUsage : List (DbObject ev)
+    psqlUsage =
+      map (\r => DbGrant PsqlLoginRole (GrantUsage internals r))
+        (dedupRoleRefs (concatMap psqlCallers installed))
+
+    importUsage : List (DbObject ev)
+    importUsage =
+      if any (\h => not (isNil (importers h))) installed
+        then [DbGrant ImportRole (GrantUsage internals (importRole root))]
+        else []
+
+    readerOwnerUsage : List (DbObject ev)
+    readerOwnerUsage =
+      if any (\h => not (isNil (readers h))) installed
+        then [DbGrant ReaderOwnerRole (GrantUsage internals (readerOwnerRef root))]
+        else []
 
 ||| An installation's objects by layer, the layers in creation order: its roles and logins, its internals
 ||| (Migrate.AdminFunctions' internalsObjects: the internals schema, role, tables, functions and each login's USAGE), the
@@ -3560,7 +3744,8 @@ objectsOf ls watches views privileges schema render installer advice released co
   andThen (rankObjects ps.root advice schema.tables authority ps.functions ps.ranks) (\ranked =>
   let maintenance = maintained ++ ranked
       internalsObjs = internalsObjects ps.root ps.logins advice
-      helpers = helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions) (map DbTable schema.tables)
+      helpers = helperObjects (schemaOf ls) render ps.root ps.roles ps.programs contracts authority surface (maintenance ++ ps.functions)
+                  (map DbTable schema.tables) (map DbDomain schema.domains ++ map sumDbObject schema.sums)
       writerImpGrants = writerImportGrants ps.root ps.writerImports contracts
       existing = internalsObjs ++ helpers ++ clocks ++ changes ++ claims ++ authority ++ writerImpGrants ++ maintenance ++ surface ++ tools ++ ps.functions
       extraUsage = referencedSchemaUsage ps.root schema.schemas ps.roles ps.programs ps.bundledWriters claims existing in

@@ -629,6 +629,7 @@ mutual
   public export
   data AggCall : (p : Nat) -> Type where
     AggUnary : (op : AggOp) -> AggQuantifier -> (arg : SqlExpr p NotNull) -> (orderBy : List (OrderItem p)) -> AggCall p
+    AggStringAgg : (arg : SqlExpr p NotNull) -> (sep : SqlExpr p NotNull) -> (orderBy : List (OrderItem p)) -> AggCall p
 
   ||| What a running aggregate accumulates over its window's rows: how many, the sum, the least, the greatest, or the
   ||| first value in window order.
@@ -1058,6 +1059,7 @@ mutual
   public export
   wAgg : AggCall p -> Walk
   wAgg (AggUnary _ _ a os) = join (widths 1 0) (join (wExpr a) (wOrder os))
+  wAgg (AggStringAgg a sep os) = join (widths 1 0) (join (wExpr a) (join (wExpr sep) (wOrder os)))
 
   public export
   wWhere : WhereClause p -> Walk

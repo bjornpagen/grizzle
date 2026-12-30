@@ -704,6 +704,19 @@ isRowRule : RuleSite -> Bool
 isRowRule RowRule = True
 isRowRule _ = False
 
+litAtIn : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> ValueDesc -> Literal
+litAtIn s (TyRefinement q) (ValueTyped _ txt) = case refinementBaseTy s (MkDecl q) of
+  TySet d => case parseSetHandles txt of
+    Found hs => LitSet (declName (envOf s) (MkDecl d)) (sort hs)
+    Missing => LitTyped txt
+  _ => LitTyped txt
+litAtIn _ _ v = literalOf v
+
+litRowIn : (s : CheckedSchema) -> (fs : List (Attribute (rosterOf (envOf s)))) -> List ValueDesc -> Outcome (LitRow {r = rosterOf (envOf s)} fs)
+litRowIn _ [] [] = Done LitNil
+litRowIn s (f :: fs) (v :: vs) = mapOutcome (LitCons (litAtIn s (attributeTy f) v)) (litRowIn s fs vs)
+litRowIn _ _ _ = ice (LengthsDiffer PairConstantRow WholeInstallation)
+
 ||| What a rule reads rows from (an atom, or a semijoin's or antijoin's inner side), refused at its `source` node where
 ||| the environment points: a relation of the schema or a relation parameter, in every rule; a function's rows, or the
 ||| relation's own rows inside a recursive arm, in a derived relation's rule and a row predicate's.
@@ -727,7 +740,7 @@ atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation n o
         (Found (Stored _), _) => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
         (_, RelValues _ _ tuples) =>
           mapOutcome (\rows => MkSomeAtom (heading (envOf s) r) (AtomValues (heading (envOf s) r) rows))
-            (outcomeList (\t => litRowOf (attributes (heading (envOf s) r)) (vectList t)) tuples)
+            (outcomeList (\t => litRowIn s (attributes (heading (envOf s) r)) (vectList t)) tuples)
         _ => Done (derivedAtomOf s r)
       Missing => Done (derivedAtomOf s r)
     BaseInsertOnly _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))

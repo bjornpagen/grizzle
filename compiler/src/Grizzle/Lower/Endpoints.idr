@@ -131,6 +131,7 @@ isUnloweredUrlWire : NonScalarWire -> Bool
 isUnloweredUrlWire WireEnumeration = True
 isUnloweredUrlWire WireSum = True
 isUnloweredUrlWire WireNestedSum = True
+isUnloweredUrlWire WireSet = True
 isUnloweredUrlWire _ = False
 
 -- A checked segment over the program's parameters as a route segment over its input members.

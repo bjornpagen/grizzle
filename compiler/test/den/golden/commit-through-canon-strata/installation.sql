@@ -147,6 +147,7 @@ GRANT EXECUTE ON FUNCTION "__grizzle__CanonShape".plus_millis(timestamptz, int8)
 GRANT USAGE ON SCHEMA "__grizzle__CanonShape" TO "w__CanonShape__embedder";
 GRANT USAGE ON SCHEMA "__grizzle__CanonShape" TO "w__CanonShape__notifier";
 GRANT USAGE ON SCHEMA "__grizzle__CanonShape" TO "w__CanonShape__settler";
+GRANT USAGE ON SCHEMA "__grizzle__CanonShape" TO "w__CanonShape__seeder";
 CREATE SCHEMA "CanonShape";
 CREATE DOMAIN "CanonShape"."EmbedTaskKind" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0, 1]::int2[]));
 CREATE DOMAIN "CanonShape"."EmbedRootKind" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0]::int2[]));
@@ -1838,7 +1839,6 @@ GRANT SELECT ("at") ON TABLE "CanonShape"."SettlingAdmission" TO "CanonShape__in
 GRANT SELECT ("outcome") ON TABLE "CanonShape"."SettlingAdmission" TO "CanonShape__internals";
 GRANT SELECT ("root") ON TABLE "CanonShape"."SettlingAdmission" TO "CanonShape__internals";
 CREATE POLICY "internals__maintain_select__policy" ON "CanonShape"."SettlingAdmission" AS PERMISSIVE FOR SELECT TO "CanonShape__internals" USING (true);
-GRANT USAGE ON SCHEMA "__grizzle__CanonShape" TO "w__CanonShape__seeder";
 GRANT USAGE ON SCHEMA "__grizzle__CanonShape" TO "r__CanonShape__embedder";
 GRANT USAGE ON SCHEMA "__grizzle__CanonShape" TO "r__CanonShape__notifier";
 GRANT USAGE ON SCHEMA "__grizzle__CanonShape" TO "r__CanonShape__seeder";

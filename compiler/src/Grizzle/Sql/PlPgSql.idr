@@ -270,6 +270,7 @@ mutual
   public export
   plainAgg : AggCall p -> Bool
   plainAgg (AggUnary _ _ a os) = plainAnd (plainExpr a) (plainOrders os)
+  plainAgg (AggStringAgg a sep os) = plainAnd (plainAnd (plainExpr a) (plainExpr sep)) (plainOrders os)
 
   public export
   plainWhere : WhereClause p -> Bool
@@ -604,7 +605,7 @@ public export
 data BodyParam : (args : Nat) -> Type where
   FromArg : Fin args -> BodyParam args
   FromBundle : (arg : Fin args) -> (field : SqlIdent) -> (ty : SqlType) -> BodyParam args
-  FromLocal : SqlType -> BodyParam args
+  FromLocal : (ty : SqlType) -> (castText : Bool) -> BodyParam args
 
 ||| What a function's header states of its answer, derived from its body's result so the two cannot disagree: its OUT
 ||| parameters (a write's one row), or RETURNS TABLE of its columns (a load apply's).
@@ -616,6 +617,10 @@ export
 markOut : SqlIdent
 markOut = spell (OutColumn 0)
 
+outArrayType : SqlType -> SqlType
+outArrayType (TyArray _) = TyArray (TyBuiltin TText)
+outArrayType t = TyArray t
+
 export
 fnReturns : FnBody ev dp ar -> FnReturns
 fnReturns b = case result b of
@@ -624,7 +629,7 @@ fnReturns b = case result b of
         armTag = case findArmOut b.statements of
           Nothing => []
           Just armCol => [(armCol, TyBuiltin TInt2)]
-        backCols = concatMap (\o => map (\(v, t) => (v, TyArray t)) (backOuts o)) bs in
+        backCols = concatMap (\o => map (\(v, t) => (v, outArrayType t)) (backOuts o)) bs in
     ReturnsOuts ((markOut, TyBuiltin TXid8) ::: (armTag ++ armOuts ++ backCols))
   ReturnsTable cs _ _ => ReturnsTableOf cs
   where
@@ -634,7 +639,7 @@ fnReturns b = case result b of
     findArmOut (_ :: rest) = findArmOut rest
 
     armColsOf : PlStmt ev ar -> List (SqlIdent, SqlType)
-    armColsOf (PlRun _ _ (OutcomeArmInto _ _ cs)) = map (\(_, v, t) => (v, TyArray t)) cs
+    armColsOf (PlRun _ _ (OutcomeArmInto _ _ cs)) = map (\(_, v, t) => (v, outArrayType t)) cs
     armColsOf _ = []
 
 ||| The columns a function's one call answers, each its name and type, in order: a write's OUT parameters, a load
@@ -695,7 +700,15 @@ carryFnCheck _ (JudgeCheck g st k call) = JudgeCheck g st k call
 export
 isLocalParam : Vect ar (BodyParam args) -> Fin ar -> Bool
 isLocalParam bs k = case index k bs of
-  FromLocal _ => True
+  FromLocal _ _ => True
+  _ => False
+
+||| Whether body parameter `k` is a text-encoded local array (`FromLocal _ True`), collecting an array-typed column as
+||| `text[]`.
+export
+isTextLocalParam : Vect ar (BodyParam args) -> Fin ar -> Bool
+isTextLocalParam bs k = case index k bs of
+  FromLocal _ c => c
   _ => False
 
 -- Whether a SQL expression contains any group aggregate (`COUNT(*)`, `EAggNullable`, `EAggOfGroup`), which can turn 0

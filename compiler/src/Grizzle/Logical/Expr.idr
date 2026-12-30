@@ -4,7 +4,9 @@ import Decidable.Equality
 import Data.Bits
 import Data.Vect
 import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
+import Grizzle.Json
 import Grizzle.Types
 import Grizzle.Schema.Names
 import Grizzle.TypeSpelling
@@ -167,6 +169,8 @@ data Literal : Type where
   LitBool : Bool -> Literal
   ||| PostgreSQL's input text of the term's type.
   LitTyped : String -> Literal
+  ||| Canonical sorted enumeration handles of a set literal (for `TySet` and refinements over `TySet`).
+  LitSet : QualName -> List String -> Literal
 
 export
 Eq Literal where
@@ -175,6 +179,7 @@ Eq Literal where
   LitDecimal a == LitDecimal b = a == b
   LitBool a == LitBool b = a == b
   LitTyped a == LitTyped b = a == b
+  LitSet q1 a == LitSet q2 b = q1 == q2 && a == b
   _ == _ = False
 
 mutual
@@ -322,7 +327,21 @@ litIdentity TyInt8 (LitInteger _) = ValueClass
 litIdentity TyNatural (LitInteger _) = ValueClass
 litIdentity TyText (LitText _) = ValueClass
 litIdentity (TyEnum _) (LitText _) = ValueClass
+litIdentity (TySet _) (LitSet _ _) = ValueClass
 litIdentity _ _ = SpellingOnly
+
+||| Parse a `TypeSet` typed literal's canonical JSON array of distinct handle strings (`"[]"` or `"[\"a\",\"b\"]"`).
+export
+parseSetHandles : String -> Lookup (List String)
+parseSetHandles s = case readCanonical (bytesFromUtf8 s) of
+  Canonical (JArray xs) => go emptyMap [] xs
+  _ => Missing
+  where
+    go : TotalMap String () -> List String -> List Json -> Lookup (List String)
+    go _ acc [] = Found (reverse acc)
+    go seen acc (JString h :: rest) =
+      if memberMap h seen then Missing else go (insertMap h () seen) (h :: acc) rest
+    go _ _ (_ :: _) = Missing
 
 litTag : Literal -> Nat
 litTag (LitText _) = 0
@@ -330,6 +349,7 @@ litTag (LitInteger _) = 1
 litTag (LitDecimal _) = 2
 litTag (LitBool _) = 3
 litTag (LitTyped _) = 4
+litTag (LitSet _ _) = 5
 
 ||| Literals by their kind, then their value as written (numeric 1.0 and 1.00 are two literals).
 export
@@ -339,6 +359,7 @@ Ord Literal where
   compare (LitDecimal a) (LitDecimal b) = compare a b
   compare (LitBool a) (LitBool b) = compare a b
   compare (LitTyped a) (LitTyped b) = compare a b
+  compare (LitSet q1 a) (LitSet q2 b) = thenCompare (compare q1 q2) (compare a b)
   compare a b = compare (litTag a) (litTag b)
 
 mutual
@@ -1375,6 +1396,7 @@ litTokens (LitDecimal d) = ["D", tok d]
 litTokens (LitBool True) = ["B1"]
 litTokens (LitBool False) = ["B0"]
 litTokens (LitTyped s) = ["Y", tok s]
+litTokens (LitSet q hs) = "S" :: tok (schemaText q.schema) :: tok q.name.userNameText :: natTok (length hs) :: map tok hs
 
 mutual
   keyTokens : (n : RosterSpell r) -> ExprKey r -> List String -> List String

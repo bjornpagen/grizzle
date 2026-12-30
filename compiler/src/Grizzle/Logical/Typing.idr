@@ -998,7 +998,9 @@ validTypedFor res t s = if hasNul s then False else go 2 t
       _ => False
     go (S k) (TySum _) = False
     go (S k) (TySearch _) = False
-    go (S k) (TySet _) = False
+    go (S k) (TySet d) = case parseSetHandles s of
+      Found hs => all (\h => validEnumHandle res d (mkName h)) hs
+      Missing => False
 
 numericRangeEndpointsFault : List Char -> Lookup LiteralFault
 numericRangeEndpointsFault s = case s of
@@ -1035,9 +1037,19 @@ validateTyped env (TyPattern _) s =
   if hasNul s || not (isNfc s) then refuse env (LiteralNotNfc s)
   else if validPatternText s then Done (LitTyped s)
   else refuse env (InvalidLiteral LiteralNumeric (NotADecimal s))
+validateTyped env (TySet d) s =
+  if validTypedFor env.resolver (TySet d) s
+    then case parseSetHandles s of
+      Found hs => Done (LitSet (env.resolver.spell.slotName d) (sort hs))
+      Missing => refuse env (InvalidLiteral LiteralNumeric (NotADecimal s))
+    else refuse env (InvalidLiteral LiteralNumeric (NotADecimal s))
 validateTyped env (TyRefinement q) s =
   if validTypedFor env.resolver (TyRefinement q) s
-    then Done (LitTyped s)
+    then case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
+      Found (RefinementType _ _ (TySet d) _ _) => case parseSetHandles s of
+        Found hs => Done (LitSet (env.resolver.spell.slotName d) (sort hs))
+        Missing => refuse env (LiteralOutsideRefinement (env.resolver.spell.slotName q) s)
+      _ => Done (LitTyped s)
     else case typedNumericFault env.resolver 2 (TyRefinement q) s of
       Found fault => refuse env (InvalidLiteral LiteralNumeric fault)
       Missing => refuse env (LiteralOutsideRefinement (env.resolver.spell.slotName q) s)
@@ -1241,7 +1253,7 @@ eqIdentity res = go (S res.sumLayout.sums)
     go _ (TyRange rt) = discreteRange (rangeBase rt)
     go _ (TyVector _ _) = False
     go _ (TySearch _) = False
-    go _ (TySet _) = False
+    go _ (TySet _) = True
     go _ (TyPattern _) = False
     go _ (TyRefinement q) = case res.typeEntry (res.spell.slotName q).name of
       Found (RefinementType _ identity _ _ _) => identity
@@ -1271,7 +1283,7 @@ pgUnionEq res = go (S (S res.sumLayout.sums))
     go _ (TyRange _) = True
     go _ (TyVector _ _) = False
     go _ (TySearch _) = False
-    go _ (TySet _) = False
+    go _ (TySet _) = True
     go _ (TyPattern _) = False
     go _ _ = True
 
@@ -1487,6 +1499,7 @@ sameValue (LitDecimal a) (LitDecimal b) = a == b
 sameValue (LitDecimal a) (LitTyped b) = a == b
 sameValue (LitTyped a) (LitDecimal b) = a == b
 sameValue (LitBool a) (LitBool b) = a == b
+sameValue (LitSet q1 a) (LitSet q2 b) = q1 == q2 && a == b
 sameValue _ _ = False
 
 -- A literal row's value at a slot.

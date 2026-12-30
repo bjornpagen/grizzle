@@ -221,6 +221,7 @@ mutual
   wireTypeOf dir (Array w)        = TArray (wireTypeOf dir w)
   wireTypeOf dir (Sum _ _ (a ::: as)) = TUnion (armTypeOf dir a ::: armTypesOf dir as)
   wireTypeOf _ (EnumCodes _ hs)   = literals (map (keyText . snd) hs)
+  wireTypeOf _ (EnumSet _ hs)     = TArray (literals (map (keyText . snd) hs))
 
   public export
   fieldTypesOf : WireDir -> List (PropKey, Wire) -> List TsField
@@ -290,6 +291,7 @@ readScalar (Record _) = NotScalar WireComposite
 readScalar (Array _)    = NotScalar WireArray
 readScalar (Sum _ _ _)  = NotScalar WireSum
 readScalar (EnumCodes _ _) = NotScalar WireEnumeration
+readScalar (EnumSet _ _) = NotScalar WireSet
 
 ||| A scalar's tag in every kit (Grizzle.Emit.Runtime): `c.int8`, `R.wire.int8`, `R.kit.keyPart.int8`, `R.json.of.int8`.
 public export
@@ -379,6 +381,7 @@ mutual
     EMap (ERun WireArray [cell]) (EArrow [param PElem] (readCell w (local PElem)))
   readCell (Sum hs sls (a ::: as)) cell = ERun KitSum [cell, handleNames (forget hs), sumSlots sls, EObject (armReader a :: armReaders as)]
   readCell (EnumCodes _ hs)    cell = ERun KitHandleOf [cell, handleNames hs]
+  readCell (EnumSet _ hs)      cell = ERun KitHandleSetOf [cell, handleNames hs]
 
   ||| The members of `fields`, member n read from cell n of `row` (an expression of `Cells`).
   export
@@ -585,6 +588,7 @@ mutual
       [v, pathExpr p, EKitArrow [param PValue] UsesKit [param PPath] (writeParam InLiteral w (local PValue) (Under (param PPath) []))]
   writeParam _ (Sum hs sls (a ::: as)) v p = EKit MSumOf [v, handleCodes (forget hs), sumSlots sls, EObject (armWriter p a :: armWriters p as)]
   writeParam _ (EnumCodes _ hs)    v p = EKit {k = EncodeKit} MHandle [v, handleCodes hs, pathExpr p]
+  writeParam _ (EnumSet _ hs)      v p = EKit {k = EncodeKit} MHandleSet [v, handleCodes hs, pathExpr p]
 
   ||| A composite's fields, each in a literal, its path the composite's and the field's name.
   public export
@@ -732,26 +736,29 @@ preparedEncoder _        _  [] = ERunValue NoParams
 preparedEncoder maxBytes ms ps =
   EArrow [param PInput] (ERun KitEncode [bits64Expr maxBytes, EKitArrow [] UsesKit [] (EParams (map (paramExpr ms) ps))])
 
-||| What a staged array of a sum's arm field holds per element: a scalar's binary form, an enumeration's code, or a
-||| nested sum's tag code.
+||| What a staged array of a sum's arm field holds per element: a scalar's binary form, an enumeration's code, a set's
+||| array literal text, or a nested sum's tag code.
 public export
 data ElementWire : Type where
-  ElementScalar : ScalarWire -> ElementWire
-  ElementHandle : (handles : List (Nat, PropKey)) -> ElementWire
-  ElementSumTag : (tags : List1 (Nat, PropKey)) -> ElementWire
+  ElementScalar    : ScalarWire -> ElementWire
+  ElementHandle    : (handles : List (Nat, PropKey)) -> ElementWire
+  ElementHandleSet : (handles : List (Nat, PropKey)) -> ElementWire
+  ElementSumTag    : (tags : List1 (Nat, PropKey)) -> ElementWire
 
 ||| One column a load's COPY writes for each row of its relation input, past the stage's own `__o`, `__document` and
 ||| `__settled` (Lower.LoadStage lays them out; packages/run's `kit.copy` writes those three): a scalar field its own
-||| column; an enumeration's field its code (int2); a sum field its tag's code (int2), then one array per leaf field of
-||| each arm with fields (recursively flattening nested sums through `steps` into `int2[]` tags and 1-D leaf arrays), in
-||| the wire's order, holding the field where every enclosing arm along `steps` is active and nothing otherwise, its
-||| elements of the built-in type `oid` (the stage column's element type, so COPY reads exactly that array type).
+||| column; an enumeration's field its code (int2); a set field its canonical ascending int2[]; a sum field its tag's
+||| code (int2), then one array per leaf field of each arm with fields (recursively flattening nested sums through
+||| `steps` into `int2[]` tags and 1-D leaf arrays), in the wire's order, holding the field where every enclosing arm
+||| along `steps` is active and nothing otherwise, its elements of the built-in type `oid` (the stage column's element
+||| type, so COPY reads exactly that array type).
 public export
 data CopyCell : Type where
-  CopyScalar   : (field : PropKey) -> ScalarWire -> CopyCell
-  CopyHandle   : (field : PropKey) -> (handles : List (Nat, PropKey)) -> CopyCell
-  CopySumTag   : (field : PropKey) -> (tags : List1 (Nat, PropKey)) -> CopyCell
-  CopySumField : (steps : List1 (PropKey, PropKey)) -> (armField : PropKey) -> ElementWire -> (oid : Bits32) -> CopyCell
+  CopyScalar    : (field : PropKey) -> ScalarWire -> CopyCell
+  CopyHandle    : (field : PropKey) -> (handles : List (Nat, PropKey)) -> CopyCell
+  CopyHandleSet : (field : PropKey) -> (handles : List (Nat, PropKey)) -> CopyCell
+  CopySumTag    : (field : PropKey) -> (tags : List1 (Nat, PropKey)) -> CopyCell
+  CopySumField  : (steps : List1 (PropKey, PropKey)) -> (armField : PropKey) -> ElementWire -> (oid : Bits32) -> CopyCell
 
 ||| A built-in type's OID, fixed by PostgreSQL's catalog (pg_type.dat): what a binary array names its elements by.
 export
@@ -817,6 +824,7 @@ copyEncoder maxBytes member cs =
     element : ElementWire -> TsExpr -> List PropKey -> Outcome TsExpr
     element (ElementScalar w) v ks = copyScalarAt InArmArray w v (at ks)
     element (ElementHandle hs) v ks = Done (EKit {k = CopyKit} MHandle [v, handleCodes hs, pathExpr (at ks)])
+    element (ElementHandleSet hs) v ks = Done (EKit {k = CopyKit} MHandleSetText [v, handleCodes hs, pathExpr (at ks)])
     element (ElementSumTag hs) v ks = Done (EKit {k = CopyKit} MHandle [EProp v "tag", handleCodes (forget hs), pathExpr (at (ks ++ ["tag"]))])
     nestSteps : TsExpr -> List PropKey -> (PropKey, PropKey) -> List (PropKey, PropKey) -> PropKey -> ElementWire -> Bits32 -> Outcome TsExpr
     nestSteps recv pathPrefix (k, arm) [] f el oid =
@@ -830,6 +838,7 @@ copyEncoder maxBytes member cs =
     cell : CopyCell -> Outcome TsExpr
     cell (CopyScalar k w) = copyScalar w (EProp (local PElem) k) (at [k])
     cell (CopyHandle k hs) = Done (EKit {k = CopyKit} MHandle [EProp (local PElem) k, handleCodes hs, pathExpr (at [k])])
+    cell (CopyHandleSet k hs) = Done (EKit {k = CopyKit} MHandleSet [EProp (local PElem) k, handleCodes hs, pathExpr (at [k])])
     cell (CopySumTag k hs) = Done (EKit {k = CopyKit} MHandle [EProp (EProp (local PElem) k) "tag", handleCodes (forget hs), pathExpr (at [k, "tag"])])
     cell (CopySumField (step0 ::: stepsRest) f el oid) = nestSteps (local PElem) [] step0 stepsRest f el oid
 
@@ -922,6 +931,7 @@ mutual
   jsonRead (Sum _ _ (a ::: as)) v p = EKit JSum [v, keyStrings p, EObject (jsonArm p a :: jsonArms p as)]
   jsonRead (Scalar s) v p = writeScalar JsonKit JsonNotCopy (ScalarOf s) v (Static p)
   jsonRead (EnumCodes _ hs) v p = EKit {k = JsonKit} MHandle [v, handleCodes hs, keyStrings p]
+  jsonRead (EnumSet _ hs) v p = EKit {k = JsonKit} MHandleSet [v, handleCodes hs, keyStrings p]
 
   ||| The members of a JSON object `e` (the kit's element parameter) read as `fs`, each path under `p`.
   export
@@ -953,6 +963,7 @@ mutual
   jsonWrite (Bytea _ _)    v = ERun (JsonOf ReadBytea) [v]
   jsonWrite (Vector _ _ _) v = ERun (JsonOf ReadVector) [v]
   jsonWrite (EnumCodes _ _)   v = ERun (JsonOf ReadText) [v]
+  jsonWrite (EnumSet _ _)     v = ERun JsonList [EMap v (EArrow [param PElem] (ERun (JsonOf ReadText) [local PElem]))]
 
   export
   jsonFields : List (PropKey, Wire) -> TsExpr -> List TsExpr
@@ -1851,6 +1862,7 @@ mutual
   refinementsOf acc (Bytea _ _)    = acc
   refinementsOf acc (Vector _ _ _) = acc
   refinementsOf acc (EnumCodes _ _)   = acc
+  refinementsOf acc (EnumSet _ _)     = acc
 
   export
   fieldRefinements : Refinements -> List (PropKey, Wire) -> Refinements
@@ -1965,6 +1977,7 @@ mutual
   paramTextBytes (Array _)      = 2
   paramTextBytes (Sum _ _ _)    = 2
   paramTextBytes (EnumCodes _ _)   = 5   -- a code is a smallint of at least 0
+  paramTextBytes (EnumSet _ hs)    = 2 + length hs * 8
 
   fieldTextBytes : List (PropKey, Wire) -> Nat
   fieldTextBytes [] = 0
@@ -1998,6 +2011,7 @@ mutual
   ||| charges), which bounds how many there can be.
   elementOverheads : Wire -> List Nat
   elementOverheads (Array w)      = (jsonOverhead w + 1) :: elementOverheads w
+  elementOverheads (EnumSet _ hs) = [foldl (\acc, (_, h) => max acc (length (keyText h))) 0 hs + 3]
   elementOverheads (Record fs)  = fieldsElements fs
   elementOverheads (Sum _ _ ((_, fs) ::: as)) = fieldsElements fs ++ armsElements as
   elementOverheads (Domain _ w)   = elementOverheads w
@@ -2044,6 +2058,7 @@ mutual
   armShadowsTag (Bytea _ _)   = False
   armShadowsTag (Vector _ _ _) = False
   armShadowsTag (EnumCodes _ _)  = False
+  armShadowsTag (EnumSet _ _)    = False
 
   export
   fieldsShadowTag : List (PropKey, Wire) -> Bool

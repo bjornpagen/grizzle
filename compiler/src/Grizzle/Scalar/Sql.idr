@@ -152,7 +152,7 @@ export
 helperCall : {0 ar : Nat} -> SqlNames -> Helper -> List (SqlExpr ar NotNull) -> SqlExpr ar NotNull
 helperCall ns h xs = case (ns.site, builtinOf h xs) of
     (InStatement, Found e) => e
-    _ => EFnCall (Installed (Named (helperName ns h))) xs
+    _ => EFnCall (Installed (Internals (root ns) (Fixed (FixedHelper h)))) xs
   where
     builtinOf : Helper -> List (SqlExpr ar NotNull) -> Lookup (SqlExpr ar NotNull)
     builtinOf HelperUtf8Bytes [x] = Found (EFnCall (Catalog FnConvertTo) [x, ELit (LitText (MkPgText "UTF8" Refl))])
@@ -206,6 +206,7 @@ frameOf (t, x) =
       bytesOf : SendBytes r ar -> Framed r ar
       bytesOf (Plain b) = plain b
       bytesOf (Utf8Of e) = MkFramed [HelperUtf8Bytes] (\_, ns => helperCall ns HelperUtf8Bytes [e])
+      bytesOf (SetOf e) = MkFramed [HelperSetSend] (\_, ns => helperCall ns HelperSetSend [e])
       bytesOf (SumOf tag arms) = armsOf (plain tag) arms
 
       framed : SendBytes r ar -> Framed r ar
@@ -364,7 +365,7 @@ searchSql PlainRankCd c [d, q] = cat FnTsRankCd [d, cat FnPlainToTsquery [regcon
 setHelp : {0 r : Roster} -> {0 ar : Nat} -> Helper -> Slot r KEnum -> SqlExpr ar NotNull -> SqlExpr ar NotNull -> Rendered r ar
 setHelp h q a b =
   let codes = TyArray (TyBuiltin TInt2) in
-  MkRendered [h] (\sp, ns => Done (ECast (EFnCall (Installed (Named (helperName ns h))) [ECast a codes, ECast b codes])
+  MkRendered [h] (\sp, ns => Done (ECast (EFnCall (Installed (Internals (root ns) (Fixed (FixedHelper h)))) [ECast a codes, ECast b codes])
                                           (TyArray (TyNamed (namedType ns (sp.slotName q))))))
 
 setSql : {0 r : Roster} -> {0 ar : Nat} -> (op : SetOp) -> Slot r KEnum -> Vect (setArity op) (SqlExpr ar NotNull) -> Rendered r ar

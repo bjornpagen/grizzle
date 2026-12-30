@@ -2457,6 +2457,7 @@ nameRefusals ax d root layers =
           Missing => []
         _ => [])
     typeCheckTags _ (TypeEnum _ (SubsetSome _)) = ["only"]
+    typeCheckTags _ (TypeSet _) = ["canonical"]
     typeCheckTags _ (TypeVector _) = ["nonzero"]
     typeCheckTags (S k) (TypeRefinement rn) = case findFirst (\rf => rf.name.text == rn.text) allRefinements of
       Found rf => typeCheckTags k rf.base ++ (case rf.check of { CheckPredicate _ => ["predicate"]; CheckNone => [] })
@@ -2843,7 +2844,7 @@ baseIdentity (TypeVector _) = False
 baseIdentity (TypeBytea _ _) = True
 baseIdentity (TypeSearch _) = False
 baseIdentity (TypeSum _) = False
-baseIdentity (TypeSet _) = False
+baseIdentity (TypeSet _) = True
 baseIdentity (TypePattern _) = False
 baseIdentity TypeInferred = False
 

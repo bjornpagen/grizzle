@@ -267,6 +267,7 @@ mutual
 
   reqsAgg : AggCall p -> List Req -> List Req
   reqsAgg (AggUnary _ _ a os) acc = reqsExpr a (reqsOrders os acc)
+  reqsAgg (AggStringAgg a sep os) acc = reqsExpr a (reqsExpr sep (reqsOrders os acc))
 
   reqsConj : Conjunct p -> List Req -> List Req
   reqsConj (Holds e) acc = reqsExpr e acc

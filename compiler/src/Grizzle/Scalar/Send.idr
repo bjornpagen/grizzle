@@ -32,6 +32,7 @@ data SendTy : (0 r : Roster) -> Type where
   SendNumeric : NumericPrecision -> SendTy r
   SendRange : RangeTy r -> SendTy r
   SendEnum : Slot r KEnum -> SendTy r
+  SendSet : Slot r KEnum -> SendTy r
   ||| A sum: its arms with fields in its cell's order (each arm's handle and its fields' forms, field i at
   ||| `c_<i>` of its element), the fields at their base types as the arm's composite stores them.
   SendSum : Slot r KSum -> List (Name, List1 (SendTy r)) -> SendTy r
@@ -55,6 +56,7 @@ sendScalar SendInet = TyInet
 sendScalar SendCidr = TyCidr
 sendScalar (SendRange rt) = TyRange rt
 sendScalar (SendEnum d) = TyEnum d
+sendScalar (SendSet d) = TySet d
 sendScalar (SendSum d _) = TySum d
 
 ||| A sum as its cell stores it (Logical.SumCell): its tags enumeration, and every arm in that enumeration's order, its
@@ -111,6 +113,7 @@ sendTyOf l = go l.sums
         TyDate => Found SendDate
         TyTimestamp => Found SendTimestamp
         TyEnum d => Found (SendEnum d)
+        TySet d => Found (SendSet d)
         TySum d => case depth of
           Z => Missing
           S k => case l.shape d of
@@ -130,7 +133,6 @@ sendTyOf l = go l.sums
         TyVector _ _ => Missing
         TySearch _ => Missing
         TyRefinement _ => Missing
-        TySet _ => Missing
         TyPattern _ => Missing
 
       arms : Nat -> List (Name, List1 (ScalarTy r)) -> Lookup (List (Name, List1 (SendTy r)))
@@ -167,6 +169,7 @@ public export
 data SendBytes : (0 r : Roster) -> (ar : Nat) -> Type where
   Plain : SqlExpr ar NotNull -> SendBytes r ar
   Utf8Of : SqlExpr ar NotNull -> SendBytes r ar
+  SetOf : SqlExpr ar NotNull -> SendBytes r ar
   SumOf : (tag : SqlExpr ar NotNull) -> (arms : List (SqlExpr ar NotNull, List1 (SendBytes r ar))) -> SendBytes r ar
 
 cat : {0 ar : Nat} -> CatalogFn -> SqlExpr ar NotNull -> SqlExpr ar NotNull
@@ -209,6 +212,7 @@ mutual
       boundSend RangeTimestamp x = cat FnTimestamptzSend x
       boundSend RangeNumeric x   = cat FnNumericSend (cat FnTrimScale x)
   sendFormWith _ (SendEnum _) e = Plain (cat FnInt2Send (ECast e (TyBuiltin TInt2)))
+  sendFormWith _ (SendSet _) e = SetOf (ECast e (TyArray (TyBuiltin TInt2)))
   sendFormWith slotOf (SendSum d as) e =
     SumOf (cat FnInt2Send (ECast (EFieldAccess e (cellAt 0)) (TyBuiltin TInt2))) (sumArms slotOf d e 1 [] as)
 

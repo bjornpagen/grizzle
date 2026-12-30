@@ -1362,6 +1362,7 @@ mutual
   clientWireType hasOR dir (Array w)           = TArray (clientWireType hasOR dir w)
   clientWireType hasOR dir (Sum _ _ (a ::: as)) = TUnion (clientArmType hasOR dir a ::: clientArmTypes hasOR dir as)
   clientWireType _ _ (EnumCodes _ hs)      = literals (map (keyText . snd) hs)
+  clientWireType _ _ (EnumSet _ hs)        = TArray (literals (map (keyText . snd) hs))
 
   clientFieldTypes : Bool -> WireDir -> List (PropKey, Wire) -> List TsField
   clientFieldTypes _ _ [] = []
@@ -1519,6 +1520,13 @@ mutual
     "((" ++ sv ++ ": " ++ st ++ "): Json => { switch (" ++ sv ++ ".tag) { " ++ joinBy " " cases ++ " } })(" ++ v ++ ")"
   encWireExpr _ _ (EnumCodes _ []) v = "wire.encNever(" ++ v ++ ")"
   encWireExpr _ _ (EnumCodes _ (_ :: _)) v = v
+  encWireExpr _ d (EnumSet _ []) v =
+    let ev = "e" ++ show d in
+    "wire.jsonArray(" ++ v ++ ".map((" ++ ev ++ ": never): Json => wire.encNever(" ++ ev ++ ")))"
+  encWireExpr _ d (EnumSet _ hs@(_ :: _)) v =
+    let ev = "e" ++ show d
+        et = printType (literals (map (keyText . snd) hs)) in
+    "wire.jsonArray(" ++ v ++ ".map((" ++ ev ++ ": " ++ et ++ "): Json => " ++ ev ++ "))"
 
   encFieldPairs : Bool -> Nat -> List (PropKey, Wire) -> String -> List String
   encFieldPairs _ _ [] _ = []
@@ -1592,6 +1600,16 @@ mutual
         ev = "h" ++ show d
         cond = joinBy " || " (map (\(_, h) => ev ++ " === " ++ tsString (keyText h)) hs) in
     "((" ++ ev ++ ": Json): DecodeResult<" ++ ty ++ "> => " ++ cond ++ " ? wire.ok(" ++ ev ++ ") : wire.fail(\"expected enumeration handle\"))(" ++ j ++ ")"
+  decWireExpr _ _ (EnumSet _ []) j =
+    "wire.decArray<never>(" ++ j ++ ", (_e): DecodeResult<never> => wire.fail(\"uninhabited enumeration\"))"
+  decWireExpr _ d (EnumSet _ hs@(_ :: _)) j =
+    let ty = printType (literals (map (keyText . snd) hs))
+        ev = "h" ++ show d
+        av = "a" ++ show d
+        sv = "s" ++ show d
+        jv = "j" ++ show d
+        cond = joinBy " || " (map (\(_, h) => ev ++ " === " ++ tsString (keyText h)) hs) in
+    "((" ++ jv ++ ": Json): DecodeResult<ReadonlyArray<" ++ ty ++ ">> => { const " ++ av ++ " = wire.decArray<" ++ ty ++ ">(" ++ jv ++ ", (" ++ ev ++ "): DecodeResult<" ++ ty ++ "> => " ++ cond ++ " ? wire.ok(" ++ ev ++ ") : wire.fail(\"expected enumeration handle\")); if (" ++ av ++ ".tag === \"Malformed\") return " ++ av ++ "; const " ++ sv ++ " = new Set<string>(); for (const " ++ ev ++ " of " ++ av ++ ".value) { if (" ++ sv ++ ".has(" ++ ev ++ ")) return wire.fail(\"duplicate handle in set\"); " ++ sv ++ ".add(" ++ ev ++ "); } return " ++ av ++ "; })(" ++ j ++ ")"
 
   decFieldStmts : Bool -> Nat -> Nat -> String -> List (PropKey, Wire) -> (List String, List String)
   decFieldStmts _ _ _ _ [] = ([], [])

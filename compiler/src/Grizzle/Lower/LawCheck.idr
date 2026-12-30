@@ -194,13 +194,30 @@ valuesFromItem render al h rows =
         let arr = EArray (TyBuiltin TInt4) (map (\_ => Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 1)) rows) in
         Done (FromUnnest (arr ::: []) al (FnCols [spell (FenceColumn 0)]))
       (x :: xs) =>
-        let colIdents = map (\a => render.catAttribute a.attributeName) h.attributes in
-        Done (FromUnnest (x ::: xs) al (FnCols colIdents)))
+        let colIdents = map (\a => render.catAttribute a.attributeName) h.attributes
+            tys = map attributeTy h.attributes
+            unnested = FromUnnest (x ::: xs) al (FnCols colIdents) in
+        if any isSetTy tys
+          then case zipWith readBack colIdents tys of
+            [] => Done unnested
+            (i :: is) => Done (FromSubquery NonLateral
+                           (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (i ::: is) [unnested] NoWhere [] NoHaving)) [] NoLimit OffsetFence)
+                           al)
+          else Done unnested)
   where
+    isSetTy : ScalarTy r -> Bool
+    isSetTy (TySet _) = True
+    isSetTy _ = False
+    readBack : SqlIdent -> ScalarTy r -> SelectItem 0
+    readBack c t@(TySet _) = SelectExpr (ECast (ECol al c) (sqlTypeOf render.catSpell render.sqlNames t)) (Labelled c)
+    readBack c _ = SelectExpr (ECol al c) (Labelled c)
     colsOf : (fs : List (Attribute r)) -> List (LitRow {r} fs) -> List (ScalarTy r, List Literal)
     colsOf [] _ = []
     colsOf (f :: fs) rs = (attributeTy f, map (\(LitCons l _) => l) rs) :: colsOf fs (map (\(LitCons _ rest) => rest) rs)
     colArr : (ScalarTy r, List Literal) -> Outcome (SqlExpr 0 NotNull)
+    colArr (t@(TySet _), ls) =
+      mapOutcome (\es => EArray (TyBuiltin TText) (map (\e => ECast e (TyBuiltin TText)) es))
+        (gatherAll (sqlLit render.catSpell render.sqlNames t) ls)
     colArr (t, ls) = mapOutcome (EArray (sqlTypeOf render.catSpell render.sqlNames t)) (gatherAll (sqlLit render.catSpell render.sqlNames t) ls)
 
 builtinCol : IdentName -> SqlIdent

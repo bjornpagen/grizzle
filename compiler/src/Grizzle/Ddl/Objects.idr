@@ -139,6 +139,12 @@ columnPatternNames t =
 naturalFloor : CheckPred
 naturalFloor = PredCheck (EBinOp OpGte EDomainValue (ELit (LitInt 0)))
 
+||| Every stored set is canonical (0-dim empty or 1-dim lower bound 1, zero NULLs, strictly ascending int2 codes), so
+||| PostgreSQL's `=` is mathematical set equality.
+export
+setCanonicalCheck : SqlNames -> CheckPred
+setCanonicalCheck ns = PredCheck (helperCall ns HelperSetCanonical [ECast EDomainValue (TyArray (TyBuiltin TInt2))])
+
 ||| Every vector has a positive finite binary32 squared norm (`NonZeroVectors`), so pgvector's cosine distance `<=>`
 ||| (which accumulates squared norms in binary32) never returns silent NaN: `VALUE <=> VALUE` is 0 on every valid
 ||| vector and NaN on zero vectors (or vectors whose binary32 squared norm underflows to 0 or overflows to Infinity),
@@ -306,10 +312,21 @@ predicateChecks s render d = case refinementCheck s d of
   ValuesChecked tc _ => mapOutcome (\e => [("predicate", PredCheck e)])
                             (tupleCheckSqlOver (definitional render) (valueHeading (refinementBaseTy s d)) (\_ => Done EDomainValue) tc)
 
+-- A set resolves to an array of its enumeration's domain, carrying its canonical-order CHECK.
+setResolved : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> Slot (rosterOf (envOf s)) KEnum -> Outcome Resolved
+setResolved s render sl =
+  let q = declName (envOf s) (the (Decl (envOf s) KEnum) (MkDecl sl)) in
+  mapOutcome (\qi => MkResolved (TyArray (TyNamed qi)) [("canonical", setCanonicalCheck render.sqlNames)] FromAttributeType)
+    (refinementQual s q)
+
 -- A refinement's checks: its base's, then its predicate's.
 refinementResolved : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> Decl (envOf s) KRefinement -> Outcome Resolved
-refinementResolved s render d = andThen (resolveBase (declAt (envOf s) d ++ [AtKey "base"]) (refinementBaseTy s d) (refinementFacts s d)) (\res =>
-  mapOutcome (\cs => { checks := res.checks ++ cs } res) (predicateChecks s render d))
+refinementResolved s render d =
+  let baseRes = case refinementBaseTy s d of
+        TySet sl => setResolved s render sl
+        other => resolveBase (declAt (envOf s) d ++ [AtKey "base"]) other (refinementFacts s d) in
+  andThen baseRes (\res =>
+    mapOutcome (\cs => { checks := res.checks ++ cs } res) (predicateChecks s render d))
 
 ||| A refined range's interval containment predicate (`<@` each bound of the refinement's interval), or `Nothing` for an
 ||| unchecked refinement. Shared between table/sum column CHECKs (`resolve`) and load prepass checks (`Lower.LoadStage`).
@@ -379,6 +396,7 @@ resolve s cb _ p (TyEnum sl) facts =
     -- The column admits exactly the codes of its handles, beside its domain's live codes.
     onlyCodes : List Nat -> CheckPred
     onlyCodes cs = PredCheck (EEqAny EDomainValue (EArray (TyBuiltin TInt2) (map (\c => ELit (LitInt (natToInteger c))) cs)))
+resolve s _ render _ (TySet sl) _ = setResolved s render sl
 resolve _ _ render _ t@(TySum _) _ = Done (MkResolved (sqlTypeOf render.catSpell render.sqlNames t) [] FromAttributeType)
 resolve _ _ _ p t facts = resolveBase p t facts
 

@@ -148,6 +148,7 @@ GRANT SELECT ON TABLE "__grizzle__lam_laws".call_gate TO "l__lam_laws__learner_a
 CREATE FUNCTION "__grizzle__lam_laws".plus_millis(x__0 timestamptz, x__1 int8) RETURNS timestamptz LANGUAGE sql IMMUTABLE SECURITY INVOKER AS E'SELECT $1 + $2 * E''1 millisecond''::interval';
 REVOKE ALL ON FUNCTION "__grizzle__lam_laws".plus_millis(timestamptz, int8) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__lam_laws".plus_millis(timestamptz, int8) TO "w__lam_laws__learner";
+GRANT EXECUTE ON FUNCTION "__grizzle__lam_laws".plus_millis(timestamptz, int8) TO "r__lam_laws__learner";
 GRANT USAGE ON SCHEMA "__grizzle__lam_laws" TO "w__lam_laws__learner";
 CREATE SCHEMA "lam_access";
 CREATE SCHEMA "lam_app";

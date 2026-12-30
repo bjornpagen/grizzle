@@ -505,7 +505,7 @@ underscored = joinBy "__"
 public export
 data Helper
   = HelperResolveReference | HelperIsXsdPattern | HelperCutBefore | HelperCutFrom | HelperSetUnion
-  | HelperSetIntersection | HelperSetDifference | HelperUtf8Bytes | HelperUtf8Text | HelperShardOf | HelperPlusMillis
+  | HelperSetIntersection | HelperSetDifference | HelperSetCanonical | HelperSetSend | HelperUtf8Bytes | HelperUtf8Text | HelperShardOf | HelperPlusMillis
   | HelperUtcHour
 
 ||| A helper's name in its internals schema.
@@ -518,6 +518,8 @@ helperText HelperCutFrom = "cut_from"
 helperText HelperSetUnion = "set_union"
 helperText HelperSetIntersection = "set_intersection"
 helperText HelperSetDifference = "set_difference"
+helperText HelperSetCanonical = "set_canonical"
+helperText HelperSetSend = "set_send"
 helperText HelperUtf8Bytes = "utf8_bytes"
 helperText HelperUtf8Text = "utf8_text"
 helperText HelperShardOf = "shard_of"
@@ -529,7 +531,7 @@ public export
 allHelpers : List Helper
 allHelpers =
   [ HelperResolveReference, HelperIsXsdPattern, HelperCutBefore, HelperCutFrom, HelperSetUnion, HelperSetIntersection
-  , HelperSetDifference, HelperUtf8Bytes, HelperUtf8Text, HelperShardOf, HelperPlusMillis, HelperUtcHour ]
+  , HelperSetDifference, HelperSetCanonical, HelperSetSend, HelperUtf8Bytes, HelperUtf8Text, HelperShardOf, HelperPlusMillis, HelperUtcHour ]
 
 -- A helper's fixed tag (Name's fixedTag), each its own.
 helperTag : Helper -> Nat
@@ -540,6 +542,8 @@ helperTag HelperCutFrom = 22
 helperTag HelperSetUnion = 25
 helperTag HelperSetIntersection = 26
 helperTag HelperSetDifference = 27
+helperTag HelperSetCanonical = 94
+helperTag HelperSetSend = 95
 helperTag HelperUtf8Bytes = 28
 helperTag HelperUtf8Text = 29
 helperTag HelperShardOf = 31

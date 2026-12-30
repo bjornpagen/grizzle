@@ -12,11 +12,12 @@
  */
 
 import { json, kit, wire } from "@bjornpagen/grizzle-run"
+import { jsonArray } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, element, finite, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, Record as Rec, String as Str } from "effect"
 
 type Feature = "before 1970" | "a leap day" | "a fraction" | "a quote or a comma"
 
@@ -256,6 +257,173 @@ export const anEnumerationsHandleIsItsLiveCodeAndNoOther = property.explore(enum
 	oracle: {
 		kind: "second-implementation",
 		name: "the enumerated type's live codes as a list of pairs"
+	},
+	kept: [],
+	kills: []
+})
+
+type EnumSetFeature =
+	| "empty set"
+	| "distinct handles in reversed order"
+	| "duplicate handle refused"
+	| "foreign or retired handle refused"
+
+interface EnumSetCase {
+	readonly live: ReadonlyArray<readonly [number, string]>
+	readonly retired: ReadonlyArray<number>
+	readonly handles: ReadonlyArray<string>
+	readonly kind: EnumSetFeature
+}
+
+const enumSetGen: Gen<EnumSetCase> = (source) => {
+	const drawn = source.draw(enumCodesOf)
+	const liveHandles = Arr.map(drawn.live, ([, h]) => h)
+	const kind = source.draw(
+		element([
+			"empty set",
+			"distinct handles in reversed order",
+			"duplicate handle refused",
+			"foreign or retired handle refused"
+		] as const)
+	)
+	if (kind === "empty set") {
+		return { ...drawn, handles: [], kind }
+	}
+	const picked = Arr.filter(liveHandles, () => source.draw(int(0, 1)) === 1)
+	const base = picked.length > 0 ? picked : Arr.take(liveHandles, 1)
+	if (kind === "distinct handles in reversed order") {
+		return { ...drawn, handles: Arr.reverse(base), kind }
+	}
+	if (kind === "duplicate handle refused") {
+		const dup = base[source.draw(int(0, base.length - 1))] ?? liveHandles[0] ?? "h0"
+		return { ...drawn, handles: [...base, dup], kind }
+	}
+	const bad =
+		source.draw(int(0, 1)) === 0
+			? `h${drawn.retired[0] ?? 1}`
+			: `h${drawn.live.length + drawn.retired.length + source.draw(int(0, 3))}`
+	return { ...drawn, handles: [...base, bad], kind }
+}
+
+/**
+ * An enumeration set encodes distinct live handles in canonical ascending code order across `kit.encode`, `kit.copy`
+ * (binary `int2[]` and arm `text[]`), and `json.decode`, refuses duplicate or unknown handles at the offending index,
+ * and `kit.handleSetOf` decodes canonical cells while throwing on unsorted, duplicate, NULL or unknown codes.
+ */
+export const anEnumerationSetEncodesCanonicallyAndRefusesBadHandles = property.explore(enumSetGen, {
+	needs: {},
+	situations: [
+		"empty set",
+		"distinct handles in reversed order",
+		"duplicate handle refused",
+		"foreign or retired handle refused"
+	] satisfies ReadonlyArray<Reached<EnumSetFeature>>,
+	check: (_, c: Case<EnumSetFeature>) => (r) =>
+		Effect.sync(() => {
+			c.note(r.kind)
+			const codes: Record<string, number> = Rec.fromEntries(
+				Arr.map(r.live, ([code, h]): [string, number] => [h, code])
+			)
+			const names: Record<string, string> = Rec.fromEntries(
+				Arr.map(r.live, ([code, h]): [string, string] => [String(code), h])
+			)
+			const encoded = kit.encode(256, (k) => k.handleSet(r.handles, codes, ["roles"]))
+			const copied = kit.copy(
+				[{ rows: [{ roles: r.handles }] }],
+				(d) => d.rows,
+				["rows"],
+				256,
+				(row, k, path) => [k.handleSet(row.roles, codes, Arr.append(path, "roles"))]
+			)
+			const copiedText = kit.copy(
+				[{ rows: [{ roles: r.handles }] }],
+				(d) => d.rows,
+				["rows"],
+				256,
+				(row, k, path) => [k.handleSetText(row.roles, codes, Arr.append(path, "roles"))]
+			)
+			const decodedJson = json.decode(256, (k) =>
+				k.handleSet(jsonArray(r.handles), codes, ["roles"])
+			)
+			if (r.kind === "empty set" || r.kind === "distinct handles in reversed order") {
+				const expectedCodes = Arr.sort(
+					Arr.map(r.handles, (h) => codes[h] ?? -1),
+					Num.Order
+				)
+				const expectedHandles = Arr.map(expectedCodes, (code) => names[String(code)] ?? "")
+				const expectedLiteral = wire.arrayLiteral(Arr.map(expectedCodes, String))
+				assert.deepEqual(
+					encoded,
+					{ tag: "Encoded", value: expectedLiteral },
+					"distinct handles encode as canonical ascending code array literal"
+				)
+				assert.deepEqual(
+					kit.handleSetOf(expectedLiteral, names),
+					expectedHandles,
+					"canonical literal decodes back in ascending code order"
+				)
+				assert.deepEqual(
+					decodedJson,
+					{ tag: "Encoded", value: expectedHandles },
+					"JSON set decoder agrees and returns ascending code order"
+				)
+				assert.equal(copied.tag, "Encoded", "COPY binary int2[] encodes valid set")
+				assert.equal(copiedText.tag, "Encoded", "COPY text array literal encodes valid set")
+				if (expectedCodes.length >= 2) {
+					const reversed = wire.arrayLiteral(Arr.map(Arr.reverse(expectedCodes), String))
+					assert.throwsAny(
+						() => kit.handleSetOf(reversed, names),
+						"unsorted cell is rejected by handleSetOf"
+					)
+				}
+				if (expectedCodes.length >= 1) {
+					const firstCode = String(expectedCodes[0] ?? 0)
+					assert.throwsAny(
+						() => kit.handleSetOf(`{${firstCode},${firstCode}}`, names),
+						"duplicate cell is rejected by handleSetOf"
+					)
+					assert.throwsAny(
+						() => kit.handleSetOf(`{${firstCode},NULL}`, names),
+						"NULL element cell is rejected by handleSetOf"
+					)
+				}
+				const sparse: Array<string> = []
+				sparse.length = 2
+				sparse[1] = r.live[0]?.[1] ?? "h0"
+				const sparseEncoded = kit.encode(256, (k) => k.handleSet(sparse, codes, ["roles"]))
+				assert.equal(
+					sparseEncoded.tag,
+					"InputRefused",
+					"sparse array hole is refused, never skipped"
+				)
+				if (sparseEncoded.tag === "InputRefused") {
+					assert.deepEqual(
+						sparseEncoded.fault.path,
+						["roles", "0"],
+						"sparse hole fault names index 0"
+					)
+				}
+			} else {
+				const badIndex = String(r.handles.length - 1)
+				assert.equal(encoded.tag, "InputRefused", "bad set is refused by kit.encode")
+				if (encoded.tag === "InputRefused") {
+					assert.deepEqual(encoded.fault.path, ["roles", badIndex], "encode fault names bad index")
+				}
+				assert.equal(decodedJson.tag, "InputRefused", "bad set is refused by json.decode")
+				if (decodedJson.tag === "InputRefused") {
+					assert.deepEqual(
+						decodedJson.fault.path,
+						["roles", badIndex],
+						"json fault names bad index"
+					)
+				}
+				assert.equal(copied.tag, "InputRefused", "bad set is refused by kit.copy handleSet")
+				assert.equal(copiedText.tag, "InputRefused", "bad set is refused by kit.copy handleSetText")
+			}
+		}),
+	oracle: {
+		kind: "second-implementation",
+		name: "sorted unique codebook codes from the generated enumeration"
 	},
 	kept: [],
 	kills: []

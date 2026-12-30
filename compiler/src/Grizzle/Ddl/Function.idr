@@ -175,11 +175,13 @@ mintClockStamp n ps fits owner body ws advice =
 ||| term calls it; and `readers`, the reader owner where a psql entry it runs (a released relation's planned read)
 ||| calls it.
 export
-mintHelper : (name : QualIdent) -> (d : HelperDef) -> (writers : List (RoleRef WriterRole)) -> (readers : List (RoleRef ReaderOwnerRole))
-          -> (psqlCallers : List (RoleRef PsqlLoginRole)) -> (maintainers : List (RoleRef InternalsRole)) -> FunctionObj
-mintHelper n d ws rs ps is =
+mintHelper : (name : QualIdent) -> (d : HelperDef) -> (writers : List (RoleRef WriterRole)) -> (readRoles : List (RoleRef ReadRole))
+          -> (readers : List (RoleRef ReaderOwnerRole)) -> (psqlCallers : List (RoleRef PsqlLoginRole))
+          -> (maintainers : List (RoleRef InternalsRole)) -> (importers : List (RoleRef ImportRole)) -> FunctionObj
+mintHelper n d ws rrs rs ps is imps =
   MkFunctionObj n (map helperParam (helperParams d)) (ResultType d.result) fits Immutable Invoker
-    (SqlSource (BodySelect (helperSelect d)) within) (map roleIdent ws ++ map roleIdent rs ++ map roleIdent ps ++ map roleIdent is)
+    (SqlSource (BodySelect (helperSelect d)) within)
+    (map roleIdent ws ++ map roleIdent rrs ++ map roleIdent rs ++ map roleIdent ps ++ map roleIdent is ++ map roleIdent imps)
   where
     helperParam : (SqlIdent, SqlType) -> FnParam
     helperParam (p, t) = MkFnParam p t

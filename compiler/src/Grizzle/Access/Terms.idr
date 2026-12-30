@@ -256,6 +256,7 @@ litText (LitDecimal d) = d
 litText (LitBool True) = "true"
 litText (LitBool False) = "false"
 litText (LitTyped s) = "'" ++ s ++ "'"
+litText (LitSet _ hs) = "{" ++ concat (intersperse "," hs) ++ "}"
 
 ||| A constant binding's condition as the refusal names it.
 export

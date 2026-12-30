@@ -179,6 +179,7 @@ sameConstLit (LitText a) (LitText b) = a == b
 sameConstLit (LitText a) (LitTyped b) = a == b
 sameConstLit (LitTyped a) (LitText b) = a == b
 sameConstLit (LitTyped a) (LitTyped b) = a == b
+sameConstLit (LitSet q1 a) (LitSet q2 b) = q1 == q2 && a == b
 sameConstLit _ _ = False
 
 ||| One conjunct `row.attribute = literal`: the attribute's row and position in a term's context, the compared type

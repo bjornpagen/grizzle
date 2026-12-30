@@ -119,6 +119,7 @@ mutual
 
   rAgg : (Fin p -> Re q (Fin q)) -> AggCall p -> Re q (AggCall q)
   rAgg f (AggUnary o qn a os) = (\a', os' => AggUnary o qn a' os') <$> rExpr f a <*> rOrders f os
+  rAgg f (AggStringAgg a sep os) = (\a', s', os' => AggStringAgg a' s' os') <$> rExpr f a <*> rExpr f sep <*> rOrders f os
 
   rConj : (Fin p -> Re q (Fin q)) -> Conjunct p -> Re q (Conjunct q)
   rConj f (Holds e) = Holds <$> rExpr f e
@@ -386,6 +387,7 @@ mutual
 
   mAgg : Rewrite -> AggCall p -> AggCall p
   mAgg f (AggUnary o qn a os) = AggUnary o qn (mExpr f a) (mOrders f os)
+  mAgg f (AggStringAgg a sep os) = AggStringAgg (mExpr f a) (mExpr f sep) (mOrders f os)
 
   mConj : Rewrite -> Conjunct p -> Conjunct p
   mConj f (Holds e) = Holds (mExpr f e)

@@ -77,7 +77,7 @@ data Kw
   -- a running aggregate's window
   | KOver | KPartition | KRows | KUnbounded | KPreceding | KCurrent | KFirstValue
   -- generated column alteration
-  | KExpression
+  | KExpression | KStringAgg
 
 ||| Punctuation.
 public export
@@ -460,6 +460,7 @@ kwText KOffWord = "off"
 kwText KLike = "LIKE"
 kwText KEscape = "ESCAPE"
 kwText KExpression = "EXPRESSION"
+kwText KStringAgg = "string_agg"
 
 ||| An extension's name, the keyword CREATE EXTENSION and pg_extension.extname spell.
 export
@@ -1513,6 +1514,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
 
     aggCall : AggCall p -> Sql
     aggCall (AggUnary o q a os) = STok (TAgg o) <+> parens (quantifier q <+> fst (expr a) <+> orderBy os)
+    aggCall (AggStringAgg a sep os) = pgCatalog KStringAgg <+> parens (commaSep [fst (expr a), fst (expr sep)] <+> orderBy os)
 
     exprSql : SqlExpr p NotNull -> Sql
     exprSql e = fst (expr e)
@@ -1941,32 +1943,38 @@ orEmpty : Sql -> Sql
 orEmpty x = kw KCoalesce <+> parens (commaSep [x, plain PlainEmptyArray])
 
 ||| The columns a body returns, each `label` appended to its array `v` in one statement, so the arrays stand row for row.
-appendInto : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
-appendInto mode pr a cs s =
+appendInto : AdviceMode -> (SqlIdent -> Bool) -> (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
+appendInto mode isTextArr pr a cs s =
   let x = wrapAs LocalC a s in
   underWrapper mode x
     (line (withLifted pr x [cteWrapped pr x] <+> kw KSelect
-         <~> commaSep (map (\(c, v) => ident v <~> op OpConcat <~> orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> ident c))) (forget cs))
+         <~> commaSep (map (\(c, v) =>
+               let colRef = local LocalC <+> pu PDot <+> ident c
+                   elemExpr = if isTextArr v then castTo colRef (TyBuiltin TText) else colRef in
+               ident v <~> op OpConcat <~> orEmpty (STok (TAgg AggArray) <+> parens elemExpr)) (forget cs))
          <~> kw KInto <~> commaSep (map (ident . snd) (forget cs)) <~> kw KFrom <~> local LocalC <+> semi))
 
 ||| A body statement run under its advice: a SELECT counted through its wrapper, a captured body appended through its
 ||| wrapper, each wrapper's advice its own (underWrapper); a body run as itself under its advice as it is.
-runLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> SqlBody ar -> Capture -> List Line
-runLines mode pr a (BodySelect q) NoCapture = countInto mode pr a (local LocalDiscard) q
-runLines mode pr a s NoCapture = advised mode a (line (bodyWith pr s <+> semi))
-runLines mode pr a s (AppendColumns cs) = appendInto mode pr a cs s
-runLines mode pr a s (ExactlyInto vs) = advised mode a (line (bodyWith pr s <~> kws [KInto, KStrict] <~> identList (forget vs) <+> semi))
-runLines mode pr a (BodySelect q) (RowCountInto v) = countInto mode pr a (ident v) q
-runLines mode pr a s (RowCountInto v) =
+runLines : AdviceMode -> (SqlIdent -> Bool) -> (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> SqlBody ar -> Capture -> List Line
+runLines mode _ pr a (BodySelect q) NoCapture = countInto mode pr a (local LocalDiscard) q
+runLines mode _ pr a s NoCapture = advised mode a (line (bodyWith pr s <+> semi))
+runLines mode isTextArr pr a s (AppendColumns cs) = appendInto mode isTextArr pr a cs s
+runLines mode _ pr a s (ExactlyInto vs) = advised mode a (line (bodyWith pr s <~> kws [KInto, KStrict] <~> identList (forget vs) <+> semi))
+runLines mode _ pr a (BodySelect q) (RowCountInto v) = countInto mode pr a (ident v) q
+runLines mode _ pr a s (RowCountInto v) =
   -- the row count read right after its statement, before the advice is cleared (a SET is a statement of its own)
   advised mode a (line (bodyWith pr s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi))
-runLines mode pr a (BodySelect q) (OutcomeArmInto ix armCol cs) =
+runLines mode isTextArr pr a (BodySelect q) (OutcomeArmInto ix armCol cs) =
   let probe =
         advised mode a (line (kw KOpen <~> local LocalP <~> kws [KNo, KScroll, KFor] <~> selectWith pr q <+> semi))
           ++ line (kw KFetch <~> local LocalP <~> kw KInto <~> local LocalR <+> semi)
           ++ line (kw KIf <~> kw KFound <~> kw KThen)
           ++ deeper (line (ident armCol <~> pu PAssign <~> nat ix <+> semi)
-               ++ concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) cs)
+               ++ concatMap (\(c, v, t) =>
+                    let colRef = local LocalR <+> pu PDot <+> ident c
+                        elemExpr = case t of { TyArray _ => castTo colRef (TyBuiltin TText); _ => if isTextArr v then castTo colRef (TyBuiltin TText) else colRef } in
+                    line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> elemExpr <+> semi)) cs)
           ++ endIf
           ++ line (kw KClose <~> local LocalP <+> semi) in
   case ix of
@@ -1975,7 +1983,7 @@ runLines mode pr a (BodySelect q) (OutcomeArmInto ix armCol cs) =
       line (kw KIf <~> ident armCol <~> kws [KIs, KNull] <~> kw KThen)
         ++ deeper probe
         ++ endIf
-runLines mode pr a s (OutcomeArmInto _ _ _) = advised mode a (line (bodyWith pr s <+> semi))
+runLines mode _ pr a s (OutcomeArmInto _ _ _) = advised mode a (line (bodyWith pr s <+> semi))
 
 -- Each row's key columns of `ks` under the alias `l`, as one composite text: `ROW(l.k, …)::text`.
 keyRow : FixedObj -> List1 SqlIdent -> Sql
@@ -2065,13 +2073,17 @@ paramVar : Fin ar -> Sql
 paramVar k = ident (spell (ParamName (cast (S (finToNat k)))))
 
 -- A split read's fill: every column's values gathered into its local in one statement, so the locals stand row for row.
-fillLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> SplitFill ev ar -> List Line
-fillLines mode pr f =
+fillLines : AdviceMode -> (Fin ar -> Bool) -> (pr : Fin ar -> (Sql, SqlPrec)) -> SplitFill ev ar -> List Line
+fillLines mode isTextLocal pr f =
   let x = wrapAs LocalC (adviceOf (advice f)) (BodySelect (query f))
-      vs = map paramVar (forget (into f)) in
+      ks = forget (into f)
+      vs = map paramVar ks in
   underWrapper mode x
     (line (withLifted pr x [] <+> kw KSelect
-         <~> commaSep (map (\v => orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> v))) vs)
+         <~> commaSep (map (\k =>
+               let colRef = local LocalC <+> pu PDot <+> paramVar k
+                   elemExpr = if isTextLocal k then castTo colRef (TyBuiltin TText) else colRef in
+               orEmpty (STok (TAgg AggArray) <+> parens elemExpr)) ks)
          <~> kw KInto <~> commaSep vs
          <~> kw KFrom <~> fromWrapped pr x <+> parens (commaSep vs) <+> semi))
 
@@ -2137,25 +2149,25 @@ nativeLines mode pr run (r ::: rs) =
       deeper (line (kw k <~> assign (local LocalConstraint) (esc (EscIdent c)) <~> kw KThen))
         ++ deeper (deeper (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
 mutual
-  stmtLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
-  stmtLines mode _ _ pr (PlRun s a c) = runLines mode pr (adviceOf a) s c
-  stmtLines _ _ _ pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
-  stmtLines mode _ _ pr (PlNative s a c rs) = nativeLines mode pr (runLines mode pr (adviceOf a) s c) rs
-  stmtLines mode isLocal fillGroup pr (PlCheck c) = checkLines mode isLocal fillGroup pr c
-  stmtLines _ _ _ pr (PlJudgeCheck g st c call) =
+  stmtLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (isTextLocal : Fin ar -> Bool) -> (isTextIdent : SqlIdent -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
+  stmtLines mode _ _ isTextIdent _ pr (PlRun s a c) = runLines mode isTextIdent pr (adviceOf a) s c
+  stmtLines _ _ _ _ _ pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
+  stmtLines mode _ _ isTextIdent _ pr (PlNative s a c rs) = nativeLines mode pr (runLines mode isTextIdent pr (adviceOf a) s c) rs
+  stmtLines mode isLocal _ _ fillGroup pr (PlCheck c) = checkLines mode isLocal fillGroup pr c
+  stmtLines _ _ _ _ _ pr (PlJudgeCheck g st c call) =
     guardedBy pr g (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c)
-  stmtLines mode _ _ pr (PlKeyed b a r ks c []) = keyedLines mode pr (adviceOf a) b r ks c
-  stmtLines mode _ _ pr (PlKeyed b a r ks c (r0 :: rs)) = nativeLines mode pr (keyedLines mode pr (adviceOf a) b r ks c) (r0 ::: rs)
-  stmtLines mode _ _ pr (PlFill f) = fillLines mode pr f
-  stmtLines mode isLocal fillGroup pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
+  stmtLines mode _ _ _ _ pr (PlKeyed b a r ks c []) = keyedLines mode pr (adviceOf a) b r ks c
+  stmtLines mode _ _ _ _ pr (PlKeyed b a r ks c (r0 :: rs)) = nativeLines mode pr (keyedLines mode pr (adviceOf a) b r ks c) (r0 ::: rs)
+  stmtLines mode _ isTextLocal _ _ pr (PlFill f) = fillLines mode isTextLocal pr f
+  stmtLines mode isLocal isTextLocal isTextIdent fillGroup pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
     line (kw KLoop)
-      ++ deeper (stmtLines mode isLocal fillGroup pr h ++ stmtsLines mode isLocal fillGroup pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines mode isLocal fillGroup pr t)
+      ++ deeper (stmtLines mode isLocal isTextLocal isTextIdent fillGroup pr h ++ stmtsLines mode isLocal isTextLocal isTextIdent fillGroup pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines mode isLocal isTextLocal isTextIdent fillGroup pr t)
       ++ line (kws [KEnd, KLoop] <+> semi)
-  stmtLines _ _ _ pr (PlMaintainCall call) = line (kw KPerform <~> exprSql pr call <+> semi)
+  stmtLines _ _ _ _ _ pr (PlMaintainCall call) = line (kw KPerform <~> exprSql pr call <+> semi)
 
-  stmtsLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> List (PlStmt ev ar) -> List Line
-  stmtsLines _ _ _ _ [] = []
-  stmtsLines mode isLocal fillGroup pr (s :: ss) = stmtLines mode isLocal fillGroup pr s ++ stmtsLines mode isLocal fillGroup pr ss
+  stmtsLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (isTextLocal : Fin ar -> Bool) -> (isTextIdent : SqlIdent -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> List (PlStmt ev ar) -> List Line
+  stmtsLines _ _ _ _ _ _ [] = []
+  stmtsLines mode isLocal isTextLocal isTextIdent fillGroup pr (s :: ss) = stmtLines mode isLocal isTextLocal isTextIdent fillGroup pr s ++ stmtsLines mode isLocal isTextLocal isTextIdent fillGroup pr ss
 
 modeFlag : AdvisoryMode -> Sql
 modeFlag LockExclusive = kw KTrue
@@ -2213,7 +2225,11 @@ answeredLines mode pr q a cs =
     ++ line (kw KLoop)
     ++ deeper (line (kw KFetch <~> local LocalP <~> kw KInto <~> local LocalR <+> semi)
          ++ line (kws [KExit, KWhen, KNot, KFound] <+> semi)
-         ++ concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) (forget cs))
+         ++ concatMap (\(c, v, t) =>
+              let val = case t of
+                          TyArray _ => castTo (local LocalR <+> pu PDot <+> ident c) (TyBuiltin TText)
+                          _ => local LocalR <+> pu PDot <+> ident c in
+              line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> val <+> semi)) (forget cs))
     ++ line (kws [KEnd, KLoop] <+> semi)
     ++ line (kw KClose <~> local LocalP <+> semi)
 
@@ -2321,7 +2337,7 @@ bodyParam : Vect ar (BodyParam args) -> Fin ar -> (Sql, SqlPrec)
 bodyParam bs k = case index k bs of
   FromArg j => (dollar j, PAtom)
   FromBundle _ _ _ => (paramVar k, PAtom)
-  FromLocal _ => (paramVar k, PAtom)
+  FromLocal _ _ => (paramVar k, PAtom)
 
 -- Each local the body declares: a bundled sent parameter initialized from its composite argument's attribute
 -- (`($j).<field>`), or a split read's empty array.
@@ -2330,9 +2346,17 @@ localDecls = go id
   where
     go : (Fin n -> Fin ar) -> Vect n (BodyParam args) -> List Line
     go _ [] = []
-    go at (FromLocal t :: bs) = line (paramVar (at FZ) <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi) ++ go (at . FS) bs
+    go at (FromLocal t _ :: bs) = line (paramVar (at FZ) <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi) ++ go (at . FS) bs
     go at (FromBundle j f t :: bs) = line (paramVar (at FZ) <~> sqlType t <~> pu PAssign <~> parens (dollar j) <+> pu PDot <+> ident f <+> semi) ++ go (at . FS) bs
     go at (FromArg _ :: bs) = go (at . FS) bs
+
+textLocalIdents : Vect ar (BodyParam args) -> List SqlIdent
+textLocalIdents = go id
+  where
+    go : (Fin n -> Fin ar) -> Vect n (BodyParam args) -> List SqlIdent
+    go _ [] = []
+    go at (FromLocal _ True :: bs) = spell (ParamName (cast (S (finToNat (at FZ))))) :: go (at . FS) bs
+    go at (_ :: bs) = go (at . FS) bs
 
 -- Each distinct composite bundle argument referenced by `binds`, checked whole before any gate, guard, pattern, fill,
 -- lock or statement: `NOT ($j IS NOT NULL)` holds whenever the bundle itself or any attribute of it is NULL, closing
@@ -2379,12 +2403,12 @@ fnBodySql mode binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
       ++ gateLines pr gates
       ++ concatMap guardLines gs
       ++ concatMap patternLines pgs
-      ++ concatMap (fillLines mode pr) rs
+      ++ concatMap (fillLines mode (isTextLocalParam binds) pr) rs
       ++ lockLines mode lk
-      ++ stmtsLines mode (isLocalParam binds) (fillGroupOf rs bodyStmts) pr bodyStmts
+      ++ stmtsLines mode (isLocalParam binds) (isTextLocalParam binds) (\v => elem v (textLocalIdents binds)) (fillGroupOf rs bodyStmts) pr bodyStmts
       ++ concatMap (fnCheckLines mode (isLocalParam binds) (fillGroupOf rs bodyStmts) pr) cs
       ++ armInitLines armStmts
-      ++ stmtsLines mode (isLocalParam binds) (fillGroupOf rs bodyStmts) pr armStmts
+      ++ stmtsLines mode (isLocalParam binds) (isTextLocalParam binds) (\v => elem v (textLocalIdents binds)) (fillGroupOf rs bodyStmts) pr armStmts
       ++ armEpilogueLines armStmts
       ++ resultLines mode pr res)
     <+> kw KEnd
@@ -2462,7 +2486,7 @@ maintainSql mode (MkMaintainBody own arrays stmts hooks) =
       Left f => bare f
       Right j => (ident (fst (index' arrays j)), PAtom)
     run : (SqlBody (own + length arrays), Advice, Capture) -> List Line
-    run (b, a, c) = runLines mode param a b c
+    run (b, a, c) = runLines mode (const False) param a b c
 
 -- Single-array `unnest($k)` parameter indices required by every row of a non-aggregating `SelectStmt`, plus whether
 -- the query contains a `LATERAL` subquery or `UNION` (where short-circuiting empty delta arrays avoids whole-union

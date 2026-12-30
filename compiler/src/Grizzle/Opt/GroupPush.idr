@@ -136,6 +136,7 @@ isPlainValueIdentity TySha256 = True
 isPlainValueIdentity TyTimestamp = True
 isPlainValueIdentity TyDate = True
 isPlainValueIdentity (TyEnum _) = True
+isPlainValueIdentity (TySet _) = True
 isPlainValueIdentity _ = False
 
 -- Whether every row-0 column read by an expression has value-identity equality.

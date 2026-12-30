@@ -100,6 +100,12 @@ mutual
   jsonSchema (Sum _ _ (a ::: as)) = JObject [("oneOf", JArray (armSchema a :: armSchemas as))]
   jsonSchema (EnumCodes _ [])       = JObject [("not", JObject [])]
   jsonSchema (EnumCodes _ hs@(_ :: _)) = JObject [("type", JString "string"), ("enum", JArray (map (JString . keyText . snd) hs))]
+  jsonSchema (EnumSet _ []) =
+    JObject [("type", JString "array"), ("items", JObject [("not", JObject [])]), ("maxItems", JInt 0), ("uniqueItems", JBool True)]
+  jsonSchema (EnumSet _ hs@(_ :: _)) =
+    JObject [ ("type", JString "array")
+            , ("items", JObject [("type", JString "string"), ("enum", JArray (map (JString . keyText . snd) hs))])
+            , ("uniqueItems", JBool True) ]
 
   ||| A closed object schema: every member required, no other member.
   export

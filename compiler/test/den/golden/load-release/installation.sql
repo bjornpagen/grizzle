@@ -114,6 +114,7 @@ REVOKE ALL ON FUNCTION "__grizzle__Standards".plus_millis(timestamptz, int8) FRO
 GRANT EXECUTE ON FUNCTION "__grizzle__Standards".plus_millis(timestamptz, int8) TO "w__Standards__standardsLoader";
 GRANT EXECUTE ON FUNCTION "__grizzle__Standards".plus_millis(timestamptz, int8) TO "Standards__internals";
 GRANT USAGE ON SCHEMA "__grizzle__Standards" TO "w__Standards__standardsLoader";
+GRANT USAGE ON SCHEMA "__grizzle__Standards" TO "w__Standards__releaseAdmin";
 CREATE SCHEMA "Standards";
 CREATE DOMAIN "Standards"."LoadStandardsTaskKind" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0, 1]::int2[]));
 CREATE DOMAIN "Standards"."LoadStandardsRootKind" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0]::int2[]));
@@ -630,7 +631,6 @@ GRANT SELECT ("at") ON TABLE "Standards"."LoadStandardsAdmission" TO "Standards_
 GRANT SELECT ("outcome") ON TABLE "Standards"."LoadStandardsAdmission" TO "Standards__internals";
 GRANT SELECT ("root") ON TABLE "Standards"."LoadStandardsAdmission" TO "Standards__internals";
 CREATE POLICY "internals__maintain_select__policy" ON "Standards"."LoadStandardsAdmission" AS PERMISSIVE FOR SELECT TO "Standards__internals" USING (true);
-GRANT USAGE ON SCHEMA "__grizzle__Standards" TO "w__Standards__releaseAdmin";
 GRANT USAGE ON SCHEMA "__grizzle__Standards" TO "r__Standards__releaseAdmin";
 GRANT USAGE ON SCHEMA "__grizzle__Standards" TO "r__Standards__standardsLoader";
 GRANT "w__Standards__releaseAdmin" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;

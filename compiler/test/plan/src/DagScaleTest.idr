@@ -286,7 +286,7 @@ covering
 emptyDeltaGuardChecks : List String
 emptyDeltaGuardChecks =
   let binds : Vect 3 (BodyParam 1)
-      binds = [FromArg FZ, FromLocal (TyArray (TyBuiltin TInt8)), FromLocal (TyArray (TyBuiltin TInt8))]
+      binds = [FromArg FZ, FromLocal (TyArray (TyBuiltin TInt8)) False, FromLocal (TyArray (TyBuiltin TInt8)) False]
       isLoc = isLocalParam binds
       noGroup : Fin 3 -> Maybe Nat
       noGroup _ = Nothing

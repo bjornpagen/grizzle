@@ -16,7 +16,7 @@ import {
 	jsonObject,
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Order, Record as Rec, String as Str } from "effect"
 import * as calendar from "#run/calendar.ts"
 import { type ByteContent, checkedWithin, isRefusal, keyPart, refuse, refusing } from "#run/kit.ts"
 import type {
@@ -69,6 +69,12 @@ export interface JsonCheck {
 		codes: Readonly<Record<H, number>>,
 		path: Path
 	) => H
+	/** A set of distinct enumeration handles, sorted by ascending code, refusing unknown or repeated handles. */
+	readonly handleSet: <H extends string>(
+		json: Json,
+		codes: Readonly<Record<H, number>>,
+		path: Path
+	) => ReadonlyArray<H>
 	readonly record: <A>(json: Json, path: Path, read: (e: JsonObject, c: JsonCheck) => A) => A
 	readonly array: <A>(
 		json: Json,
@@ -308,6 +314,47 @@ const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck =>
 		handle: <H extends string>(json: Json, codes: Readonly<Record<H, number>>, path: Path): H => {
 			const text = stringOf(json, path)
 			return isHandleOf(codes, text) ? text : refuse(path, "one of its enumeration's handles")
+		},
+		handleSet: <H extends string>(
+			json: Json,
+			codes: Readonly<Record<H, number>>,
+			path: Path
+		): ReadonlyArray<H> => {
+			if (!isArray(json)) {
+				return refuse(path, "an array")
+			}
+			v.charge(2, path)
+			const seen = new Map<number, number>()
+			const entries: Array<{ readonly code: number; readonly handle: H }> = []
+			for (let i = 0; i < json.items.length; i++) {
+				const elemPath = Arr.append(path, String(i))
+				const item = Arr.get(json.items, i)
+				if (Option.isNone(item)) {
+					return refuse(elemPath, "one of its enumeration's handles")
+				}
+				const text = stringOf(item.value, elemPath)
+				if (!isHandleOf(codes, text)) {
+					return refuse(elemPath, "one of its enumeration's handles")
+				}
+				const code = Option.getOrElse(Rec.get(codes, text), () =>
+					refuse(elemPath, "one of its enumeration's handles")
+				)
+				const first = seen.get(code)
+				if (first !== undefined) {
+					return refuse(
+						elemPath,
+						`a handle equal to element ${first} (a set holds each handle at most once)`
+					)
+				}
+				seen.set(code, i)
+				v.charge(String(code).length + 2 + (i > 0 ? 1 : 0), elemPath)
+				entries.push({ code, handle: text })
+			}
+			const byCode = Order.mapInput(
+				Num.Order,
+				(entry: { readonly code: number; readonly handle: H }) => entry.code
+			)
+			return Arr.map(Arr.sort(entries, byCode), (e) => e.handle)
 		},
 		record: (json, path, read) => {
 			const obj = objectOf(json, path)

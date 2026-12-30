@@ -1243,7 +1243,7 @@ hashableEqTy : ScalarTy r -> Bool
 hashableEqTy (TyVector _ _) = False
 hashableEqTy (TySearch _) = False
 hashableEqTy (TyPattern _) = False
-hashableEqTy (TySet _) = False
+hashableEqTy (TySet _) = True
 hashableEqTy _ = True
 
 analyzeExpr : Nat -> SqlRender r 0 -> Expr {r} ctx TyBool -> Outcome AnalyzedPred

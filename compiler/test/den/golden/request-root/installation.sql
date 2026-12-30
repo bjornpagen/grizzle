@@ -135,6 +135,7 @@ REVOKE ALL ON FUNCTION "__grizzle__Jobs".plus_millis(timestamptz, int8) FROM PUB
 GRANT EXECUTE ON FUNCTION "__grizzle__Jobs".plus_millis(timestamptz, int8) TO "w__Jobs__app";
 GRANT EXECUTE ON FUNCTION "__grizzle__Jobs".plus_millis(timestamptz, int8) TO "Jobs__internals";
 GRANT USAGE ON SCHEMA "__grizzle__Jobs" TO "w__Jobs__app";
+GRANT USAGE ON SCHEMA "__grizzle__Jobs" TO "w__Jobs__requester";
 CREATE SCHEMA "Jobs";
 CREATE DOMAIN "Jobs"."SweepsTaskKind" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0]::int2[]));
 CREATE DOMAIN "Jobs"."SweepsRootKind" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0]::int2[]));
@@ -585,7 +586,6 @@ GRANT SELECT ("at") ON TABLE "Jobs"."SweepsAdmission" TO "Jobs__internals";
 GRANT SELECT ("outcome") ON TABLE "Jobs"."SweepsAdmission" TO "Jobs__internals";
 GRANT SELECT ("root") ON TABLE "Jobs"."SweepsAdmission" TO "Jobs__internals";
 CREATE POLICY "internals__maintain_select__policy" ON "Jobs"."SweepsAdmission" AS PERMISSIVE FOR SELECT TO "Jobs__internals" USING (true);
-GRANT USAGE ON SCHEMA "__grizzle__Jobs" TO "w__Jobs__requester";
 GRANT USAGE ON SCHEMA "__grizzle__Jobs" TO "r__Jobs__app";
 GRANT USAGE ON SCHEMA "__grizzle__Jobs" TO "r__Jobs__requester";
 GRANT "w__Jobs__app" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;

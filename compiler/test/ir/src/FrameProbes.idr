@@ -59,8 +59,8 @@ cases =
   [ SendText ::: [], SendBytea ::: [], SendSha256 ::: [], SendBool ::: [], SendInt2 ::: [], SendInt4 ::: [], SendInt8 ::: []
   , SendNatural ::: [], SendNumeric NumericAny ::: [], SendUuid ::: [], SendDate ::: [], SendTimestamp ::: []
   , SendInet ::: [], SendCidr ::: []
-  , SendEnum kindSlot ::: []
-  , SendText ::: [SendText], SendEnum kindSlot ::: [SendText], SendSha256 ::: [SendEnum kindSlot, SendNatural]
+  , SendEnum kindSlot ::: [], SendSet kindSlot ::: []
+  , SendText ::: [SendText], SendEnum kindSlot ::: [SendText], SendSet kindSlot ::: [SendText], SendSha256 ::: [SendEnum kindSlot, SendNatural]
   , SendInet ::: [SendCidr, SendText]
   , SendText ::: [SendInt8, SendBytea, SendTimestamp, SendNumeric NumericAny, SendBool] ]
 
@@ -87,6 +87,7 @@ typeName (SendRange rt) = case rangeBase rt of
   RangeTimestamp => "tstzrange"
   RangeNumeric => "numrange"
 typeName (SendEnum _) = "enum"
+typeName (SendSet _) = "set"
 
 ||| The digest's SELECT over parameters $1..$n, each cast to its type: its value as hex.
 caseSql : List1 (SendTy R) -> Either String String

@@ -135,6 +135,7 @@ REVOKE ALL ON FUNCTION "__grizzle__Laws".plus_millis(timestamptz, int8) FROM PUB
 GRANT EXECUTE ON FUNCTION "__grizzle__Laws".plus_millis(timestamptz, int8) TO "w__Laws__settler";
 GRANT EXECUTE ON FUNCTION "__grizzle__Laws".plus_millis(timestamptz, int8) TO "Laws__internals";
 GRANT USAGE ON SCHEMA "__grizzle__Laws" TO "w__Laws__settler";
+GRANT USAGE ON SCHEMA "__grizzle__Laws" TO "w__Laws__asker";
 CREATE SCHEMA "Laws";
 CREATE DOMAIN "Laws"."SettlingTaskKind" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0, 1]::int2[]));
 CREATE DOMAIN "Laws"."SettlingRootKind" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0]::int2[]));
@@ -655,7 +656,6 @@ GRANT SELECT ("at") ON TABLE "Laws"."SettlingAdmission" TO "Laws__internals";
 GRANT SELECT ("outcome") ON TABLE "Laws"."SettlingAdmission" TO "Laws__internals";
 GRANT SELECT ("root") ON TABLE "Laws"."SettlingAdmission" TO "Laws__internals";
 CREATE POLICY "internals__maintain_select__policy" ON "Laws"."SettlingAdmission" AS PERMISSIVE FOR SELECT TO "Laws__internals" USING (true);
-GRANT USAGE ON SCHEMA "__grizzle__Laws" TO "w__Laws__asker";
 GRANT USAGE ON SCHEMA "__grizzle__Laws" TO "r__Laws__asker";
 GRANT USAGE ON SCHEMA "__grizzle__Laws" TO "r__Laws__settler";
 GRANT "w__Laws__asker" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;

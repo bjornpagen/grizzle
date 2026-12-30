@@ -187,6 +187,7 @@ mutual
 
   rAgg : AggCall p -> Reads
   rAgg (AggUnary _ _ a os) = Both (rExpr a) (rOrder os)
+  rAgg (AggStringAgg a sep os) = Both (Both (rExpr a) (rExpr sep)) (rOrder os)
 
   rConj : Conjunct p -> Reads
   rConj (Holds e) = rExpr e

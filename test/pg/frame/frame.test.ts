@@ -236,6 +236,15 @@ const valueGen = (type: string): Gen<Value> => {
 				const v = BigInt(s.draw(int(0, 32_767)))
 				return { param: v.toString(), form: bigEndian(v, 2) }
 			}
+		case "set":
+			return (s) => {
+				const raw = s.draw(array(int(0, 32_767), { min: 0, max: 8 }))
+				const sorted = Arr.dedupe(Arr.sort(raw, Num.Order))
+				const bytes = Uint8Array.from(
+					Arr.flatMap(sorted, (v) => Arr.fromIterable(bigEndian(BigInt(v), 2)))
+				)
+				return { param: `{${Arr.join(Arr.map(sorted, String), ",")}}`, form: bytes }
+			}
 		case "int4":
 			return (s) => {
 				const v = BigInt(s.draw(int(-2_147_483_648, 2_147_483_647)))
@@ -358,7 +367,8 @@ const typeNames = [
 	"timestamptz",
 	"inet",
 	"cidr",
-	"enum"
+	"enum",
+	"set"
 ] as const
 
 type Pool = Readonly<Record<string, ReadonlyArray<Value>>>

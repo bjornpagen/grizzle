@@ -189,7 +189,7 @@ arraysItem cat src h _ alias [] = Internal (MkIce InPlanRel (WasEmpty (EmptyOf M
 arraysItem {r} cat src h (RowArray rows) alias cols@(c :: cs) = Done (FromUnnest (rows ::: []) alias (FnCols (c :: cs)))
 arraysItem {r} cat src h (ColumnArrays arrays) alias cols@(c :: cs) =
   let tys = map attributeTy (attributes h) in
-  Done (if any isSum tys
+  Done (if any needsTextReadBack tys
     then let unnested = FromUnnest (zipWith1 throughText arrays tys) alias columns
              items = zipWith readBack cols tys ++ numberItem src in
          case items of
@@ -210,9 +210,10 @@ arraysItem {r} cat src h (ColumnArrays arrays) alias cols@(c :: cs) =
     numberItem (OfRows (RowsOfParam _)) = []
     numberItem (OfRows (RowsAdded _)) = []
     numberItem OfConstants = []
-    isSum : (ScalarTy r) -> Bool
-    isSum (TySum _) = True
-    isSum _ = False
+    needsTextReadBack : (ScalarTy r) -> Bool
+    needsTextReadBack (TySum _) = True
+    needsTextReadBack (TySet _) = True
+    needsTextReadBack _ = False
     throughText : SqlExpr ar NotNull -> (ScalarTy r) -> SqlExpr ar NotNull
     throughText e (TySum _) = ECast e (TyArray (TyBuiltin TText))
     throughText e _ = e
@@ -221,12 +222,14 @@ arraysItem {r} cat src h (ColumnArrays arrays) alias cols@(c :: cs) =
     zipWith1 _ xs [] = xs
     readBack : SqlIdent -> (ScalarTy r) -> SelectItem ar
     readBack c t@(TySum _) = SelectExpr (ECast (ECol alias c) (sqlTypeOf cat.catSpell cat.sqlNames t)) (Labelled c)
+    readBack c t@(TySet _) = SelectExpr (ECast (ECol alias c) (sqlTypeOf cat.catSpell cat.sqlNames t)) (Labelled c)
     readBack c _ = SelectExpr (ECol alias c) (Labelled c)
 
 ||| A values list's rows as column arrays, one per attribute of `h` in its order, each `ARRAY[lit, …]` of its column's
-||| literals at the attribute's type (an empty list's `'{}'::t[]`): constants the statement states, bound by no
-||| parameter, which arraysItem unnests as a relation parameter's arrays are. A heading of no attribute is the
-||| planner's error, as arraysItem's.
+||| literals at the attribute's type (an empty list's `'{}'::t[]`; set columns as `text[]` of each canonical set's text
+||| because PostgreSQL holds no ragged 2D array of arrays, cast back by `arraysItem`): constants the statement states,
+||| bound by no parameter, which arraysItem unnests as a relation parameter's arrays are. A heading of no attribute is
+||| the planner's error, as arraysItem's.
 export
 valuesArrays : {0 ar : Nat} -> CatalogRender r -> (h : Heading r) -> List (LitRow {r} (attributes h)) -> Outcome (RowsBound ar)
 valuesArrays cat h rows = andThen (gatherAll column (columnsOf (attributes h) rows)) (\arrays => case arrays of
@@ -237,6 +240,9 @@ valuesArrays cat h rows = andThen (gatherAll column (columnsOf (attributes h) ro
     columnsOf [] _ = []
     columnsOf (f :: fs) rs = (attributeTy f, map (\(LitCons l _) => l) rs) :: columnsOf fs (map (\(LitCons _ rest) => rest) rs)
     column : (ScalarTy r, List Literal) -> Outcome (SqlExpr ar NotNull)
+    column (t@(TySet _), ls) =
+      mapOutcome (\es => EArray (TyBuiltin TText) (map (\e => ECast e (TyBuiltin TText)) es))
+        (gatherAll (sqlLit cat.catSpell cat.sqlNames t) ls)
     column (t, ls) = mapOutcome (EArray (sqlTypeOf cat.catSpell cat.sqlNames t)) (gatherAll (sqlLit cat.catSpell cat.sqlNames t) ls)
 
 

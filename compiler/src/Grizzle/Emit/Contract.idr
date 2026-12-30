@@ -99,6 +99,9 @@ data Wire : Type where
   ||| An enumeration's value: its handle on the wire, its enumeration code (a smallint of the enumerated type's domain, `"schema"."name"`)
   ||| in the database; each live handle with its code (Grizzle.Check.Codebook's Codebook).
   EnumCodes : (domain : String) -> (handles : List (Nat, PropKey)) -> Wire
+  ||| A set of an enumeration's values: distinct handles on the wire, a canonical ascending array of its enumeration codes
+  ||| (`"schema"."name"[]`) in the database; each live handle with its code.
+  EnumSet : (domain : String) -> (handles : List (Nat, PropKey)) -> Wire
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The Program JSON

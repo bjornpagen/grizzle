@@ -189,9 +189,13 @@ programMembers p logins = valueOf (shape p)
         isVectorScalar (VectorOf _ _ _) = True
         isVectorScalar (DomainOf _ inner) = isVectorScalar inner
         isVectorScalar _ = False
+        unwrapSet : Wire -> Maybe (List (Nat, PropKey))
+        unwrapSet (EnumSet _ hs) = Just hs
+        unwrapSet (Domain _ inner) = unwrapSet inner
+        unwrapSet _ = Nothing
         snocStep : List1 (PropKey, PropKey) -> (PropKey, PropKey) -> List1 (PropKey, PropKey)
         snocStep (x ::: xs) y = x ::: (xs ++ [y])
-        -- one arm field's staged column(s): an enumeration or scalar consumes one array column (vector as text[]),
+        -- one arm field's staged column(s): an enumeration or scalar consumes one array column (vector or set as text[]),
         -- while a nested sum consumes an int2[] tag column followed recursively by its arms' flattened array columns.
         mutual
           armFieldCells : List1 (PropKey, PropKey) -> (PropKey, Wire) -> List (SqlIdent, SqlType)
@@ -205,14 +209,18 @@ programMembers p logins = valueOf (shape p)
               mapOutcome (\(more, rest) => (tagCell :: cs0 ++ more, rest))
                 (nestedArmCells steps f moreArms cols0))
           armFieldCells _ (_, Sum _ _ _) _ = mismatch
-          armFieldCells steps (f, w) ((_, TyArray et) :: cols) = case readScalar w of
-            IsScalar sw =>
-              if isVectorScalar sw
-                then case et of
-                  TyBuiltin TText => Done ([CopySumField steps f (ElementScalar sw) (builtinOid TText)], cols)
-                  _ => mismatch
-                else mapOutcome (\oid => ([CopySumField steps f (ElementScalar sw) oid], cols)) (elementOid et)
-            NotScalar what => nonScalar what (fst (head steps))
+          armFieldCells steps (f, w) ((_, TyArray et) :: cols) = case unwrapSet w of
+            Just hs => case et of
+              TyBuiltin TText => Done ([CopySumField steps f (ElementHandleSet hs) (builtinOid TText)], cols)
+              _ => mismatch
+            Nothing => case readScalar w of
+              IsScalar sw =>
+                if isVectorScalar sw
+                  then case et of
+                    TyBuiltin TText => Done ([CopySumField steps f (ElementScalar sw) (builtinOid TText)], cols)
+                    _ => mismatch
+                  else mapOutcome (\oid => ([CopySumField steps f (ElementScalar sw) oid], cols)) (elementOid et)
+              NotScalar what => nonScalar what (fst (head steps))
           armFieldCells _ _ _ = mismatch
 
           armFieldsCells : List1 (PropKey, PropKey) -> List (PropKey, Wire) -> List (SqlIdent, SqlType)
@@ -235,7 +243,6 @@ programMembers p logins = valueOf (shape p)
           rootArmCells k ((arm, afs) :: arms) cols =
             andThen (armFieldsCells ((k, arm) ::: []) afs cols) (\(cs1, cols1) =>
               mapOutcome (\(cs2, cols2) => (cs1 ++ cs2, cols2)) (rootArmCells k arms cols1))
-
         cellsOf : List (PropKey, Wire) -> List (SqlIdent, SqlType) -> Outcome (List CopyCell)
         cellsOf [] [] = Done []
         cellsOf [] (_ :: _) = mismatch
@@ -248,9 +255,13 @@ programMembers p logins = valueOf (shape p)
         cellsOf ((k, EnumCodes _ hs) :: more) ((c, TyBuiltin TInt2) :: cols) =
           andThen (named k c) (\() => mapOutcome (CopyHandle k hs ::) (cellsOf more cols))
         cellsOf ((_, EnumCodes _ _) :: _) (_ :: _) = mismatch
-        cellsOf ((k, w) :: more) ((c, _) :: cols) = case readScalar w of
-          IsScalar sw => andThen (named k c) (\() => mapOutcome (CopyScalar k sw ::) (cellsOf more cols))
-          NotScalar what => nonScalar what k
+        cellsOf ((k, w) :: more) ((c, colTy) :: cols) = case unwrapSet w of
+          Just hs => case colTy of
+            TyArray (TyBuiltin TInt2) => andThen (named k c) (\() => mapOutcome (CopyHandleSet k hs ::) (cellsOf more cols))
+            _ => mismatch
+          Nothing => case readScalar w of
+            IsScalar sw => andThen (named k c) (\() => mapOutcome (CopyScalar k sw ::) (cellsOf more cols))
+            NotScalar what => nonScalar what k
     copyFields _ (FieldInput n _) = ice (Missed (LookupMember MParameter WholeInstallation))
 
     ||| A load's COPY: `{ copy, columns, encode }`, its statement and columns the staging table's (Emit.Contract).

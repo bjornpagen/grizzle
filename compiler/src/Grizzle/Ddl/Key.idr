@@ -589,6 +589,7 @@ mutual
 
   aggRefs : AggCall ar -> Acc
   aggRefs (AggUnary _ _ a os)      acc = exprRefs a (ordersRefs os acc)
+  aggRefs (AggStringAgg a sep os)  acc = exprRefs a (exprRefs sep (ordersRefs os acc))
 
   ordersRefs : List (OrderItem ar) -> Acc
   ordersRefs []                      acc = acc

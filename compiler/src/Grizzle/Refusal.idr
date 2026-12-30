@@ -830,7 +830,7 @@ data EmptySubject : Type where
 
 ||| A wire met where one scalar stands (a COPY column, a page order, a claim): a field of another wire, or a sum inside a sum's arm.
 public export
-data NonScalarWire = WireComposite | WireArray | WireSum | WireEnumeration | WireNestedSum
+data NonScalarWire = WireComposite | WireArray | WireSum | WireEnumeration | WireNestedSum | WireSet
 
 ||| What a load reads that its laws do not judge yet, beside its relation inputs' rows: each names the relation it reads where
 ||| one is read.

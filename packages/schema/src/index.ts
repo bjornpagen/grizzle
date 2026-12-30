@@ -225,6 +225,7 @@ export {
 	derivedRelation,
 	derivedRelationKeyed,
 	disclosed,
+	emptySet,
 	enumeration,
 	erasable,
 	erasableLink,
@@ -996,11 +997,12 @@ export type Ordered = OrderedBase | readonly ["refinement", string, Ordered]
 
 /**
  * The types whose `=` is value identity (the engine's eqIdentity): not a float (-0 = 0), range, vector, search
- * document, sum or set. A refinement's is its base's, as its catalogue entry states.
+ * document or sum. A refinement's is its base's, as its catalogue entry states.
  */
 export type Equatable =
 	| Prim<Exclude<OrderedK, "float4" | "float8">>
 	| readonly ["enum", string, Order]
+	| readonly ["set", string]
 	| readonly ["refinement", string, Ty]
 
 /** A refinement over `B` (the engine applies a function at a refinement's base, once: FnAtBase). */
@@ -1811,17 +1813,19 @@ type SetFn<R extends "set" | "bool"> = <
 	V1 extends string = never,
 	V2 extends string = never
 >(
-	a: Expr<SetTy<N>, V1>,
-	b: Expr<SetTy<NoInfer<N>>, V2>
+	a: Term<SetTy<N>, V1>,
+	b: Term<SetTy<NoInfer<N>>, V2>
 ) => Expr<R extends "set" ? SetTy<N> : Bool, NoInfer<V1 | V2>>
 
 const setFn =
 	<R extends "set" | "bool">(fn: D.ComputeFn, result: R): SetFn<R> =>
-	(a, b) =>
-		apply(fn, result === "set" ? a.ty : boolTy, a.ty, [
+	(a, b) => {
+		const base = baseOf(a.ty)
+		return apply(fn, result === "set" ? base : boolTy, base, [
 			[a, "poly"],
 			[b, "poly"]
 		])
+	}
 
 export const union: SetFn<"set"> = setFn("union", "set")
 export const intersection: SetFn<"set"> = setFn("intersection", "set")
@@ -1831,7 +1835,7 @@ export const disjoint: SetFn<"bool"> = setFn("disjoint", "bool")
 
 /** The number of values in a set, an int4. */
 export const cardinality = <N extends string, V extends string = never>(
-	arg: Expr<SetTy<N>, V>
+	arg: Term<SetTy<N>, V>
 ): Expr<Prim<"int4">, NoInfer<V>> => fixed("cardinality", int4Ty, [[arg, "poly"]])
 
 /** The set holding one value of an enumeration. */

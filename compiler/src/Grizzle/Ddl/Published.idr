@@ -120,6 +120,13 @@ layoutOfScalar pubS pubCb pubCells (S fuel) (TyEnum pEn) =
   case enumCodesOf pubCb pQual of
     Found pc => Done (ExtColEnum pc.slots)
     Missing => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration pQual)))))
+layoutOfScalar pubS pubCb pubCells (S fuel) (TySet pEn) =
+  let pQual = (spellerOf (rosterNames (envOf pubS))).slotName pEn in
+  case enumCodesOf pubCb pQual of
+    Found pc => Done (ExtColEnum pc.slots)
+    Missing => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration pQual)))))
+layoutOfScalar pubS pubCb pubCells (S fuel) (TyRefinement pRef) =
+  layoutOfScalar pubS pubCb pubCells fuel (refinementBaseTy pubS (MkDecl pRef))
 layoutOfScalar pubS pubCb pubCells (S fuel) (TySum pSlot) =
   let pQual = (spellerOf (rosterNames (envOf pubS))).slotName pSlot in
   case findFirst (\c => c.sumSlot == pSlot) pubCells of
@@ -172,6 +179,44 @@ convertEnum bareColumn conEnum pubSlots conCodes conQual expr =
         [] => els
         (w :: more) => ECaseSimple subj (w ::: more) els
 
+-- Convert a set expression of `pubSlots` (`"Pub"."E"[]`) into the consumer's set type `"Con"."E"[]` (`conQual[]`).
+-- PostgreSQL's `array_eq` / `<@` / `&&` require identical element type OIDs on both operands, so even when live codes
+-- match we cast `(expr::int2[])::"Con"."E"[]`; when codebooks diverge we recode each element through `CASE` and sort
+-- ascending in the consumer's codebook order so the canonical set invariant holds across non-order-preserving histories.
+convertSet : QualName -> List Slot -> EnumCodes -> QualIdent -> SqlExpr 0 NotNull
+          -> Outcome (SqlExpr 0 NotNull, List SqlIdent)
+convertSet conEnum pubSlots conCodes conQual expr =
+  andThen (codePairs conEnum pubSlots conCodes) (\pairs =>
+    let int2s = TyArray (TyBuiltin TInt2)
+        target = TyArray (TyNamed conQual) in
+    if all (\(a, b) => a == b) pairs
+      then Done (ECast (ECast expr int2s) target, [conQual.schema])
+      else
+        let item = spell (Fixed LocalA)
+            col = spell (Fixed LocalX)
+            x = ECol item col
+            mapped = mappedInt2 x pairs
+            orderBy = case pairs of
+                        (_ :: _ :: _) => [MkOrderItem mapped SortAsc]
+                        _ => []
+            recoded = EArraySubquery
+                        (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr mapped DerivedLabel))
+                                                       [FromUnnest (singleton (ECast expr int2s)) item (FnCols [col])] NoWhere [] NoHaving))
+                           orderBy NoLimit NoOffset) in
+        Done (ECast recoded target, [conQual.schema]))
+  where
+    mappedInt2 : SqlExpr 0 NotNull -> List (Nat, Nat) -> SqlExpr 0 NotNull
+    mappedInt2 x [] = x
+    mappedInt2 _ ((_, c0) :: []) = ECast (ELit (LitInt (natToInteger c0))) (TyBuiltin TInt2)
+    mappedInt2 x (p0 :: p1 :: ps) =
+      let (ws, (_, lastCon)) = initLast p0 (p1 :: ps)
+          toWhen = \(pc, cc) => (ECast (ELit (LitInt (natToInteger pc))) (TyBuiltin TInt2),
+                                 ECast (ELit (LitInt (natToInteger cc))) (TyBuiltin TInt2))
+          els = ECast (ELit (LitInt (natToInteger lastCon))) (TyBuiltin TInt2) in
+      case map toWhen ws of
+        [] => els
+        (w :: more) => ECaseSimple x (w ::: more) els
+
 -- Convert a publisher `TySum` expression (described by `pubArms : List ExternalArmLayout`) into the consumer's `TySum`
 -- domain by reconstructing each arm's composite cell in native binary SQL (`CASE ((v).c_0)::int2 WHEN <pubCode>::int2
 -- THEN ROW(<conCode>::<conTag>, ...)::<conSum> ... END`). Works uniformly for both same-bundle publishers and external
@@ -199,15 +244,33 @@ convertSumLayout conS conCb conCells conNs (S fuel) pubArms conSlot expr =
               [] => Done (lastExpr, lastSchemas)
               (w :: more) => Done (ECaseSimple subj (w ::: more) lastExpr, allSchemas))
   where
-    convertField : ExternalColLayout -> ScalarTy (rosterOf (envOf conS)) -> SqlExpr 0 NotNull
-                -> Outcome (SqlExpr 0 NotNull, List SqlIdent)
-    convertField (ExtColSum pSubArms) (TySum cSub) val =
-      convertSumLayout conS conCb conCells conNs fuel pSubArms cSub val
-    convertField (ExtColEnum pSlots) (TyEnum cEn) val =
+    convertEnumField : List Slot -> Slot (rosterOf (envOf conS)) KEnum -> SqlExpr 0 NotNull
+                    -> Outcome (SqlExpr 0 NotNull, List SqlIdent)
+    convertEnumField pSlots cEn val =
       let cQual = (spellerOf (rosterNames (envOf conS))).slotName cEn in
       case enumCodesOf conCb cQual of
         Found cc => convertEnum False cQual pSlots cc (conNs.namedType cQual) val
         Missing => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration cQual)))))
+
+    convertSetField : List Slot -> Slot (rosterOf (envOf conS)) KEnum -> SqlExpr 0 NotNull
+                   -> Outcome (SqlExpr 0 NotNull, List SqlIdent)
+    convertSetField pSlots cEn val =
+      let cQual = (spellerOf (rosterNames (envOf conS))).slotName cEn in
+      case enumCodesOf conCb cQual of
+        Found cc => convertSet cQual pSlots cc (conNs.namedType cQual) val
+        Missing => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration cQual)))))
+
+    convertField : ExternalColLayout -> ScalarTy (rosterOf (envOf conS)) -> SqlExpr 0 NotNull
+                -> Outcome (SqlExpr 0 NotNull, List SqlIdent)
+    convertField (ExtColSum pSubArms) (TySum cSub) val =
+      convertSumLayout conS conCb conCells conNs fuel pSubArms cSub val
+    convertField (ExtColEnum pSlots) (TyEnum cEn) val = convertEnumField pSlots cEn val
+    convertField (ExtColEnum pSlots) (TySet cEn) val = convertSetField pSlots cEn val
+    convertField (ExtColEnum pSlots) (TyRefinement cRef) val =
+      case refinementBaseTy conS (MkDecl cRef) of
+        TyEnum cEn => convertEnumField pSlots cEn val
+        TySet cEn => convertSetField pSlots cEn val
+        _ => Done (val, [])
     convertField _ _ val = Done (val, [])
 
     buildSlot : SumCell (rosterOf (envOf conS)) -> ExternalArmLayout -> ArmCell (rosterOf (envOf conS))
@@ -251,11 +314,16 @@ convertSumLayout conS conCb conCells conNs (S fuel) pubArms conSlot expr =
             (traverseO (buildSlot conCell pubArm conArm) conCell.cellSlots)
 
 -- Whether a scalar type may need cross-installation conversion in a ConsumerBarrierView (a sum's composite OID,
--- or an enumeration whose publisher/consumer codebooks may diverge).
-needsBoundaryCheck : ScalarTy r -> Bool
-needsBoundaryCheck (TySum _) = True
-needsBoundaryCheck (TyEnum _) = True
-needsBoundaryCheck _ = False
+-- an enumeration or set whose publisher/consumer codebooks or domain OIDs may diverge, or a refinement over one).
+needsBoundaryCheck : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> Bool
+needsBoundaryCheck _ (TySum _) = True
+needsBoundaryCheck _ (TyEnum _) = True
+needsBoundaryCheck _ (TySet _) = True
+needsBoundaryCheck s (TyRefinement d) = case refinementBaseTy s (MkDecl d) of
+  TyEnum _ => True
+  TySet _ => True
+  _ => False
+needsBoundaryCheck _ _ = False
 
 -- Resolve a published column's physical layout from either a same-bundle `CheckedInstallation` or an `ExternalCatalog`.
 resolvePubLayouts : (RootName -> QualName -> Lookup PriorSumLayout) -> List (RootName, CheckedInstallation) -> List ExternalCatalog
@@ -284,7 +352,7 @@ resolvePubLayouts priorSumsFor publishers externals k =
 
 -- A ConsumerBarrierView's projected select list and the consumer type schemas its expressions reference: non-sum
 -- columns (and code-aligned bare enums) project directly as bare column references for full B-tree index pushdown;
--- `TySum` columns (and codebook-diverging `TyEnum` columns) are converted into the consumer's exact domain and
+-- `TySum` columns (and codebook-diverging `TyEnum` / `TySet` columns) are converted into the consumer's exact domain and
 -- codebook.
 projectBarrier : (RootName -> QualName -> Lookup PriorSumLayout) -> RootName -> CheckedInstallation
               -> List (RootName, CheckedInstallation) -> List ExternalCatalog
@@ -298,7 +366,7 @@ projectBarrier priorSumsFor consumerRoot consumerInst publishers externals k ali
     Found conRel =>
       let conAttrs = attributes (heading (envOf conS) conRel)
           hasChecked = any (\c => case findFirst (\a => attrNameText a.attributeName == identNameText c) conAttrs of
-                                    Found a => needsBoundaryCheck a.attributeTy
+                                    Found a => needsBoundaryCheck conS a.attributeTy
                                     Missing => False) (neToList columns) in
       if not hasChecked
         then Done (projecting alias source columns, [])
@@ -338,6 +406,34 @@ projectBarrier priorSumsFor consumerRoot consumerInst publishers externals k ali
                   (convertEnum True cQual pubSlots cc (conNs.namedType cQual) raw)
               (_, Missing) => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration cQual)))))
               _ => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration cQual))))))
+          TySet cSlot =>
+            let cQual = (spellerOf (rosterNames (envOf conS))).slotName cSlot in
+            andThen (pubLayoutOf name) (\lay => case (lay, enumCodesOf conCb cQual) of
+              (ExtColEnum pubSlots, Found cc) =>
+                mapOutcome (\(e, scs) => (SelectExpr e (Labelled ident), scs))
+                  (convertSet cQual pubSlots cc (conNs.namedType cQual) raw)
+              (_, Missing) => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration cQual)))))
+              _ => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration cQual))))))
+          TyRefinement cRef =>
+            let conRefQual = conNs.namedType ((spellerOf (rosterNames (envOf conS))).slotName cRef) in
+            case refinementBaseTy conS (MkDecl cRef) of
+              TySet cSlot =>
+                let cQual = (spellerOf (rosterNames (envOf conS))).slotName cSlot in
+                andThen (pubLayoutOf name) (\lay => case (lay, enumCodesOf conCb cQual) of
+                  (ExtColEnum pubSlots, Found cc) =>
+                    mapOutcome (\(e, scs) => (SelectExpr (ECast e (TyNamed conRefQual)) (Labelled ident), conRefQual.schema :: scs))
+                      (convertSet cQual pubSlots cc (conNs.namedType cQual) raw)
+                  (_, Missing) => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration cQual)))))
+                  _ => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration cQual))))))
+              TyEnum cSlot =>
+                let cQual = (spellerOf (rosterNames (envOf conS))).slotName cSlot in
+                andThen (pubLayoutOf name) (\lay => case (lay, enumCodesOf conCb cQual) of
+                  (ExtColEnum pubSlots, Found cc) =>
+                    mapOutcome (\(e, scs) => (SelectExpr (ECast e (TyNamed conRefQual)) (Labelled ident), conRefQual.schema :: scs))
+                      (convertEnum False cQual pubSlots cc (conNs.namedType cQual) raw)
+                  (_, Missing) => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration cQual)))))
+                  _ => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration cQual))))))
+              _ => Done (SelectExpr raw (Labelled ident), [])
           _ => Done (SelectExpr raw (Labelled ident), [])
 
 -- SELECT on each of a relation's columns, and USAGE on its schema, to one role. A role reading several relations of

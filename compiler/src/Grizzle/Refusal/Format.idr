@@ -59,6 +59,7 @@ nonScalarDoc WireArray = "array"
 nonScalarDoc WireSum = "sum"
 nonScalarDoc WireEnumeration = "enumeration"
 nonScalarDoc WireNestedSum = "nested sum"
+nonScalarDoc WireSet = "set"
 
 public export
 nearest : Nearest -> Doc

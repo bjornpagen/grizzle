@@ -164,8 +164,8 @@ export interface Enumeration<N extends string, Vs extends string, O extends Orde
 	readonly except: <const Ws extends Vs>(
 		values: readonly [Ws, ...Array<Ws>]
 	) => FieldType<readonly ["enum", N, O]> & Literals<readonly ["enum", N, O], Exclude<Vs, Ws>>
-	/** A set of its values, as an attribute's type. */
-	readonly set: FieldType<readonly ["set", N]>
+	/** A set of its values, as an attribute's type, with `.of([...])` for constant set literals. */
+	readonly set: FieldType<readonly ["set", N]> & Literals<readonly ["set", N], ReadonlyArray<Vs>>
 }
 
 /** An arm's attributes, each a term of its type: what makes a value of the arm, and what its arm in `cases` reads. */
@@ -414,6 +414,41 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 			of: member
 		}
 	}
+	const setType: FieldType<readonly ["set", N]> = {
+		ty: ["set", name],
+		refusals: [],
+		type: (l) => ({ kind: "set", enumeration: l.ref(ref) })
+	}
+	const setOf = (chosen: ReadonlyArray<Vs>): Valued<readonly ["set", N]> => {
+		const at = here()
+		const given: unknown = chosen
+		const isArr = Array.isArray(given)
+		const list: ReadonlyArray<string> = isArr ? chosen : []
+		const sorted = list.toSorted(compareCodePoints)
+		return valued(
+			setType,
+			(l) => ({
+				kind: "typed",
+				type: { kind: "set", enumeration: l.ref(ref) },
+				text: JSON.stringify(sorted)
+			}),
+			[
+				...refusedWhen(!isArr, "GZ0102", at, `${name}.set.of takes an array of values of ${name}`),
+				...refusedWhen(
+					list.some((v) => !values.some((w) => w === v)),
+					"GZ0102",
+					at,
+					`${name}.set.of names a value of no value of ${name}`
+				),
+				...refusedWhen(
+					new Set(list).size !== list.length,
+					"GZ0104",
+					at,
+					`${name}.set.of names a value twice`
+				)
+			]
+		)
+	}
 	return {
 		name,
 		decl,
@@ -434,11 +469,37 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 				here()
 			),
 		set: {
-			ty: ["set", name],
-			refusals: [],
-			type: (l) => ({ kind: "set", enumeration: l.ref(ref) })
+			...setType,
+			of: setOf
 		}
 	}
+}
+
+/** The empty set of values of `enumeration`: a constant set value usable in expressions and `g.constant` tuples. */
+export const emptySet = <N extends string, Vs extends string, O extends Order>(
+	enumeration: Enumeration<N, Vs, O>
+): Valued<readonly ["set", N]> => {
+	const at = here()
+	const given: unknown = enumeration
+	if (typeof given === "object" && given !== null) {
+		const setObj: unknown = Reflect.get(given, "set")
+		if (typeof setObj === "object" && setObj !== null) {
+			const ofFn: unknown = Reflect.get(setObj, "of")
+			if (typeof ofFn === "function") {
+				return enumeration.set.of([])
+			}
+		}
+	}
+	const fallbackType: FieldType<readonly ["set", N]> = {
+		ty: recordAs<readonly ["set", N]>(["set", ""]),
+		refusals: [],
+		type: () => ({ kind: "set", enumeration: "" })
+	}
+	return valued(
+		fallbackType,
+		() => ({ kind: "typed", type: { kind: "set", enumeration: "" }, text: "[]" }),
+		refusedWhen(true, "GZ0102", at, "g.emptySet takes an enumerated type")
+	)
 }
 
 /** An enumerated type whose values are ordered as listed; of no value, a type no value inhabits. */

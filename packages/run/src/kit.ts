@@ -11,7 +11,7 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
  * pattern.
  */
 import type { regex } from "arkregex"
-import { Array as Arr, Data, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Data, Number as Num, Option, Record as Rec, String as Str } from "effect"
 import * as calendar from "#run/calendar.ts"
 import * as network from "#run/network.ts"
 import type {
@@ -87,6 +87,29 @@ export const handleOf = <H extends string>(cell: string, names: Readonly<Record<
 	Option.getOrThrowWith(Rec.get(names, cell), () =>
 		wire.unreadable(`the enumeration code ${cell} names no live handle`)
 	)
+
+/**
+ * An enumeration set's handles from PostgreSQL's canonical ascending `int2[]` text (`{0,2}` -> `["a", "c"]`):
+ * every element must be a live handle code in strictly ascending numeric order; any NULL, unknown code, duplicate, or
+ * out-of-order code is a defect (`WireUnreadable`).
+ */
+export const handleSetOf = <H extends string>(
+	cell: string,
+	names: Readonly<Record<string, H>>
+): ReadonlyArray<H> => {
+	const items = wire.array(cell)
+	const out: Array<H> = []
+	let prev = -32_769
+	for (const item of items) {
+		const code = wire.int2(item)
+		if (code <= prev) {
+			throw wire.unreadable(`an enumeration set is not strictly ascending: ${cell}`)
+		}
+		prev = code
+		out.push(handleOf(item, names))
+	}
+	return out
+}
 
 /** The one row of a read of cardinality One, decoded: no row or more than one is a defect of the module. */
 export const one = <A>(rows: ReadonlyArray<Cells>, decode: (row: Cells) => A): A => {
@@ -775,6 +798,15 @@ export interface Check {
 		codes: Readonly<Record<H, number>>,
 		path: ReadonlyArray<string>
 	) => string
+	/**
+	 * A set of distinct enumeration handles as PostgreSQL's canonical ascending array literal (`{"0","2"}`), refusing
+	 * unknown or repeated handles at their element paths.
+	 */
+	readonly handleSet: <H extends string>(
+		values: ReadonlyArray<H>,
+		codes: Readonly<Record<H, number>>,
+		path: ReadonlyArray<string>
+	) => string
 	/** Bytes as their text form (`\x` hex), for a field of a literal. */
 	readonly byteaText: (
 		value: Uint8Array,
@@ -914,6 +946,47 @@ const bytesOrder = (a: Uint8Array, b: Uint8Array): number => {
 	return a.length - b.length
 }
 
+/**
+ * Validates every element of an enumeration set as a distinct live handle in `codes` and returns its codes sorted
+ * numerically ascending, refusing unknown or repeated handles at `[...path, String(index)]`.
+ */
+const handleSetCodes = <H extends string>(
+	values: ReadonlyArray<H>,
+	codes: Readonly<Record<H, number>>,
+	path: ReadonlyArray<string>
+): ReadonlyArray<number> => {
+	const maybeArray: unknown = values
+	if (!Arr.isArray(maybeArray)) {
+		return refuse(path, "an array")
+	}
+	const seen = new Map<number, number>()
+	const out: Array<number> = []
+	for (let i = 0; i < values.length; i++) {
+		const elemPath = Arr.append(path, String(i))
+		const item = Arr.get(values, i)
+		if (Option.isNone(item)) {
+			return refuse(elemPath, "one of its enumeration's handles")
+		}
+		const raw: unknown = item.value
+		if (typeof raw !== "string") {
+			return refuse(elemPath, "one of its enumeration's handles")
+		}
+		const code = Option.getOrElse(Rec.get(codes, item.value), () =>
+			refuse(elemPath, "one of its enumeration's handles")
+		)
+		const first = seen.get(code)
+		if (first !== undefined) {
+			return refuse(
+				elemPath,
+				`a handle equal to element ${first} (a set holds each handle at most once)`
+			)
+		}
+		seen.set(code, i)
+		out.push(code)
+	}
+	return Arr.sort(out, Num.Order)
+}
+
 const checkWithin = (budget: { spent: number; readonly max: number }): Check => {
 	const v = checkedWithin(budget)
 	/**
@@ -964,6 +1037,15 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 			})
 			v.charge(text.length, path)
 			return text
+		},
+		handleSet: (values, codes, path) => {
+			const sorted = handleSetCodes(values, codes, path)
+			const texts = Arr.map(sorted, (code) => {
+				const text = String(code)
+				v.charge(text.length, path)
+				return text
+			})
+			return literal(wire.arrayLiteral, texts, path)
 		},
 		byteaText: (value, maxBytes, content, path) =>
 			keyPart.bytea(v.bytea(value, maxBytes, content, path)),
@@ -1115,6 +1197,18 @@ export interface CopyCheck {
 		codes: Readonly<Record<string, number>>,
 		path: ReadonlyArray<string>
 	) => Uint8Array
+	/** A set of distinct enumeration handles as a canonical ascending binary `int2[]`, refusing unknown or repeated handles. */
+	readonly handleSet: <H extends string>(
+		values: ReadonlyArray<H>,
+		codes: Readonly<Record<H, number>>,
+		path: ReadonlyArray<string>
+	) => Uint8Array
+	/** A set of distinct enumeration handles as UTF-8 array literal text for a staged sum arm's `text[]` column. */
+	readonly handleSetText: <H extends string>(
+		values: ReadonlyArray<H>,
+		codes: Readonly<Record<H, number>>,
+		path: ReadonlyArray<string>
+	) => Uint8Array
 	/**
 	 * One staged array of a sum's arm field: one element, the field's binary form by `element`, where `value` is in the arm
 	 * `tag`, and the empty array otherwise; its elements of the built-in type `oid`.
@@ -1186,6 +1280,20 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 					return wire.writeInt2(code)
 				}
 			}),
+		handleSet: (values, codes, path) => {
+			const sorted = handleSetCodes(values, codes, path)
+			v.charge((sorted.length === 0 ? 12 : 20) + sorted.length * 6, path)
+			return wire.writeArray(
+				Arr.map(sorted, (code) => wire.writeInt2(code)),
+				21
+			)
+		},
+		handleSetText: (values, codes, path) => {
+			const sorted = handleSetCodes(values, codes, path)
+			const text = wire.arrayLiteral(Arr.map(sorted, (code) => String(code)))
+			v.charge(utf8Length(text), path)
+			return wire.writeText(text)
+		},
 		armField: (value, tag, oid, element) =>
 			wire.writeArray(inArm(value, tag) ? [element(value, c)] : [], oid),
 		armIn: (value, tag, oid, next) =>

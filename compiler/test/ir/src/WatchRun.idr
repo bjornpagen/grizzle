@@ -89,6 +89,7 @@ literalText (LitInteger i) = show i
 literalText (LitDecimal d) = d
 literalText (LitBool b) = if b then "true" else "false"
 literalText (LitTyped s) = s
+literalText (LitSet _ hs) = "{" ++ joinBy "," hs ++ "}"
 
 bindingText : Binding r -> String
 bindingText (ToParam p) = "param " ++ p

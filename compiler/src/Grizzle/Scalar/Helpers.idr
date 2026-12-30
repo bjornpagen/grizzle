@@ -10,6 +10,7 @@ import Data.List
 import Data.Vect
 import Data.List1
 import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -140,6 +141,28 @@ helperDefinition HelperSetIntersection =
 helperDefinition HelperSetDifference =
   MkHelperDef HelperSetDifference [int2s, int2s] Refl int2s
     (setSelect p1 (\x => WhereExpr (singleton (Holds (EUnOp OpNot (EEqAny x p2))))))
+-- Whether `$1` is a canonical set: 0-dim empty or 1-dim with lower bound 1, zero NULL elements, and strictly ascending
+-- int2 codes. PostgreSQL's array_eq compares ndims, dims, lower bounds and every element, so equality with the rebuilt
+-- canonical set holds if and only if `$1` is already canonical; num_nulls guards against a NULL outer array so the
+-- helper always answers false rather than NULL.
+helperDefinition HelperSetCanonical =
+  let x = ECol item column
+      rebuilt = EArraySubquery
+                  (MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll (singleton (SelectExpr x DerivedLabel))
+                                                 [FromUnnest (singleton p1) item (FnCols [column])]
+                                                 (WhereExpr (singleton (Holds (EBinOp OpEq (cat FnNumNulls [x]) (int 0))))) [] NoHaving))
+                     [MkOrderItem x SortAsc] NoLimit NoOffset) in
+  MkHelperDef HelperSetCanonical [int2s] Refl (TyBuiltin TBool)
+    (selectOf (EBinOp OpAnd (EBinOp OpEq (cat FnNumNulls [p1]) (int 0)) (EBinOp OpEq p1 rebuilt)))
+-- A canonical set's binary send bytes: each int2 code in ascending order as its 2-byte big-endian int2send, concatenated
+-- into one bytea (`\x` for the empty set), IMMUTABLE and independent of type OIDs or session settings.
+helperDefinition HelperSetSend =
+  let x = ECol item column
+      empty = ELit (LitBytes emptyBytes) in
+  MkHelperDef HelperSetSend [int2s] Refl (TyBuiltin TBytea)
+    (selectFrom
+      (ECoalesce (EAggNullable (AggStringAgg (cat FnInt2Send [x]) empty [MkOrderItem x SortAsc])) empty)
+      [FromUnnest (singleton p1) item (FnCols [column])] NoWhere [])
 -- shard(count, digest): the digest's first eight bytes, big-endian and unsigned, modulo count, as two 32-bit words so
 -- every product stays within int8: (hi * 2^32 + lo) mod n = ((hi mod n) * (2^32 mod n) + lo) mod n, each factor
 -- below 2^31 (count is at most 2147483647).

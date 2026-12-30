@@ -148,6 +148,7 @@ GRANT SELECT ON TABLE "__grizzle__checks".call_gate TO "l__checks__check_reader"
 CREATE FUNCTION "__grizzle__checks".utf8_bytes(x__0 text) RETURNS bytea LANGUAGE sql IMMUTABLE SECURITY INVOKER AS E'SELECT pg_catalog.convert_to($1, E''UTF8'')';
 REVOKE ALL ON FUNCTION "__grizzle__checks".utf8_bytes(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__checks".utf8_bytes(text) TO "w__checks__loader";
+GRANT USAGE ON SCHEMA "__grizzle__checks" TO "w__checks__loader";
 CREATE SCHEMA "checks_core";
 CREATE SCHEMA "checks";
 CREATE DOMAIN "checks_core"."Check" AS int2 NOT NULL CONSTRAINT "live__check" CHECK (VALUE = ANY (ARRAY[0, 1, 2, 3, 4]::int2[]));

@@ -179,8 +179,26 @@ decimalSql x = case unpack x of
           else ice (Unadmitted (AdmittedDecimal WholeInstallation))
       _ => ice (Unadmitted (AdmittedDecimal WholeInstallation))
 
+setLitSql : {0 ar : Nat} -> RosterSpell r -> SqlNames -> ScalarTy r -> QualName -> List String -> Outcome (SqlExpr ar NotNull)
+setLitSql sp ns t enumQual hs =
+  let elemTy = TyNamed (namedType ns enumQual) in
+  mapOutcome (\codes =>
+    let arr = case sort codes of
+                [] => ELit (LitEmptyArray elemTy)
+                cs@(_ :: _) => EArray elemTy (map (\c => ECast (ELit (LitInt (natToInteger c))) elemTy) cs) in
+    case t of
+      TySet _ => arr
+      _ => ECast arr (sqlTypeOf sp ns t))
+    (gatherAll codeOf hs)
+  where
+    codeOf : String -> Outcome Nat
+    codeOf h = case ns.enumCode enumQual h of
+      Found n => Done n
+      Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration enumQual))))
+
 export
 sqlLit : {0 ar : Nat} -> RosterSpell r -> SqlNames -> ScalarTy r -> Literal -> Outcome (SqlExpr ar NotNull)
+sqlLit sp ns t (LitSet enumQual hs) = setLitSql sp ns t enumQual hs
 sqlLit sp ns t@(TyEnum d) v = case v of
     LitText x => handle (ns.enumCode (sp.slotName d) x)
     LitTyped x => handle (ns.enumCode (sp.slotName d) x)
@@ -194,6 +212,11 @@ sqlLit sp ns t@(TyEnum d) v = case v of
     handle code = case code of
       Found n => Done (ECast (ELit (LitInt (natToInteger n))) (sqlTypeOf sp ns t))
       Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration (sp.slotName d)))))
+sqlLit sp ns (TySet d) v = case v of
+    LitTyped x => case parseSetHandles x of
+      Found hs => setLitSql sp ns (TySet d) (sp.slotName d) hs
+      Missing => ice (Unproduced ShapeNonHandle (SubjectDecl (MkDeclPath DeclEnumeration (sp.slotName d))))
+    _ => ice (Unproduced ShapeNonHandle (SubjectDecl (MkDeclPath DeclEnumeration (sp.slotName d))))
 sqlLit sp ns t (LitText x) = mapOutcome (\l => ECast (ELit l) (sqlTypeOf sp ns t)) (textSql x)
 sqlLit sp ns t (LitInteger i) = Done (ECast (ELit (LitInt i)) (sqlTypeOf sp ns t))
 sqlLit sp ns t (LitDecimal d) = mapOutcome (\l => ECast (ELit l) (sqlTypeOf sp ns t)) (decimalSql d)
