@@ -357,19 +357,22 @@ loginSpecsOf advice cs cp wireOfClaim domains programs admissionOf =
       dchecks = domainChecksOf domains
       domMap = foldl (\m, d => insertWithMap (\_, old => old) d.name d m) emptyMap domains
       domCount = length domains
-      zeroCid = sha256 emptyBytes in
-  traverseO (login root vkey dchecks domMap domCount zeroCid) (declarations (envOf cs) KLogin)
+      zeroCid = sha256 emptyBytes
+      allLoginRoles = foldl (\m, l => foldl (\acc, p => insertMap (declName (envOf cs) p).name () acc) m (neToList (loginPrincipals cs l)))
+                            emptyMap (declarations (envOf cs) KLogin)
+      loginPrograms = concatMap (\p => case programForRoles allLoginRoles p of { Found p' => [p']; Missing => [] }) programs in
+  traverseO (login root vkey dchecks domMap domCount zeroCid loginPrograms) (declarations (envOf cs) KLogin)
   where
     -- A principal's role (named for it) and its claims.
     held : JsonPath -> Decl (envOf cs) KPrincipal -> Outcome (IdentName, RoleClaimSet)
     held at p = let r = declIdent (envOf cs) p in mapOutcome (\c => (r, c)) (principalClaimsOf cs wireOfClaim p)
 
-    login : RootName -> Int64 -> List DomainCheck -> TotalMap QualIdent DomainObj -> Nat -> Digest -> Decl (envOf cs) KLogin -> Outcome LoginSpec
-    login root vkey dchecks domMap domCount zeroCid l =
+    login : RootName -> Int64 -> List DomainCheck -> TotalMap QualIdent DomainObj -> Nat -> Digest -> List (ProgramSpec ev) -> Decl (envOf cs) KLogin -> Outcome LoginSpec
+    login root vkey dchecks domMap domCount zeroCid loginPrograms l =
       let at = declAt (envOf cs) l
           principals = neToList (loginPrincipals cs l)
           names = map (\p => (declName (envOf cs) p).name) principals
-          programs' = programsOfPrincipals names programs
+          programs' = programsOfPrincipals names loginPrograms
           u = declIdent (envOf cs) l
           conns = loginConnections cs l
           loadConns : Bits32

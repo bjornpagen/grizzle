@@ -1568,6 +1568,64 @@ loginRoleAttested l role = case lookupMap role (loginRoles l) of
   Found r => roleReadsAttestation r.claims
   Missing => False
 
+||| Restrict a case's roles (and per-role calls) to those present in `allowed`; `Missing` when no role remains.
+export
+restrictCaseRoles : TotalMap UserName a -> CaseSpec ev k -> Lookup (CaseSpec ev k)
+restrictCaseRoles allowed (ReadCase card ps kids rs) =
+  case filter (\(r, _) => memberMap r allowed) (mapToList rs) of
+    [] => Missing
+    kept@(_ :: _) => Found (ReadCase card ps kids (mapFromList kept))
+restrictCaseRoles allowed (RoleReadCase card cs) =
+  case filter (\(r, _) => memberMap r allowed) (mapToList cs) of
+    [] => Missing
+    kept@(_ :: _) => Found (RoleReadCase card (mapFromList kept))
+restrictCaseRoles allowed (PageCase form kids rs) =
+  case filter (\(r, _) => memberMap r allowed) (mapToList rs) of
+    [] => Missing
+    kept@(_ :: _) => Found (PageCase form kids (mapFromList kept))
+restrictCaseRoles allowed (WriteCase rs bs fp arms cs) =
+  case filter (\(r, _) => memberMap r allowed) (mapToList cs) of
+    [] => Missing
+    kept@(_ :: _) => Found (WriteCase rs bs fp arms (mapFromList kept))
+restrictCaseRoles allowed (LoadCase copies rs fp arms cs) =
+  case filter (\(r, _) => memberMap r allowed) (mapToList cs) of
+    [] => Missing
+    kept@(_ :: _) => Found (LoadCase copies rs fp arms (mapFromList kept))
+restrictCaseRoles allowed (SnapshotCase bs rs) =
+  case filter (\(r, _) => memberMap r allowed) (mapToList rs) of
+    [] => Missing
+    kept@(_ :: _) => Found (SnapshotCase bs (mapFromList kept))
+restrictCaseRoles allowed (RoleSnapshotCase sh cs) =
+  case filter (\(r, _) => memberMap r allowed) (mapToList cs) of
+    [] => Missing
+    kept@(_ :: _) => Found (RoleSnapshotCase sh (mapFromList kept))
+
+||| Restrict a program's runtime roles (and per-role calls) to those present in `allowed`; `Missing` when no role of
+||| `p` is in `allowed` (such as a program granted exclusively to `g.psqlLogin` principals, which carry no JS/TS login
+||| role binding).
+export
+programForRoles : TotalMap UserName a -> ProgramSpec ev -> Lookup (ProgramSpec ev)
+programForRoles allowed p = mapLookup (\sh => { shape := sh } p) (restrictCaseRoles allowed p.shape)
+
+||| Index every principal role served by at least one `g.loginRole` (`LoginSpec`) to the non-empty list of PostgreSQL
+||| login role names (`l__...`) serving it.
+export
+loginRoleIndex : List LoginSpec -> TotalMap UserName (List1 String)
+loginRoleIndex = foldl addLogin emptyMap
+  where
+    addLogin : TotalMap UserName (List1 String) -> LoginSpec -> TotalMap UserName (List1 String)
+    addLogin m l =
+      let name = loginName l in
+      foldl (\acc, r => insertWithMap (\(x ::: xs), ys => x ::: (xs ++ forget ys)) r (name ::: []) acc) m (mapKeys (loginRoles l))
+
+||| Keep only the programs served by at least one login role in `ls`, restricting each program's roles (and per-role
+||| calls) to the roles held by `ls`.
+export
+programsForLogins : List LoginSpec -> List (ProgramSpec ev) -> List (ProgramSpec ev)
+programsForLogins ls ps =
+  let idx = loginRoleIndex ls in
+  concatMap (\p => case programForRoles idx p of { Found p' => [p']; Missing => [] }) ps
+
 ||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
 ||| Emit.Http's `RouteCase`).
 public export

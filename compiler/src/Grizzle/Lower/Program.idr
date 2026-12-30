@@ -3664,8 +3664,9 @@ lowerWithHistory idxHist priorSums installer advice i imports =
   andThen (heldBy (inCreationOrder os ++ consumerReadBarrierGrants ps.root ps.roles imports.contracts) roleStmts roleCopies) (\_ =>
   andThen (loginSpecsOf advice (schemaOf (installationLogical i)) (policyCheckOf (installationLogical i)) (claimWireOf (wireEnvOfWith spelling.catalogue.sqlNames cb (schemaOf (installationLogical i)))) (loginDomains os.schema) ps.programs (roleAdmissionOf {rp = ps.robust} ps.programs)) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
+  let loginProgs = programsForLogins logins ps.programs in
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.roles ps.programs logins os eps derived (publisherPlansOf pc))
-    (loginEndpointsOf (installationLogical i) proofs ps.programs logins))))))))
+    (loginEndpointsOf (installationLogical i) proofs loginProgs logins))))))))
 
 ||| Lowering with explicit index history and no prior sum history.
 export

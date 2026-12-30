@@ -167,26 +167,30 @@ modulesByProgram : List Export -> TotalMap (DeclKind, Name) ProjectPath
 modulesByProgram es =
   foldl (\m, e => if isProgram e.kind || e.kind == DeclLoginRole then insertMap (programKey e.kind e.name) e.modulePath m else m) emptyMap es
 
--- The generated pair of every schema module the EmitMap names, each holding the lowered programs it exports (Emit.Dts's
--- types and Emit.Js's values, merged and printed); a module that exports no program has the empty pair. Logins are
--- lowered by N-EMIT next, and until then refused at their declarations (notComputed). `wakes` answers the flows each
--- program wakes (Den.Wakes.wakesOf), what its value's `wakes` member holds.
+-- The generated pair of every schema module the EmitMap names, each holding the login-served lowered programs it
+-- exports (Emit.Dts's types and Emit.Js's values, merged and printed); programs served exclusively by `g.psqlLogin`
+-- principals carry no JS/TS login role binding and are omitted here rather than failing `servedBy`, and a module that
+-- exports no login-served program has the empty pair. `wakes` answers the flows each program wakes
+-- (Den.Wakes.wakesOf), what its value's `wakes` member holds.
 modulesOf : List Export -> List FlowManifest -> (wakes : DeclPath -> List Name) -> Lowered -> Outcome (TotalMap ProjectPath ModulePair)
 modulesOf es den wakes lw =
   let byBase : TotalMap (DeclKind, Name) ProjectPath
       byBase = foldl withFlow (modulesByProgram es) den
       byKey : TotalMap (DeclKind, Name) ProjectPath
       byKey = foldl withEndpoint byBase lw.endpoints
-      empty : TotalMap ProjectPath (List (ProgramSpec ev), List LoginSpec)
+      idx : TotalMap UserName (List1 String)
+      idx = loginRoleIndex lw.logins
+      servedProgs = concatMap (\p => case servedWith idx wakes p of { Found s => [s]; Missing => [] }) lw.programs
+      empty : TotalMap ProjectPath (List (Served ev), List LoginSpec)
       empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath ([], []) m) emptyMap es
-      withPrograms = foldl (\m, p => case exportModule p.programPath.declKind p.programPath.declName.name.userNameText byKey of
-                                        Found mo => insertWithMap (\_, (ps, ls) => (p :: ps, ls)) mo ([p], []) m
-                                        Missing  => m) empty lw.programs
+      withPrograms = foldl (\m, s => case exportModule s.spec.programPath.declKind s.spec.programPath.declName.name.userNameText byKey of
+                                        Found mo => insertWithMap (\_, (ss, ls) => (s :: ss, ls)) mo ([s], []) m
+                                        Missing  => m) empty servedProgs
       grouped = foldl (\m, l => case exportModule DeclLoginRole (loginExport l) byKey of
-                                   Found mo => insertWithMap (\_, (ps, ls) => (ps, l :: ls)) mo ([], [l]) m
+                                   Found mo => insertWithMap (\_, (ss, ls) => (ss, l :: ls)) mo ([], [l]) m
                                    Missing  => m) withPrograms lw.logins in
   andThen (gatherAll (\dp => the (Outcome ()) (Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented (ServedAcrossModules dp))) []))) (nub (concatMap (acrossModules byBase byKey) lw.endpoints))) $ \_ =>
-    mapOutcome mapFromList (gatherAll (\(mo, (ps, ls)) => pair byKey (mo, (reverse ps, reverse ls))) (mapToList grouped))
+    mapOutcome mapFromList (gatherAll (\(mo, (ss, ls)) => pair byKey (mo, (reverse ss, reverse ls))) (mapToList grouped))
   where
     -- The export of a flow, where a module exports it.
     flowExport : FlowManifest -> Lookup Export
@@ -224,11 +228,11 @@ modulesOf es den wakes lw =
                                      Missing => False) (endpointPaths le)
       Missing => []
     -- The manifests of the flows a module exports, each named by the flow's export (Den.Emit).
-    manifestsIn : ProjectPath -> List (ProgramSpec ev) -> Outcome (List TsDecl)
-    manifestsIn mo ps =
+    manifestsIn : ProjectPath -> List (Served ev) -> Outcome (List TsDecl)
+    manifestsIn mo ss =
       case concatMap (\fm => case flowExport fm of { Found e => if e.modulePath == mo then [(e, fm)] else []; Missing => [] }) den of
         [] => Done []
-        inMo => andThen (gatherAll (servedBy lw.logins wakes) ps) $ \ss => mapOutcome concat $ gatherAll (\(e, fm) => manifestDecl ss e.exportName fm) inMo
+        inMo => mapOutcome concat $ gatherAll (\(e, fm) => manifestDecl ss e.exportName fm) inMo
     -- A module's login roles' endpoints exports (Emit.Mcp), each login role's beside its value, importing any program defined in
     -- another generated module by its relative ESM specifier.
     endpointsIn : TotalMap (DeclKind, Name) ProjectPath -> ProjectPath -> List TsName -> List LoginSpec -> Outcome (List TsDecl)
@@ -238,11 +242,11 @@ modulesOf es den wakes lw =
           mine = map (\e => MkLoginEndpointBundle e.spec e.http e.mcp)
                      (filter (\e => elem (loginExport e.spec) loginNames) lw.endpoints) in
       moduleEndpoints (CrossModulePrograms mo moduleOf taken) (\p => not (isNil (wakes p))) mine
-    -- The types, the values, the flows' manifests and the endpoints read the programs and login roles alone and are emitted
-    -- side by side, each refusal of any answered.
-    pair : TotalMap (DeclKind, Name) ProjectPath -> (ProjectPath, (List (ProgramSpec ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
-    pair byKey (mo, (ps, ls)) =
-      andThen (both (moduleTypes ps ls) (both (moduleValues (servedBy lw.logins wakes) ps ls) (manifestsIn mo ps))) $ \(types, (values, flows)) =>
+    -- The types, the values, the flows' manifests and the endpoints read the served programs and login roles alone and
+    -- are emitted side by side, each refusal of any answered.
+    pair : TotalMap (DeclKind, Name) ProjectPath -> (ProjectPath, (List (Served ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
+    pair byKey (mo, (ss, ls)) =
+      andThen (both (moduleTypes (map (.spec) ss) ls) (both (servedValues ss ls) (manifestsIn mo ss))) $ \(types, (values, flows)) =>
         let taken = boundNames (types ++ values ++ flows) in
         andThen (endpointsIn byKey mo taken ls) $ \eps =>
           mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps, flows])
@@ -291,20 +295,31 @@ documentsOf root lw = mapOutcome (mapFromList . concat) (gatherAll document lw.e
                        ++ map (\d => (MkDocumentKey Mcp root e.spec.login.declared, documentText d)) (mcpCatalogue e.spec e.mcp))
         (openApiDocument e.spec e.spec.login.contractId e.http)
 
--- Every export's value is in its module: a login role's module value is not computed yet (N-EMIT's LoginSpec), and a
--- program the lowering did not lower is refused, each at its declaration (the checked emit map's, Check.Catalogue's
--- exports, so every export is its declaration and none is looked up again by name).
+-- Every export's value is accounted for: each `g.loginRole` in `lw.logins`, each program served by at least one
+-- `g.loginRole` emitted in its module, each program served exclusively by `g.psqlLogin` principals intentionally
+-- omitted from JS/TS module emission (a psql login carries no runtime login role binding), and each definition-only
+-- helper query inlined into its readers. Any other exported program is refused at its declaration.
 exportsComputed : CheckedInstallation -> Lowered -> Outcome ()
 exportsComputed c lw = mapOutcome (const ()) (gatherAll (computed (installationSchema c)) (exports (installationSchema c)))
   where
-    -- Each lowered program by its declaration; each lowered login by its declared name; each definition-only helper
-    -- query (read by another program and served by no principal, so Logical.Build.programs intentionally emits no
-    -- standalone statement for it).
-    programs : TotalMap DeclPath ()
-    programs = foldl (\m, p => insertMap p.programPath () m) emptyMap lw.programs
+    s : CheckedSchema
+    s = installationSchema c
+    loginRoles : TotalMap UserName (List1 String)
+    loginRoles = loginRoleIndex lw.logins
+    psqlRoles : TotalMap UserName ()
+    psqlRoles =
+      foldl (\m, l => foldl (\acc, p => insertMap (declName (envOf s) p).name () acc) m (neToList (psqlLoginPrincipals s l)))
+            emptyMap (declarations (envOf s) KPsqlLogin)
+    emitted : TotalMap DeclPath ()
+    emitted = foldl (\m, p => case programForRoles loginRoles p of
+                                Found _ => insertMap p.programPath () m
+                                Missing => m) emptyMap lw.programs
+    psqlServed : TotalMap DeclPath ()
+    psqlServed = foldl (\m, p => case programForRoles psqlRoles p of
+                                   Found _ => insertMap p.programPath () m
+                                   Missing => m) emptyMap lw.programs
     servedQueries : List DeclPath
     servedQueries =
-      let s = installationSchema c in
       concatMap (\p => concatMap (\t => case t of { ReadsQuery q => [declPath (envOf s) q]; _ => [] }) (principalReads s p))
                 (declarations (envOf s) KPrincipal)
     inlinedQueries : List DeclPath
@@ -313,11 +328,11 @@ exportsComputed c lw = mapOutcome (const ()) (gatherAll (computed (installationS
     lowered path =
       if path.declKind == DeclLoginRole then any (\l => identUser l.login.declared == path.declName.name) lw.logins
       else if path.declKind == DeclQuery && elem path inlinedQueries && not (elem path servedQueries) then True
-      else not (isProgram path.declKind) || memberMap path programs
-    computed : (s : CheckedSchema) -> CheckedExport s -> Outcome ()
-    computed s x = let (_ ** d) = x.decl
-                       path = declPath (envOf s) d in
-      if lowered path then Done () else refuseNotYet (declAt (envOf s) d) (LoweringExport path)
+      else not (isProgram path.declKind) || memberMap path emitted || memberMap path psqlServed
+    computed : (sc : CheckedSchema) -> CheckedExport sc -> Outcome ()
+    computed sc x = let (_ ** d) = x.decl
+                        path = declPath (envOf sc) d in
+      if lowered path then Done () else refuseNotYet (declAt (envOf sc) d) (LoweringExport path)
 
 -- The committed snapshots of a history: each chain's current folder (Compile.Cli's historyOf reads the chain and
 -- proves its folders adjacent; the previous folder is never derived from the current one).

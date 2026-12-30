@@ -72,18 +72,38 @@ record Served (0 ev : Evidence) where
   logins : List1 String
   wakes : List Name
 
-||| The logins of an installation that serve a program, or an ICE where none does: the checker admits no program
-||| outside every login's reach, so a program no login serves was lowered for nothing. `wakes` answers the flows a
-||| program wakes, by its path (Den.Wakes.wakesOf; none where the installation declares no flow).
+||| A program restricted to the roles present in `index`, paired with the login roles serving those roles (by PostgreSQL
+||| login role name ascending, deduplicated, at least one by type), or `Missing` when no login role in `index` holds any
+||| of its roles (such as a program granted exclusively to `g.psqlLogin` principals, which have no JS/TS login role
+||| binding).
+export
+servedWith : TotalMap UserName (List1 String) -> (wakes : DeclPath -> List Name) -> ProgramSpec ev -> Lookup (Served ev)
+servedWith index wakes p = case programForRoles index p of
+  Missing => Missing
+  Found p' =>
+    let names = concatMap (\r => case lookupMap r index of
+                                   Found ns => forget ns
+                                   Missing => []) (roleNames p') in
+    case sort (nub names) of
+      [] => Missing
+      (x :: xs) => Found (MkServed p' (x ::: xs) (wakes p'.programPath))
+
+||| A program restricted to the roles of `ls`, paired with the login roles of `ls` that serve it, or `Missing` when no
+||| login role of `ls` holds any of its roles.
+export
+servedFor : List LoginSpec -> (wakes : DeclPath -> List Name) -> ProgramSpec ev -> Lookup (Served ev)
+servedFor ls = servedWith (loginRoleIndex ls)
+
+||| The login roles of an installation that serve a program, or an ICE where none does: a program passed here must be
+||| served by at least one `g.loginRole` (`LoginSpec`). Any roles outside `ls` (such as `g.psqlLogin`-only principals
+||| sharing the program) are stripped from the emitted spec so neither `roles` nor per-role `calls` expose a role no
+||| login role can enter. `wakes` answers the flows a program wakes, by its path (Den.Wakes.wakesOf; none where the
+||| installation declares no flow).
 export
 servedBy : List LoginSpec -> (wakes : DeclPath -> List Name) -> ProgramSpec ev -> Outcome (Served ev)
-servedBy ls wakes p =
-  case sort (nub (map loginName (filter serves ls))) of
-    [] => ice (WasEmpty (EmptyOf MLogin) (SubjectDecl p.programPath))
-    (x :: xs) => Done (MkServed p (x ::: xs) (wakes p.programPath))
-  where
-    serves : LoginSpec -> Bool
-    serves l = any (\r => elem r (roleNames p)) (mapKeys (loginRoles l))
+servedBy ls wakes p = case servedFor ls wakes p of
+  Found s => Done s
+  Missing => ice (WasEmpty (EmptyOf MLogin) (SubjectDecl p.programPath))
 
 ||| A program's members: its case's in the contract's order (docs/generated-module.md "The five cases"). Its
 ||| roles are a map, each once, and a write's or load's calls are that map's values, one per role by type; its
@@ -428,14 +448,21 @@ guards ps ls = mapOutcome (concatMap guardOf) (moduleRefinements ps ls)
       Pattern _ => [DLocal (guardName d) (EGuard (domainType d))]
       NoPattern => []
 
+||| A module's values from already-resolved served programs: the runtime import, its guards, then its programs and
+||| login roles in the order given.
+export
+servedValues : List (Served ev) -> List LoginSpec -> Outcome (List TsDecl)
+servedValues ss ls =
+  andThen (guards (map (.spec) ss) ls) (\gs =>
+    mapOutcome (\ds => DImport Runtime :: gs ++ ds)
+      (gatherAll id (map programDecl ss ++ map loginDecl ls)))
+
 ||| A module's values: the runtime import, its guards, then its programs and logins in the order given, each program
 ||| with the logins `served` says serve it (the installation's, servedBy; a login's contract, its own alone).
 export
 moduleValues : (served : ProgramSpec ev -> Outcome (Served ev)) -> List (ProgramSpec ev) -> List LoginSpec -> Outcome (List TsDecl)
 moduleValues served ps ls =
-  andThen (guards ps ls) (\gs =>
-    mapOutcome (\ds => DImport Runtime :: gs ++ ds)
-      (gatherAll id (map (\p => andThen (served p) programDecl) ps ++ map loginDecl ls)))
+  andThen (gatherAll served ps) (\ss => servedValues ss ls)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Merging one module's declarations
