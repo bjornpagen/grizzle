@@ -568,7 +568,7 @@ checkCasAndDelta pg =
                                   Found pw =>
                                     let sts = writeStatements pw
                                         hasUpd = any (\st => case st of
-                                          ChangeStmt _ (UpdateByKey _ _ _) s _ => keyedHasPkOrder "doc" s.sql
+                                          ChangeStmt _ (UpdateByKey _ _ _ _) s _ => keyedHasPkOrder "doc" s.sql
                                           _ => False) sts
                                         hasMaint = any (\st => case st of
                                           MaintainCall q _ => q.name.userNameText == "ActiveDoc"

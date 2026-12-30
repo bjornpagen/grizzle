@@ -79,6 +79,8 @@ classifiesEvery (DenialOf _ _ _) = [()]
 classifiesEvery (SequenceOf _) = [()]
 classifiesEvery (FoldOf _) = [()]
 classifiesEvery (HierarchyOf _) = [()]
+classifiesEvery (ErasableLinkOf _ _ _) = [()]
+classifiesEvery (EraseGuardOf _ _ _ _ _ _) = [()]
 
 -- bug B31 (control classifiesEvery): the error channel's hand-kept list of constraint kinds left out the overlap key (23P01), its channel unproved
 failing "forgetsOverlap is not covering"

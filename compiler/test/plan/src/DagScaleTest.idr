@@ -535,6 +535,10 @@ mutual
     let e1 = checkFroms env fr ++ checkWhere env wh
         (e2, env2) = checkCtes (nm :: env) rest in
     (e1 ++ e2, env2)
+  checkCtes env (MkRecursiveCte nm _ b s :: rest) =
+    let e1 = checkCore env b ++ checkCore (nm :: env) s
+        (e2, env2) = checkCtes (nm :: env) rest in
+    (e1 ++ e2, env2)
   checkCtes env (MkCte nm _ _ _ :: rest) =
     let (e2, env2) = checkCtes (nm :: env) rest in
     (e2, env2)

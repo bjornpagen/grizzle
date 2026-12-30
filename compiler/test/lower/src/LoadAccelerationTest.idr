@@ -229,7 +229,7 @@ testImportReferences pg adv = do
     BundleIce m => Left ("checkBundle ICE: " ++ renderDoc (iceDoc m))
     Bundled bundle => case lower BootstrapSuperuser adv pubCi noBundleImports of
       Done pubLp =>
-        let imports = MkBundleImports (bundleContracts bundle) (bundleReferences bundle) [(identLit (userNameLit "Pub"), publisherOf pubCi pubLp)] in
+        let imports = MkBundleImports (bundleContracts bundle) (bundleReferences bundle) (map fst (bundleMembers bundle)) [(identLit (userNameLit "Pub"), publisherOf pubCi pubLp)] (bundleExternals bundle) in
         case lower BootstrapSuperuser adv conCi imports of
           Done conLp =>
             case publishedObjects (identLit (userNameLit "Con")) conCi (bundleMembers bundle) (loweredDerivedSources conLp) (bundleContracts bundle) (bundleReferences bundle) of

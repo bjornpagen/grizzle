@@ -233,7 +233,7 @@ checkLowered pg i = case checkInstallation pg Fresh authorsOnly i of
           hasRefusal : String -> SqlState -> String -> Bool
           hasRefusal progName st cname =
             any (\ps => ps.programPath.declName.name.userNameText == progName && case ps.shape of
-              WriteCase rs _ _ _ _ => any (\r => r.sqlstate == st && r.constraintName == cname) rs
+              WriteCase rs _ _ _ _ _ => any (\r => r.sqlstate == st && r.constraintName == cname) rs
               _ => False) (loweredPrograms lp)
           -- Verify lock plan: updateNote holds no lock on SittingPresence, while updateSlugOne locks SittingPresence.
           rp = loweredRobust lp

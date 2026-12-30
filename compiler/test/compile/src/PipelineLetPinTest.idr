@@ -366,6 +366,11 @@ mutual
           aliases
         (n2, e2) = checkCtes tbl col rest in
     (length aliases + n2, unpinned ++ e2)
+  checkCtes tbl col (MkRecursiveCte _ _ b s :: rest) =
+    let (n1, e1) = checkCore tbl col b
+        (n2, e2) = checkCore tbl col s
+        (n3, e3) = checkCtes tbl col rest in
+    (n1 + n2 + n3, e1 ++ e2 ++ e3)
   checkCtes tbl col (MkCte _ _ _ _ :: rest) = checkCtes tbl col rest
 
   covering
