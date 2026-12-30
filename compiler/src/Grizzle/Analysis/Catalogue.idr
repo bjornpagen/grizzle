@@ -1871,6 +1871,32 @@ oneRow : Rel {r} renv [] h -> Bool
 oneRow (Join _ AtomsNil _ _ _ _) = True
 oneRow _ = False
 
+-- The stored non-key positions directly written by a keyed update (AssignFrom and AssignNow alone, excluding computed
+-- AssignFilled and unchanged AssignKept columns).
+updateDirectPositions : Write.Change r ls -> List Nat
+updateDirectPositions c = go Z c.assignment
+  where
+    key : List Nat
+    key = let MkNonEmpty pk _ = relRefKeys c.target in neToList pk
+    go : Nat -> Assignment {r} ctx fs -> List Nat
+    go _ AssignNil = []
+    go i (AssignFrom _ rest) = (if elem i key then [] else [i]) ++ go (S i) rest
+    go i (AssignNow _ rest) = (if elem i key then [] else [i]) ++ go (S i) rest
+    go i (AssignFilled rest) = go (S i) rest
+    go i (AssignStamped _ rest) = go (S i) rest
+    go i (AssignChecked _ rest) = go (S i) rest
+    go i (AssignKept rest) = go (S i) rest
+
+-- Every column position of `r` whose value an `UpdateOp` can change: the stored non-key columns it assigns directly,
+-- plus any computed column of `r` whose stored inputs intersect those directly assigned columns.
+effectiveUpdatePositions : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> Write.Change (rosterOf (envOf s)) ls -> List Nat
+effectiveUpdatePositions s r c =
+  let direct = updateDirectPositions c
+      derived = concatMap (\col => case columnRole s col of
+                    Computed _ => if any (\p => elem p direct) (colTouchPositions s r col) then [columnPos col] else []
+                    _ => []) (neToList (columns s r))
+  in nub (direct ++ derived)
+
 -- The set positions of a change (by heading position): its assignment's from-input and filled ones, keys aside.
 setPositions : Write.Change r ls -> List Nat
 setPositions c = go Z c.assignment
@@ -1900,23 +1926,16 @@ hasSecondaryUnique s r = any isSecondary (uniqueIndexesOf s r) || not (isNil (ov
       UniqueSelected _ => True
 
 -- The positions of a relation a unique index, exclusion index, or reference reads: every primary/secondary/partial
--- unique index's columns (and partial-index predicate columns), every overlap key's equality and range columns, and
--- those an inclusion lands on (each native inclusion into it, and each set-wise check whose parent it is).
+-- unique index's columns (and partial-index predicate columns, expanded through computed inputs), every overlap key's
+-- equality and range columns, and those an inclusion lands on (each native inclusion into it, and each set-wise check
+-- whose parent it is).
 keyColumns : (s : CheckedSchema) -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation) -> List Nat
 keyColumns s checks r =
-  concatMap uniqueCols (uniqueIndexesOf s r)
-    ++ concatMap overlapCols (overlapKeys s r)
+  concatMap (uniqueTouchPositions s r) (uniqueIndexesOf s r)
+    ++ concatMap (overlapTouchPositions s r) (overlapKeys s r)
     ++ concatMap native (inclusionsIn s r)
     ++ concatMap probed checks
   where
-    uniqueCols : UniqueIndex s r -> List Nat
-    uniqueCols ix =
-      map columnPos (neToList (uniqueColumns ix))
-        ++ (case ix.rows of
-              UniqueOverEvery => []
-              UniqueOverSelected tc => map snd (exprCols (tupleCheckPred tc)))
-    overlapCols : OverlapKeyEntry s r -> List Nat
-    overlapCols k = columnPos k.period :: map columnPos (k.equal)
     native : CheckedInclusion s -> List Nat
     native (NativeInclusion i) = map (\pr => columnPos pr.parentColumn) (neToList (nativePairs i))
     native (SetWise _) = []
@@ -1933,7 +1952,9 @@ targetAccesses s checks r bs c =
   let q = MkRelRef (relRefName c.target)
       rows = if oneRow c.input then OneRow else KeyOrder
       MkNonEmpty pk _ = relRefKeys c.target
-      set = setPositions c
+      set = case c.op of
+        UpdateOp => effectiveUpdatePositions s r c
+        _ => setPositions c
       reach = if any (\p => elem p (keyColumns s checks r)) set then KeyColumns else NonKeyColumns
       slots = if hasSecondaryUnique s r then WithSecondaryUnique else KeySlotOnly
       one = \op => MkAccess q op bs ProgramAccess
@@ -3713,10 +3734,80 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
                      (foreignKeyChecks s rows r c)))
         Missing => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
 
+    -- Secondary unique, partial unique, and overlap exclusion probes executed for a change on a mutable/erasable
+    -- relation (and for any put or touching keyed update): each probe reads the target relation over the index's
+    -- touched columns (binding the declared lock group only when the index's plain equality columns cover the lock
+    -- group's lead, otherwise leaving `binds = []` so `Analysis.Robust` takes the whole-relation lock). Keeping these
+    -- reads in the catalogue guarantees READ COMMITTED conflict serializability and prevents concurrent updates or
+    -- deletes from invalidating conflict attribution between the DML statement and its probe.
+    uniqueChecksAfter : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome (List Statement)
+    uniqueChecksAfter rows c = case c.op of
+      DeleteOp => Done []
+      DeleteUnderOp _ => Done []
+      _ => case relationNamed s (relRefName c.target) of
+        Missing => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
+        Found r =>
+          let MkNonEmpty pk _ = relRefKeys c.target
+              pkList = neToList pk
+              hd = heading (envOf s) r
+              q = MkRelRef (relRefName c.target)
+              leadPos : List Nat
+              leadPos = case definition s r of
+                BaseMutable _ lead => map columnPos (neToList lead)
+                BaseInsertOnly (ClockedUnder _ lead) => map columnPos (neToList lead)
+                _ => []
+              plainCols : UniqueIndex s r -> List Nat
+              plainCols ix = concatMap (\kt => case kt of { KeyCol col => [columnPos col]; KeySumField _ _ _ => [] }) (neToList ix.terms)
+              probedIx : UniqueIndex s r -> List (ConstraintRef, UniqueIndex s r)
+              probedIx ix =
+                if all (\j => elem j (plainCols ix)) pkList then []
+                else case ix.origin of
+                  UniquePrimary => []
+                  UniqueImplied _ => []
+                  UniqueDeclared d _ => [(declaredRef s d, ix)]
+                  UniqueSelected d => [(declaredRef s d, ix)]
+              indepOv : OverlapKeyEntry s r -> Bool
+              indepOv k = not (all (\j => elem j (map columnPos k.equal)) pkList)
+              allU = concatMap probedIx (uniqueIndexesOf s r)
+              allO = filter indepOv (overlapKeys s r)
+              activeU : List (ConstraintRef, UniqueIndex s r)
+              activeU = case c.op of
+                UpdateOp =>
+                  let sets = updateDirectPositions c in
+                  filter (\(_, ix) => any (\p => elem p sets) (uniqueTouchPositions s r ix)) allU
+                PutOp => allU
+                InsertOp _ => case (definition s r, erasableGroupOf s r) of
+                  (BaseInsertOnly _, Missing) => []
+                  _ => allU
+                _ => []
+              activeO : List (OverlapKeyEntry s r)
+              activeO = case c.op of
+                UpdateOp =>
+                  let sets = updateDirectPositions c in
+                  filter (\k => any (\p => elem p sets) (overlapTouchPositions s r k)) allO
+                PutOp => allO
+                InsertOp _ => case (definition s r, erasableGroupOf s r) of
+                  (BaseInsertOnly _, Missing) => []
+                  _ => allO
+                _ => [] in
+          if isNil activeU && isNil activeO then Done []
+          else mapOutcome (\bs =>
+            let bindsFor : List Nat -> List GroupBinding
+                bindsFor eqs = if not (isNil leadPos) && all (\p => elem p eqs) leadPos then bs else []
+                mkStmt : ConstraintRef -> List Nat -> List Nat -> Statement
+                mkStmt ref eqs touch =
+                  let predA = attrsAt hd touch
+                      readA = attrsAt hd (nub (pkList ++ touch)) in
+                  MkStatement (MkNonEmpty (MkAccess q (PredSel predA readA) (bindsFor eqs) (CheckAccess ref ViolationRead)) []) in
+            map (\(ref, ix) => mkStmt ref (plainCols ix) (uniqueTouchPositions s r ix)) activeU
+              ++ map (\k => mkStmt (declaredRef s k.decl) (map columnPos k.equal) (overlapTouchPositions s r k)) activeO)
+            (bindingOf s rows c r)
+
     changeStatements : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome (List Statement)
     changeStatements rows c =
       andThen (appendsBefore rows c) (\before =>
-      mapOutcome (\own => before ++ [own] ++ growsAfter c) (changeStatement rows c))
+      andThen (changeStatement rows c) (\own =>
+      mapOutcome (\ucs => before ++ [own] ++ ucs ++ growsAfter c) (uniqueChecksAfter rows c)))
 
     -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
     readBackStatement : Outcome ReadBackFacts

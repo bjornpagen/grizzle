@@ -713,15 +713,19 @@ readIndexes rd = occurrenceIndexes rd.occurrences ++ pageIndexes rd.page ++ chil
     -- index of the plan
     pageIndexes (PositionedPage _ _) = []
 
+indexProbeIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> IndexProbe {r} p ar -> List (Index s)
+indexProbeIndexes (UniqueNativeProbe pr) = stmtIndexes pr.probe
+indexProbeIndexes (ExclusionNativeProbe pr) = stmtIndexes pr.probe
+
 conflictIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> ConflictRead {r} p ar -> List (Index s)
 conflictIndexes FirstWriterWins = []
 conflictIndexes IdenticalByKey = []
 conflictIndexes (ReplayIdentical pr) = stmtIndexes pr.probe
-conflictIndexes (ReplaceByKey _ pr) = stmtIndexes pr.probe
+conflictIndexes (ReplaceByKey _ pr ixs) = stmtIndexes pr.probe ++ concatMap indexProbeIndexes ixs
 
 accessIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> WriteAccess {r} p ar -> List (Index s)
 accessIndexes (InsertRows _ _ c checks _) = conflictIndexes c ++ concatMap (\ic => stmtIndexes ic.probe) checks
-accessIndexes (UpdateByKey _ _ _) = []
+accessIndexes (UpdateByKey _ _ _ ixs) = concatMap indexProbeIndexes ixs
 accessIndexes (DeleteByKey _ _) = []
 
 plannedStmtIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedStmt {r} p ar -> List (Index s)
@@ -2127,15 +2131,16 @@ growthDemands (Grows _ members) ws = members.query.demands ++ ws
 public export
 data IndexConflict = UniqueAtOtherKey | ExcludedByRange
 
-||| A unique index of an insert's relation beside its primary key, checked after the insert, which skips every conflict:
-||| the constraint its refusal stands for, and its probe, the inserted rows a stored row of the index holds at its
-||| columns under another primary key (`let a = (arrivals ⋉ σ_(columns ∧ key differs ∧ selection) relation) in π_key a`).
+||| A unique or overlap index of a change's relation beside its primary key: the constraint its refusal stands for, its
+||| probe (the conflicting rows' primary keys), and any scans declared solely for an expression-only or equal-less
+||| fallback probe.
 public export
 record UniqueReady {0 r : Roster} (0 s : CheckedSchema) where
   constructor MkUniqueReady
   conflict : IndexConflict
   stands : ConstraintRef
   probe : ProbeTerm {r} s
+  scans : DeclaredScans
 
 uniqueDemands : List (UniqueReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 uniqueDemands [] ws = ws
@@ -2271,6 +2276,8 @@ record KeyedReady {0 r : Roster} (0 s : CheckedSchema) where
   fact : ChangeFact
   ||| The family its member relation removes from, if any: its owners locked and their counts undone before the delete.
   remove : List (AppendReady {r} s)
+  ||| Touched secondary unique, partial unique, and overlap exclusion probes caught natively on keyed updates.
+  uniques : List (UniqueReady {r} s)
 
 ||| A change made ready: an insert, or an update or delete by key.
 data ChangeReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
@@ -2339,6 +2346,189 @@ updateArrivals cs child at path orig c = case orig.guards of
           Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
           Found conds => Done conds
 
+-- ---------------------------------------------------------------------------------------------------------------
+-- Secondary unique, partial unique, and overlap exclusion conflict probes (shared by insert, put, and keyed update)
+
+-- Every unique index beside the primary key whose plain columns do not already cover the primary key (every column is
+-- NOT NULL and key columns have reflexive value equality, so equal plain columns imply equal primary key).
+probedUniqueIndexes : (cs : CheckedSchema) -> (rg : Decl (envOf cs) KRelation) -> List Nat -> List (ConstraintRef, UniqueIndex cs rg)
+probedUniqueIndexes cs rg key = concatMap one (uniqueIndexesOf cs rg)
+  where
+    one : UniqueIndex cs rg -> List (ConstraintRef, UniqueIndex cs rg)
+    one ix =
+      let plainCols : List Nat
+          plainCols = concatMap (\kt => case kt of { KeyCol col => [columnPos col]; KeySumField _ _ _ => [] }) (neToList ix.terms) in
+      if all (\j => elem j plainCols) key then []
+      else case ix.origin of
+        UniquePrimary => []
+        UniqueImplied _ => []
+        UniqueDeclared d _ => [(ConstraintDecl (declName (envOf cs) d), ix)]
+        UniqueSelected d => [(ConstraintDecl (declName (envOf cs) d), ix)]
+
+-- A temporal key supporting a PERIOD reference can include the whole primary key among its equality columns; such a
+-- conflict implies equal primary keys and is already covered by the primary key.
+independentOverlapKeys : (cs : CheckedSchema) -> (rg : Decl (envOf cs) KRelation) -> List Nat -> List (OverlapKeyEntry cs rg)
+independentOverlapKeys cs rg key =
+  filter (\k => not (all (\j => elem j (map columnPos k.equal)) key)) (overlapKeys cs rg)
+
+hasPlainKeyCol : {0 cs : CheckedSchema} -> {0 rg : Decl (envOf cs) KRelation} -> NonEmpty (KeyTerm cs rg) -> Bool
+hasPlainKeyCol ts = any (\kt => case kt of { KeyCol _ => True; KeySumField _ _ _ => False }) (neToList ts)
+
+-- Equality between row 0 and row 1 of `[hd, hd]` on one key term (plain column or extracted sum-arm field).
+keyTermEq : (cs : CheckedSchema) -> {0 rg : Decl (envOf cs) KRelation} -> (hd : Heading (rosterOf (envOf cs)))
+         -> KeyTerm cs rg -> Lookup (Expr {r = rosterOf (envOf cs)} [hd, hd] TyBool)
+keyTermEq _ hd (KeyCol col) = case lookupColAt hd (columnPos col) of
+  ColFound t ci => case applyFn (FnCompare CmpEq t) [MkAnyExpr t (ECol (MkRowIx 0 Refl) ci), MkAnyExpr t (ECol (MkRowIx 1 Refl) ci)] of
+    Found eq => case asTyped TyBool eq of { IsTyped b => Found b; NotTyped _ => Missing }
+    Missing => Missing
+  ColMissing => Missing
+keyTermEq cs hd (KeySumField col tg fl) = case lookupColAt hd (columnPos col) of
+  ColFound t ci => case sumFieldTy cs t tg fl of
+    Found ft =>
+      let lhs = MkAnyExpr ft (ESumField (ECol (MkRowIx 0 Refl) ci) tg fl ft)
+          rhs = MkAnyExpr ft (ESumField (ECol (MkRowIx 1 Refl) ci) tg fl ft) in
+      case applyFn (FnCompare CmpEq ft) [lhs, rhs] of
+        Found eq => case asTyped TyBool eq of { IsTyped b => Found b; NotTyped _ => Missing }
+        Missing => Missing
+    Missing => Missing
+  ColMissing => Missing
+
+-- Bitmask of the nine overlapping Allen interval relations (4+8+16+32+64+512+1024+2048+4096 = 7804): exact match
+-- to PostgreSQL's range overlap operator `&&` (disjoint relations before/meets/after/metBy and empty ranges return 0).
+allenOverlapMask : Integer
+allenOverlapMask = 7804
+
+-- Conflict predicate between row 0 and row 1 of `[hd, hd]` for an overlap key: equality on every `k.equal` column and
+-- range overlap on `k.period`.
+overlapConflictEqs : (cs : CheckedSchema) -> {0 rg : Decl (envOf cs) KRelation} -> (hd : Heading (rosterOf (envOf cs)))
+                  -> OverlapKeyEntry cs rg -> Lookup (List (Expr {r = rosterOf (envOf cs)} [hd, hd] TyBool))
+overlapConflictEqs cs hd k =
+  case (everyFound (\col => keyTermEq cs hd (KeyCol col)) k.equal, lookupColAt hd (columnPos k.period)) of
+    (Found eqs, ColFound (TyRange rt) ci) =>
+      case applyFn (FnRange Allen rt)
+             [ MkAnyExpr (TyRange rt) (ECol (MkRowIx 0 Refl) ci)
+             , MkAnyExpr TyInt4 (ELit TyInt4 (LitInteger allenOverlapMask))
+             , MkAnyExpr (TyRange rt) (ECol (MkRowIx 1 Refl) ci) ] of
+        Found ov => case asTyped TyBool ov of
+          IsTyped b => Found (eqs ++ [b])
+          NotTyped _ => Missing
+        Missing => Missing
+    _ => Missing
+
+withTargetScan : DeclaredScans -> QualName -> DeclaredScans
+withTargetScan sc rel = declaredScans (MkScanDeclaration rel [rel] :: scanDeclarations sc)
+
+-- Build one native conflict probe (`PutOp` or `UpdateOp`), catching both stored-row conflicts (excluding self by PK)
+-- and batch-internal conflicts among distinct PKs in `selected`. For single-row writes with no plain equality column
+-- (sum-arm-only partial index or equal-less overlap key), PostgreSQL has already confirmed the constraint fired on
+-- that sole row, so projecting its PK requires no scan of `rg`.
+nativeConflictProbe : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> JsonPath -> DeclPath
+                   -> (rg : Decl (envOf cs) KRelation) -> List Nat -> Bool -> IndexConflict -> ConstraintRef
+                   -> Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) rg)
+                   -> List (Expr {r = rosterOf (envOf cs)} [heading (envOf cs) rg, heading (envOf cs) rg] TyBool)
+                   -> List (Expr {r = rosterOf (envOf cs)} [heading (envOf cs) rg, heading (envOf cs) rg] TyBool)
+                   -> Bool
+                   -> Outcome (UniqueReady {r = rosterOf (envOf cs)} cs)
+nativeConflictProbe deps sc cs facts at path rg key oneRow kind ref selected eqs extraStored canSeekStored =
+  let rel = declName (envOf cs) rg
+      subject = SubjectRelation rel
+      scans = if canSeekStored || oneRow then sc else withTargetScan sc rel in
+  case pairedWith CmpNe (heading (envOf cs) rg) (heading (envOf cs) rg) (map (\k => (k, k)) key) of
+    Found (d :: ds) =>
+      let nePred = disjoin (MkNonEmpty d ds)
+          storedConds = eqs ++ (nePred :: extraStored)
+          batchConds = eqs ++ [nePred]
+          probeLookup : Lookup (kh ** Rel {r = rosterOf (envOf cs)} [] [] kh)
+          probeLookup =
+            if oneRow then
+              if canSeekStored then
+                probeTermOn StoredRowDiffers (heading (envOf cs) rg) selected (heading (envOf cs) rg) (relRef cs rg) storedConds key
+              else
+                mapLookup (\(kh ** pkProj) =>
+                  (kh ** mkLet selected (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf cs) rg) (MkLetIx 0 Refl))) [] pkProj BagHead)))
+                  (keyHeadOf (heading (envOf cs) rg) key)
+            else
+              let letRef : Rel {r = rosterOf (envOf cs)} [heading (envOf cs) rg] [] (heading (envOf cs) rg)
+                  letRef = mkJoin (heading (envOf cs) rg) (AtomsSnoc AtomsNil (AtomLet (heading (envOf cs) rg) (MkLetIx 0 Refl))) [] (identityProj (heading (envOf cs) rg)) BagHead
+                  storedInner : Rel {r = rosterOf (envOf cs)} [heading (envOf cs) rg] [heading (envOf cs) rg] (heading (envOf cs) rg)
+                  storedInner = mkJoin (heading (envOf cs) rg) (AtomsSnoc AtomsNil (AtomRel (relRef cs rg))) storedConds (identityProj {ctx = [heading (envOf cs) rg]} (heading (envOf cs) rg)) BagHead
+                  batchInner : Rel {r = rosterOf (envOf cs)} [heading (envOf cs) rg] [heading (envOf cs) rg] (heading (envOf cs) rg)
+                  batchInner = mkJoin (heading (envOf cs) rg) (AtomsSnoc AtomsNil (AtomLet (heading (envOf cs) rg) (MkLetIx 0 Refl))) batchConds (identityProj {ctx = [heading (envOf cs) rg]} (heading (envOf cs) rg)) BagHead in
+              case (probeOver StoredRowDiffers (heading (envOf cs) rg) letRef storedInner key, probeOver StoredRowDiffers (heading (envOf cs) rg) letRef batchInner key) of
+                (Found (kh1 ** a1), Found (kh2 ** a2)) => case decEq kh1 kh2 of
+                  Yes Refl => Found (kh1 ** mkLet selected (mkFacetUnion a1 a2 []))
+                  No _ => Missing
+                _ => Missing in
+      case probeLookup of
+        Found (kh ** term) =>
+          mapOutcome (\wt => MkUniqueReady kind ref (MkProbeTerm kh wt) scans)
+            (writeTerm cs facts deps scans path at term)
+        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn subject))
+    _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey subject))
+
+-- Proposed post-update rows of `rg` formed by joining `c.input` (`atoms`, `sel`, `through`) with stored `rg` (`self`)
+-- on the primary key, taking updated columns from `c.assignment` (`AssignFrom`/`AssignNow`), keeping untouched columns
+-- from `self`, and recomputing every `Computed` column over the resulting stored row.
+postUpdateRel : (cs : CheckedSchema) -> (rg : Decl (envOf cs) KRelation) -> {0 ls, out : List (Heading (rosterOf (envOf cs)))}
+             -> (c : Change (rosterOf (envOf cs)) [])
+             -> Atoms {r = rosterOf (envOf cs)} ls [] out -> List (Expr {r = rosterOf (envOf cs)} out TyBool)
+             -> Subst {r = rosterOf (envOf cs)} [c.inputHeading] out
+             -> Outcome (Rel {r = rosterOf (envOf cs)} ls [] (heading (envOf cs) rg))
+postUpdateRel cs rg c atoms sel through =
+  let subject = SubjectRelation (declName (envOf cs) rg) in
+  case decEq c.targetHeading (heading (envOf cs) rg) of
+    No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings subject)))
+    Yes same =>
+      let asg = replace {p = \h => Assignment {r = rosterOf (envOf cs)} [c.inputHeading] (attributes h)} same c.assignment
+          gs = givenOf (attributes (heading (envOf cs) rg)) asg
+          atoms' = AtomsSnoc atoms (AtomRel (relRef cs rg))
+          liftIn : {0 t : ScalarTy (rosterOf (envOf cs))} -> Expr {r = rosterOf (envOf cs)} [c.inputHeading] t
+                -> Expr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out) t
+          liftIn e = thinExpr (Drop ThinId) (substExpr through e)
+          selfCol : AttrName -> Lookup (AnyExpr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out))
+          selfCol n = case lookupColNamed (heading (envOf cs) rg) n of
+            ColFound t ci => Found (MkAnyExpr t (ECol (MkRowIx Z Refl) ci))
+            ColMissing => Missing
+          storedAt : AttrName -> Lookup (AnyExpr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out))
+          storedAt n = case lookupAssoc n gs of
+            Found (Written (MkAnyExpr t e)) => Found (MkAnyExpr t (liftIn e))
+            Found TransactionNow => Found (MkAnyExpr TyTimestamp ETransactionTime)
+            _ => selfCol n
+          pkEq : Column cs rg -> Lookup (Expr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out) TyBool)
+          pkEq col =
+            let nm = Authored (columnName cs col) in
+            case (lookupColAt (heading (envOf cs) rg) (columnPos col), lookupAssoc nm gs) of
+              (ColFound t ci, Found (Written (MkAnyExpr t' e))) => case decEq t t' of
+                Yes Refl => case applyFn (FnCompare CmpEq t) [MkAnyExpr t (ECol (MkRowIx Z Refl) ci), MkAnyExpr t (liftIn e)] of
+                  Found eq => case asTyped TyBool eq of { IsTyped b => Found b; NotTyped _ => Missing }
+                  Missing => Missing
+                No _ => Missing
+              (ColFound t ci, Found (CheckedGiven (MkAnyExpr t' e))) => case decEq t t' of
+                Yes Refl => case applyFn (FnCompare CmpEq t) [MkAnyExpr t (ECol (MkRowIx Z Refl) ci), MkAnyExpr t (liftIn e)] of
+                  Found eq => case asTyped TyBool eq of { IsTyped b => Found b; NotTyped _ => Missing }
+                  Missing => Missing
+                No _ => Missing
+              _ => Missing in
+      case computedTerms cs rg (heading (envOf cs) rg) of
+        (sh ** terms) =>
+          case (everyFound pkEq (neToList (primaryKey cs rg)), projNamed (attributes sh) storedAt) of
+            (Found pkEqs, Found storedProj) =>
+              let dropAtoms : {0 mid : List (Heading (rosterOf (envOf cs)))} -> Atoms {r = rosterOf (envOf cs)} ls [] mid -> Thin {r = rosterOf (envOf cs)} [] mid
+                  dropAtoms AtomsNil = ThinId
+                  dropAtoms (AtomsSnoc rest _) = Drop (dropAtoms rest)
+                  dropAtoms (AtomsBuiltin rest _ _) = Drop (dropAtoms rest)
+                  sigma : Subst {r = rosterOf (envOf cs)} [sh] (heading (envOf cs) rg :: out)
+                  sigma = SubstRow storedProj (SubstThin (dropAtoms atoms'))
+                  fullAt : AttrName -> Lookup (AnyExpr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out))
+                  fullAt n = case findFirst (\(a, _, _) => isAuthored a n) terms of
+                    Found (_, MkAnyExpr t e, _) => Found (MkAnyExpr t (substExpr sigma e))
+                    Missing => storedAt n in
+              case projNamed (attributes (heading (envOf cs) rg)) fullAt of
+                Found fullProj =>
+                  Done (mkJoin (heading (envOf cs) rg) atoms' (map (thinExpr (Drop ThinId)) sel ++ pkEqs) fullProj BagHead)
+                Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn subject))
+            _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey subject))
+
 -- A change made ready to plan as an insert of its input's rows, or its refusal: this slice plans an insert that
 -- refuses a key conflict, of one match region (a relation parameter's rows, its parameters, or a join), unguarded.
 insertReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) [])
@@ -2368,7 +2558,7 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         andThen (gatherAll (inputCheck atoms sel through row (neToList key)) (given ++ rules)) $ \ccs =>
         andThen (appendOf rg atoms sel through row arrivals) $ \ap =>
         andThen (growthOf rg arrivals) $ \gr =>
-        andThen (uniqueChecks rg arrivals (neToList key)) $ \us =>
+        andThen (uniqueChecks rg atoms sel through arrivals (neToList key)) $ \us =>
         -- The insert's proposed identities belong only to a new key. Later probes over a put
         -- of an owner must see the actual row under lock, including a replaced key's stored totals.
         andThen (postRows rg arrivals) $ \actual =>
@@ -2393,115 +2583,130 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
     checkedBy (Appends fa _ _) fk = case (fa.positions, fk.inclusion.fkConstraint) of
       (CheckPositions _, ConstraintDecl q) => q == fa.sequence
       _ => False
-    -- each unique index of the relation a row can meet on its own (Check.Catalogue.uniqueIndexesOf: a declared key's
-    -- UNIQUE, a partial unique index), checked after the insert, which skips every conflict: the inserted rows its index
-    -- selects that a stored row it selects holds at its columns under another primary key. The primary key's is the
-    -- replay's probe; a UNIQUE only a reference needs holds a key whose index meets the row first. A put names one
-    -- arbiter, its key, so a put into a relation holding another unique index is refused until its check is planned.
-    uniqueChecks : (rg : Decl (envOf cs) KRelation) -> Rel {r = rosterOf (envOf cs)} [] [] c.targetHeading -> List Nat
+    -- Each secondary unique, partial unique, and overlap exclusion index of the relation:
+    -- - For `InsertOp`: checked after the insert (`ON CONFLICT DO NOTHING` skips every conflict) in deterministic
+    --   order (ordinary unique indexes first, then overlap exclusion constraints). A sole independent overlap key
+    --   attributes any remaining missing primary key; two or more overlap keys probe each directly.
+    -- - For `PutOp`: planned as native conflict probes caught by `PlNative` on 23505/23P01, checking both stored-row
+    --   collisions (excluding self by primary key) and batch-internal collisions among distinct primary keys.
+    uniqueChecks : (rg : Decl (envOf cs) KRelation) -> {0 out : List (Heading (rosterOf (envOf cs)))}
+                -> Atoms {r = rosterOf (envOf cs)} [] [] out -> List (Expr {r = rosterOf (envOf cs)} out TyBool)
+                -> Subst {r = rosterOf (envOf cs)} [c.inputHeading] out
+                -> Rel {r = rosterOf (envOf cs)} [] [] c.targetHeading -> List Nat
                 -> Outcome (List (UniqueReady {r = rosterOf (envOf cs)} cs))
-    uniqueChecks rg arrivals key = case decEq c.targetHeading (heading (envOf cs) rg) of
+    uniqueChecks rg atoms sel through arrivals key = case decEq c.targetHeading (heading (envOf cs) rg) of
       No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation (relRefName c.target)))))
       Yes same =>
-        let ps = concatMap probed (uniqueIndexesOf cs rg)
+        let ps = probedUniqueIndexes cs rg key
+            (plainPs, sumOnlyPs) = partition (\(_, ix) => hasPlainKeyCol ix.terms) ps
+            orderedPs = plainPs ++ sumOnlyPs
             proposed = replace {p = \h => Rel {r = rosterOf (envOf cs)} [] [] h} same arrivals
-            others = mapOutcome concat (gatherAll (check proposed) ps)
-            -- A temporal key supporting a PERIOD reference can include the whole primary key
-            -- among its equality columns. Such a conflict implies that the primary key is present.
-            -- It therefore cannot explain a skipped insert whose primary key is absent.
-            independent : OverlapKeyEntry cs rg -> Bool
-            independent k = not (all (\j => elem j (map columnPos k.equal)) key)
-            candidates = case c.op of
-              InsertOp RefuseConflict => filter independent (overlapKeys cs rg)
-              _ => overlapKeys cs rg in
-        case (candidates, ps, c.op) of
-          ([], [], _) => Done []
-          -- The primary key selects a winner. A different primary key may never steal a secondary
-          -- identity. Check those indexes before the winner is read back, including on a retry.
-          ([], _, InsertOp _) => others
-          -- A missing submitted key identifies the sole independent exclusion once every ordinary
-          -- index has been checked. A secondary identity must stay fixed between PostgreSQL skipping
-          -- the row and our probe. With no secondary identity the probe need only see the submitted
-          -- keys, serialized by their group locks even for a mutable owner. It never rereads the
-          -- conflicting span, which could already have changed under a different group key.
-          ([k], _, InsertOp RefuseConflict) =>
-            let stable = case (definition cs rg, erasableGroupOf cs rg) of
-                  (BaseInsertOnly _, Missing) => True
-                  (BaseMutable _ _, Missing) => isNil ps
-                  _ => False in
-            if stable then
-              andThen others $ \us =>
-              mapOutcome (\p => us ++ [MkUniqueReady ExcludedByRange (declaredRef cs k.decl) p])
-                (ready (SubjectRelation (relRefName c.target))
-                       (probeTerm NoParentHolds ph proposed ph (relRef cs rg) (map (\j => (j, j)) key) [] key))
-            else if isNil ps then Done [] else refuseAt at (NotImplemented InsertOverlapBesideUniqueIndex)
-          (_, [], InsertOp RefuseConflict) => Done []
-          (_, _, InsertOp RefuseConflict) => refuseAt at (NotImplemented InsertOverlapBesideUniqueIndex)
-          _ => refuseAt at (NotImplemented PutBesideUniqueIndex)
+            candidates = independentOverlapKeys cs rg key
+            canUseMissingPkForSumOnly = isNil candidates && length sumOnlyPs == 1 in
+        case c.op of
+          InsertOp _ =>
+            andThen (mapOutcome concat (gatherAll (checkInsert canUseMissingPkForSumOnly proposed) orderedPs)) $ \us =>
+            case candidates of
+              [] => Done us
+              [k] =>
+                mapOutcome (\p => us ++ [MkUniqueReady ExcludedByRange (declaredRef cs k.decl) p sc])
+                  (ready sc (SubjectRelation (relRefName c.target))
+                         (probeTerm NoParentHolds ph proposed ph (relRef cs rg) (map (\j => (j, j)) key) [] key))
+              ks =>
+                mapOutcome (\os => us ++ os) (gatherAll (checkInsertOverlap proposed) ks)
+          PutOp =>
+            if isNil ps && isNil candidates then Done []
+            else
+              let touchesAcc : List Nat -> Bool
+                  touchesAcc ts = any (\col => case columnRole cs col of
+                                                 Accumulated => elem (columnPos col) ts
+                                                 _ => False) (neToList (columns cs rg))
+                  needsAccRows = any (\(_, ix) => touchesAcc (uniqueTouchPositions cs rg ix)) ps
+                                   || any (\k => touchesAcc (overlapTouchPositions cs rg k)) candidates in
+              andThen (if needsAccRows then putProposedWithAcc rg atoms sel through proposed key else Done proposed) $ \putRows =>
+              andThen (mapOutcome concat (gatherAll (checkPutUnique putRows) ps)) $ \us =>
+              mapOutcome (\os => us ++ os) (gatherAll (checkPutOverlap putRows) candidates)
+          _ => Done []
       where
-        -- Any index whose plain key columns cover the primary key cannot hold a row under another primary key (every column is
-        -- NOT NULL and key columns have reflexive value equality, so equal plain columns imply equal primary key).
-        probed : UniqueIndex cs rg -> List (ConstraintRef, UniqueIndex cs rg)
-        probed ix =
-          let plainCols : List Nat
-              plainCols = concatMap (\kt => case kt of { KeyCol col => [columnPos col]; KeySumField _ _ _ => [] }) (neToList ix.terms) in
-          if all (\j => elem j plainCols) key then []
-          else case ix.origin of
-            UniquePrimary => []
-            UniqueImplied _ => []
-            UniqueDeclared d _ => [(ConstraintDecl (declName (envOf cs) d), ix)]
-            UniqueSelected d => [(ConstraintDecl (declName (envOf cs) d), ix)]
         ph : Heading (rosterOf (envOf cs))
         ph = heading (envOf cs) rg
-        -- a probe's term made ready, as an insert's replay probe is
-        ready : Subject -> Lookup (kh ** Rel {r = rosterOf (envOf cs)} [] [] kh) -> Outcome (ProbeTerm {r = rosterOf (envOf cs)} cs)
-        ready _ (Found (kh ** t)) = mapOutcome (MkProbeTerm kh) (writeTerm cs facts deps sc path at t)
-        ready what Missing = Internal (MkIce InPlanCatalogue (PastItsEnd MColumn what))
-        termEq : (hd : Heading (rosterOf (envOf cs))) -> KeyTerm cs rg -> Lookup (Expr {r = rosterOf (envOf cs)} [hd, hd] TyBool)
-        termEq hd (KeyCol col) = case lookupColAt hd (columnPos col) of
-          ColFound t ci => case applyFn (FnCompare CmpEq t) [MkAnyExpr t (ECol (MkRowIx 0 Refl) ci), MkAnyExpr t (ECol (MkRowIx 1 Refl) ci)] of
-            Found eq => case asTyped TyBool eq of { IsTyped b => Found b; NotTyped _ => Missing }
-            Missing => Missing
-          ColMissing => Missing
-        termEq hd (KeySumField col tg fl) = case lookupColAt hd (columnPos col) of
-          ColFound t ci => case sumFieldTy cs t tg fl of
-            Found ft =>
-              let lhs = MkAnyExpr ft (ESumField (ECol (MkRowIx 0 Refl) ci) tg fl ft)
-                  rhs = MkAnyExpr ft (ESumField (ECol (MkRowIx 1 Refl) ci) tg fl ft) in
-              case applyFn (FnCompare CmpEq ft) [lhs, rhs] of
-                Found eq => case asTyped TyBool eq of { IsTyped b => Found b; NotTyped _ => Missing }
-                Missing => Missing
-            Missing => Missing
-          ColMissing => Missing
-        hasPlainCol : NonEmpty (KeyTerm cs rg) -> Bool
-        hasPlainCol ts = any (\kt => case kt of { KeyCol _ => True; KeySumField _ _ _ => False }) (neToList ts)
-        check : Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) rg) -> (ConstraintRef, UniqueIndex cs rg)
-             -> Outcome (List (UniqueReady {r = rosterOf (envOf cs)} cs))
-        check arr (ref, ix) =
-          let subject = SubjectRelation (relRefName c.target) in
-          case (everyFound (termEq ph) (neToList ix.terms), pairedWith CmpNe ph ph (map (\k => (k, k)) key)) of
+        rel : QualName
+        rel = relRefName c.target
+        targetScans : DeclaredScans
+        targetScans = withTargetScan sc rel
+        ready : DeclaredScans -> Subject -> Lookup (kh ** Rel {r = rosterOf (envOf cs)} [] [] kh) -> Outcome (ProbeTerm {r = rosterOf (envOf cs)} cs)
+        ready scans _ (Found (kh ** t)) = mapOutcome (MkProbeTerm kh) (writeTerm cs facts deps scans path at t)
+        ready _ what Missing = Internal (MkIce InPlanCatalogue (PastItsEnd MColumn what))
+        putProposedWithAcc : (rg' : Decl (envOf cs) KRelation) -> {0 out' : List (Heading (rosterOf (envOf cs)))}
+                          -> Atoms {r = rosterOf (envOf cs)} [] [] out' -> List (Expr {r = rosterOf (envOf cs)} out' TyBool)
+                          -> Subst {r = rosterOf (envOf cs)} [c.inputHeading] out'
+                          -> Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) rg') -> List Nat
+                          -> Outcome (Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) rg'))
+        putProposedWithAcc rg' atoms' sel' through' prop key' =
+          andThen (postUpdateRel cs rg' c atoms' sel' through') $ \existing =>
+          case pairedWith CmpEq (heading (envOf cs) rg') (heading (envOf cs) rg') (map (\j => (j, j)) key') of
+            Found eqs =>
+              let fresh = mkDJoin DAnti prop (mkJoin (heading (envOf cs) rg') (AtomsSnoc AtomsNil (AtomRel (relRef cs rg'))) eqs (identityProj {ctx = [heading (envOf cs) rg']} (heading (envOf cs) rg')) BagHead) AntiOut in
+              Done (mkFacetUnion existing fresh [])
+            Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation rel)))
+        checkInsert : Bool -> Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) rg) -> (ConstraintRef, UniqueIndex cs rg)
+                   -> Outcome (List (UniqueReady {r = rosterOf (envOf cs)} cs))
+        checkInsert soleSumOnly arr (ref, ix) =
+          let subject = SubjectRelation rel in
+          case (everyFound (keyTermEq cs ph) (neToList ix.terms), pairedWith CmpNe ph ph (map (\k => (k, k)) key)) of
             (Found eqs, Found (d :: ds)) => case ix.rows of
               UniqueOverEvery =>
-                mapOutcome (\u => [MkUniqueReady UniqueAtOtherKey ref u])
-                  (ready subject (probeTermOn StoredRowDiffers ph arr ph (relRef cs rg) (eqs ++ [disjoin (MkNonEmpty d ds)]) key))
-              -- a partial index: only the rows it selects, on both sides; if the key has at least one plain column,
-              -- seek the stored table by those columns and compare all terms; if every key term is a sum-arm expression
-              -- (no plain column binds the table), identify skipped inserts directly by missing primary key among the
-              -- selected rows (PostgreSQL's partial expression unique index already rejected the conflicting row).
+                mapOutcome (\u => [MkUniqueReady UniqueAtOtherKey ref u sc])
+                  (ready sc subject (probeTermOn StoredRowDiffers ph arr ph (relRef cs rg) (eqs ++ [disjoin (MkNonEmpty d ds)]) key))
               UniqueOverSelected t => case restrictTotal arr (tupleCheckPred t) of
                 RestrictedTerm selected =>
-                  if hasPlainCol ix.terms
-                    then mapOutcome (\u => [MkUniqueReady UniqueAtOtherKey ref u])
-                           (ready subject (probeTermOn StoredRowDiffers ph selected ph (relRef cs rg)
-                                             (eqs ++ [disjoin (MkNonEmpty d ds), substExpr (SubstKeep (SubstThin (Drop ThinId))) (tupleCheckPred t)]) key))
-                    else case c.op of
-                      InsertOp RefuseConflict =>
-                        mapOutcome (\u => [MkUniqueReady UniqueAtOtherKey ref u])
-                          (ready subject (probeTerm NoParentHolds ph selected ph (relRef cs rg) (map (\j => (j, j)) key) [] key))
-                      _ => refuseAt at (NotImplemented PutBesideUniqueIndex)
+                  if hasPlainKeyCol ix.terms
+                    then mapOutcome (\u => [MkUniqueReady UniqueAtOtherKey ref u sc])
+                           (ready sc subject (probeTermOn StoredRowDiffers ph selected ph (relRef cs rg)
+                                                     (eqs ++ [disjoin (MkNonEmpty d ds), substExpr (SubstKeep (SubstThin (Drop ThinId))) (tupleCheckPred t)]) key))
+                    else if soleSumOnly
+                      then mapOutcome (\u => [MkUniqueReady UniqueAtOtherKey ref u sc])
+                             (ready sc subject (probeTerm NoParentHolds ph selected ph (relRef cs rg) (map (\j => (j, j)) key) [] key))
+                      else mapOutcome (\u => [MkUniqueReady UniqueAtOtherKey ref u targetScans])
+                             (ready targetScans subject (probeTermOn StoredRowDiffers ph selected ph (relRef cs rg)
+                                                           (eqs ++ [disjoin (MkNonEmpty d ds), substExpr (SubstKeep (SubstThin (Drop ThinId))) (tupleCheckPred t)]) key))
                 -- no inserted row is one it selects: none can meet it
                 RestrictedToEmpty => Done []
             _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey subject))
+        checkInsertOverlap : Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) rg) -> OverlapKeyEntry cs rg
+                          -> Outcome (UniqueReady {r = rosterOf (envOf cs)} cs)
+        checkInsertOverlap arr k =
+          let subject = SubjectRelation rel
+              scans = if isNil k.equal then targetScans else sc in
+          case (overlapConflictEqs cs ph k, pairedWith CmpNe ph ph (map (\j => (j, j)) key)) of
+            (Found eqs, Found (d :: ds)) =>
+              mapOutcome (\u => MkUniqueReady ExcludedByRange (declaredRef cs k.decl) u scans)
+                (ready scans subject (probeTermOn StoredRowDiffers ph arr ph (relRef cs rg) (eqs ++ [disjoin (MkNonEmpty d ds)]) key))
+            _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey subject))
+        checkPutUnique : Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) rg) -> (ConstraintRef, UniqueIndex cs rg)
+                      -> Outcome (List (UniqueReady {r = rosterOf (envOf cs)} cs))
+        checkPutUnique arr (ref, ix) =
+          let subject = SubjectRelation rel in
+          case everyFound (keyTermEq cs ph) (neToList ix.terms) of
+            Found eqs => case ix.rows of
+              UniqueOverEvery =>
+                mapOutcome (\u => [u])
+                  (nativeConflictProbe deps sc cs facts at path rg key fact.oneRow UniqueAtOtherKey ref arr eqs [] (hasPlainKeyCol ix.terms))
+              UniqueOverSelected t => case restrictTotal arr (tupleCheckPred t) of
+                RestrictedTerm selected =>
+                  mapOutcome (\u => [u])
+                    (nativeConflictProbe deps sc cs facts at path rg key fact.oneRow UniqueAtOtherKey ref selected eqs
+                       [substExpr (SubstKeep (SubstThin (Drop ThinId))) (tupleCheckPred t)] (hasPlainKeyCol ix.terms))
+                RestrictedToEmpty => Done []
+            Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MKey subject))
+        checkPutOverlap : Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) rg) -> OverlapKeyEntry cs rg
+                       -> Outcome (UniqueReady {r = rosterOf (envOf cs)} cs)
+        checkPutOverlap arr k =
+          let subject = SubjectRelation rel in
+          case overlapConflictEqs cs ph k of
+            Found eqs =>
+              nativeConflictProbe deps sc cs facts at path rg key fact.oneRow ExcludedByRange (declaredRef cs k.decl) arr eqs [] (not (isNil k.equal))
+            Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MKey subject))
     -- the hierarchy its relation grows: none, or its parents advanced past their new members' positions after the insert
     -- (Plan.Dml's DmlGrow), its members the arrivals the hierarchy's selection picks (start above 0); its laws are its
     -- CHECK, its slots' key and its commit-time probes. A put into its relation grows nothing yet, refused.
@@ -3080,7 +3285,8 @@ keyedReady deps sc cs facts at path i fact c op = case c.guards of
                 term = mkOrderLimit orderedInput (ExactOrder (MkOrderBy o os) Unlimited) in
             andThen (kindOf names) $ \kind =>
             andThen (removeOf c.input) $ \remove =>
-            mapOutcome (\query => MkKeyedReady i (relRefName c.target) c.inputHeading query names kind fact remove)
+            andThen (updateUniques c.input kind (neToList key)) $ \uniques =>
+            mapOutcome (\query => MkKeyedReady i (relRefName c.target) c.inputHeading query names kind fact remove uniques)
               (writeTerm cs facts deps sc path at term)
           _ => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectDecl path))))
   where
@@ -3165,23 +3371,60 @@ keyedReady deps sc cs facts at path i fact c op = case c.guards of
                 else Done []
             (_, PositionedAt _) => refuseAt at (NotImplemented RemovingSequenceMember)
             _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
-    -- an update setting a column of a unique index beside its relation's key, or any column of a relation holding a
-    -- partial one (a set column may move its row into the index), would meet the index mid-statement, a violation its
-    -- write could not name: refused until its check is planned (an insert's is UniqueCheck)
-    meetsNoUnique : List AttrName -> Outcome ()
-    meetsNoUnique sets = case relationNamed cs (relRefName c.target) of
+    -- Native conflict probes for secondary unique indexes, partial unique indexes, and overlap keys touched by an
+    -- update: a partial unique index is touched only when the update sets one of its key columns or predicate columns
+    -- (including stored inputs of computed columns); disjoint updates emit zero probes.
+    updateUniques : Rel {r = rosterOf (envOf cs)} [] [] c.inputHeading
+                 -> KeyedKind {r = rosterOf (envOf cs)} cs c.inputHeading -> List Nat
+                 -> Outcome (List (UniqueReady {r = rosterOf (envOf cs)} cs))
+    updateUniques inputRel (SetColumns sets1) key = case relationNamed cs (relRefName c.target) of
       Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
       Found rg =>
-        let touches : UniqueIndex cs rg -> Bool
-            touches ix = case (ix.origin, ix.rows) of
-              (UniquePrimary, _) => False
-              (UniqueImplied _, _) => False
-              (_, UniqueOverSelected _) => True
-              (_, UniqueOverEvery) => any (\col => any (isAuthored (columnName cs col)) sets) (neToList (uniqueColumns ix))
-            touchesOverlap : OverlapKeyEntry cs rg -> Bool
-            touchesOverlap k = any (\col => any (isAuthored (columnName cs col)) sets) (k.period :: k.equal) in
-        if any touches (uniqueIndexesOf cs rg) || any touchesOverlap (overlapKeys cs rg)
-          then refuseAt at (NotImplemented UpdateBesideUniqueIndex) else Done ()
+        let setPos : List Nat
+            setPos = concatMap (\s => case indexWhere (\b => b.attributeName == s.attr) (attributes c.targetHeading) of
+                                        Found p => [p]
+                                        Missing => []) (forget sets1)
+            touchedU = filter (\(_, ix) => any (\p => elem p setPos) (uniqueTouchPositions cs rg ix)) (probedUniqueIndexes cs rg key)
+            touchedO = filter (\k => any (\p => elem p setPos) (overlapTouchPositions cs rg k)) (independentOverlapKeys cs rg key)
+            subject = SubjectRelation (relRefName c.target)
+            proposedOf : Outcome (Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) rg))
+            proposedOf = case inputRel of
+              Join _ atoms sel proj _ _ => postUpdateRel cs rg c atoms sel (throughHead atoms proj)
+              other =>
+                let letAtoms : Atoms {r = rosterOf (envOf cs)} [c.inputHeading] [] [c.inputHeading]
+                    letAtoms = AtomsSnoc AtomsNil (AtomLet c.inputHeading (MkLetIx 0 Refl)) in
+                mapOutcome (mkLet other) (postUpdateRel cs rg c letAtoms [] (SubstThin ThinId)) in
+        if isNil touchedU && isNil touchedO then Done []
+        else
+          andThen proposedOf $ \proposed =>
+          andThen (mapOutcome concat (gatherAll (checkUnique rg subject proposed) touchedU)) $ \us =>
+          mapOutcome (\os => us ++ os) (gatherAll (checkOverlap rg subject proposed) touchedO)
+      where
+        checkUnique : (rg : Decl (envOf cs) KRelation) -> Subject
+                   -> Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) rg) -> (ConstraintRef, UniqueIndex cs rg)
+                   -> Outcome (List (UniqueReady {r = rosterOf (envOf cs)} cs))
+        checkUnique rg subject proposed (ref, ix) = case everyFound (keyTermEq cs (heading (envOf cs) rg)) (neToList ix.terms) of
+          Found eqs => case ix.rows of
+            UniqueOverEvery =>
+              mapOutcome (\u => [u])
+                (nativeConflictProbe deps sc cs facts at path rg key fact.oneRow UniqueAtOtherKey ref proposed eqs [] (hasPlainKeyCol ix.terms))
+            UniqueOverSelected t => case restrictTotal proposed (tupleCheckPred t) of
+              RestrictedTerm selected =>
+                mapOutcome (\u => [u])
+                  (nativeConflictProbe deps sc cs facts at path rg key fact.oneRow UniqueAtOtherKey ref selected eqs
+                     [substExpr (SubstKeep (SubstThin (Drop ThinId))) (tupleCheckPred t)] (hasPlainKeyCol ix.terms))
+              RestrictedToEmpty => Done []
+          Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MKey subject))
+        checkOverlap : (rg : Decl (envOf cs) KRelation) -> Subject
+                    -> Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) rg) -> OverlapKeyEntry cs rg
+                    -> Outcome (UniqueReady {r = rosterOf (envOf cs)} cs)
+        checkOverlap rg subject proposed k = case overlapConflictEqs cs (heading (envOf cs) rg) k of
+          Found eqs =>
+            nativeConflictProbe deps sc cs facts at path rg key fact.oneRow ExcludedByRange (declaredRef cs k.decl) proposed eqs [] (not (isNil k.equal))
+          Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MKey subject))
+    updateUniques _ DeleteRows _ = Done []
+    updateUniques _ DeleteUnderRows _ = Done []
+    updateUniques _ (DeleteUnderIndexRows _) _ = Done []
     kindOf : List1 AttrName -> Outcome (KeyedKind {r = rosterOf (envOf cs)} cs c.inputHeading)
     kindOf names = case op of
       DeleteOf => Done DeleteRows
@@ -3192,7 +3435,7 @@ keyedReady deps sc cs facts at path i fact c op = case c.guards of
           mapOutcome (\eqs => DeleteUnderIndexRows (MkSeekDemand rg eqs NoRange [] TargetRow path at [] BtreeSeek))
             (columnsAt cs rg (sort (nub (map cast (neToList cols)))))
       UpdateOf => case keyedSetsOf (attributes c.targetHeading) c.assignment (forget names) of
-        (s :: ss) => andThen (meetsNoUnique (map (.attr) (s :: ss))) (\() => Done (SetColumns (s ::: ss)))
+        (s :: ss) => Done (SetColumns (s ::: ss))
         [] => refuseAt at (NotImplemented PlanUpdateSettingNothing)
 
 -- A change made ready by its operation.
@@ -8623,7 +8866,7 @@ keyedKindDemands _ ws = ws
 
 oneChangeDemands : (ChangeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 oneChangeDemands (InsertChange ir) ws = oneInsertDemands ir ws
-oneChangeDemands (KeyedChange kr) ws = keyedKindDemands kr.kind (kr.query.demands ++ appendDemands kr.remove ws)
+oneChangeDemands (KeyedChange kr) ws = keyedKindDemands kr.kind (kr.query.demands ++ appendDemands kr.remove (uniqueDemands kr.uniques ws))
 
 insertDemands : List (ChangeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 insertDemands [] ws = ws
@@ -8689,6 +8932,31 @@ planProbeStmtMemo memo names sp imports sz w params shape p seeks =
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => (MkStmt (BodySelect p.statement) p.advice p.advised occs [], m1)) (projected w.at statement shape pr.entry)
 
+planProbeStmtWithScans : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
+                      -> DeclaredScans -> SelectShape (length params) -> (p : (ProbeTerm {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.query.demands -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
+planProbeStmtWithScans names sp imports sz w params scans shape p seeks =
+  let statement = paramSpelling sp WriterClaims params
+      inputs = MkPlanInputs (Val cs) w.path scans p.query.demands seeks (topSizes sz)
+                 sp.catalogue (nameAt names) 0 WholeResult imports [] 0 [] KeepDeclaredRows in
+  andThen (planned w.at (planRel inputs (planTerm p.query))) $ \pr =>
+  andThen (occurrencesOf ixp pr.entry) $ \occs =>
+  mapOutcome (\p' => MkStmt (BodySelect p'.statement) p'.advice p'.advised occs []) (projected w.at statement shape pr.entry)
+
+-- Plan a conflict probe that may prove unsatisfiable (`RegionUnclosed`, e.g. a write assigning a constant value
+-- outside a partial unique index's predicate): `Nothing` elides the unreachable probe cleanly.
+planOptionalProbeStmtWithScans : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
+                              -> DeclaredScans -> SelectShape (length params) -> (p : (ProbeTerm {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.query.demands -> Outcome (Maybe (Stmt {r = rosterOf (envOf cs)} ixp (length params)))
+planOptionalProbeStmtWithScans names sp imports sz w params scans shape p seeks =
+  let statement = paramSpelling sp WriterClaims params
+      inputs = MkPlanInputs (Val cs) w.path scans p.query.demands seeks (topSizes sz)
+                 sp.catalogue (nameAt names) 0 WholeResult imports [] 0 [] KeepDeclaredRows in
+  case planRel inputs (planTerm p.query) of
+    Left RegionUnclosed => Done Nothing
+    res =>
+      andThen (planned w.at res) $ \pr =>
+      andThen (occurrencesOf ixp pr.entry) $ \occs =>
+      mapOutcome (\p' => Just (MkStmt (BodySelect p'.statement) p'.advice p'.advised occs [])) (projected w.at statement shape pr.entry)
+
 planProbeStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
              -> SelectShape (length params) -> (p : (ProbeTerm {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.query.demands -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
 planProbeStmt names sp imports sz w params shape p seeks =
@@ -8748,7 +9016,7 @@ planConflict names sp imports sz w params target (ReplaceProbe attrs p) ss =
   -- more than one submitted row holds
   andThen (planProbeStmt names sp imports sz w params DuplicateItems p mine) $ \dup =>
   Done (ReplaceByKey (map (catAttribute sp.catalogue) attrs)
-          (MkNativeProbe (MkViolation (ViolatesConstraint key) name target) dup), rest)
+          (MkNativeProbe (MkViolation (ViolatesConstraint key) name target) dup) [], rest)
 
 inputViolation : (Spelling r) -> QualName -> InputRule -> Outcome Violation
 inputViolation sp q (SuppliedComputed a) = mapOutcome (\n => MkViolation (ViolatesComputed q a) n q) (sp.computedCheckIdent q a)
@@ -8868,12 +9136,31 @@ planUniques _ _ _ _ _ _ _ _ [] ss = Done ([], ss)
 planUniques names sp imports sz w params change target (u :: us) ss =
   let (mine, rest) = splitSeeks {xs = u.probe.query.demands} ss in
   andThen (sp.constraintIdent u.stands) $ \name =>
-  andThen (planProbeStmt names sp imports sz w params AsPlanned u.probe mine) $ \st =>
-  let checked = case u.conflict of
-        UniqueAtOtherKey => UniqueCheck change (MkNativeProbe (MkViolation (ViolatesUnique u.stands) name target) st)
-        ExcludedByRange => ExclusionCheck change (MkViolation (ViolatesConstraint u.stands) name target) st in
-  mapOutcome (\(more, left) => (checked :: more, left))
+  andThen (planOptionalProbeStmtWithScans names sp imports sz w params u.scans AsPlanned u.probe mine) $ \mst =>
+  let head = case mst of
+        Nothing => []
+        Just st => case u.conflict of
+          UniqueAtOtherKey => [UniqueCheck change (MkNativeProbe (MkViolation (ViolatesUnique u.stands) name target) st)]
+          ExcludedByRange => [ExclusionCheck change (MkViolation (ViolatesConstraint u.stands) name target) st] in
+  mapOutcome (\(more, left) => (head ++ more, left))
     (planUniques names sp imports sz w params change target us rest)
+
+-- Each native secondary unique, partial unique, or overlap exclusion probe of a put or keyed update planned.
+planNativeUniques : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
+                 -> (target : QualName) -> (us : List (UniqueReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (uniqueDemands us ws)
+                 -> Outcome (List (IndexProbe {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
+planNativeUniques _ _ _ _ _ _ _ [] ss = Done ([], ss)
+planNativeUniques names sp imports sz w params target (u :: us) ss =
+  let (mine, rest) = splitSeeks {xs = u.probe.query.demands} ss in
+  andThen (sp.constraintIdent u.stands) $ \name =>
+  andThen (planOptionalProbeStmtWithScans names sp imports sz w params u.scans AsPlanned u.probe mine) $ \mst =>
+  let head = case mst of
+        Nothing => []
+        Just st => case u.conflict of
+          UniqueAtOtherKey => [UniqueNativeProbe (MkNativeProbe (MkViolation (ViolatesUnique u.stands) name target) st)]
+          ExcludedByRange => [ExclusionNativeProbe (MkNativeProbe (MkViolation (ViolatesConstraint u.stands) name target) st)] in
+  mapOutcome (\(more, left) => (head ++ more, left))
+    (planNativeUniques names sp imports sz w params target us rest)
 
 planInsert : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
           -> TotalMap QualName ImportTarget -> TotalMap QualName ImportTarget -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
@@ -8888,14 +9175,20 @@ planInsert names sp imports probeImports lawImports sz w params ir ss =
   andThen (columnsOf ir.written.attributes) $ \cols =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (planForeignKeys names sp probeImports lawImports sz w params ir.foreignKeys afterQuery) $ \(checks, afterKeys) =>
-  andThen (planConflict names sp imports sz w params ir.target ir.conflict afterKeys) $ \(conflict, afterConflict) =>
+  andThen (planConflict names sp imports sz w params ir.target ir.conflict afterKeys) $ \(conflict0, afterConflict) =>
   andThen (planInputChecks names sp imports sz w params ir.target ir.inputChecks afterConflict) $ \(inputChecks, afterChecks) =>
   andThen (planAppend names sp imports sz w params ir.change Appending ir.append afterChecks) $ \(appends, rest) =>
   andThen (planGrowth names sp imports sz w params ir.change ir.growth rest) $ \(grows, afterGrowth) =>
-  andThen (planUniques names sp imports sz w params ir.change ir.target ir.uniques afterGrowth) $ \(uniques, afterUniques) =>
+  andThen (case conflict0 of
+             ReplaceByKey attrs dup _ =>
+               mapOutcome (\(ixs, left) => (ReplaceByKey attrs dup ixs, Prelude.Nil, left))
+                 (planNativeUniques names sp imports sz w params ir.target ir.uniques afterGrowth)
+             _ =>
+               mapOutcome (\(us, left) => (conflict0, us, left))
+                 (planUniques names sp imports sz w params ir.change ir.target ir.uniques afterGrowth)) $ \(conflict, uniques, afterUniques) =>
   andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
   let onKey = case conflict of
-        ReplaceByKey attrs _ => ReplaceConflict keys attrs
+        ReplaceByKey attrs _ _ => ReplaceConflict keys attrs
         _ => if ir.nativeExclusion then SkipKeyConflict keys else SkipConflict in
   case projectDml sp.watched statement (DmlInsert (catTable sp.catalogue ir.target) cols onKey (map (\c => (c, c)) returned) (shapeOf cols ir.arity)) pr of
     DmlFailed (TermRefused rs) => Refused rs
@@ -8977,7 +9270,7 @@ splitTargetSeek DeleteUnderRows ss = (Nothing, ss)
 -- covering B-tree index for an erasable link's secondary-key delete), and the submitted keys no stored row held or
 -- submitted twice, its rows (the lowering refuses the call on any). The target's alias is the statement's next free number.
 planKeyed : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
-         -> (kr : (KeyedReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (keyedKindDemands kr.kind (kr.query.demands ++ appendDemands kr.remove ws))
+         -> (kr : (KeyedReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (keyedKindDemands kr.kind (kr.query.demands ++ appendDemands kr.remove (uniqueDemands kr.uniques ws)))
          -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
 planKeyed names sp imports sz w params kr ss =
   let (targetPsk, ss0) = splitTargetSeek kr.kind ss
@@ -8987,7 +9280,8 @@ planKeyed names sp imports sz w params kr ss =
                  sp.catalogue (nameAt names) 0 WholeResult imports [] 0 [] KeepDeclaredRows in
   andThen (planned w.at (planRel inputs (planTerm kr.query))) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  andThen (planAppend names sp imports sz w params kr.change Removing kr.remove afterKeyed) $ \(removes, rest) =>
+  andThen (planAppend names sp imports sz w params kr.change Removing kr.remove afterKeyed) $ \(removes, afterRemoves) =>
+  andThen (planNativeUniques names sp imports sz w params kr.target kr.uniques afterRemoves) $ \(uniques, rest) =>
   let targetIndex : Lookup (ix : Index cs ** (Elem ix ixp.indexes, List (Occurrence {r = rosterOf (envOf cs)} ixp)))
       targetIndex = case (kr.kind, targetPsk) of
         (DeleteUnderIndexRows _, Just (_ ** psk)) =>
@@ -9026,8 +9320,9 @@ planKeyed names sp imports sz w params kr ss =
       let violation = MkViolation (ViolatesConstraint keyRef) keyName kr.target
           refusals = MkKeyedRefusals violation violation
           arity = if kr.fact.oneRow then OneRowWritten else InKeyOrder (map col kr.key)
+          reach = if isNil kr.uniques then NonKeyColumns else KeyColumns
           access = case kr.kind of
-            SetColumns _ => UpdateByKey arity NonKeyColumns refusals
+            SetColumns _ => UpdateByKey arity reach refusals uniques
             DeleteRows => DeleteByKey arity refusals
             DeleteUnderRows => DeleteByKey arity refusals
             DeleteUnderIndexRows _ => DeleteByKey arity refusals in
@@ -9932,12 +10227,19 @@ liftNativeProbe : {0 cs : CheckedSchema} -> {0 ixp, pruned : IndexPlan cs} -> In
                -> NativeProbe {r} cond ixp ar -> Lookup (NativeProbe {r} cond pruned ar)
 liftNativeProbe remap (MkNativeProbe v pr) = mapLookup (MkNativeProbe v) (liftStmt remap pr)
 
+liftIndexProbe : {0 cs : CheckedSchema} -> {0 ixp, pruned : IndexPlan cs} -> IndexRemap cs ixp pruned
+              -> IndexProbe {r} ixp ar -> Lookup (IndexProbe {r} pruned ar)
+liftIndexProbe remap (UniqueNativeProbe np) = mapLookup UniqueNativeProbe (liftNativeProbe remap np)
+liftIndexProbe remap (ExclusionNativeProbe np) = mapLookup ExclusionNativeProbe (liftNativeProbe remap np)
+
 liftConflictRead : {0 cs : CheckedSchema} -> {0 ixp, pruned : IndexPlan cs} -> IndexRemap cs ixp pruned
                 -> ConflictRead {r} ixp ar -> Lookup (ConflictRead {r} pruned ar)
 liftConflictRead _ FirstWriterWins = Found FirstWriterWins
 liftConflictRead _ IdenticalByKey = Found IdenticalByKey
 liftConflictRead remap (ReplayIdentical np) = mapLookup ReplayIdentical (liftNativeProbe remap np)
-liftConflictRead remap (ReplaceByKey cs' np) = mapLookup (ReplaceByKey cs') (liftNativeProbe remap np)
+liftConflictRead remap (ReplaceByKey cs' np ixs) = case liftNativeProbe remap np of
+  Missing => Missing
+  Found np' => mapLookup (ReplaceByKey cs' np') (traverseLookup (liftIndexProbe remap) ixs)
 
 liftInputCheck : {0 cs : CheckedSchema} -> {0 ixp, pruned : IndexPlan cs} -> IndexRemap cs ixp pruned
               -> InputCheck {r} ixp ar -> Lookup (InputCheck {r} pruned ar)
@@ -9948,7 +10250,8 @@ liftWriteAccess : {0 cs : CheckedSchema} -> {0 ixp, pruned : IndexPlan cs} -> In
 liftWriteAccess remap (InsertRows arity arb cr ics added) = case liftConflictRead remap cr of
   Missing => Missing
   Found cr' => mapLookup (\ics' => InsertRows arity arb cr' ics' added) (traverseLookup (liftInputCheck remap) ics)
-liftWriteAccess _ (UpdateByKey arity reach refs) = Found (UpdateByKey arity reach refs)
+liftWriteAccess remap (UpdateByKey arity reach refs ixs) =
+  mapLookup (UpdateByKey arity reach refs) (traverseLookup (liftIndexProbe remap) ixs)
 liftWriteAccess _ (DeleteByKey arity refs) = Found (DeleteByKey arity refs)
 
 liftNativeCheck : {0 cs : CheckedSchema} -> {0 ixp, pruned : IndexPlan cs} -> IndexRemap cs ixp pruned
@@ -10183,8 +10486,9 @@ sameInsertDemands (KeyedChange kr :: rest) s1 s2 =
       (q1, a1) = splitSeeks {xs = kr.query.demands} k1
       (q2, a2) = splitSeeks {xs = kr.query.demands} k2
       (okAp, b1, b2) = sameAppendDemands kr.remove a1 a2
-      (okRest, t1, t2) = sameInsertDemands rest b1 b2
-   in (okTk && sameSeeks q1 q2 && okAp && okRest, t1, t2)
+      (okUn, c1, c2) = sameUniqueDemands kr.uniques b1 b2
+      (okRest, t1, t2) = sameInsertDemands rest c1 c2
+   in (okTk && sameSeeks q1 q2 && okAp && okUn && okRest, t1, t2)
 
 sameMaintainDemands : {0 cs : CheckedSchema} -> {0 p1, p2 : IndexPlan cs}
                    -> (ks : List (KernelReady {r} cs)) -> {ws : List (SeekDemand cs)}

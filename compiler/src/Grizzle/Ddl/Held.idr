@@ -513,14 +513,19 @@ mutual
       checkNatives [] = Done ()
       checkNatives (r :: more) = andThen (checkNative ix role stmtDoc r) (\_ => checkNatives more)
   checkPlStmt ix role stmtDoc (PlCheck (MkCheckSpec _ _ _ v _)) = checkBody ix role stmtDoc (BodySelect v)
-  checkPlStmt ix role stmtDoc (PlKeyed b _ _ _ _) = checkBody ix role stmtDoc b
+  checkPlStmt ix role stmtDoc (PlJudgeCheck _ _ _ call) = checkExpr ix role stmtDoc call
+  checkPlStmt ix role stmtDoc (PlKeyed b _ _ _ _ rs) =
+    andThen (checkBody ix role stmtDoc b) (\_ => checkNatives rs)
+    where
+      checkNatives : List (NativeRefusal ev ar) -> Outcome ()
+      checkNatives [] = Done ()
+      checkNatives (r :: more) = andThen (checkNative ix role stmtDoc r) (\_ => checkNatives more)
   checkPlStmt ix role stmtDoc (PlFill (MkSplitFill q _ _ _)) = checkBody ix role stmtDoc (BodySelect q)
   checkPlStmt ix role stmtDoc (PlLoop (h ::: hs) (MkLoopExit test _) tail) =
     andThen (checkPlStmt ix role stmtDoc h) (\_ =>
     andThen (checkPlStmts ix role stmtDoc hs) (\_ =>
     andThen (checkExpr ix role stmtDoc test) (\_ => checkPlStmts ix role stmtDoc tail)))
   checkPlStmt ix role stmtDoc (PlMaintainCall call) = checkExpr ix role stmtDoc call
-  checkPlStmt ix role stmtDoc (PlJudgeCheck _ _ _ call) = checkExpr ix role stmtDoc call
 
   checkPlStmts : HeldIndex -> SqlIdent -> Doc -> List (PlStmt ev ar) -> Outcome ()
   checkPlStmts _ _ _ [] = Done ()

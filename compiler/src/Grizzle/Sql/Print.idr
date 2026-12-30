@@ -2087,10 +2087,11 @@ mutual
 
 isNative : PlStmt ev ar -> Bool
 isNative (PlNative _ _ _ _) = True
+isNative (PlKeyed _ _ _ _ _ (_ :: _)) = True
 isNative _ = False
 
 isKeyed : PlStmt ev ar -> Bool
-isKeyed (PlKeyed _ _ _ _ _) = True
+isKeyed (PlKeyed _ _ _ _ _ _) = True
 isKeyed _ = False
 
 isPreStateArm : PlStmt ev ar -> Bool
@@ -2141,15 +2142,16 @@ mutual
   stmtLines _ _ _ pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
   stmtLines mode _ _ pr (PlNative s a c rs) = nativeLines mode pr (runLines mode pr (adviceOf a) s c) rs
   stmtLines mode isLocal fillGroup pr (PlCheck c) = checkLines mode isLocal fillGroup pr c
-  stmtLines mode _ _ pr (PlKeyed b a r ks c) = keyedLines mode pr (adviceOf a) b r ks c
+  stmtLines _ _ _ pr (PlJudgeCheck g st c call) =
+    guardedBy pr g (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c)
+  stmtLines mode _ _ pr (PlKeyed b a r ks c []) = keyedLines mode pr (adviceOf a) b r ks c
+  stmtLines mode _ _ pr (PlKeyed b a r ks c (r0 :: rs)) = nativeLines mode pr (keyedLines mode pr (adviceOf a) b r ks c) (r0 ::: rs)
   stmtLines mode _ _ pr (PlFill f) = fillLines mode pr f
   stmtLines mode isLocal fillGroup pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
     line (kw KLoop)
       ++ deeper (stmtLines mode isLocal fillGroup pr h ++ stmtsLines mode isLocal fillGroup pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines mode isLocal fillGroup pr t)
       ++ line (kws [KEnd, KLoop] <+> semi)
   stmtLines _ _ _ pr (PlMaintainCall call) = line (kw KPerform <~> exprSql pr call <+> semi)
-  stmtLines _ _ _ pr (PlJudgeCheck g st c call) =
-    guardedBy pr g (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c)
 
   stmtsLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> List (PlStmt ev ar) -> List Line
   stmtsLines _ _ _ _ [] = []

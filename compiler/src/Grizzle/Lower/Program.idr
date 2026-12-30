@@ -60,6 +60,7 @@ import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
 import Grizzle.Access.Views
 import Grizzle.Access.ReadWrite
+import Grizzle.Access.ErrorChannel
 import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
 import Grizzle.Plan.Catalogue
@@ -1134,7 +1135,7 @@ mintJudgeStmt root advice at writers binds fps st pk =
 -- A native foreign key's refusal arm: its planned probe, answering the submitted foreign-key projection no parent row
 -- holds, re-raised as 23503 naming the key. A cross-installation FK probe reads an imported law barrier view and runs
 -- through an InternalsRole judge (`JudgeNativeRefusal`).
-fkRefusal : {ar, args : Nat} -> RootName -> AdviceMode -> JsonPath
+fkRefusal : {ar, args : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> RootName -> AdviceMode -> JsonPath
          -> (writers : List (RoleRef WriterRole)) -> Vect ar (BodyParam args) -> Vect args FnParam
          -> NativeCheck {r} p ar -> Outcome (NativeRefusal (installationEvidence rp) ar, List JudgedFn)
 fkRefusal root advice at writers binds fps c =
@@ -1145,6 +1146,26 @@ fkRefusal root advice at writers binds fps c =
       mapOutcome (\(call, jfn) => (JudgeNativeRefusal ForeignKeyViolation c.probe.violation.name call, [jfn]))
         (mintJudgeStmt root advice at writers binds fps c.probe.probe pk)
 
+-- A native secondary unique, partial unique, or overlap exclusion refusal arm of a put or keyed update: caught by
+-- `PlNative` / `PlKeyed` when PostgreSQL raises 23505 or 23P01 naming its constraint. Any table-reading probe runs
+-- through an InternalsRole judge (`JudgeNativeRefusal`) so scoped writer RLS never hides colliding rows.
+indexRefusal : {ar, args : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> RootName -> AdviceMode -> JsonPath
+            -> (writers : List (RoleRef WriterRole)) -> Vect ar (BodyParam args) -> Vect args FnParam
+            -> IndexProbe {r} p ar -> Outcome (NativeRefusal (installationEvidence rp) ar, List JudgedFn)
+indexRefusal root advice at writers binds fps ix = case ix of
+  UniqueNativeProbe np => lowerOne PlPgSql.UniqueViolation np.violation np.probe
+  ExclusionNativeProbe np => lowerOne PlPgSql.ExclusionViolation np.violation np.probe
+  where
+    lowerOne : NativeCondition -> Violation -> Grizzle.Plan.Statement.Stmt {r} p ar
+            -> Outcome (NativeRefusal (installationEvidence rp) ar, List JudgedFn)
+    lowerOne cond v st =
+      andThen (probeKeys st) $ \pk =>
+      case (probeLocalReads st, probeImportReads st) of
+        ([], []) => Done (MkNativeRefusal cond v.name pk.keys pk.query (byPlan pk.planned pk.byPlan), [])
+        _ =>
+          mapOutcome (\(call, jfn) => (JudgeNativeRefusal cond v.name call, [jfn]))
+            (mintJudgeStmt root advice at writers binds fps st pk)
+
 -- The changes the planner plans: an insert that skips a submitted row its key already holds (ON CONFLICT DO NOTHING),
 -- accepting it where the stored row is the same (ReplayIdentical's probe, a check) or where the key is the whole row
 -- (IdenticalByKey). A put replaces the non-key columns after checking that the input has one row per key.
@@ -1153,11 +1174,11 @@ fkRefusal root advice at writers binds fps c =
 plannedChange : JsonPath -> WriteAccess {r} p ar -> Outcome ()
 plannedChange _ (InsertRows _ _ IdenticalByKey _ _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplayIdentical _) _ _) = Done ()
-plannedChange _ (InsertRows _ _ (ReplaceByKey _ _) _ _) = Done ()
+plannedChange _ (InsertRows _ _ (ReplaceByKey _ _ _) _ _) = Done ()
 -- ON CONFLICT DO NOTHING leaves the winner intact. The program's subsequent read-back
 -- observes it in a new READ COMMITTED statement after any competing inserter resolves.
 plannedChange _ (InsertRows _ _ FirstWriterWins _ _) = Done ()
-plannedChange _ (UpdateByKey _ _ _) = Done ()
+plannedChange _ (UpdateByKey _ _ _ _) = Done ()
 plannedChange _ (DeleteByKey _ _) = Done ()
 
 -- An insert's input checks: 23514 under the check's name, the submitted keys in DETAIL.
@@ -1166,7 +1187,7 @@ inputChecksOf (InsertRows _ _ conflict ccs _) =
   andThen (traverseO (\cc => mapOutcome (\pk => PlCheck (MkCheckSpec CheckViolation cc.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)))
                                 (probeKeys cc.probe)) ccs) $ \checks =>
   case conflict of
-    ReplaceByKey _ pr =>
+    ReplaceByKey _ pr _ =>
       mapOutcome (\pk => checks ++ [PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
         (probeKeys pr.probe)
     _ => Done checks
@@ -1190,11 +1211,14 @@ keyedLabels at st = case st.sql of
     label (SelectTerm _ (Labelled n)) = Done n
     label _ = ice (Missed (LookupMember MColumn (SubjectNode at)))
 
--- An update or delete by key: its statement run once, its unheld and doubled keys refused under its key constraint.
-keyedStmt : JsonPath -> KeyedRefusals -> Grizzle.Plan.Statement.Stmt {r} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
-keyedStmt at rs st = andThen (keyedLabels at st) (\(ks, r) =>
+-- An update or delete by key: its statement run once, its unheld and doubled keys refused under its key constraint,
+-- with any touched secondary unique, partial unique, or overlap exclusion constraints caught natively.
+keyedStmt : JsonPath -> KeyedRefusals -> Grizzle.Plan.Statement.Stmt {r} p ar
+         -> List (NativeRefusal (installationEvidence rp) ar)
+         -> Outcome (List (PlStmt (installationEvidence rp) ar))
+keyedStmt at rs st refs = andThen (keyedLabels at st) (\(ks, r) =>
   if rs.missing.name /= rs.twice.name then ice (Disagreed RefusalSpecsDisagree (SubjectNode at))
-  else Done [PlKeyed st.sql (byPlan st.advice st.advised) r ks rs.missing.name])
+  else Done [PlKeyed st.sql (byPlan st.advice st.advised) r ks rs.missing.name refs])
 
 ||| A write's stored-relation maintenance call helper (`m__*`) as the installation's objects need it: the function
 ||| (SECURITY DEFINER owned by the internals role), each local relation and imported barrier view its affected-key
@@ -1255,27 +1279,47 @@ maintainCallOf root advice at writers binds fps st = case (probeLocalReads st, p
     reparamed : (ks : List (Fin ar)) -> SelectStmt (length ks) -> (ps : List FnParam ** SelectStmt (length ps))
     reparamed ks s = (helperParams 1 ks ** replace {p = SelectStmt} (sym (helperParamsLength 1 ks)) s)
 
+-- Whether a violation's constraint is disclosed beyond some serving principal's RLS view (so its post-insert probe
+-- must run through an InternalsRole judge rather than under the writer role's RLS).
+violationDisclosed : List DeclPath -> Violated -> Bool
+violationDisclosed ds (ViolatesUnique ref) = elem (constraintPath ref) ds
+violationDisclosed ds (ViolatesConstraint ref) = elem (constraintPath ref) ds
+violationDisclosed _ _ = False
+
 ||| `capture` is how a change's statement keeps what it returns: an insert a read-back reads the added tuples of appends
 ||| its RETURNING columns to its relation's AddedColumn locals (Capture's AppendColumns), every other runs for its effect.
 plStmtOf : {ar, args : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> RootName -> AdviceMode -> JsonPath
+        -> (disclosed : List DeclPath)
         -> (writers : List (RoleRef WriterRole)) -> Vect ar (BodyParam args) -> Vect args FnParam
         -> Capture -> PlannedStmt {r} p ar
         -> Outcome (List (PlStmt (installationEvidence rp) ar), List JudgedFn, List MaintainHelper)
 -- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
 -- statement runs as it is.
-plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (UpdateByKey _ _ rs) st []) = mapOutcome (\xs => (xs, [], [])) (keyedStmt at rs st)
-plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (DeleteByKey _ rs) st []) = mapOutcome (\xs => (xs, [], [])) (keyedStmt at rs st)
-plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (UpdateByKey _ _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
-plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (DeleteByKey _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
-plStmtOf root advice at writers binds fps cap (ChangeStmt _ access st checks) =
+plStmtOf root advice at _ writers binds fps _ (ChangeStmt _ (UpdateByKey _ _ rs ixs) st []) =
+  andThen (traverseO (indexRefusal {rp} root advice at writers binds fps) ixs) $ \ixRefs =>
+  let (refs, js) = unzip ixRefs in
+  mapOutcome (\xs => (xs, concat js, [])) (keyedStmt at rs st refs)
+plStmtOf _ _ at _ _ _ _ _ (ChangeStmt _ (DeleteByKey _ rs) st []) = mapOutcome (\xs => (xs, [], [])) (keyedStmt at rs st [])
+plStmtOf _ _ at _ _ _ _ _ (ChangeStmt _ (UpdateByKey _ _ _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
+plStmtOf _ _ at _ _ _ _ _ (ChangeStmt _ (DeleteByKey _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
+plStmtOf root advice at _ writers binds fps cap (ChangeStmt _ access st checks) =
+  let ixs : List (IndexProbe {r} p ar)
+      ixs = case access of
+        InsertRows _ _ (ReplaceByKey _ _ ps) _ _ => ps
+        _ => [] in
   andThen (plannedChange at access) (\_ => andThen (inputChecksOf access) (\pre =>
-    mapOutcome (\(run, js) => (pre ++ [run], js, [])) (case checks of
-      [] => Done (PlRun st.sql (byPlan st.advice st.advised) cap, the (List JudgedFn) [])
-      (c :: cs) =>
-        andThen (fkRefusal {rp} root advice at writers binds fps c) (\(r, js0) =>
-        mapOutcome (\rs => (PlNative st.sql (byPlan st.advice st.advised) cap (r ::: map fst rs), js0 ++ concatMap snd rs))
-          (traverseO (fkRefusal {rp} root advice at writers binds fps) cs)))))
-plStmtOf root advice at writers binds fps _ (GuardBeforeEffects v st) =
+    andThen (traverseO (fkRefusal {rp} root advice at writers binds fps) checks) (\fkRefs =>
+    andThen (traverseO (indexRefusal {rp} root advice at writers binds fps) ixs) (\ixRefs =>
+      let (fks, fkJs) = unzip fkRefs
+          (ixRs, ixJs) = unzip ixRefs
+          allRefs : List (NativeRefusal (installationEvidence rp) ar)
+          allRefs = fks ++ ixRs
+          allJs : List JudgedFn
+          allJs = concat fkJs ++ concat ixJs in
+      case allRefs of
+        [] => Done (pre ++ [PlRun st.sql (byPlan st.advice st.advised) cap], allJs, [])
+        (r0 :: rs) => Done (pre ++ [PlNative st.sql (byPlan st.advice st.advised) cap (r0 ::: rs)], allJs, [])))))
+plStmtOf root advice at _ writers binds fps _ (GuardBeforeEffects v st) =
   andThen (probeKeys st) $ \pk => case v.ref of
     ViolatesConstraint (ConstraintDecl _) => case (probeLocalReads st, probeImportReads st) of
       ([], []) => Done ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
@@ -1284,20 +1328,28 @@ plStmtOf root advice at writers binds fps _ (GuardBeforeEffects v st) =
     _ => Done ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
 -- a family append's statements: its owners' lock and advance run for their effect, its positions' check raises 23514
 -- under the sequence's name with the members it refuses
-plStmtOf _ _ _ _ _ _ _ (AppendRun _ st) = Done ([PlRun st.sql (byPlan st.advice st.advised) NoCapture], [], [])
-plStmtOf _ _ _ _ _ _ _ (AppendCheck _ v st) =
+plStmtOf _ _ _ _ _ _ _ _ (AppendRun _ st) = Done ([PlRun st.sql (byPlan st.advice st.advised) NoCapture], [], [])
+plStmtOf _ _ _ _ _ _ _ _ (AppendCheck _ v st) =
   mapOutcome (\pk => ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])) (probeKeys st)
 -- a call of a stored relation's maintenance: run inline when it reads no table or import, or in an internals-owned helper otherwise
-plStmtOf root advice at writers binds fps _ (MaintainCall _ st) =
+plStmtOf root advice at _ writers binds fps _ (MaintainCall _ st) =
   mapOutcome (\(ps, mhs) => (ps, [], mhs)) (maintainCallOf {rp} root advice at writers binds fps st)
--- a unique index's check of an insert runs right after its insert (in planInsert's order: before later inserts' foreign
--- keys, which would otherwise see a silently skipped parent row and raise 23503 instead of 23505 on the unique index)
-plStmtOf _ _ _ _ _ _ _ (ExclusionCheck _ v st) =
-  mapOutcome (\pk => ([PlCheck (MkCheckSpec RangeConflict v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], []))
-    (probeKeys st)
-plStmtOf _ _ _ _ _ _ _ (UniqueCheck _ pr) =
-  mapOutcome (\pk => ([PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], []))
-    (probeKeys pr.probe)
+-- a unique index's or exclusion's check of an insert runs right after its insert (in planInsert's order: before later
+-- inserts' foreign keys, which would otherwise see a silently skipped parent row and raise 23503 instead of 23505/23P01).
+-- When the constraint is disclosed beyond a serving principal's RLS view, lift it into an InternalsRole judge so scoped
+-- writer RLS never hides colliding rows.
+plStmtOf root advice at disclosed writers binds fps _ (ExclusionCheck _ v st) =
+  andThen (probeKeys st) $ \pk =>
+  if violationDisclosed disclosed v.ref && not (isNil (probeLocalReads st))
+    then mapOutcome (\(call, jfn) => ([PlJudgeCheck [] RangeConflict v.name call], [jfn], []))
+           (mintJudgeStmt root advice at writers binds fps st pk)
+    else Done ([PlCheck (MkCheckSpec RangeConflict v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
+plStmtOf root advice at disclosed writers binds fps _ (UniqueCheck _ pr) =
+  andThen (probeKeys pr.probe) $ \pk =>
+  if violationDisclosed disclosed pr.violation.ref && not (isNil (probeLocalReads pr.probe))
+    then mapOutcome (\(call, jfn) => ([PlJudgeCheck [] KeyConflict pr.violation.name call], [jfn], []))
+           (mintJudgeStmt root advice at writers binds fps pr.probe pk)
+    else Done ([PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
 
 ||| The body's checks the function runs itself, after every statement, each raising when its SELECT answers any row,
 ||| every violating row's key (its select list's columns, named by the planner) in DETAIL: each replayed insert's probe
@@ -1674,12 +1726,18 @@ refusalsOf cs changes env sts probes founded =
         andThen (keyCol k) (\c => andThen (traverseO keyCol ks) (\cs' =>
           Done [ (checkSqlstate (KeyRefused KeyUnheld), identText rs.missing.name, "missing " ++ violatedId rs.missing.ref, c ::: cs')
                , (checkSqlstate (KeyRefused KeyTwice), identText rs.twice.name, "twice " ++ violatedId rs.twice.ref, c ::: cs') ]))
+    indexEntry : IndexProbe {r = rosterOf (envOf cs)} p ar -> Outcome Entry
+    indexEntry (UniqueNativeProbe np) = entry (checkSqlstate KeyConflict) np.violation np.probe
+    indexEntry (ExclusionNativeProbe np) = entry (checkSqlstate RangeConflict) np.violation np.probe
     replay : WriteAccess {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
     replay (InsertRows _ _ (ReplayIdentical pr) _ _) =
       mapOutcome (\e => [e]) (entry (checkSqlstate KeyConflict) pr.violation pr.probe)
-    replay (InsertRows _ _ (ReplaceByKey _ pr) _ _) =
-      mapOutcome (\e => [e]) (entry (checkSqlstate KeyConflict) pr.violation pr.probe)
-    replay (UpdateByKey _ _ rs) = keyed rs
+    replay (InsertRows _ _ (ReplaceByKey _ pr ixs) _ _) =
+      andThen (entry (checkSqlstate KeyConflict) pr.violation pr.probe) (\e0 =>
+      mapOutcome (e0 ::) (traverseO indexEntry ixs))
+    replay (UpdateByKey _ _ rs ixs) =
+      andThen (keyed rs) (\ks =>
+      mapOutcome (ks ++) (traverseO indexEntry ixs))
     replay (DeleteByKey _ rs) = keyed rs
     replay _ = Done []
     input : WriteAccess {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
@@ -1956,12 +2014,12 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
     -- is lowered.
     (Found u, _ :: _) =>
       andThen (traverseO (\st => withinLimits ir.at (stmtOfBody st.sql))
-                 (map (.stmt) (writeSplitReads w) ++ map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
+                 (map (.stmt) (writeSplitReads w) ++ concatMap stmtsOfPlanned sts ++ map (.probe) probes)) (\_ =>
       andThen (traverseO (\b => withinLimits ir.at (StmtSelect b.statement)) (writeReadBacks w ++ writePreState w ++ writeArms w)) (\_ =>
       andThen (packWriteParams ir.at root env.speller ns rowId (writeParams w) sent) (\pack =>
       -- a founding's keys are the rows its change added, read off the arrays the change's statement appends them to;
       -- cross-installation FK probes and table-reading MaintainCalls are lowered into internals-owned helpers over `pack`'s parameters
-      andThen (traverseO (\st => andThen (captureFor st) (\cap => andThen (plStmtOf {rp} root advice ir.at writers pack.binds pack.fnParams cap st) (\(own, fkJudges, mhs) =>
+      andThen (traverseO (\st => andThen (captureFor st) (\cap => andThen (plStmtOf {rp} root advice ir.at disclosed writers pack.binds pack.fnParams cap st) (\(own, fkJudges, mhs) =>
                  mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es, fkJudges, mhs)) (foundingFor {rp} cs env root addedArrays path (writeChanges ir) st)))) sts) (\parts =>
       andThen (checksOf sts) (\runChecks =>
       andThen (traverseO (gateSqlOf {ar = length (writeParams w)} root cr WriterClaims ir.at) ir.gates) (\gates =>
@@ -2078,6 +2136,19 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
     writers : List (RoleRef WriterRole)
     writers = nubBy (\a, b => roleIdent a == roleIdent b)
                 (concatMap (\wp => case rolesOf rs (writePrincipal wp) of { Found (_, wr) => [wr]; Missing => [] }) (neToList (writeProofs w)))
+    -- constraints disclosed beyond at least one serving principal's RLS view
+    disclosed : List DeclPath
+    disclosed = nub (concatMap (\wp =>
+      concatMap (\e => case entryKind e of { KindDisclosed => [entryConstraint e]; KindWithinView => [] }) (writeChannels wp))
+      (neToList (writeProofs w)))
+    -- every statement inside a planned statement, including native unique/exclusion probes on puts and keyed updates
+    indexProbeStmt : {0 ar' : Nat} -> IndexProbe {r = rosterOf (envOf cs)} p ar' -> Grizzle.Plan.Statement.Stmt {r = rosterOf (envOf cs)} p ar'
+    indexProbeStmt (UniqueNativeProbe np) = np.probe
+    indexProbeStmt (ExclusionNativeProbe np) = np.probe
+    stmtsOfPlanned : {0 ar' : Nat} -> PlannedStmt {r = rosterOf (envOf cs)} p ar' -> List (Grizzle.Plan.Statement.Stmt {r = rosterOf (envOf cs)} p ar')
+    stmtsOfPlanned s@(ChangeStmt _ (InsertRows _ _ (ReplaceByKey _ _ ixs) _ _) _ _) = stmtOfPlanned s :: map indexProbeStmt ixs
+    stmtsOfPlanned s@(ChangeStmt _ (UpdateByKey _ _ _ ixs) _ _) = stmtOfPlanned s :: map indexProbeStmt ixs
+    stmtsOfPlanned s = [stmtOfPlanned s]
     -- Each AddedColumn local of the write, by relation and column (a founding reads its change's added lead here).
     addedArrays : List (QualName, AttrName, SqlIdent)
     addedArrays = concatMap (\(k, x) => case x of { AddedColumn q a => [(q, a.attributeName, paramIdent k)]; _ => [] })
@@ -2143,7 +2214,7 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
       where
         addedOf : WriteAccess {r = rosterOf (envOf cs)} p ar' -> List SqlIdent
         addedOf (InsertRows _ _ _ _ added) = added
-        addedOf (UpdateByKey _ _ _) = []
+        addedOf (UpdateByKey _ _ _ _) = []
         addedOf (DeleteByKey _ _) = []
     captureFor _ = Done NoCapture
 

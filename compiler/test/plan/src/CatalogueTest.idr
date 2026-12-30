@@ -374,11 +374,16 @@ stmtText names (ChangeStmt _ access st checks) =
     ++ concatMap (\nc => " fk-probe " ++ printBody nc.probe.probe.sql ++ " fk-occ " ++ show (map (occurrenceText names) nc.probe.probe.occurrences)) checks
     ++ " checks " ++ show (length checks)
   where
+    indexProbeText : IndexProbe {r} p ar -> String
+    indexProbeText (UniqueNativeProbe np) = " unique-probe " ++ identText np.violation.name ++ " " ++ printBody np.probe.sql
+    indexProbeText (ExclusionNativeProbe np) = " exclusion-probe " ++ identText np.violation.name ++ " " ++ printBody np.probe.sql
     conflictText : WriteAccess {r} p ar -> String
     conflictText (InsertRows _ _ FirstWriterWins _ _) = " conflict first-writer-wins"
     conflictText (InsertRows _ _ IdenticalByKey _ _) = " conflict by-key"
     conflictText (InsertRows _ _ (ReplayIdentical np) _ _) = " conflict replay-probe " ++ identText np.violation.name ++ " " ++ printBody np.probe.sql
                                                             ++ " replay-occ " ++ show (map (occurrenceText names) np.probe.occurrences)
+    conflictText (InsertRows _ _ (ReplaceByKey _ _ ixs) _ _) = concatMap indexProbeText ixs
+    conflictText (UpdateByKey _ _ _ ixs) = concatMap indexProbeText ixs
     conflictText _ = ""
     computedText : WriteAccess {r} p ar -> String
     computedText (InsertRows _ _ _ ccs _) = concatMap (\cc => " computed-check " ++ identText cc.violation.name ++ " " ++ printBody cc.probe.sql) ccs

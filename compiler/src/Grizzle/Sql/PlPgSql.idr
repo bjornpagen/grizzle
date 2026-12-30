@@ -141,14 +141,15 @@ record CheckSpec (0 ev : Evidence) (ar : Nat) where
   advice : Advised ev (BodySelect violation)
 
 ||| A SQLSTATE PostgreSQL raises as it checks a constraint natively while a statement runs: a foreign key's (23503,
-||| foreign_key_violation) or a key's (23505, unique_violation).
+||| foreign_key_violation), a key's (23505, unique_violation), or an overlap key's (23P01, exclusion_violation).
 public export
-data NativeCondition = ForeignKeyViolation | UniqueViolation
+data NativeCondition = ForeignKeyViolation | UniqueViolation | ExclusionViolation
 
 public export
 Eq NativeCondition where
   ForeignKeyViolation == ForeignKeyViolation = True
   UniqueViolation == UniqueViolation = True
+  ExclusionViolation == ExclusionViolation = True
   _ == _ = False
 
 ||| The condition's SQLSTATE.
@@ -156,6 +157,7 @@ public export
 conditionSqlstate : NativeCondition -> SqlState
 conditionSqlstate ForeignKeyViolation = SqlForeignKeyViolation
 conditionSqlstate UniqueViolation = SqlUniqueViolation
+conditionSqlstate ExclusionViolation = SqlExclusionViolation
 
 ||| One constraint PostgreSQL checks natively as a statement runs, and how the call reports its violation: the
 ||| planner's probe, run after the statement's rollback, answers the caller's violating keys (its select list's columns
@@ -412,12 +414,15 @@ data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| A check run where it stands, before the statements after it: raises when its SELECT answers any row (a computed
   ||| attribute's given value differing from the computed one, checked before its insert).
   PlCheck : CheckSpec ev ar -> PlStmt ev ar
+  ||| A check run where it stands through its internals judge (`j__*`), so scoped writer RLS never hides colliding rows.
+  PlJudgeCheck : (guard : List (Fin ar)) -> (state : CheckState) -> (constraint : SqlIdent) -> (call : SqlExpr ar NotNull) -> PlStmt ev ar
   ||| An update or delete by key, run once: its statement answers each submitted key no stored row held (its `reason`
   ||| column 1) and each key submitted twice (2); the keys of each reason are gathered, and the call raises P0002
   ||| (no_data_found) naming the unheld ones, else 21000 (cardinality_violation, as PostgreSQL raises for a row changed
-  ||| twice) naming the doubled ones, both under the relation's key `constraint`.
+  ||| twice) naming the doubled ones, both under the relation's key `constraint`. Any touched secondary unique, partial
+  ||| unique, or overlap exclusion constraints are caught in a subtransaction block (`refusals`).
   PlKeyed : (b : SqlBody ar) -> Advised ev b -> (reason : SqlIdent) -> (keys : List1 SqlIdent) -> (constraint : SqlIdent)
-         -> PlStmt ev ar
+         -> (refusals : List (NativeRefusal ev ar)) -> PlStmt ev ar
   ||| A split read's fill run as a statement after the lock statement (where the plan's lock point is the first
   ||| statement), before every statement reading its locals.
   PlFill : SplitFill ev ar -> PlStmt ev ar
@@ -430,10 +435,6 @@ data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| maintenance run as the internals role under `row_security = on` with its own `USING (true)` policies, never
   ||| under the writer's privileges or RLS.
   PlMaintainCall : (call : SqlExpr ar NotNull) -> PlStmt ev ar
-  ||| A pre-effect check judged through an internals-owned helper (`j__*`, Ddl.Function.mintJudge) right where it
-  ||| stands (used by pre-delete erase guards so they run under the lock statement before any DELETE and never depend
-  ||| on caller RLS).
-  PlJudgeCheck : (guard : List (Fin ar)) -> (state : CheckState) -> (constraint : SqlIdent) -> (call : SqlExpr ar NotNull) -> PlStmt ev ar
 
 ||| The lock statement every write and apply function has, with its erased proof. `ev.locks` is fixed by the pipeline
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a
@@ -944,11 +945,11 @@ mutual
   carryStmt _ (PlAssign v e) = PlAssign v e
   carryStmt c (PlNative q adv cap rs) = PlNative q (carryAdvised c adv) cap (map (carryNative c) rs)
   carryStmt c (PlCheck k) = PlCheck (carryCheck c k)
-  carryStmt c (PlKeyed q adv r ks k) = PlKeyed q (carryAdvised c adv) r ks k
+  carryStmt _ (PlJudgeCheck g st k call) = PlJudgeCheck g st k call
+  carryStmt c (PlKeyed q adv r ks k rs) = PlKeyed q (carryAdvised c adv) r ks k (map (carryNative c) rs)
   carryStmt c (PlFill fill) = PlFill (carryFill c fill)
   carryStmt c (PlLoop (h ::: hs) x t) = PlLoop (carryStmt c h ::: carryStmts c hs) x (carryStmts c t)
   carryStmt _ (PlMaintainCall call) = PlMaintainCall call
-  carryStmt _ (PlJudgeCheck g st k call) = PlJudgeCheck g st k call
 
   carryStmts : (0 c : Carry a b) -> List (PlStmt a ar) -> List (PlStmt b ar)
   carryStmts _ [] = []

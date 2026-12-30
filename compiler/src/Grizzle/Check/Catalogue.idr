@@ -6077,6 +6077,36 @@ advancedOwnerColumns s = foldl addConstraint emptyMap (declarations (envOf s) KC
                       (affectedColumnDeps s hq.relation (columnPos hq.count)) m
       _ => m
 
+||| Every column position of `r` that column `c` depends on: `c` itself, plus every stored column feeding `c` when `c`
+||| is a computed column.
+export
+colTouchPositions : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Column s r -> List Nat
+colTouchPositions s r c =
+  let cols = neToList (columns s r)
+      inputPos : String -> List Nat
+      inputPos nm = concatMap (\x => if identNameText (columnName s x) == nm then [columnPos x] else []) cols
+      deps = case columnRole s c of
+        Computed rt => concatMap inputPos (computedInputs rt)
+        _ => []
+  in nub (columnPos c :: deps)
+
+||| Every column position of `r` whose modification can change membership or key values in unique index `ix`: each key
+||| column (expanded through computed columns), plus every column referenced by a partial unique index's predicate.
+export
+uniqueTouchPositions : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UniqueIndex s r -> List Nat
+uniqueTouchPositions s r ix =
+  let keyDeps = concatMap (colTouchPositions s r) (neToList (uniqueColumns ix))
+      predDeps = case ix.rows of
+        UniqueOverEvery => []
+        UniqueOverSelected tc => tupleCheckDeps s r tc
+  in nub (keyDeps ++ predDeps)
+
+||| Every column position of `r` whose modification can affect overlap key `k`: its period column and equality columns
+||| (each expanded through computed columns).
+export
+overlapTouchPositions : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> OverlapKeyEntry s r -> List Nat
+overlapTouchPositions s r k = nub (concatMap (colTouchPositions s r) (k.period :: k.equal))
+
 ||| A type an admission pass reads off a program's node (a parameter's, a relation parameter's attribute), resolved
 ||| against the catalogue by the admission's name table: its scalar type, or its refusals at the node (an unknown
 ||| declaration, a refused pattern).

@@ -1080,16 +1080,6 @@ data Unimplemented : Type where
   SequenceDrawingPositions : Unimplemented
   ||| A put into a sequence's members.
   PutIntoSequenceMembers : Unimplemented
-  ||| A put into a relation holding a unique index beside its primary key: its ON CONFLICT names its key alone, so a row
-  ||| meeting the other index would escape the write unnamed.
-  PutBesideUniqueIndex : Unimplemented
-  ||| An insert into a relation holding both an overlap key (WITHOUT OVERLAPS) and another unique index: an
-  ||| arbiterless ON CONFLICT DO NOTHING would silently skip overlap conflicts, while naming the primary key alone
-  ||| would let the secondary unique index escape unnamed.
-  InsertOverlapBesideUniqueIndex : Unimplemented
-  ||| An update setting a column of a unique index beside its relation's key (any column, under a partial one): it would
-  ||| meet the index mid-statement, a violation its write could not name.
-  UpdateBesideUniqueIndex : Unimplemented
   ||| A removal of a sequence's member (its positions would leave a gap).
   RemovingSequenceMember : Unimplemented
   ||| A removal or an update of a member of a family a fold over reads a value of.

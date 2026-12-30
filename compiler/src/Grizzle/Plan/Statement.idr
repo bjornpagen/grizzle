@@ -180,6 +180,13 @@ record NativeProbe {0 r : Roster} {0 s : CheckedSchema} (0 condition : NativeCon
   violation : Violation
   probe : Stmt {r} plan ar
 
+||| A native secondary-index or overlap-exclusion probe attached to a put or keyed update: caught by `PlNative` /
+||| `PlKeyed` when PostgreSQL raises 23505 or 23P01 naming its constraint, answering the caller's violating keys.
+public export
+data IndexProbe : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat -> Type where
+  UniqueNativeProbe : NativeProbe {r} UniqueViolation plan ar -> IndexProbe {r} plan ar
+  ExclusionNativeProbe : NativeProbe {r} ExclusionViolation plan ar -> IndexProbe {r} plan ar
+
 ||| What an insert does with a submitted row whose key the relation already holds. A first-writer-wins insert reads the
 ||| stored row back. Every other insert skips it (ON CONFLICT DO NOTHING) and then accepts it only where the stored row
 ||| is identical: by its key alone where the relation stores nothing beyond its key, else by the probe of the submitted
@@ -190,8 +197,9 @@ data ConflictRead : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Na
   FirstWriterWins : ConflictRead {r} plan ar
   IdenticalByKey : ConflictRead {r} plan ar
   ReplayIdentical : NativeProbe {r} UniqueViolation plan ar -> ConflictRead {r} plan ar
-  ||| A put replaces these non-key attributes. Its keys must occur at most once in the input.
-  ReplaceByKey : List1 SqlIdent -> NativeProbe {r} UniqueViolation plan ar -> ConflictRead {r} plan ar
+  ||| A put replaces these non-key attributes. Its keys must occur at most once in the input, and any secondary unique,
+  ||| partial unique, or overlap key the relation holds carries its native conflict probe.
+  ReplaceByKey : List1 SqlIdent -> NativeProbe {r} UniqueViolation plan ar -> List (IndexProbe {r} plan ar) -> ConflictRead {r} plan ar
 
 ||| A check over the submitted rows alone. It raises 23514 under the check's name with the offending keys
 ||| before the insert: a supplied value differs from the computed one, or the row violates a tuple constraint.
@@ -217,8 +225,9 @@ data WriteAccess : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat
   InsertRows : WriteArity -> Arbiter -> ConflictRead {r} plan ar -> List (InputCheck {r} plan ar) -> (added : List SqlIdent) -> WriteAccess {r} plan ar
   ||| An update or a delete by key, one statement (Plan.Catalogue.planKeyed): its rows each a submitted key no stored row
   ||| held (reason 1) or one submitted twice (reason 2), in (reason, key) order; the lowering refuses the call on any,
-  ||| by the refusal of its reason (KeyedRefusals).
-  UpdateByKey : WriteArity -> UpdateReach -> KeyedRefusals -> WriteAccess {r} plan ar
+  ||| by the refusal of its reason (KeyedRefusals). Any touched secondary unique, partial unique, or overlap key carries
+  ||| its native conflict probe.
+  UpdateByKey : WriteArity -> UpdateReach -> KeyedRefusals -> List (IndexProbe {r} plan ar) -> WriteAccess {r} plan ar
   DeleteByKey : WriteArity -> KeyedRefusals -> WriteAccess {r} plan ar
 
 ||| A native foreign key PostgreSQL checks as a change writes (ri_FastPathCheck, FOR KEY SHARE on the parent): its

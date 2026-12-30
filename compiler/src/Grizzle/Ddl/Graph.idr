@@ -213,11 +213,11 @@ writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
       stmtRefs (PlAssign _ e) a = exprRefs e a
       stmtRefs (PlNative body _ _ rs) a = sqlBodyRefs body (nativesRefs (forget rs) a)
       stmtRefs (PlCheck c) a = checkRefs' (RunCheck c) a
-      stmtRefs (PlKeyed body _ _ _ _) a = sqlBodyRefs body a
+      stmtRefs (PlJudgeCheck _ _ _ call) a = exprRefs call a
+      stmtRefs (PlKeyed body _ _ _ _ rs) a = sqlBodyRefs body (nativesRefs rs a)
       stmtRefs (PlFill f) a = selectRefs f.query a
       stmtRefs (PlLoop (h ::: hs) e t) a = stmtRefs h (stmtsRefs hs (exprRefs e.test (stmtsRefs t a)))
       stmtRefs (PlMaintainCall call) a = exprRefs call a
-      stmtRefs (PlJudgeCheck _ _ _ call) a = exprRefs call a
       stmtsRefs : List (PlStmt ev' ar) -> Acc
       stmtsRefs [] a = a
       stmtsRefs (x :: xs) a = stmtRefs x (stmtsRefs xs a)
