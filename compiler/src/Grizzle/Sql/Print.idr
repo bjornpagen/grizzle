@@ -47,7 +47,7 @@ data Kw
   | KOperator | KOrder | KOrdinality | KPerform | KPgCatalog | KPgSnapshotXip | KPgLargeobjectMetadata | KLomowner
   | KPgGetUserbyid | KRolsuper | KRolcreaterole | KPlanAdvice | KPrepare | KGenerateSeries
   | KQuery | KRaise | KRead
-  | KRecord | KReturn | KReturning | KRollback | KRow | KRowCount | KSelect | KSessionUser | KSet | KSetConfig | KShare
+  | KRecord | KRecursive | KReturn | KReturning | KRollback | KRow | KRowCount | KSelect | KSessionUser | KSet | KSetConfig | KShare
   | KStacked | KStdin | KStrict | KTable | KThen | KTrue | KUnion | KUnnest | KUpdate | KUsing | KValue | KValues
   | KVector | KWhen | KWhere | KWith
   -- DDL
@@ -271,6 +271,7 @@ kwText KQuery = "QUERY"
 kwText KRaise = "RAISE"
 kwText KRead = "READ"
 kwText KRecord = "record"
+kwText KRecursive = "RECURSIVE"
 kwText KReturn = "RETURN"
 kwText KReturning = "RETURNING"
 kwText KRollback = "ROLLBACK"
@@ -699,6 +700,7 @@ render root =
         AggBoolAnd => "bool_and"
         AggBoolOr => "bool_or"
         AggArray => "array_agg"
+        AggRangeAgg => "range_agg"
       plainInner = \p => case p of
         PlainState s => stateText s
         PlainSetting s => settingName s
@@ -851,7 +853,7 @@ sqlsLenExceeds limit ss =
           _ => 2
         TAgg op => case op of
           AggSum => 3; AggAvg => 3; AggMin => 3; AggMax => 3
-          AggBoolAnd => 8; AggBoolOr => 7; AggArray => 9
+          AggBoolAnd => 8; AggBoolOr => 7; AggArray => 9; AggRangeAgg => 9
         TBuiltin b => length (builtinTypeName b)
         TCatalogFn f => length (catalogFnName f)
         TSettingName s => length (settingName s)
@@ -1448,10 +1450,14 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     running (RunSum e) = STok (TAgg AggSum) <+> parens (fst (expr e))
     running (RunMin e) = STok (TAgg AggMin) <+> parens (fst (expr e))
     running (RunMax e) = STok (TAgg AggMax) <+> parens (fst (expr e))
+    running (RunMaxWhere e cond) =
+      STok (TAgg AggMax) <+> parens (fst (expr e)) <~> kw KFilter <~> parens (kw KWhere <~> fst (expr cond))
+    running (RunRangeAgg e) = STok (TAgg AggRangeAgg) <+> parens (fst (expr e))
     running (RunFirst e) = kw KFirstValue <+> parens (fst (expr e))
 
     partAgg : PartitionAgg p -> Sql
     partAgg PartCount = kw KCount <+> parens (pu PStar)
+    partAgg (PartSum e) = STok (TAgg AggSum) <+> parens (fst (expr e))
     partAgg (PartMin e) = STok (TAgg AggMin) <+> parens (fst (expr e))
     partAgg (PartMax e) = STok (TAgg AggMax) <+> parens (fst (expr e))
     partAgg (PartBoolOr e) = STok (TAgg AggBoolOr) <+> parens (fst (expr e))
@@ -1711,6 +1717,8 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
 
     cte : Cte p -> Sql
     cte (MkCte n cs m b) = ident n <+> colAliases cs <~> kw KAs <~> mat m <+> parens (bodyWith b)
+    cte (MkRecursiveCte n cs b s) =
+      ident n <+> colAliases cs <~> kw KAs <~> parens (core b <~> kws [KUnion, KAll] <~> core s)
     cte (MkLockCte n is fr wh (o ::: os) sh a) =
       ident n <~> kw KAs <~> mat CteMaterialized
         <+> parens (kw KSelect <~> commaSep (items1 is) <+> fromSql KFrom fr <+> whereSql wh
@@ -1724,9 +1732,14 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     ctes [] = []
     ctes (c :: cs) = cte c :: ctes cs
 
+    isRecursiveCte : Cte p -> Bool
+    isRecursiveCte (MkRecursiveCte _ _ _ _) = True
+    isRecursiveCte _ = False
+
     withSql : List (Cte p) -> Sql
     withSql [] = neutral
-    withSql (c :: cs) = kw KWith <~> commaSep (cte c :: ctes cs) <+> sp
+    withSql cs@(c :: rest) =
+      (if any isRecursiveCte cs then kws [KWith, KRecursive] else kw KWith) <~> commaSep (cte c :: ctes rest) <+> sp
 
     insertWith : InsertStmt p -> Sql
     insertWith (MkInsertStmt cs t a cols src oc ret) =
@@ -2469,6 +2482,7 @@ mutual
   hasUnionOrLateralCtes : List (Cte p) -> Bool
   hasUnionOrLateralCtes [] = False
   hasUnionOrLateralCtes (MkCte _ _ _ (BodySelect s) :: rest) = hasUnionOrLateralStmt s || hasUnionOrLateralCtes rest
+  hasUnionOrLateralCtes (MkRecursiveCte _ _ _ _ :: _) = True
   hasUnionOrLateralCtes (_ :: rest) = hasUnionOrLateralCtes rest
 
   hasUnionOrLateralStmt : SelectStmt p -> Bool

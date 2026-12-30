@@ -361,7 +361,7 @@ data CatalogFn
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
   | FnTimestamptzSend | FnInetSend | FnCidrSend | FnCurrentDatabase | FnHasDatabasePrivilege | FnJsonbExtractPathText
   | FnRecordImageNe | FnNumNulls | FnReverse | FnStringToArray | FnRegexpReplace | FnInt8Xor | FnDatePart | FnTimezone
-  | FnRegexpCount | FnInt4And | FnIsEmpty | FnLowerInf | FnUpperInf | FnLowerInc | FnUpperInc | FnIsFinite
+  | FnRegexpCount | FnInt4And | FnIsEmpty | FnLowerInf | FnUpperInf | FnLowerInc | FnUpperInc | FnIsFinite | FnMultirange
 
 export
 catalogFnName : CatalogFn -> String
@@ -459,6 +459,7 @@ catalogFnName FnUpperInf = "upper_inf"
 catalogFnName FnLowerInc = "lower_inc"
 catalogFnName FnUpperInc = "upper_inc"
 catalogFnName FnIsFinite = "isfinite"
+catalogFnName FnMultirange = "multirange"
 
 ||| An object a statement names: the checked schema's, spelled (`Named`), or the installation's own, an object of its
 ||| root's internals schema (`Internals`). A statement over the internals alone names no `Named` object, by its form.
@@ -526,7 +527,7 @@ data SharedRowLock = KeyShareRows | ShareRows
 ||| One-argument aggregates (`AggAvg` PostgreSQL's avg). Each answers NULL on no rows, so an aggregate is `EAggNullable`
 ||| and prints only through `ECoalesce`, or `EAggOfGroup` over a group GROUP BY formed.
 public export
-data AggOp = AggSum | AggAvg | AggMin | AggMax | AggBoolAnd | AggBoolOr | AggArray
+data AggOp = AggSum | AggAvg | AggMin | AggMax | AggBoolAnd | AggBoolOr | AggArray | AggRangeAgg
 
 ||| Whether an aggregate reads every input value or each distinct one once (`agg(DISTINCT x)`).
 public export
@@ -637,6 +638,8 @@ mutual
     RunSum : SqlExpr p NotNull -> RunningAgg p
     RunMin : SqlExpr p NotNull -> RunningAgg p
     RunMax : SqlExpr p NotNull -> RunningAgg p
+    RunMaxWhere : SqlExpr p NotNull -> SqlExpr p NotNull -> RunningAgg p
+    RunRangeAgg : SqlExpr p NotNull -> RunningAgg p
     RunFirst : SqlExpr p NotNull -> RunningAgg p
 
   ||| An aggregate over a whole window partition (`agg OVER (PARTITION BY …)`): no ORDER BY and no frame, so over any
@@ -644,6 +647,7 @@ mutual
   public export
   data PartitionAgg : (p : Nat) -> Type where
     PartCount : PartitionAgg p
+    PartSum : SqlExpr p NotNull -> PartitionAgg p
     PartMin : SqlExpr p NotNull -> PartitionAgg p
     PartMax : SqlExpr p NotNull -> PartitionAgg p
     PartBoolOr : SqlExpr p NotNull -> PartitionAgg p
@@ -805,6 +809,8 @@ mutual
   public export
   data Cte : (p : Nat) -> Type where
     MkCte : (name : SqlIdent) -> (cols : List SqlIdent) -> (mat : CteMat) -> (body : SqlBody p) -> Cte p
+    ||| `name [(cols)] AS (base UNION ALL step)`: a recursive CTE (forces `WITH RECURSIVE` on its enclosing WITH list).
+    MkRecursiveCte : (name : SqlIdent) -> (cols : List SqlIdent) -> (base : SelectCore p) -> (step : SelectCore p) -> Cte p
     ||| `name AS MATERIALIZED (SELECT items FROM from WHERE … ORDER BY order FOR KEY SHARE|FOR SHARE OF locked)`: the
     ||| rows of the table under the alias `locked` the query picks, each locked in `order` as the CTE returns it, every
     ||| one current when returned (READ COMMITTED rechecks a row a concurrent write changed, EvalPlanQual, and skips one
@@ -1022,11 +1028,14 @@ mutual
   wRunning (RunSum e) = join (widths 1 0) (wExpr e)
   wRunning (RunMin e) = join (widths 1 0) (wExpr e)
   wRunning (RunMax e) = join (widths 1 0) (wExpr e)
+  wRunning (RunMaxWhere e c) = join (widths 1 0) (join (wExpr e) (wExpr c))
+  wRunning (RunRangeAgg e) = join (widths 1 0) (wExpr e)
   wRunning (RunFirst e) = join (widths 1 0) (wExpr e)
 
   public export
   wPartition : PartitionAgg p -> Walk
   wPartition PartCount = none
+  wPartition (PartSum e) = join (widths 1 0) (wExpr e)
   wPartition (PartMin e) = join (widths 1 0) (wExpr e)
   wPartition (PartMax e) = join (widths 1 0) (wExpr e)
   wPartition (PartBoolOr e) = join (widths 1 0) (wExpr e)
@@ -1159,6 +1168,7 @@ mutual
   wCtes : List (Cte p) -> Walk
   wCtes [] = none
   wCtes (MkCte _ cols _ b :: cs) = join (widths 0 (length cols)) (join (wBody b) (wCtes cs))
+  wCtes (MkRecursiveCte _ cols b s :: cs) = join (widths 0 (length cols)) (join (wCore b) (join (wCore s) (wCtes cs)))
   wCtes (MkLockCte _ (i ::: is) fr wh (MkOrderItem oe _ ::: os) _ _ :: cs) =
     join (widths 0 (S (length is))) (join (wItem i) (join (wItems is) (join (wFroms fr) (join (wWhere wh) (join (wExpr oe) (join (wOrder os) (wCtes cs)))))))
 

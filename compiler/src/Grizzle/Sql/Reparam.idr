@@ -96,10 +96,13 @@ mutual
   rRunning f (RunSum e) = RunSum <$> rExpr f e
   rRunning f (RunMin e) = RunMin <$> rExpr f e
   rRunning f (RunMax e) = RunMax <$> rExpr f e
+  rRunning f (RunMaxWhere e c) = RunMaxWhere <$> rExpr f e <*> rExpr f c
+  rRunning f (RunRangeAgg e) = RunRangeAgg <$> rExpr f e
   rRunning f (RunFirst e) = RunFirst <$> rExpr f e
 
   rPartition : (Fin p -> Re q (Fin q)) -> PartitionAgg p -> Re q (PartitionAgg q)
   rPartition _ PartCount = pure PartCount
+  rPartition f (PartSum e) = PartSum <$> rExpr f e
   rPartition f (PartMin e) = PartMin <$> rExpr f e
   rPartition f (PartMax e) = PartMax <$> rExpr f e
   rPartition f (PartBoolOr e) = PartBoolOr <$> rExpr f e
@@ -211,6 +214,7 @@ mutual
 
   rCte : (Fin p -> Re q (Fin q)) -> Cte p -> Re q (Cte q)
   rCte f (MkCte n cs m b) = MkCte n cs m <$> rBody f b
+  rCte f (MkRecursiveCte n cs b s) = MkRecursiveCte n cs <$> rCore f b <*> rCore f s
   rCte f (MkLockCte n is fs w os s l) = (\is', fs', w', os' => MkLockCte n is' fs' w' os' s l) <$> rItems1 f is <*> rFroms f fs <*> rWhere f w <*> rOrders1 f os
 
   rCtes : (Fin p -> Re q (Fin q)) -> List (Cte p) -> Re q (List (Cte q))
@@ -359,10 +363,13 @@ mutual
   mRunning f (RunSum e) = RunSum (mExpr f e)
   mRunning f (RunMin e) = RunMin (mExpr f e)
   mRunning f (RunMax e) = RunMax (mExpr f e)
+  mRunning f (RunMaxWhere e c) = RunMaxWhere (mExpr f e) (mExpr f c)
+  mRunning f (RunRangeAgg e) = RunRangeAgg (mExpr f e)
   mRunning f (RunFirst e) = RunFirst (mExpr f e)
 
   mPartition : Rewrite -> PartitionAgg p -> PartitionAgg p
   mPartition _ PartCount = PartCount
+  mPartition f (PartSum e) = PartSum (mExpr f e)
   mPartition f (PartMin e) = PartMin (mExpr f e)
   mPartition f (PartMax e) = PartMax (mExpr f e)
   mPartition f (PartBoolOr e) = PartBoolOr (mExpr f e)
@@ -475,6 +482,7 @@ mutual
   mCte : Rewrite -> Cte p -> Cte p
   mCte f (MkCte n [] m (BodySelect s)) = MkCte n [] m (BodySelect (f.entry n (mSelect f s)))
   mCte f (MkCte n cs m b) = MkCte n cs m (mBody f b)
+  mCte f (MkRecursiveCte n cs b s) = MkRecursiveCte n cs (mCore f b) (mCore f s)
   mCte f (MkLockCte n is fs w os s l) = MkLockCte n (mItems1 f is) (mFroms f fs) (mWhere f w) (mOrders1 f os) s l
 
   mCtes : Rewrite -> List (Cte p) -> List (Cte p)

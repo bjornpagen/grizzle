@@ -238,10 +238,13 @@ mutual
   reqsRunning (RunSum e) acc = reqsExpr e acc
   reqsRunning (RunMin e) acc = reqsExpr e acc
   reqsRunning (RunMax e) acc = reqsExpr e acc
+  reqsRunning (RunMaxWhere e c) acc = reqsExpr e (reqsExpr c acc)
+  reqsRunning (RunRangeAgg e) acc = reqsExpr e acc
   reqsRunning (RunFirst e) acc = reqsExpr e acc
 
   reqsPartition : PartitionAgg p -> List Req -> List Req
   reqsPartition PartCount acc = acc
+  reqsPartition (PartSum e) acc = reqsExpr e acc
   reqsPartition (PartMin e) acc = reqsExpr e acc
   reqsPartition (PartMax e) acc = reqsExpr e acc
   reqsPartition (PartBoolOr e) acc = reqsExpr e acc
@@ -345,6 +348,7 @@ mutual
   reqsCtes : List (Cte p) -> List Req -> List Req
   reqsCtes [] acc = acc
   reqsCtes (MkCte _ _ _ b :: cs) acc = reqsBody b (reqsCtes cs acc)
+  reqsCtes (MkRecursiveCte _ _ b s :: cs) acc = reqsCore b (reqsCore s (reqsCtes cs acc))
   reqsCtes (MkLockCte _ (i ::: is) fr wh (MkOrderItem oe _ ::: os) _ locked :: cs) acc =
     let lockReq : List Req -> List Req
         lockReq a = case lockedInFroms locked fr of

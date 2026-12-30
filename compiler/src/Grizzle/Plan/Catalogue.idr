@@ -1342,6 +1342,7 @@ noImports : IdentName -> ImportViews
 noImports root = MkImportViews root emptyMap
 
 -- Each imported relation read by an installation-level law, mapped to its dedicated law barrier view and how the publisher holds its rows.
+export
 lawImportTargets : ImportViews -> TotalMap QualName ImportTarget
 lawImportTargets iv = mapFromList (concatMap one (mapToList iv.byRelation))
   where
@@ -2961,10 +2962,11 @@ loadInputOf at _ = loadReadRefused at ReadBeyondKeyedTests
 ||| A load's change as Lower.LoadLaws judges it. A change reading no relation input is the load's once (OnceALoad).
 ||| A change reading one is an insert refusing a key conflict, of one match region over that input's rows and stored
 ||| relations each sought by its whole primary key (or such a region under semijoins and antijoins of one such relation
-||| each), its row the input row's alone, into a relation no family appends to and no hierarchy grows, holding no key
-||| WITHOUT OVERLAPS (StagedInsert, its guards the relations it reads beside the input). Any other change over a relation
-||| input is refused at the program's node, NotImplemented (LoadWrite, or LoadRead naming what it reads), never judged
-||| otherwise.
+||| each), its row the input row's alone, into a relation no hierarchy grows, admitting caller-written sequences / counted
+||| families / folds, cross-installation closed-publisher foreign keys (`importReferences`), and independent
+||| `WITHOUT OVERLAPS` keys enforced by `ExclusionCheck` (StagedInsert, its guards the relations it reads beside the
+||| input). Any other change over a relation input is refused at the program's node, NotImplemented (LoadWrite, or
+||| LoadRead naming what it reads), never judged otherwise.
 export
 loadChangeOf : (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> JsonPath -> Nat -> Change (rosterOf (envOf cs)) ls -> Outcome (LoadChange (rosterOf (envOf cs)))
 loadChangeOf cs at i c =
@@ -2972,17 +2974,20 @@ loadChangeOf cs at i c =
   case (c.op, c.guards) of
     (InsertOp RefuseConflict, []) =>
       andThen (loadInputOf at c.input) $ \inp =>
-      andThen (relationAt cs (relRefName c.target)) $ \rg => case (memberSequences cs rg, hierarchyOf cs rg, overlapKeys cs rg) of
-        ([], Missing, []) =>
-          if any (\ref => ref.child == rg) (importReferences cs)
-            then refuseAt at (NotImplemented LoadWrite)
-            else
+      andThen (relationAt cs (relRefName c.target)) $ \rg =>
+      let key = (relRefKeys c.target).neHead
+          seqs = memberSequences cs rg
+          indepOverlaps = filter (independent key) (overlapKeys cs rg) in
+      case (all supportedSeq seqs, hierarchyOf cs rg, overlapAdmitted rg key indepOverlaps) of
+        (True, Missing, True) =>
           andThen (insertRow cs rg c.inputHeading c.targetHeading c.assignment inp.through) $ \found => case found of
             Missing => refuseAt at (NotImplemented LoadWrite)
             Found row =>
               andThen (tupleFailures cs rg row) $ \rules =>
-              andThen (mapOutcome concat (gatherAll inclusion (inclusionsOut cs rg))) $ \fks =>
-              let key = (relRefKeys c.target).neHead
+              let positionedSeqPaths = concatMap positionedPath seqs in
+              andThen (mapOutcome concat (gatherAll (inclusion positionedSeqPaths) (inclusionsOut cs rg))) $ \localFks =>
+              let impFks = concatMap (importedRef rg) (importReferences cs)
+                  fks = localFks ++ impFks
                   through = inp.through
                   checks = map (\(rule, e) => (rule, substExpr through e)) (map (\(a, e) => (SuppliedComputed a, e)) row.differs ++ rules) in
               Done (StagedInsert inp.input (MkLoadInsert i inp.param (relRefName c.target) c.targetHeading (substProj through row.full) (substProj through row.given)
@@ -2993,12 +2998,57 @@ loadChangeOf cs at i c =
     readsInput : ParamRead (rosterOf (envOf cs)) -> Bool
     readsInput (ReadsRows (RowsOfParam _)) = True
     readsInput _ = False
-    inclusion : CheckedInclusion cs -> Outcome (List (LoadFk (rosterOf (envOf cs))))
-    inclusion (NativeInclusion i) = case nativeEnforcement i of
-      Immediate _ => Done [MkLoadFk (declaredRef cs (nativePath i)) (declName (envOf cs) (nativeParent i))
-                                    (neMap (\p => (childPos p, parentPos p)) (nativePairs i))]
+    runningFold : CheckedFold cs -> Bool
+    runningFold f = case f.pair of
+      Running _ _ => True
+      NoRunning => False
+    supportedSeq : CheckedSequence cs -> Bool
+    supportedSeq sq = case sq.ordering of
+      Unpositioned => True
+      PositionedAt pos => case (columnRole cs pos, any runningFold (foldsOver cs sq)) of
+        (ByCaller, False) => True
+        _ => False
+    positionedPath : CheckedSequence cs -> List QualName
+    positionedPath sq = case sq.ordering of
+      PositionedAt _ => [declName (envOf cs) (nativePath sq.inclusion)]
+      Unpositioned => []
+    independent : NonEmpty Nat -> OverlapKeyEntry cs rg -> Bool
+    independent key k = not (all (\j => elem j (map columnPos k.equal)) (neToList key))
+    hasSecondaryUnique : (rg : Decl (envOf cs) KRelation) -> NonEmpty Nat -> Bool
+    hasSecondaryUnique rg key = any isSec (uniqueIndexesOf cs rg)
+      where
+        isSec : UniqueIndex cs rg -> Bool
+        isSec ix =
+          let plainCols : List Nat
+              plainCols = concatMap (\kt => case kt of { KeyCol col => [columnPos col]; KeySumField _ _ _ => [] }) (neToList ix.terms) in
+          if all (\j => elem j plainCols) (neToList key) then False
+          else case ix.origin of
+            UniquePrimary => False
+            UniqueImplied _ => False
+            UniqueDeclared _ _ => True
+            UniqueSelected _ => True
+    overlapAdmitted : (rg : Decl (envOf cs) KRelation) -> NonEmpty Nat -> List (OverlapKeyEntry cs rg) -> Bool
+    overlapAdmitted _ _ [] = True
+    overlapAdmitted rg key [_] = case (definition cs rg, erasableGroupOf cs rg) of
+      (BaseInsertOnly _, Missing) => True
+      (BaseMutable _ _, Missing) => not (hasSecondaryUnique rg key)
+      _ => False
+    overlapAdmitted _ _ (_ :: _ :: _) = False
+    inclusion : List QualName -> CheckedInclusion cs -> Outcome (List (LoadFk (rosterOf (envOf cs))))
+    inclusion skip (NativeInclusion i) = case nativeEnforcement i of
+      Immediate _ =>
+        if elem (declName (envOf cs) (nativePath i)) skip
+          then Done []
+          else Done [MkLoadFk (declaredRef cs (nativePath i)) (declName (envOf cs) (nativeParent i))
+                              (neMap (\p => (childPos p, parentPos p)) (nativePairs i))]
       AtCommit => Done []
-    inclusion (SetWise _) = Done []
+    inclusion _ (SetWise _) = Done []
+    importedRef : Decl (envOf cs) KRelation -> ImportReference cs -> List (LoadFk (rosterOf (envOf cs)))
+    importedRef rg ref =
+      if ref.child == rg
+        then [MkLoadFk (declaredRef cs ref.constraint) (declName (envOf cs) ref.parent)
+                       (neMap (\p => (columnPos p.childColumn, columnPos p.parentColumn)) ref.pairs)]
+        else []
 
 -- An update or delete by key made ready: its input term (parameter rows, split read, or unsplit relation expression),
 -- unguarded, ordered by the target key columns ascending (named alike in the input, Check.Program), and the columns an

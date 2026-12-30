@@ -233,11 +233,14 @@ mutual
   plainRunning (RunSum e) = plainExpr e
   plainRunning (RunMin e) = plainExpr e
   plainRunning (RunMax e) = plainExpr e
+  plainRunning (RunMaxWhere e c) = plainAnd (plainExpr e) (plainExpr c)
+  plainRunning (RunRangeAgg e) = plainExpr e
   plainRunning (RunFirst e) = plainExpr e
 
   public export
   plainPartition : PartitionAgg p -> Bool
   plainPartition PartCount = True
+  plainPartition (PartSum e) = plainExpr e
   plainPartition (PartMin e) = plainExpr e
   plainPartition (PartMax e) = plainExpr e
   plainPartition (PartBoolOr e) = plainExpr e
@@ -361,6 +364,7 @@ mutual
   public export
   plainCte : Cte p -> Bool
   plainCte (MkCte _ _ _ (BodySelect q)) = isPlainRead q
+  plainCte (MkRecursiveCte _ _ b s) = plainAnd (plainCore b) (plainCore s)
   plainCte _ = False
 
   public export
@@ -750,10 +754,13 @@ mutual
   runningHasAgg (RunSum x) = exprHasAgg x
   runningHasAgg (RunMin x) = exprHasAgg x
   runningHasAgg (RunMax x) = exprHasAgg x
+  runningHasAgg (RunMaxWhere x c) = exprHasAgg x || exprHasAgg c
+  runningHasAgg (RunRangeAgg x) = exprHasAgg x
   runningHasAgg (RunFirst x) = exprHasAgg x
 
   partHasAgg : PartitionAgg ar -> Bool
   partHasAgg PartCount = False
+  partHasAgg (PartSum x) = exprHasAgg x
   partHasAgg (PartMin x) = exprHasAgg x
   partHasAgg (PartMax x) = exprHasAgg x
   partHasAgg (PartBoolOr x) = exprHasAgg x
@@ -826,6 +833,7 @@ mutual
   ctesHaveSideEffect [] = False
   ctesHaveSideEffect (MkCte _ _ _ (BodySelect sq) :: rest) = stmtHasSideEffectCte sq || ctesHaveSideEffect rest
   ctesHaveSideEffect (MkCte _ _ _ _ :: _) = True
+  ctesHaveSideEffect (MkRecursiveCte _ _ b s :: rest) = coreHasSideEffect b || coreHasSideEffect s || ctesHaveSideEffect rest
   ctesHaveSideEffect (MkLockCte _ _ _ _ _ _ _ :: _) = True
 
   bodyHasSideEffect : SelectBody ar -> Bool

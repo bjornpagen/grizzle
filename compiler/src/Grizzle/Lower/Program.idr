@@ -1860,11 +1860,12 @@ loadSeeksOf (l :: ls) ss = let (mine, rest) = splitSeeks {xs = lawDemands l.core
 ||| Every load program of an installation (an update program in mode "load") with its laws, before its index plan: its
 ||| stages typed by the installation's types' objects, its laws over the set-wise checks in the per-call write's order.
 export
-loadPlansOf : (ls : LogicalSet) -> Codebook -> Spelling (SetRoster ls) -> Outcome (List (LoadPlan (schemaOf ls)))
-loadPlansOf ls cb sp =
+loadPlansOf : (ls : LogicalSet) -> Codebook -> Spelling (SetRoster ls) -> ImportViews -> Outcome (List (LoadPlan (schemaOf ls)))
+loadPlansOf ls cb sp iv =
+  let lawImports = lawImportTargets iv in
   andThen (typeObjects (schemaOf ls) cb sp.catalogue) $ \types =>
   andThen (orderedChecks (schemaOf ls)) $ \checks =>
-  gatherAll (one types checks) (loadWrites (logicalPrograms ls))
+  gatherAll (one types lawImports checks) (loadWrites (logicalPrograms ls))
   where
     loadWrites : List (LogicalProgram (SetRoster ls)) -> List (WriteIR (SetRoster ls))
     loadWrites [] = []
@@ -1872,10 +1873,10 @@ loadPlansOf ls cb sp =
       LoadMode => w :: loadWrites ps
       CallMode => loadWrites ps
     loadWrites (ReadLogical _ :: ps) = loadWrites ps
-    one : TypeObjects -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (LoadPlan (schemaOf ls))
-    one types checks w =
+    one : TypeObjects -> TotalMap QualName ImportTarget -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (LoadPlan (schemaOf ls))
+    one types lawImports checks w =
       andThen (programLaws ls sp.catalogue checks w) $ \prog =>
-      andThen (loadStagesOf (schemaOf ls) sp.catalogue (rowTypeIdent sp.catalogue.catSpell sp.catalogue.sqlNames) types (guardsOverParams prog) w) $ \stages =>
+      andThen (loadStagesOf (schemaOf ls) sp.catalogue (rowTypeIdent sp.catalogue.catSpell sp.catalogue.sqlNames) types lawImports (guardsOverParams prog) w) $ \stages =>
       mapOutcome (MkLoadPlan w.path stages prog) (loadLawCores (schemaOf ls) stages.stages types.domains prog)
 
 ||| One principal's write function as its program uses it: the program's call of it, its object, its content and name
@@ -2549,8 +2550,8 @@ maintainName MaintainDelete = identLit (userNameLit "maintain_delete")
 ||| installation's other objects already state (`prior`).
 maintenanceObjects : (cs : CheckedSchema) -> RootName -> CatalogRender (rosterOf (envOf cs)) -> (authority : List (DbObject ev))
                   -> (prior : List (DbObject ev)) -> List MaintainedFn -> List JudgedFn -> List MaintainHelper
-                  -> List (QualName, List (RoleRef WriterRole)) -> Outcome (List (DbObject ev))
-maintenanceObjects cs root cr authority prior fns judges callHelpers loadReads =
+                  -> List (QualName, List (RoleRef WriterRole)) -> List ((QualName, QualIdent), List (RoleRef WriterRole)) -> Outcome (List (DbObject ev))
+maintenanceObjects cs root cr authority prior fns judges callHelpers loadReads loadImportReads =
   let merged = mergeJudges judges
       mergedHelpers = mergeHelpers callHelpers
       governedSet = foldl (\m, o => case o of { DbRlsEnable u => insertMap u () m; _ => m }) emptyMap authority
@@ -2561,8 +2562,9 @@ maintenanceObjects cs root cr authority prior fns judges callHelpers loadReads =
   andThen (traverseO readingImport (nub (concatMap (.importReads) merged ++ concatMap (.importReads) mergedHelpers))) $ \impJudging =>
   andThen (traverseO (locking governedSet) (nub (concatMap (.locks) merged ++ concatMap (.locks) mergedHelpers))) $ \locked =>
   andThen (traverseO (loadLawReading governedSet) (dedupLoadReads loadReads)) $ \loaded =>
+  andThen (traverseO loadImportReading (dedupLoadImportReads loadImportReads)) $ \impLoaded =>
   Done (map (DbFunction . (.function)) fns ++ map (DbFunction . (.function)) merged ++ map (DbFunction . (.function)) mergedHelpers
-          ++ once (map keyOf prior) (concat per ++ concat judging ++ concat impJudging ++ concat locked ++ concat loaded ++ helperCallers))
+          ++ once (map keyOf prior) (concat per ++ concat judging ++ concat impJudging ++ concat locked ++ concat loaded ++ concat impLoaded ++ helperCallers))
   where
     -- Two writes with identical judge SQL, advice, parameter types and sorted caller set share one `j__*` function:
     -- created once (callers are in the content hash, so matching names already carry the same callers; PostgreSQL
@@ -2677,6 +2679,14 @@ maintenanceObjects cs root cr authority prior fns judges callHelpers loadReads =
               ++ (if memberMap t gov && not (hasOpenWriterSelect t w)
                     then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect WriterRole WriterCommand w (SelectUsing yes))]
                     else []))) ws
+    dedupLoadImportReads : List ((QualName, QualIdent), List (RoleRef WriterRole)) -> List ((QualName, QualIdent), List (RoleRef WriterRole))
+    dedupLoadImportReads pairs =
+      let byView = foldl (\acc, (qv, ws) => insertWithMap (\a, b => nubBy (\x, y => roleIdent x == roleIdent y) (a ++ b)) qv ws acc) emptyMap pairs in
+      mapToList byView
+    loadImportReading : ((QualName, QualIdent), List (RoleRef WriterRole)) -> Outcome (List (DbObject ev))
+    loadImportReading ((q, v), ws) =
+      andThen (columnsOf q) $ \(_, cols) =>
+      Done (concatMap (\w => DbGrant WriterRole (GrantUsage v.schema w) :: map (\c => DbGrant WriterRole (GrantSelect v c w)) cols) ws)
     objectsOf : TotalMap QualIdent () -> MaintainedFn -> Outcome (List (DbObject ev))
     objectsOf gov f =
       andThen (traverseO (reading gov) (nub (f.stored :: f.reads))) $ \rs =>
@@ -2857,6 +2867,8 @@ record Parts where
   bundledWriters : List (RoleRef WriterRole)
   ||| Base tables read directly by load apply functions' law probes, beside each load's writer roles.
   loadReads : List (QualName, List (RoleRef WriterRole))
+  ||| Imported law barrier views read by load apply functions' FK probes, beside each load's writer roles.
+  loadImportReads : List ((QualName, QualIdent), List (RoleRef WriterRole))
   ||| Imported relations read by each principal's write programs: their writer roles need USAGE on ImportsSchema and
   ||| SELECT on their principal's ConsumerBarrierView.
   writerImports : List (RoleRef WriterRole, UserName, QualName)
@@ -2923,12 +2935,13 @@ lowerParts ls cb sp objs advice pc loads =
         let bundleObjs : List (DbObject (installationEvidence (plannedRobust pc)))
             bundleObjs = map DbComposite (concatMap (\(_, _, _, _, bs, _) => bs) writes)
             allComposites = dedupComposites (rowTypeObjs ++ bundleObjs)
-            loadReadList = concatMap (loadReadsOf rs (plannedWrites pc)) loads in
+            loadReadList = concatMap (loadReadsOf rs (plannedWrites pc)) loads
+            loadImportReadList = concatMap (loadImportReadsOf rs (plannedWrites pc)) loads in
         Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ mergedWrites) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
                 (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap (\(_, os, _, _, _, _) => os) writes) root maintained
                 (concatMap (\(_, _, js, _, _, _) => js) writes) (concatMap (\(_, _, _, mhs, _, _) => mhs) writes) uses allComposites
-                (concatMap (\(_, _, _, _, _, bw) => bw) writes) loadReadList (writerImportsOf rs)))))))))
+                (concatMap (\(_, _, _, _, _, bw) => bw) writes) loadReadList loadImportReadList (writerImportsOf rs)))))))))
   where
     loadReadsOf : {0 v : PolicyViews (SetRoster ls)} -> {0 ip : IndexPlan (schemaOf ls)} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat}
                -> DdlRoles -> List (PlannedWrite {r = SetRoster ls} v ip cat rp) -> LoadSeeks (schemaOf ls) ip -> List (QualName, List (RoleRef WriterRole))
@@ -2937,6 +2950,13 @@ lowerParts ls cb sp objs advice pc loads =
                                   then concatMap (\wp => case rolesOf rs (writePrincipal wp) of { Found (_, wr) => [wr]; Missing => [] }) (neToList (writeProofs w))
                                   else []) pws in
       map (\q => (q, ws)) (coresTables lp.cores)
+    loadImportReadsOf : {0 v : PolicyViews (SetRoster ls)} -> {0 ip : IndexPlan (schemaOf ls)} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat}
+                     -> DdlRoles -> List (PlannedWrite {r = SetRoster ls} v ip cat rp) -> LoadSeeks (schemaOf ls) ip -> List ((QualName, QualIdent), List (RoleRef WriterRole))
+    loadImportReadsOf rs pws (MkLoadSeeks lp _) =
+      let ws = concatMap (\w => if (writeRef w).path == lp.path
+                                  then concatMap (\wp => case rolesOf rs (writePrincipal wp) of { Found (_, wr) => [wr]; Missing => [] }) (neToList (writeProofs w))
+                                  else []) pws in
+      map (\qv => (qv, ws)) (coresImportTables lp.cores)
 
     -- A write reading an imported relation is planned once per principal (Plan.Catalogue.planWrite); merge its
     -- per-principal WriteCase / LoadCase specs back into one ProgramSpec dispatching by principal role name.
@@ -3451,7 +3471,7 @@ objectsOf ls watches views privileges schema render installer advice released co
   andThen (claimAccessors (schemaOf ls) render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
   andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released contracts) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
-  andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged ps.maintainHelpers ps.loadReads) (\maintained =>
+  andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged ps.maintainHelpers ps.loadReads ps.loadImportReads) (\maintained =>
   andThen (rankObjects ps.root advice schema.tables authority ps.functions ps.ranks) (\ranked =>
   let maintenance = maintained ++ ranked
       internalsObjs = internalsObjects ps.root ps.logins advice
@@ -3721,7 +3741,7 @@ planWith idxHist priorSums i imports k =
   andThen (proveAccess plans sp (installationLogical i)) (\proofs =>
   andThen (spellingOfWith priorSums i) (\spelling =>
   -- a load's law probes are demands of the index plan: its laws are built first
-  andThen (loadPlansOf (installationLogical i) (installationCodebook i) spelling) (\loads =>
+  andThen (loadPlansOf (installationLogical i) (installationCodebook i) spelling iv) (\loads =>
   andThen (planCatalogueWith idxHist (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
   k plans sp proofs spelling pc (loadSeeksOf loads seeks)))))))
 

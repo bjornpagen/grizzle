@@ -551,10 +551,13 @@ mutual
   runningRefs (RunSum e) acc = exprRefs e acc
   runningRefs (RunMin e) acc = exprRefs e acc
   runningRefs (RunMax e) acc = exprRefs e acc
+  runningRefs (RunMaxWhere e c) acc = exprRefs e (exprRefs c acc)
+  runningRefs (RunRangeAgg e) acc = exprRefs e acc
   runningRefs (RunFirst e) acc = exprRefs e acc
 
   partitionRefs : PartitionAgg ar -> Acc
   partitionRefs PartCount acc = acc
+  partitionRefs (PartSum e) acc = exprRefs e acc
   partitionRefs (PartMin e) acc = exprRefs e acc
   partitionRefs (PartMax e) acc = exprRefs e acc
   partitionRefs (PartBoolOr e) acc = exprRefs e acc
@@ -600,6 +603,7 @@ mutual
   ctesRefs : List (Cte ar) -> Acc
   ctesRefs []                    acc = acc
   ctesRefs (MkCte _ _ _ b :: cs) acc = sqlBodyRefs b (ctesRefs cs acc)
+  ctesRefs (MkRecursiveCte _ _ b s :: cs) acc = coreRefs b (coreRefs s (ctesRefs cs acc))
   ctesRefs (MkLockCte _ (i ::: is) fr wh (MkOrderItem oe _ ::: os) _ _ :: cs) acc =
     itemRefs i (itemsRefs is (fromsRefs fr (whereRefs wh (exprRefs oe (ordersRefs os (ctesRefs cs acc))))))
 

@@ -35,6 +35,7 @@ import Data.List
 import Data.List1
 import Decidable.Equality
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Desc.Ast as Desc
 import Grizzle.Refusal
@@ -56,6 +57,7 @@ import Grizzle.Schema.Env
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Cover
 import Grizzle.Plan.Catalogue
+import Grizzle.Plan.Rel
 import Grizzle.Plan.Dml
 import Grizzle.Analysis.Index
 import Grizzle.Ddl.ConstraintName
@@ -111,6 +113,7 @@ record Stages (0 r : Roster) where
   catalogue : CatalogRender r
   stageOf : Desc.Name -> Outcome (Stage r)
   params : ParamsStage r
+  lawImports : TotalMap QualName ImportTarget
 
 ||| What a refused document's witness names: a table/program constraint (no domain), or a domain's CHECK
 ||| identified by its qualified domain (schema and domain name) and constraint name, matching PostgreSQL's
@@ -207,6 +210,11 @@ data LawShape : (0 r : Roster) -> Type where
            -> (replayedCols : NonEmpty SqlIdent) -> (writers : List (Ins r)) -> LawShape r
   UniqueKey : (ins : Ins r) -> (th : Heading r) -> (keep : List (Expr {r} [th] TyBool)) -> (cols : NonEmpty Nat) -> (table : QualIdent)
            -> (uniqueCols : NonEmpty SqlIdent) -> (keyCols : NonEmpty SqlIdent) -> (writers : List (Ins r)) -> LawShape r
+  OverlapKey : (ins : Ins r) -> (equal : List Nat) -> (period : Nat) -> (table : QualIdent) -> (exclIndex : QualIdent)
+            -> (equalCols : List SqlIdent) -> (periodCol : SqlIdent) -> (keyCols : NonEmpty SqlIdent) -> (writers : List (Ins r)) -> LawShape r
+  SequencePositions : (ins : Ins r) -> (owner : QualName) -> (ownerTable : QualIdent) -> (ownerHeading : Heading r)
+                   -> (group : NonEmpty (Nat, Nat)) -> (posCol : Nat) -> (countCol : SqlIdent)
+                   -> (writers : List (Ins r)) -> (ownerWriters : List (Ins r)) -> LawShape r
 
 ||| Where a law stands in the per-call write's order: on its own, or beside the law before it, both met row by row in
 ||| one statement (an insert's UNIQUE and partial keys: PostgreSQL checks each row's keys in index order as it inserts
@@ -390,10 +398,62 @@ loadLaws cs cat ins probes =
                   UniqueOverSelected t =>
                     andThen (declaredKeyIdent cs rg k) (\n => mapOutcome (\l => [l]) (keyLaw hw w ks n [rewrite sym prf in tupleCheckPred t] colPos))
 
+    seqLaws : Ins R -> Outcome (List (Law R))
+    seqLaws w@(_ ** i) = case relationNamed cs i.target of
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation i.target)))
+      Found rg => mapOutcome concat (gatherAll oneSeq (memberSequences cs rg))
+      where
+        oneSeq : CheckedSequence cs -> Outcome (List (Law R))
+        oneSeq sq = case sq.ordering of
+          Unpositioned => Done []
+          PositionedAt pos =>
+            andThen (constraintRefIdent cs (declaredRef cs (nativePath sq.inclusion))) $ \n =>
+            let ownerName = declName (envOf cs) sq.owner
+                ownerTable = cat.catTable ownerName
+                ownerHd = heading (envOf cs) sq.owner
+                pairs = neMap (\p => (childPos p, parentPos p)) (nativePairs sq.inclusion)
+                countIdent = cat.catAttribute (Authored (columnName cs sq.count)) in
+            Done [MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup
+                    (SequencePositions w ownerName ownerTable ownerHd pairs (columnPos pos) countIdent
+                      (writersOf i.target ins) (writersOf ownerName ins))]
+
+    overlapLaws : Ins R -> Outcome (List (Law R))
+    overlapLaws w@(_ ** i) = case relationNamed cs i.target of
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation i.target)))
+      Found rg =>
+        andThen (tableCols cat i.target i.targetHeading i.key) $ \ks =>
+        mapOutcome concat (gatherAll (oneOverlap rg ks) (overlapKeys cs rg))
+      where
+        oneOverlap : (rg : Decl (envOf cs) KRelation) -> NonEmpty SqlIdent -> OverlapKeyEntry cs rg -> Outcome (List (Law R))
+        oneOverlap rg ks k =
+          let eqPos = map columnPos k.equal in
+          if all (\pk => elem pk eqPos) (neToList i.key) then Done []
+          else andThen (overlapKeyIdent cs rg k) $ \exclName =>
+               let tbl = cat.catTable i.target
+                   exclIdx = MkQualIdent tbl.schema exclName
+                   eqCols = map (\c => cat.catAttribute (Authored (columnName cs c))) k.equal
+                   pCol = cat.catAttribute (Authored (columnName cs k.period)) in
+               Done [MkLaw (MkWitness SqlExclusionViolation (ConstraintTarget exclName)) True OwnGroup
+                       (OverlapKey w eqPos (columnPos k.period) tbl exclIdx eqCols pCol ks (writersOf i.target ins))]
+
+    fkLawKey : Law R -> String
+    fkLawKey l = case l.witness.target of
+      ConstraintTarget n => identText n
+      DomainTarget _ n => identText n
+
+    cmpFkLaw : Law R -> Law R -> Ordering
+    cmpFkLaw a b = compare (fkLawKey a) (fkLawKey b)
+
     atInsert : Ins R -> Outcome (List (Law R))
     atInsert w = case w of
-      (h ** i) => mapOutcome (\(rs, fs, us) => rs ++ fs ++ us)
-                    (both (gatherAll (rule h i) i.inputChecks) (both (mapOutcome grouped (gatherAll (foreignKey w) i.inclusions)) (uniqueLaws w)))
+      (h ** i) =>
+        andThen (seqLaws w) $ \sqs =>
+        andThen (gatherAll (rule h i) i.inputChecks) $ \rs =>
+        -- Order local and imported native FKs by constraint catalog name, matching Migrate.Draft's
+        -- DbForeignKey objKey creation order (= PostgreSQL RI_ConstraintTrigger OID firing order).
+        andThen (mapOutcome (grouped . sortBy cmpFkLaw) (gatherAll (foreignKey w) i.inclusions)) $ \fs =>
+        andThen (uniqueLaws w) $ \us =>
+        mapOutcome (\ovs => sqs ++ rs ++ fs ++ us ++ ovs) (overlapLaws w)
 
     replay : Ins R -> Outcome (List (Law R))
     replay w = case w of
@@ -457,6 +517,8 @@ lawRelations (MkLaw _ _ _ shape) = case shape of
      concatMap armAllNames (forget arms))
   KeyReplay ins _ _ _ _ _ => (True, [insTarget ins])
   UniqueKey ins _ _ _ _ _ _ _ => (True, [insTarget ins])
+  OverlapKey ins _ _ _ _ _ _ _ _ => (True, [insTarget ins])
+  SequencePositions ins owner _ _ _ _ _ _ _ => (True, [insTarget ins, owner])
   where
     sourceName : Source r h -> QualName
     sourceName (FromTable base _ _ _ _) = base
@@ -706,19 +768,26 @@ public export
 data Need : CheckedSchema -> Type where
   TableNeed : LawAsk -> (rg : Decl (envOf cs) KRelation) -> (table : QualIdent) -> (alias : SqlIdent)
            -> (bound : List (Column cs rg, SqlExpr 0 NotNull)) -> (residual : List (SqlExpr 0 NotNull)) -> Need cs
+  GistTableNeed : LawAsk -> (rg : Decl (envOf cs) KRelation) -> (table : QualIdent) -> (indexIdent : QualIdent)
+               -> (alias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull)) -> Need cs
+  ImportNeed : LawAsk -> (rel : QualName) -> (view : QualIdent) -> (pubIndex : QualIdent)
+            -> (alias : SqlIdent) -> (fenceAlias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull)) -> Need cs
   StageNeed : LawAsk -> (stage : Stage (rosterOf (envOf cs))) -> (alias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull))
            -> (below : List (Need cs)) -> Need cs
   GroupNeed : LawAsk -> (lead : JoinNeed cs) -> (partners : List (JoinNeed cs)) -> (outerMethod : JoinMethodTag)
            -> (whereConds : List (SqlExpr 0 NotNull)) -> (below : List (Need cs)) -> Need cs
 
-||| One MATERIALIZED CTE of a windowed load-law statement before its index plan binds its table probes.
+||| One MATERIALIZED (or recursive) CTE of a windowed load-law statement before its index plan binds its table probes.
 public export
 data CteNeed : CheckedSchema -> Type where
   StageArmNeed : (name : SqlIdent) -> (items : List1 (SelectItem 0)) -> (stage : Stage (rosterOf (envOf cs)))
               -> (alias : SqlIdent) -> (keeps : List (SqlExpr 0 NotNull)) -> (needs : List (Need cs)) -> CteNeed cs
   CteProbeNeed : (name : SqlIdent) -> (items : List1 (SelectItem 0)) -> (source : SqlIdent)
               -> (alias : SqlIdent) -> (keeps : List (SqlExpr 0 NotNull)) -> (needs : List (Need cs)) -> CteNeed cs
+  CteJoinNeed : (name : SqlIdent) -> (items : List1 (SelectItem 0)) -> (source : SqlIdent)
+             -> (alias : SqlIdent) -> (joins : List (JoinNeed cs)) -> (keeps : List (SqlExpr 0 NotNull)) -> (needs : List (Need cs)) -> CteNeed cs
   PlainCteNeed : (name : SqlIdent) -> (query : SelectStmt 0) -> CteNeed cs
+  RecursiveCteNeed : (name : SqlIdent) -> (cols : List SqlIdent) -> (base : SelectCore 0) -> (step : SelectCore 0) -> CteNeed cs
 
 ||| One statement of a law: either a direct scan over one stage (`DirectCore`, optionally inner-joined with `joins` for
 ||| multi-table derived arms, holding table probes and at most the 1-row parameter stage) or a windowed multi-CTE
@@ -781,6 +850,10 @@ colsFrom start (MkNonEmpty _ xs) = MkNonEmpty (fcol start) (go (S start) xs)
     go _ [] = []
     go k (_ :: ys) = fcol k :: go (S k) ys
 
+listColsFrom : Nat -> List a -> List SqlIdent
+listColsFrom _ [] = []
+listColsFrom k (_ :: xs) = fcol k :: listColsFrom (S k) xs
+
 neLen : NE a -> Nat
 neLen (MkNonEmpty _ xs) = S (length xs)
 
@@ -789,6 +862,9 @@ selectAs e l = SelectExpr e (Labelled l)
 
 selectList : NE (SqlExpr 0 NotNull) -> NE SqlIdent -> List (SelectItem 0)
 selectList es ls = zipWith selectAs (neToList es) (neToList ls)
+
+selectListL : List (SqlExpr 0 NotNull) -> List SqlIdent -> List (SelectItem 0)
+selectListL es ls = zipWith selectAs es ls
 
 neCols : SqlIdent -> NE SqlIdent -> NE (SqlExpr 0 NotNull)
 neCols a = neMap (col a)
@@ -956,13 +1032,26 @@ tableNeed cs k q t a ps vals residual = case relationNamed cs q of
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
   Found rg => mapOutcome (\cs' => TableNeed k rg t a (zip cs' (neToList vals)) residual) (gatherAll (columnAtPos cs rg) (neToList ps))
 
--- A table source's rows at `path` holding `vals` at positions `ps`.
+-- A table source's rows at `path` holding `vals` at positions `ps`. An imported closed publisher relation is probed
+-- through its consumer law barrier view (`ImportNeed`), seeking the publisher's key index.
 tableHoldingNeed : (cs : CheckedSchema) -> {0 h : Heading (rosterOf (envOf cs))} -> Stages (rosterOf (envOf cs)) -> List Nat -> LawAsk
                 -> NonEmpty Nat -> NonEmpty (SqlExpr 0 NotNull) -> Source (rosterOf (envOf cs)) h -> Outcome (Need cs)
 tableHoldingNeed cs sts path k ps vals src =
   let a = aliasAt path in
   andThen (sourceAt sts a src) $ \s => case s of
-    TableAt q t keep _ plain => andThen (plain ps) (\pp => tableNeed cs k q t a pp vals keep)
+    TableAt q t keep _ plain =>
+      andThen (plain ps) $ \pp =>
+      case relationNamed cs q of
+        Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+        Found rg => case definition cs rg of
+          ImportedFrom _ => case lookupMap q sts.lawImports of
+            Found (MkImportTarget view (SeeksKey pubIx _)) =>
+              andThen (gatherAll (columnAtPos cs rg) (neToList pp)) $ \cols =>
+              let eqs = zipWith (\c, v => eq (ECol a (sts.catalogue.catAttribute (Authored (columnName cs c)))) v) cols (neToList vals)
+                  fence = aliasAt (path ++ [90]) in
+              Done (ImportNeed k q view pubIx a fence (eqs ++ keep))
+            _ => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+          _ => tableNeed cs k q t a pp vals keep
     StagedAt _ _ _ _ => ice (Unproduced ShapeNotProjecting WholeInstallation)
 
 -- A table source's rows at `path` holding `ks` at the key with another row at `others` (x's there: `qs`).
@@ -1959,6 +2048,731 @@ uniqueWindows cs sts grp law ins th keep cols table writers@(_ :: _) =
       WindowCore grp law (armCtes ++ [pkWin, fresh, c2, c3, c4]) (winCteAlias 4)
         (col aliasX (fcol 1)) unranked (col aliasX (fcol 6)) (col aliasX hitBeforeC) [] [uTableNone]
 
+-- Pure SQL builders for windowed OverlapKey CTEs (small top-level definitions for fast Idris elaboration).
+ovArmSelect : SqlIdent -> NE SqlIdent -> List SqlIdent -> SelectCore 0
+ovArmSelect c pkLs eqLs =
+  MkSelectCore SelectAll
+    (selectSelf c (fcol 0) ::: selectSelves c [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+     ++ selectSelvesNE c pkLs ++ selectSelves c eqLs)
+    [FromCte c c] NoWhere [] NoHaving
+
+ovPkWinQuery : List SqlIdent -> NE SqlIdent -> List SqlIdent -> Nat -> SelectStmt 0
+ovPkWinQuery armNames pkLs eqLs base =
+  let u = winSubAlias 0
+      v = winSubAlias 1
+      w = winSubAlias 2
+      unionArms = case armNames of
+        [] => ovArmSelect (armCteAlias 0) pkLs eqLs ::: []
+        (n :: ns) => ovArmSelect n pkLs eqLs ::: map (\m => ovArmSelect m pkLs eqLs) ns
+      pks = neToList (neCols u pkLs)
+      doc = col u (fcol 1)
+      pkCntC = fcol base
+      minDocC = fcol (base + 1)
+      minSetC = fcol (base + 2)
+      unsPkC = fcol base
+      dupDocC = fcol (base + 1)
+      s0 = plainSel
+             (selectSelf u (fcol 0) ::: selectSelves u [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+              ++ selectSelvesNE u pkLs ++ selectSelves u eqLs
+              ++ [ selectAs (EWindow PartCount (doc :: pks)) pkCntC
+                 , selectAs (EWindow (PartMin (asInt8 doc)) pks) minDocC
+                 , selectAs (EWindow (PartMin (ECase ((col u (fcol 3), asInt8 doc) ::: []) maxDocSentinel)) pks) minSetC ])
+             (FromSubquery NonLateral (unionSelect unionArms) u) NoWhere
+      s1 = plainSel
+             (selectSelf v (fcol 0) ::: selectSelves v [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+              ++ selectSelvesNE v pkLs ++ selectSelves v eqLs
+              ++ [ selectAs (lt (col v minDocC) (asInt8 (col v (fcol 1)))) unsPkC
+                 , selectAs (EBinOp OpGt (EWindow (PartMax (col v pkCntC)) [col v (fcol 1)]) (int8 1)) dupDocC ])
+             (FromSubquery NonLateral s0 v)
+             (whereHolds (EBinOp OpGte (col v minSetC) (asInt8 (col v (fcol 1))))) in
+  plainSel
+    (selectSelf w (fcol 0) ::: selectSelves w [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+     ++ selectSelvesNE w pkLs ++ selectSelves w eqLs
+     ++ [selectSelf w unsPkC, selectSelf w dupDocC])
+    (FromSubquery NonLateral s1 w) NoWhere
+
+ovWithTableHitQuery : NE SqlIdent -> List SqlIdent -> Nat -> SelectStmt 0
+ovWithTableHitQuery pkLs eqLs base =
+  let c1 = winCteAlias 1
+      c2 = winCteAlias 2
+      u = winSubAlias 0
+      w = winSubAlias 1
+      unsPkC = fcol base
+      dupDocC = fcol (base + 1)
+      tagC = fcol (base + 2)
+      hitC = fcol (base + 3)
+      arm0 = MkSelectCore SelectAll
+               (selectAs (int4 0) tagC ::: selectSelves c2 [fcol 0, fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+                ++ selectSelvesNE c2 pkLs ++ selectSelves c2 eqLs ++ [selectSelf c2 unsPkC, selectSelf c2 dupDocC])
+               [FromCte c2 c2] NoWhere [] NoHaving
+      arm1 = MkSelectCore SelectAll
+               (selectAs (int4 1) tagC ::: selectSelves c1 [fcol 0, fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+                ++ selectSelvesNE c1 pkLs ++ selectSelves c1 eqLs ++ [selectSelf c1 unsPkC, selectSelf c1 dupDocC])
+               [FromCte c1 c1] NoWhere [] NoHaving
+      s0 = plainSel
+             (selectSelf u tagC ::: selectSelves u [fcol 0, fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+              ++ selectSelvesNE u pkLs ++ selectSelves u eqLs ++ [selectSelf u unsPkC, selectSelf u dupDocC]
+              ++ [selectAs (eq (EWindow (PartMax (ECase ((eq (col u tagC) (int4 0), int4 1) ::: []) (int4 0)))
+                                  [col u (fcol 0), col u (fcol 1), col u (fcol 2)]) (int4 1)) hitC])
+             (FromSubquery NonLateral (unionSelect (arm0 ::: [arm1])) u) NoWhere in
+  plainSel
+    (selectSelf w (fcol 0) ::: selectSelves w [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+     ++ selectSelvesNE w pkLs ++ selectSelves w eqLs
+     ++ [selectSelf w unsPkC, selectSelf w dupDocC, selectAs (col w hitC) (fcol (base + 2))])
+    (FromSubquery NonLateral s0 w) (whereHolds (eq (col w tagC) (int4 1)))
+
+ovClusteredQuery : NE SqlIdent -> List SqlIdent -> Nat -> SelectStmt 0
+ovClusteredQuery pkLs eqLs base =
+  let u = winSubAlias 0
+      v = winSubAlias 1
+      w = winSubAlias 2
+      z = winSubAlias 3
+      unsPkC = fcol base
+      dupDocC = fcol (base + 1)
+      hitTblC = fcol (base + 2)
+      hitsPrevC = fcol (base + 3)
+      cidC = fcol (base + 3)
+      cszC = fcol (base + 4)
+      docCszC = fcol (base + 5)
+      eqPartU = map (col u) eqLs
+      ordU = MkOrderItem (col u (fcol 6)) SortAsc ::: [MkOrderItem (col u (fcol 1)) SortAsc, MkOrderItem (col u (fcol 2)) SortAsc]
+      p = col u (fcol 6)
+      lo = EFnCall (Catalog FnLowerBound) [p]
+      hi = EFnCall (Catalog FnUpperBound) [p]
+      loInc = EFnCall (Catalog FnLowerInc) [p]
+      hiInc = EFnCall (Catalog FnUpperInc) [p]
+      mAll = ECoalesce (ERunningBefore (RunMax hi) eqPartU ordU) lo
+      hasInc = eq (ECoalesce (ERunningBefore (RunMax (ECase ((hiInc, int4 1) ::: []) (int4 0))) eqPartU ordU) (int4 0)) (int4 1)
+      mInc = ECoalesce (ERunningBefore (RunMaxWhere hi hiInc) eqPartU ordU) lo
+      hitsPrev = EBinOp OpOr (lt lo mAll) (EBinOp OpAnd loInc (EBinOp OpAnd hasInc (lte lo mInc)))
+      s0 = plainSel
+             (selectSelf u (fcol 0) ::: selectSelves u [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+              ++ selectSelvesNE u pkLs ++ selectSelves u eqLs
+              ++ [selectSelf u unsPkC, selectSelf u dupDocC, selectSelf u hitTblC, selectAs hitsPrev hitsPrevC])
+             (FromCte (winCteAlias 3) u) NoWhere
+      eqPartV = map (col v) eqLs
+      ordV = MkOrderItem (col v (fcol 6)) SortAsc ::: [MkOrderItem (col v (fcol 1)) SortAsc, MkOrderItem (col v (fcol 2)) SortAsc]
+      s1 = plainSel
+             (selectSelf v (fcol 0) ::: selectSelves v [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+              ++ selectSelvesNE v pkLs ++ selectSelves v eqLs
+              ++ [ selectSelf v unsPkC, selectSelf v dupDocC, selectSelf v hitTblC
+                 , selectAs (ERunning (RunSum (ECase ((col v hitsPrevC, int4 0) ::: []) (int4 1))) eqPartV ordV) cidC ])
+             (FromSubquery NonLateral s0 v) NoWhere
+      eqPartW = map (col w) eqLs
+      s2 = plainSel
+             (selectSelf w (fcol 0) ::: selectSelves w [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+              ++ selectSelvesNE w pkLs ++ selectSelves w eqLs
+              ++ [ selectSelf w unsPkC, selectSelf w dupDocC, selectSelf w hitTblC, selectSelf w cidC
+                 , selectAs (EWindow PartCount (eqPartW ++ [col w cidC])) cszC
+                 , selectAs (EWindow PartCount (eqPartW ++ [col w cidC, col w (fcol 1)])) docCszC ])
+             (FromSubquery NonLateral s1 w) NoWhere in
+  plainSel
+    (selectSelf z (fcol 0) ::: selectSelves z [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+     ++ selectSelvesNE z pkLs ++ selectSelves z eqLs
+     ++ [selectSelf z unsPkC, selectSelf z dupDocC, selectSelf z hitTblC, selectSelf z cidC, selectSelf z cszC, selectSelf z docCszC])
+    (FromSubquery NonLateral s2 z)
+    (whereHolds (EBinOp OpOr (EBinOp OpGt (col z cszC) (int8 1))
+                   (EBinOp OpAnd (col z (fcol 4)) (EBinOp OpOr (col z hitTblC) (col z dupDocC)))))
+
+ovDocPrevQuery : List SqlIdent -> Nat -> SelectStmt 0
+ovDocPrevQuery eqLs base =
+  let u = winSubAlias 0
+      v = winSubAlias 1
+      dupDocC = fcol (base + 1)
+      cidC = fcol (base + 3)
+      cszC = fcol (base + 4)
+      emptyMrC = fcol (base + 6)
+      setMrC = fcol (base + 7)
+      unsMrC = fcol (base + 8)
+      allMr = EAggOfGroup (AggUnary AggRangeAgg AggAll (col u (fcol 6)) [])
+      emptyMr = EBinOp OpSub allMr allMr
+      isSet = EAggOfGroup (AggUnary AggBoolOr AggAll (col u (fcol 3)) [])
+      perDoc = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll
+                 (selectSelf u (fcol 1) ::: [selectSelf u cidC] ++ selectSelves u eqLs
+                  ++ [ selectAs emptyMr emptyMrC
+                     , selectAs (ECase ((isSet, allMr) ::: []) emptyMr) setMrC
+                     , selectAs (ECase ((isSet, emptyMr) ::: []) allMr) unsMrC ])
+                 [FromCte (winCteAlias 4) u]
+                 (whereHolds (EBinOp OpOr (EBinOp OpGt (col u cszC) (int8 1)) (EBinOp OpAnd (col u (fcol 4)) (col u dupDocC))))
+                 (map (col u) (eqLs ++ [cidC, fcol 1])) NoHaving)) [] NoLimit NoOffset
+      grpPart = map (col v) (eqLs ++ [cidC])
+      docOrd = MkOrderItem (col v (fcol 1)) SortAsc ::: [] in
+  plainSel
+    (selectSelf v (fcol 1) ::: [selectSelf v cidC] ++ selectSelves v eqLs
+     ++ [ selectAs (ECoalesce (ERunningBefore (RunRangeAgg (col v setMrC)) grpPart docOrd) (col v emptyMrC)) (fcol (base + 6))
+        , selectAs (ECoalesce (ERunningBefore (RunRangeAgg (col v unsMrC)) grpPart docOrd) (col v emptyMrC)) (fcol (base + 7)) ])
+    (FromSubquery NonLateral perDoc v) NoWhere
+
+ovEnrichedQuery : NE SqlIdent -> List SqlIdent -> Nat -> SelectStmt 0
+ovEnrichedQuery pkLs eqLs base =
+  let u = winSubAlias 0
+      w = winSubAlias 1
+      v = winSubAlias 2
+      z = winSubAlias 3
+      q = winSubAlias 4
+      unsPkC = fcol base
+      dupDocC = fcol (base + 1)
+      hitTblC = fcol (base + 2)
+      cidC = fcol (base + 3)
+      cszC = fcol (base + 4)
+      docCszC = fcol (base + 5)
+      prevSetMrC = fcol (base + 6)
+      prevUnsMrC = fcol (base + 7)
+      effCidC = fcol (base + 3)
+      effDocCszC = fcol (base + 5)
+      blockedCertC = fcol (base + 6)
+      blockedUncC = fcol (base + 7)
+      rnC = fcol (base + 8)
+      clRnC = fcol (base + 9)
+      pkOrdC = fcol (base + 10)
+      minLeadC = fcol (base + 11)
+      maxLeadSentinel = ECast (ELit (LitInt 9223372036854775807)) (TyBuiltin TInt8)
+      joinCond = andAll (map (\c => eq (col u c) (col w c)) (eqLs ++ [cidC, fcol 1]))
+      uPkOrd = case neMap (\c => MkOrderItem (col u c) SortAsc) pkLs of
+                 MkNonEmpty o os => o ::: (os ++ [MkOrderItem (col u (fcol 0)) SortAsc, MkOrderItem (col u (fcol 2)) SortAsc])
+      uArmOrd = MkOrderItem (col u (fcol 0)) SortAsc ::: [MkOrderItem (col u (fcol 2)) SortAsc]
+      s0 = plainSel
+             (selectSelf u (fcol 0)
+              ::: [ selectSelf u (fcol 1), selectSelf u (fcol 2), selectSelf u (fcol 5), selectSelf u (fcol 6)
+                  , selectSelf u dupDocC
+                  , selectAs (ECase ((col u dupDocC, int8 0) ::: []) (col u cidC)) effCidC
+                  , selectSelf u docCszC
+                  , selectAs (EBinOp OpOr (col u hitTblC) (EBinOp OpOverlaps (col u (fcol 6)) (col w prevSetMrC))) blockedCertC
+                  , selectAs (EBinOp OpOr (EBinOp OpOverlaps (col u (fcol 6)) (col w prevUnsMrC)) (col u unsPkC)) blockedUncC
+                  , selectAs (ERunning RunCount (map (col u) (eqLs ++ [cidC, fcol 1])) uPkOrd) clRnC
+                  , selectAs (ERunning RunCount (col u (fcol 1) :: neToList (neCols u pkLs)) uArmOrd) pkOrdC ]
+              ++ selectSelvesNE u pkLs ++ selectSelves u eqLs)
+             (FromJoin (InnerJoin joinCond) (FromCte (winCteAlias 4) u) (FromCte (winCteAlias 5) w))
+             (WhereExpr (Holds (EBinOp OpOr (EBinOp OpGt (col u cszC) (int8 1)) (col u dupDocC)) ::: [Holds (col u (fcol 4))]))
+      s1 = plainSel
+             (selectSelf z (fcol 0)
+              ::: [ selectSelf z (fcol 1), selectSelf z (fcol 2), selectSelf z (fcol 5), selectSelf z (fcol 6)
+                  , selectSelf z dupDocC, selectSelf z effCidC, selectSelf z docCszC
+                  , selectSelf z blockedCertC, selectSelf z blockedUncC, selectSelf z pkOrdC
+                  , selectAs (EWindow (PartMin (ECase ((EBinOp OpAnd (notE (col z blockedCertC))
+                                                          (EBinOp OpAnd (notE (col z blockedUncC)) (eq (col z clRnC) (int8 1))), col z pkOrdC) ::: [])
+                                                       maxLeadSentinel))
+                                (col z (fcol 1) :: neToList (neCols z pkLs))) minLeadC ]
+              ++ selectSelvesNE z pkLs ++ selectSelves z eqLs)
+             (FromSubquery NonLateral s0 z) NoWhere
+      s2 = plainSel
+             (selectSelf q (fcol 0)
+              ::: [ selectSelf q (fcol 1), selectSelf q (fcol 2), selectSelf q (fcol 5), selectSelf q (fcol 6)
+                  , selectSelf q dupDocC, selectSelf q effCidC
+                  , selectAs (ECase ((col q dupDocC, EWindow PartCount (map (col q) eqLs ++ [col q (fcol 1)])) ::: []) (col q docCszC)) effDocCszC
+                  , selectSelf q blockedCertC, selectSelf q blockedUncC ]
+              ++ selectSelvesNE q pkLs ++ selectSelves q eqLs)
+             (FromSubquery NonLateral s1 q)
+             (whereHolds (EBinOp OpOr (notE (col q dupDocC)) (lte (col q pkOrdC) (col q minLeadC))))
+      pkOrd = case neMap (\c => MkOrderItem (col v c) SortAsc) pkLs of
+                MkNonEmpty o os => o ::: (os ++ [MkOrderItem (col v (fcol 0)) SortAsc, MkOrderItem (col v (fcol 2)) SortAsc]) in
+  plainSel
+    (selectSelf v (fcol 1)
+     ::: [ selectSelf v (fcol 5), selectSelf v (fcol 6), selectSelf v dupDocC, selectSelf v effCidC, selectSelf v effDocCszC
+         , selectSelf v blockedCertC, selectSelf v blockedUncC
+         , selectAs (ERunning RunCount (map (col v) (eqLs ++ [effCidC, fcol 1])) pkOrd) rnC ]
+     ++ selectSelves v eqLs)
+    (FromSubquery NonLateral s2 v) NoWhere
+
+ovRecCte : List SqlIdent -> Nat -> CteNeed cs
+ovRecCte eqLs base =
+  let u = winSubAlias 0
+      w = winSubAlias 1
+      dupDocC = fcol (base + 1)
+      effCidC = fcol (base + 3)
+      effDocCszC = fcol (base + 5)
+      blockedCertC = fcol (base + 6)
+      blockedUncC = fcol (base + 7)
+      rnC = fcol (base + 8)
+      recEqLs = listColsFrom 10 eqLs
+      recCols = [fcol 0, fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6, fcol 7, fcol 8, fcol 9] ++ recEqLs
+      mrBase = EFnCall (Catalog FnMultirange) [col u (fcol 6)]
+      keptBase = notE (col u blockedCertC)
+      accMrBase = ECase ((keptBase, mrBase) ::: []) (EBinOp OpSub mrBase mrBase)
+      baseCore = MkSelectCore SelectAll
+                   (selectAs (col u (fcol 1)) (fcol 0)
+                    ::: [ selectAs (col u (fcol 5)) (fcol 1)
+                        , selectAs (col u effCidC) (fcol 2)
+                        , selectAs (col u rnC) (fcol 3)
+                        , selectAs keptBase (fcol 4)
+                        , selectAs accMrBase (fcol 5)
+                        , selectAs (EBinOp OpAnd keptBase (col u blockedUncC)) (fcol 6)
+                        , selectAs (EBinOp OpOr (col u blockedCertC) (col u blockedUncC)) (fcol 7)
+                        , selectAs (EBinOp OpAnd (col u blockedCertC) (notE (col u blockedUncC))) (fcol 8)
+                        , selectAs keptBase (fcol 9) ]
+                    ++ zipWith (\s, d => selectAs (col u s) d) eqLs recEqLs)
+                   [FromCte (winCteAlias 6) u]
+                   (WhereExpr (Holds (EBinOp OpGt (col u effDocCszC) (int8 1)) ::: [Holds (eq (col u rnC) (int8 1))]))
+                   [] NoHaving
+      stepOn = andAll ([ eq (col w effCidC) (col u (fcol 2))
+                       , eq (col w (fcol 1)) (col u (fcol 0))
+                       , eq (col w rnC) (EBinOp OpAdd (col u (fcol 3)) (int8 1)) ]
+                       ++ zipWith (\c6, c7 => eq (col w c6) (col u c7)) eqLs recEqLs)
+      pkAlreadyKept = EBinOp OpAnd (eq (col w (fcol 5)) (col u (fcol 1))) (col u (fcol 9))
+      hitsPrev = EBinOp OpOverlaps (col w (fcol 6)) (col u (fcol 5))
+      keptStep = EBinOp OpAnd (notE (col w blockedCertC)) (EBinOp OpAnd (notE hitsPrev) (notE pkAlreadyKept))
+      accMrStep = ECase ((keptStep, EBinOp OpAdd (col u (fcol 5)) (EFnCall (Catalog FnMultirange) [col w (fcol 6)])) ::: []) (col u (fcol 5))
+      samePkKeptStep = EBinOp OpOr pkAlreadyKept keptStep
+      uncNow = EBinOp OpOr (col w blockedUncC) (col u (fcol 6))
+      blockedOvStep = EBinOp OpAnd (notE keptStep) (notE pkAlreadyKept)
+      anyUncStep = EBinOp OpOr (col u (fcol 6)) (EBinOp OpAnd keptStep (col w blockedUncC))
+      emitsStep = EBinOp OpOr blockedOvStep (EBinOp OpOr (col w blockedUncC) (EBinOp OpAnd (col w dupDocC) uncNow))
+      settledStep = EBinOp OpAnd blockedOvStep (notE uncNow)
+      stepCore = MkSelectCore SelectAll
+                   (selectAs (col w (fcol 1)) (fcol 0)
+                    ::: [ selectAs (col w (fcol 5)) (fcol 1)
+                        , selectAs (col w effCidC) (fcol 2)
+                        , selectAs (col w rnC) (fcol 3)
+                        , selectAs keptStep (fcol 4)
+                        , selectAs accMrStep (fcol 5)
+                        , selectAs anyUncStep (fcol 6)
+                        , selectAs emitsStep (fcol 7)
+                        , selectAs settledStep (fcol 8)
+                        , selectAs samePkKeptStep (fcol 9) ]
+                    ++ zipWith (\s, d => selectAs (col w s) d) eqLs recEqLs)
+                   [FromJoin (InnerJoin stepOn) (FromCte (winCteAlias 7) u) (FromCte (winCteAlias 6) w)]
+                   (whereHolds (EBinOp OpGt (col w effDocCszC) (int8 1)))
+                   [] NoHaving in
+  RecursiveCteNeed (winCteAlias 7) recCols baseCore stepCore
+
+ovOutQuery : Nat -> SelectStmt 0
+ovOutQuery base =
+  let u = winSubAlias 0
+      v = winSubAlias 1
+      unsPkC = fcol base
+      dupDocC = fcol (base + 1)
+      hitTblC = fcol (base + 2)
+      cszC = fcol (base + 4)
+      effDocCszC = fcol (base + 5)
+      blockedCertC = fcol (base + 6)
+      blockedUncC = fcol (base + 7)
+      -- Each arm yields (doc, pkText, rowKept, rowBlocked, rowUnc) across all clusters of (doc, pkText);
+      -- outer GROUP BY (doc, pkText) matches ExclusionCheck's `NOT EXISTS (SELECT 1 FROM T WHERE T.pk = x.pk)`:
+      -- a PK is refused for OverlapKey iff no row of (doc, pk) is certainly kept and at least one is blocked.
+      arm1 = MkSelectCore SelectAll
+               (selectAs (col u (fcol 1)) (fcol 0)
+                ::: [ selectAs (col u (fcol 5)) (fcol 1)
+                    , selectAs (ELit (LitBool False)) (fcol 2)
+                    , selectAs (ELit (LitBool True)) (fcol 3)
+                    , selectAs (col u unsPkC) (fcol 4) ])
+               [FromCte (winCteAlias 4) u]
+               (WhereExpr (Holds (eq (col u cszC) (int8 1)) ::: [Holds (notE (col u dupDocC)), Holds (col u (fcol 4)), Holds (col u hitTblC)]))
+               [] NoHaving
+      arm2 = MkSelectCore SelectAll
+               (selectAs (col u (fcol 1)) (fcol 0)
+                ::: [ selectAs (col u (fcol 5)) (fcol 1)
+                    , selectAs (notE (col u blockedCertC)) (fcol 2)
+                    , selectAs (EBinOp OpOr (col u blockedCertC) (col u blockedUncC)) (fcol 3)
+                    , selectAs (col u blockedUncC) (fcol 4) ])
+               [FromCte (winCteAlias 6) u]
+               (WhereExpr (Holds (eq (col u effDocCszC) (int8 1))
+                           ::: [Holds (EBinOp OpOr (col u blockedCertC) (EBinOp OpOr (col u blockedUncC) (col u dupDocC)))]))
+               [] NoHaving
+      arm3 = MkSelectCore SelectAll
+               (selectAs (col u (fcol 0)) (fcol 0)
+                ::: [ selectAs (col u (fcol 1)) (fcol 1)
+                    , selectAs (col u (fcol 4)) (fcol 2)
+                    , selectAs (col u (fcol 7)) (fcol 3)
+                    , selectAs (EBinOp OpAnd (col u (fcol 7)) (notE (col u (fcol 8)))) (fcol 4) ])
+               [FromCte (winCteAlias 7) u]
+               NoWhere [] NoHaving
+      anyKeptCertain = EAggOfGroup (AggUnary AggBoolOr AggAll (EBinOp OpAnd (col v (fcol 2)) (notE (col v (fcol 4)))) [])
+      anyKept = EAggOfGroup (AggUnary AggBoolOr AggAll (col v (fcol 2)) [])
+      anyBlocked = EAggOfGroup (AggUnary AggBoolOr AggAll (col v (fcol 3)) [])
+      anyUnc = EAggOfGroup (AggUnary AggBoolOr AggAll (col v (fcol 4)) []) in
+  MkSelectStmt [] (BodySingle (MkSelectCore SelectAll
+    (selectAs (col v (fcol 0)) (fcol 0)
+     ::: [ selectAs (col v (fcol 1)) (fcol 1)
+         , selectAs (EBinOp OpAnd (notE anyUnc) (notE anyKept)) (fcol 2) ])
+    [FromSubquery NonLateral (unionSelect (arm1 ::: [arm2, arm3])) v]
+    NoWhere
+    [col v (fcol 0), col v (fcol 1)]
+    (HavingExpr (EBinOp OpAnd (notE anyKeptCertain) anyBlocked)))) [] NoLimit NoOffset
+
+-- Windowed + connected-component sweep-line check for OverlapKey (WITHOUT OVERLAPS / EXCLUDE USING gist):
+-- probes the existing table via its GiST exclusion index (O(s log n)), sweeps staged rows in O(s log s) to discard
+-- singleton non-overlapping clusters, computes running settled/unsettled multiranges per cluster, and simulates
+-- g.call's exact PK-order greedy insertion on within-document overlap chains via RecursiveCteNeed.
+overlapWindow : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> (grp, law : Nat) -> Ins (rosterOf (envOf cs))
+             -> List Nat -> Nat -> QualIdent -> QualIdent -> List SqlIdent -> SqlIdent -> NE SqlIdent
+             -> List (Ins (rosterOf (envOf cs))) -> Outcome (List (Core cs))
+overlapWindow _ _ _ _ _ _ _ _ _ _ _ _ [] = Done []
+overlapWindow cs sts grp law ins equal period table exclIndex eqCols periodCol keyCols writers@(_ :: _) =
+  let q = insTarget ins
+      a = neLen (insKey ins)
+      e = length equal
+      pkLs = colsFrom 7 (insKey ins)
+      eqLs = listColsFrom (7 + a) equal
+      base = 7 + a + e
+      armNames = map (\(i, _) => armCteAlias i) (numberedFrom 0 writers) in
+  case relationNamed cs q of
+    Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+    Found rg =>
+      andThen (gatherAll (buildArm pkLs eqLs) (numberedFrom 0 writers)) $ \armCtes =>
+      andThen (tableNeed cs Lacking q table (aliasAt [2, 0]) (insKey ins) (neCols aliasX pkLs) []) $ \pkTableNone =>
+      let gAlias = aliasAt [3, 0]
+          eqConds = zipWith (\tc, sc => eq (col gAlias tc) (col aliasX sc)) eqCols eqLs
+          gistConds = eqConds ++ [ EBinOp OpOverlaps (col gAlias periodCol) (col aliasX (fcol 6))
+                                 , ne (rowOf (neMap (col gAlias) keyCols)) (rowOf (neCols aliasX pkLs)) ]
+          gistHit = GistTableNeed Holding rg table exclIndex gAlias gistConds
+          c0 = PlainCteNeed (winCteAlias 0) (ovPkWinQuery armNames pkLs eqLs base)
+          c1 = CteProbeNeed (winCteAlias 1)
+                 (selectSelf aliasX (fcol 0) ::: selectSelves aliasX [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+                  ++ selectSelvesNE aliasX pkLs ++ selectSelves aliasX eqLs ++ [selectSelf aliasX (fcol base), selectSelf aliasX (fcol (base + 1))])
+                 (winCteAlias 0) aliasX [] [pkTableNone]
+          c2 = CteProbeNeed (winCteAlias 2)
+                 (selectSelf aliasX (fcol 0) ::: selectSelves aliasX [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6]
+                  ++ selectSelvesNE aliasX pkLs ++ selectSelves aliasX eqLs ++ [selectSelf aliasX (fcol base), selectSelf aliasX (fcol (base + 1))])
+                 (winCteAlias 1) aliasX [col aliasX (fcol 4)] [gistHit]
+          c3 = PlainCteNeed (winCteAlias 3) (ovWithTableHitQuery pkLs eqLs base)
+          c4 = PlainCteNeed (winCteAlias 4) (ovClusteredQuery pkLs eqLs base)
+          c5 = PlainCteNeed (winCteAlias 5) (ovDocPrevQuery eqLs base)
+          c6 = PlainCteNeed (winCteAlias 6) (ovEnrichedQuery pkLs eqLs base)
+          c7 = ovRecCte eqLs base
+          c8 = PlainCteNeed (winCteAlias 8) (ovOutQuery base) in
+      Done [WindowCore grp law (armCtes ++ [c0, c1, c2, c3, c4, c5, c6, c7, c8]) (winCteAlias 8)
+              (col aliasX (fcol 0)) unranked (col aliasX (fcol 1)) (col aliasX (fcol 2)) [] []]
+  where
+    holdsOf : Conjunct 0 -> SqlExpr 0 NotNull
+    holdsOf (Holds e) = e
+    holdsOf _ = ELit (LitBool True)
+    rowAtList : Stage (rosterOf (envOf cs)) -> SqlIdent -> Ins (rosterOf (envOf cs)) -> List Nat -> Outcome (List (SqlExpr 0 NotNull))
+    rowAtList st a (_ ** w) ps =
+      andThen (projSql (render sts st a) w.full) (\xs => gatherAll (atPos (SubjectRelation w.target) xs) ps)
+    rowAtOne : Stage (rosterOf (envOf cs)) -> SqlIdent -> Ins (rosterOf (envOf cs)) -> Nat -> Outcome (SqlExpr 0 NotNull)
+    rowAtOne st a (_ ** w) p =
+      andThen (projSql (render sts st a) w.full) (\xs => atPos (SubjectRelation w.target) xs p)
+    buildArm : NE SqlIdent -> List SqlIdent -> (Nat, Ins (rosterOf (envOf cs))) -> Outcome (CteNeed cs)
+    buildArm pkLs eqLs (i, z) =
+      andThen (stagedRows sts aliasX z) $ \sz =>
+      andThen (guardNeeds cs sts [50] aliasX z) $ \gs =>
+      andThen (rowAt sts sz.stage aliasX z Stored (insKey z)) $ \zk =>
+      andThen (rowAtList sz.stage aliasX z equal) $ \zeq =>
+      mapOutcome (\zp =>
+        let isTgt = if insChange z == insChange ins then notE (col aliasX sts.settled) else ELit (LitBool False) in
+        StageArmNeed (armCteAlias i)
+          (selectAs (int4 i) (fcol 0)
+           ::: [ selectAs (col aliasX sts.document) (fcol 1), selectAs (col aliasX sts.ordinal) (fcol 2)
+               , selectAs (col aliasX sts.settled) (fcol 3), selectAs isTgt (fcol 4)
+               , selectAs (keyText (insKey z) zk) (fcol 5), selectAs zp (fcol 6) ]
+           ++ selectList zk pkLs ++ selectListL zeq eqLs)
+          sz.stage aliasX (map holdsOf sz.keeps) gs)
+        (rowAtOne sz.stage aliasX z period)
+
+-- Pure SQL builders for windowed SequencePositions CTEs (small top-level definitions for fast Idris elaboration).
+seqMArmSelect : SqlIdent -> NE SqlIdent -> NE SqlIdent -> SelectCore 0
+seqMArmSelect c pkLs grpLs =
+  MkSelectCore SelectAll
+    (selectSelf c (fcol 0) ::: selectSelves c [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6, fcol 7]
+     ++ selectSelvesNE c pkLs ++ selectSelvesNE c grpLs)
+    [FromCte c c] NoWhere [] NoHaving
+
+seqMAllQuery : List SqlIdent -> NE SqlIdent -> NE SqlIdent -> SelectStmt 0
+seqMAllQuery armNames pkLs grpLs =
+  let arms = case armNames of
+        [] => seqMArmSelect (armCteAlias 0) pkLs grpLs ::: []
+        (n :: ns) => seqMArmSelect n pkLs grpLs ::: map (\m => seqMArmSelect m pkLs grpLs) ns in
+  unionSelect arms
+
+seqMStatsQuery : Nat -> NE SqlIdent -> NE SqlIdent -> NE SqlIdent -> Nat -> SelectStmt 0
+seqMStatsQuery targetChg pkLs grpLs outGrpLs base =
+  let u = winSubAlias 0
+      v = winSubAlias 1
+      w = winSubAlias 2
+      z = winSubAlias 3
+      pksU = neToList (neCols u pkLs)
+      docU = col u (fcol 1)
+      setU = col u (fcol 3)
+      chgU = col u (fcol 5)
+      pkMinSetC = fcol base
+      pkMinDocChgC = fcol (base + 1)
+      rnPkC = fcol (base + 2)
+      rnDocPkC = fcol (base + 3)
+      rnPkOrd = flagOrder setU [MkOrderItem docU SortAsc, MkOrderItem chgU SortAsc, MkOrderItem (col u (fcol 0)) SortAsc, MkOrderItem (col u (fcol 2)) SortAsc]
+      rnDocOrd = MkOrderItem chgU SortAsc ::: [MkOrderItem (col u (fcol 0)) SortAsc, MkOrderItem (col u (fcol 2)) SortAsc]
+      s0 = plainSel
+             (selectSelf u (fcol 1) ::: selectSelves u [fcol 3, fcol 4, fcol 5, fcol 6, fcol 7]
+              ++ selectSelvesNE u grpLs
+              ++ [ selectAs (EWindow (PartMin (ECase ((setU, asInt8 docU) ::: []) maxDocSentinel)) pksU) pkMinSetC
+                 , selectAs (EWindow (PartMin chgU) (pksU ++ [docU])) pkMinDocChgC
+                 , selectAs (ERunning RunCount pksU rnPkOrd) rnPkC
+                 , selectAs (ERunning RunCount (pksU ++ [docU]) rnDocOrd) rnDocPkC ])
+             (FromCte (winCteAlias 1) u) NoWhere
+      isFirstSetC = fcol base
+      isUnsFreshC = fcol (base + 1)
+      isSameEarlierC = fcol (base + 2)
+      isTgtFreshC = fcol (base + 3)
+      vDoc = col v (fcol 1)
+      vSet = col v (fcol 3)
+      vChg = col v (fcol 5)
+      freshNotSet = EBinOp OpGte (col v pkMinSetC) (asInt8 vDoc)
+      s1 = plainSel
+             (selectSelf v (fcol 1) ::: selectSelves v [fcol 6, fcol 7] ++ selectSelvesNE v grpLs
+              ++ [ selectAs (EBinOp OpAnd vSet (eq (col v rnPkC) (int8 1))) isFirstSetC
+                 , selectAs (EBinOp OpAnd (notE vSet) freshNotSet) isUnsFreshC
+                 , selectAs (EBinOp OpAnd (notE vSet) (EBinOp OpAnd freshNotSet (EBinOp OpAnd (lt vChg (int4 targetChg)) (eq (col v rnDocPkC) (int8 1))))) isSameEarlierC
+                 , selectAs (EBinOp OpAnd (col v (fcol 4)) (EBinOp OpAnd freshNotSet (EBinOp OpGte (col v pkMinDocChgC) vChg))) isTgtFreshC ])
+             (FromSubquery NonLateral s0 v) NoWhere
+      grpsW = neToList (neCols w grpLs)
+      wDoc = col w (fcol 1)
+      minUnsC = fcol base
+      setAddC = fcol (base + 1)
+      sameAddC = fcol (base + 2)
+      nDC = fcol (base + 4)
+      s2 = plainSel
+             (selectSelf w (fcol 1) ::: selectSelves w [fcol 6, fcol 7, isTgtFreshC] ++ selectSelvesNE w grpLs
+              ++ [ selectAs (EWindow (PartMin (ECase ((col w isUnsFreshC, asInt8 wDoc) ::: []) maxDocSentinel)) grpsW) minUnsC
+                 , selectAs (ERunning (RunSum (ECase ((col w isFirstSetC, int4 1) ::: []) (int4 0))) grpsW (MkOrderItem wDoc SortAsc ::: [])) setAddC
+                 , selectAs (EWindow (PartSum (ECase ((col w isSameEarlierC, int4 1) ::: []) (int4 0))) (grpsW ++ [wDoc])) sameAddC
+                 , selectAs (EWindow (PartSum (ECase ((col w isTgtFreshC, int4 1) ::: []) (int4 0))) (grpsW ++ [wDoc])) nDC ])
+             (FromSubquery NonLateral s1 w) NoWhere in
+  plainSel
+    (selectAs (col z (fcol 1)) (fcol 0)
+     ::: [ selectAs (col z (fcol 6)) (fcol 1), selectAs (col z (fcol 7)) (fcol 2)
+         , selectAs (col z minUnsC) (fcol 3), selectAs (col z setAddC) (fcol 4)
+         , selectAs (col z sameAddC) (fcol 5), selectAs (col z nDC) (fcol 6) ]
+     ++ zipWith (\s, d => selectAs (col z s) d) (neToList grpLs) (neToList outGrpLs))
+    (FromSubquery NonLateral s2 z) (whereHolds (col z isTgtFreshC))
+
+seqDistinctGrpsQuery : NE SqlIdent -> SelectStmt 0
+seqDistinctGrpsQuery outGrpLs =
+  let u = winSubAlias 0
+      MkNonEmpty g0 gs = outGrpLs in
+  MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll
+    (selectSelf u g0 ::: selectSelves u gs) [FromCte (winCteAlias 2) u] NoWhere [] NoHaving)) [] NoLimit NoOffset
+
+seqFinalQuery : Nat -> List SqlIdent -> NE SqlIdent -> SelectStmt 0
+seqFinalQuery targetChg ownerArmNames outGrpLs =
+  let u = winSubAlias 0
+      w = winSubAlias 1
+      g = neLen outGrpLs
+      uGrpLs = colsFrom 12 outGrpLs
+      oGrpLs = colsFrom 3 outGrpLs
+      base = 12 + g
+      grpInTblC = fcol base
+      grpTblCntC = fcol (base + 1)
+      oMinSetC = fcol (base + 2)
+      oMinUnsC = fcol (base + 3)
+      oHasOwnC = fcol (base + 4)
+      ownArm = \nm => MkSelectCore SelectAll
+                        (selectAs (int4 0) (fcol 0)
+                         ::: [ selectAs (int4 0) (fcol 1), selectAs (ELit (LitBool False)) (fcol 2), selectAs (int4 0) (fcol 3)
+                             , selectAs (col nm (fcol 0)) (fcol 4), selectAs (col nm (fcol 1)) (fcol 5)
+                             , selectAs emptyTextLit (fcol 6), selectAs (int8 0) (fcol 7)
+                             , selectAs maxDocSentinel (fcol 8), selectAs (int8 0) (fcol 9)
+                             , selectAs (int8 0) (fcol 10), selectAs (int8 0) (fcol 11) ]
+                         ++ zipWith (\s, d => selectAs (col nm s) d) (neToList outGrpLs) (neToList uGrpLs))
+                        [FromCte nm nm] NoWhere [] NoHaving
+      oWriterArm = \nm => MkSelectCore SelectAll
+                            (selectAs (int4 1) (fcol 0)
+                             ::: [ selectAs (col nm (fcol 0)) (fcol 1), selectAs (col nm (fcol 1)) (fcol 2), selectAs (col nm (fcol 2)) (fcol 3)
+                                 , selectAs (ELit (LitBool False)) (fcol 4), selectAs (int8 0) (fcol 5)
+                                 , selectAs emptyTextLit (fcol 6), selectAs (int8 0) (fcol 7)
+                                 , selectAs maxDocSentinel (fcol 8), selectAs (int8 0) (fcol 9)
+                                 , selectAs (int8 0) (fcol 10), selectAs (int8 0) (fcol 11) ]
+                             ++ zipWith (\s, d => selectAs (col nm s) d) (neToList oGrpLs) (neToList uGrpLs))
+                            [FromCte nm nm] NoWhere [] NoHaving
+      tgtArm = MkSelectCore SelectAll
+                 (selectAs (int4 2) (fcol 0)
+                  ::: [ selectAs (col (winCteAlias 2) (fcol 0)) (fcol 1), selectAs (ELit (LitBool False)) (fcol 2), selectAs (int4 0) (fcol 3)
+                      , selectAs (ELit (LitBool False)) (fcol 4), selectAs (int8 0) (fcol 5)
+                      , selectAs (col (winCteAlias 2) (fcol 1)) (fcol 6), selectAs (col (winCteAlias 2) (fcol 2)) (fcol 7)
+                      , selectAs (col (winCteAlias 2) (fcol 3)) (fcol 8), selectAs (col (winCteAlias 2) (fcol 4)) (fcol 9)
+                      , selectAs (col (winCteAlias 2) (fcol 5)) (fcol 10), selectAs (col (winCteAlias 2) (fcol 6)) (fcol 11) ]
+                  ++ zipWith (\s, d => selectAs (col (winCteAlias 2) s) d) (neToList outGrpLs) (neToList uGrpLs))
+                 [FromCte (winCteAlias 2) (winCteAlias 2)] NoWhere [] NoHaving
+      grpsU = neToList (neCols u uGrpLs)
+      is0 = eq (col u (fcol 0)) (int4 0)
+      is1 = eq (col u (fcol 0)) (int4 1)
+      s0 = plainSel
+             (selectSelf u (fcol 0) ::: selectSelves u [fcol 1, fcol 6, fcol 7, fcol 8, fcol 9, fcol 10, fcol 11]
+              ++ [ selectAs (EWindow (PartBoolOr (EBinOp OpAnd is0 (col u (fcol 4)))) grpsU) grpInTblC
+                 , selectAs (EWindow (PartMax (ECase ((is0, col u (fcol 5)) ::: []) (int8 0))) grpsU) grpTblCntC
+                 , selectAs (EWindow (PartMin (ECase ((EBinOp OpAnd is1 (col u (fcol 2)), asInt8 (col u (fcol 1))) ::: []) maxDocSentinel)) grpsU) oMinSetC
+                 , selectAs (EWindow (PartMin (ECase ((EBinOp OpAnd is1 (notE (col u (fcol 2))), asInt8 (col u (fcol 1))) ::: []) maxDocSentinel)) grpsU) oMinUnsC
+                 , selectAs (EWindow (PartBoolOr (EBinOp OpAnd is1 (lt (col u (fcol 3)) (int4 targetChg)))) (grpsU ++ [col u (fcol 1)])) oHasOwnC ])
+             (FromSubquery NonLateral (unionSelect (ownArm (winCteAlias 4) ::: (ownArm (winCteAlias 5) :: map oWriterArm ownerArmNames ++ [tgtArm]))) u)
+             NoWhere
+      wDoc = col w (fcol 1)
+      settledOwn = EBinOp OpOr (col w grpInTblC) (EBinOp OpOr (lt (col w oMinSetC) (asInt8 wDoc)) (col w oHasOwnC))
+      unsOwn = EBinOp OpAnd (notE settledOwn) (lt (col w oMinUnsC) (asInt8 wDoc))
+      hasUns = EBinOp OpOr (lt (col w (fcol 8)) (asInt8 wDoc)) unsOwn
+      baseCnt = EBinOp OpAdd (col w grpTblCntC) (EBinOp OpAdd (col w (fcol 9)) (col w (fcol 10)))
+      badPos = EBinOp OpOr (notE settledOwn) (EBinOp OpOr (lt (col w (fcol 7)) baseCnt) (EBinOp OpGte (col w (fcol 7)) (EBinOp OpAdd baseCnt (col w (fcol 11))))) in
+  plainSel
+    (selectAs wDoc (fcol 0) ::: [selectAs (col w (fcol 6)) (fcol 1), selectAs (notE hasUns) (fcol 2)])
+    (FromSubquery NonLateral s0 w)
+    (WhereExpr (Holds (eq (col w (fcol 0)) (int4 2)) ::: [Holds (EBinOp OpOr hasUns badPos)]))
+
+-- Windowed check for SequencePositions (positioned g.sequence): validates that each document's fresh member positions
+-- per owner form a contiguous run starting at the owner's current count (stored + settled earlier docs + earlier
+-- same-doc changes) and that the owner exists (in table, settled earlier doc, or earlier same-doc change), matching
+-- DmlAppendCheck (`23514`, DETAIL in exact `(group..., position)` order).
+sequenceWindow : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> (grp, law : Nat) -> Ins (rosterOf (envOf cs))
+              -> QualName -> QualIdent -> Heading (rosterOf (envOf cs)) -> NE (Nat, Nat) -> Nat -> SqlIdent
+              -> List (Ins (rosterOf (envOf cs))) -> List (Ins (rosterOf (envOf cs))) -> Outcome (List (Core cs))
+sequenceWindow _ _ _ _ _ _ _ _ _ _ _ [] _ = Done []
+sequenceWindow cs sts grp law ins owner ownerTable _ group posCol countCol writers@(_ :: _) ownerWriters =
+  let q = insTarget ins
+      a = neLen (insKey ins)
+      g = neLen group
+      pkLs = colsFrom 8 (insKey ins)
+      grpLs = colsFrom (8 + a) group
+      base = 8 + a + g
+      outGrpLs = colsFrom 7 group
+      oGrpLs = colsFrom 3 group
+      mNum = numberedFrom 0 writers
+      km = length writers
+      oNum = numberedFrom km ownerWriters
+      mArmNames = map (\(i, _) => armCteAlias i) mNum
+      oArmNames = map (\(i, _) => armCteAlias i) oNum in
+  case relationNamed cs owner of
+    Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation owner)))
+    Found ownerRg =>
+      andThen (gatherAll (buildMArm pkLs grpLs) mNum) $ \mArms =>
+      andThen (gatherAll (buildOArm oGrpLs) oNum) $ \oArms =>
+      andThen (tableNeed cs Lacking q (sts.catalogue.catTable q) (aliasAt [2, 0]) (insKey ins) (neCols aliasX pkLs) []) $ \pkTableNone =>
+      andThen (gatherAll (columnAtPos cs ownerRg) (neToList (neMap snd group))) $ \oCols =>
+      let oJoinAlias = aliasAt [4, 0]
+          oJoinBound = zip oCols (neToList (neCols aliasX outGrpLs))
+          oJoin = JoinTableNeed ownerRg ownerTable oJoinAlias oJoinBound [] in
+      andThen (tableNeed cs Lacking owner ownerTable (aliasAt [5, 0]) (neMap snd group) (neCols aliasX outGrpLs) []) $ \ownMiss =>
+      let c0 = PlainCteNeed (winCteAlias 0) (seqMAllQuery mArmNames pkLs grpLs)
+          c1 = CteProbeNeed (winCteAlias 1)
+                 (selectSelf aliasX (fcol 0) ::: selectSelves aliasX [fcol 1, fcol 2, fcol 3, fcol 4, fcol 5, fcol 6, fcol 7]
+                  ++ selectSelvesNE aliasX pkLs ++ selectSelvesNE aliasX grpLs)
+                 (winCteAlias 0) aliasX [] [pkTableNone]
+          c2 = PlainCteNeed (winCteAlias 2) (seqMStatsQuery (insChange ins) pkLs grpLs outGrpLs base)
+          c3 = PlainCteNeed (winCteAlias 3) (seqDistinctGrpsQuery outGrpLs)
+          c4 = CteJoinNeed (winCteAlias 4)
+                 (selectAs (ELit (LitBool True)) (fcol 0)
+                  ::: [selectAs (ECast (col oJoinAlias countCol) (TyBuiltin TInt8)) (fcol 1)]
+                  ++ selectSelvesNE aliasX outGrpLs)
+                 (winCteAlias 3) aliasX [oJoin] [] []
+          c5 = CteProbeNeed (winCteAlias 5)
+                 (selectAs (ELit (LitBool False)) (fcol 0)
+                  ::: [selectAs (int8 0) (fcol 1)]
+                  ++ selectSelvesNE aliasX outGrpLs)
+                 (winCteAlias 3) aliasX [] [ownMiss]
+          c6 = PlainCteNeed (winCteAlias 6) (seqFinalQuery (insChange ins) oArmNames outGrpLs) in
+      Done [WindowCore grp law (mArms ++ oArms ++ [c0, c1, c2, c3, c4, c5, c6]) (winCteAlias 6)
+              (col aliasX (fcol 0)) unranked (col aliasX (fcol 1)) (col aliasX (fcol 2)) [] []]
+  where
+    holdsOf : Conjunct 0 -> SqlExpr 0 NotNull
+    holdsOf (Holds e) = e
+    holdsOf _ = ELit (LitBool True)
+    rowAtOne : Stage (rosterOf (envOf cs)) -> SqlIdent -> Ins (rosterOf (envOf cs)) -> Nat -> Outcome (SqlExpr 0 NotNull)
+    rowAtOne st a (_ ** w) p =
+      andThen (projSql (render sts st a) w.full) (\xs => atPos (SubjectRelation w.target) xs p)
+    seqKeyText : NE (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
+    seqKeyText (MkNonEmpty g0 gs) posE = ECast (ERow (g0 ::: (gs ++ [posE]))) (TyBuiltin TText)
+    buildMArm : NE SqlIdent -> NE SqlIdent -> (Nat, Ins (rosterOf (envOf cs))) -> Outcome (CteNeed cs)
+    buildMArm pkLs grpLs (i, z) =
+      andThen (stagedRows sts aliasX z) $ \sz =>
+      andThen (guardNeeds cs sts [50] aliasX z) $ \gs =>
+      andThen (rowAt sts sz.stage aliasX z Stored (insKey z)) $ \zk =>
+      andThen (rowAt sts sz.stage aliasX z Stored (neMap fst group)) $ \zg =>
+      mapOutcome (\zp =>
+        let isTgt = if insChange z == insChange ins then notE (col aliasX sts.settled) else ELit (LitBool False) in
+        StageArmNeed (armCteAlias i)
+          (selectAs (int4 i) (fcol 0)
+           ::: [ selectAs (col aliasX sts.document) (fcol 1), selectAs (col aliasX sts.ordinal) (fcol 2)
+               , selectAs (col aliasX sts.settled) (fcol 3), selectAs isTgt (fcol 4)
+               , selectAs (int4 (insChange z)) (fcol 5), selectAs (seqKeyText zg zp) (fcol 6)
+               , selectAs (ECast zp (TyBuiltin TInt8)) (fcol 7) ]
+           ++ selectList zk pkLs ++ selectList zg grpLs)
+          sz.stage aliasX (map holdsOf sz.keeps) gs)
+        (rowAtOne sz.stage aliasX z posCol)
+    buildOArm : NE SqlIdent -> (Nat, Ins (rosterOf (envOf cs))) -> Outcome (CteNeed cs)
+    buildOArm oGrpLs (i, ow) =
+      andThen (stagedRows sts aliasX ow) $ \so =>
+      andThen (guardNeeds cs sts [50] aliasX ow) $ \gs =>
+      mapOutcome (\og =>
+        StageArmNeed (armCteAlias i)
+          (selectAs (col aliasX sts.document) (fcol 0)
+           ::: [selectAs (col aliasX sts.settled) (fcol 1), selectAs (int4 (insChange ow)) (fcol 2)]
+           ++ selectList og oGrpLs)
+          so.stage aliasX (map holdsOf so.keeps) gs)
+        (rowAt sts so.stage aliasX ow Stored (neMap snd group))
+
+-- Annotates every unsettled staged child row from `srcCte` with whether it is a candidate to trigger a PostgreSQL
+-- native FK (`candTrig = rn = 1 AND minSet >= doc`: not already skipped by an earlier row of the same doc or earlier
+-- settled doc) and whether an earlier unsettled doc holds the same child PK (`unsPk = minUns < doc`).
+fkFreshFromQuery : SqlIdent -> NE SqlIdent -> NE SqlIdent -> Nat -> SelectStmt 0
+fkFreshFromQuery srcCte pkLs valLs base =
+  let u = winSubAlias 0
+      w = winSubAlias 1
+      pks = neToList (neCols u pkLs)
+      doc = col u (fcol 0)
+      rnC = fcol base
+      minSetC = fcol (base + 1)
+      minUnsC = fcol (base + 2)
+      s0 = plainSel
+             (selectSelf u (fcol 0) ::: selectSelves u [fcol 1, fcol 2, fcol 3]
+              ++ selectSelvesNE u pkLs ++ selectSelvesNE u valLs
+              ++ [ selectAs (ERunning RunCount (doc :: pks) (MkOrderItem (col u (fcol 2)) SortAsc ::: [])) rnC
+                 , selectAs (EWindow (PartMin (ECase ((col u (fcol 1), asInt8 doc) ::: []) maxDocSentinel)) pks) minSetC
+                 , selectAs (EWindow (PartMin (ECase ((notE (col u (fcol 1)), asInt8 doc) ::: []) maxDocSentinel)) pks) minUnsC ])
+             (FromCte srcCte u) NoWhere
+      candTrig = EBinOp OpAnd (eq (col w rnC) (int8 1)) (EBinOp OpGte (col w minSetC) (asInt8 (col w (fcol 0))))
+      unsPk = lt (col w minUnsC) (asInt8 (col w (fcol 0))) in
+  plainSel
+    (selectSelf w (fcol 0) ::: [selectAs candTrig (fcol 1), selectSelf w (fcol 2), selectSelf w (fcol 3), selectAs unsPk (fcol 4)]
+     ++ selectSelvesNE w pkLs ++ selectSelvesNE w valLs)
+    (FromSubquery NonLateral s0 w)
+    (whereHolds (notE (col w (fcol 1))))
+
+-- Combines FK-violating rows (`violCte`: doc(0), parentCert(1), ord(2), keyText(3), unsPk(4)) with the subset of
+-- `candTrig` violating rows whose child PK is absent from the base table (`trigCte`: doc(0), ord(2)). A document is
+-- refused for the native FK iff at least one violating row can trigger PostgreSQL's AFTER INSERT FK trigger (`hasAnyTrig`),
+-- reporting ALL violating rows of that document (matching g.call's EXCEPTION handler probe over unnest($1)) with
+-- `cert = parentCert AND hasCertTrig` (deferring when every triggering row depends on an earlier unsettled child PK).
+fkDocTriggerQuery : SqlIdent -> SqlIdent -> SelectStmt 0
+fkDocTriggerQuery violCte trigCte =
+  let u = winSubAlias 0
+      v = winSubAlias 1
+      w = winSubAlias 2
+      maxOrdSentinel = ECast (ELit (LitInt 9223372036854775807)) (TyBuiltin TInt8)
+      arm0 = MkSelectCore SelectAll
+               (selectAs (int4 0) (fcol 5)
+                ::: [ selectSelf trigCte (fcol 0), selectAs (ELit (LitBool False)) (fcol 1), selectSelf trigCte (fcol 2)
+                    , selectAs emptyTextLit (fcol 3), selectAs (ELit (LitBool False)) (fcol 4) ])
+               [FromCte trigCte trigCte] NoWhere [] NoHaving
+      arm1 = MkSelectCore SelectAll
+               (selectAs (int4 1) (fcol 5) ::: selectSelves violCte [fcol 0, fcol 1, fcol 2, fcol 3, fcol 4])
+               [FromCte violCte violCte] NoWhere [] NoHaving
+      s0 = plainSel
+             (selectSelf u (fcol 5) ::: selectSelves u [fcol 0, fcol 1, fcol 2, fcol 3, fcol 4]
+              ++ [selectAs (eq (EWindow (PartMax (ECase ((eq (col u (fcol 5)) (int4 0), int4 1) ::: []) (int4 0)))
+                                  [col u (fcol 0), col u (fcol 2)]) (int4 1)) (fcol 6)])
+             (FromSubquery NonLateral (unionSelect (arm0 ::: [arm1])) u) NoWhere
+      s1 = plainSel
+             (selectSelf v (fcol 0) ::: selectSelves v [fcol 1, fcol 2, fcol 3, fcol 6]
+              ++ [ selectAs (EWindow (PartBoolOr (col v (fcol 6))) [col v (fcol 0)]) (fcol 7)
+                 , selectAs (EWindow (PartBoolOr (EBinOp OpAnd (col v (fcol 6)) (notE (col v (fcol 4))))) [col v (fcol 0)]) (fcol 8)
+                 , selectAs (EWindow (PartMin (ECase ((col v (fcol 6), col v (fcol 2)) ::: []) maxOrdSentinel)) [col v (fcol 0)]) (fcol 9) ])
+             (FromSubquery NonLateral s0 v) (whereHolds (eq (col v (fcol 5)) (int4 1))) in
+  plainSel
+    (selectSelf w (fcol 0)
+     ::: [ selectAs (EBinOp OpAnd (col w (fcol 1)) (col w (fcol 8))) (fcol 1)
+         , selectAs (ECase ((col w (fcol 6), col w (fcol 2)) ::: []) (col w (fcol 9))) (fcol 2)
+         , selectSelf w (fcol 3) ])
+    (FromSubquery NonLateral s1 w) (whereHolds (col w (fcol 7)))
+
+-- Attaches `candTrig` (fcol 5), `unsPk` (fcol 4), and `pkLs` from `freshCte` onto parent-violating rows in `violCte`
+-- via an inner join on `(doc, ord)` (`violCte` is empty on clean documents).
+fkMergeFreshQuery : SqlIdent -> SqlIdent -> NE SqlIdent -> SelectStmt 0
+fkMergeFreshQuery freshCte violCte pkLs =
+  let u = winSubAlias 0
+      w = winSubAlias 1
+      joinCond = EBinOp OpAnd (eq (col u (fcol 0)) (col w (fcol 0))) (eq (col u (fcol 2)) (col w (fcol 2))) in
+  plainSel
+    (selectSelf u (fcol 0)
+     ::: [ selectAs (col w (fcol 1)) (fcol 1), selectSelf u (fcol 2), selectSelf u (fcol 3)
+         , selectSelf u (fcol 4), selectAs (col u (fcol 1)) (fcol 5) ]
+     ++ selectSelvesNE u pkLs)
+    (FromJoin (InnerJoin joinCond) (FromCte freshCte u) (FromCte violCte w)) NoWhere
+
 -- Pure SQL builder for windowed Included CTE (small top-level definition for fast Idris elaboration).
 inclWinQuery : List (Nat, Bool) -> NE SqlIdent -> Nat -> SelectStmt 0
 inclWinQuery parentMeta kLs m =
@@ -2047,6 +2861,10 @@ lawCores cs sts at law grp (MkLaw _ _ _ shape) = case shape of
     andThen (tableNeed cs Holding q table t cols us ([ne (rowOf (neMap (col t) kcols)) (rowOf ks)] ++ tKept)) $ \tHolds =>
     mapOutcome (\staged => plainCore grp unranked law True key st (keeps ++ xKept) (tHolds :: gs) :: staged)
       (uniqueWindows cs sts grp law ins th keep cols table writers)
+  OverlapKey ins equal period table exclIndex eqCols periodCol kcols writers =>
+    overlapWindow cs sts grp law ins equal period table exclIndex eqCols periodCol kcols writers
+  SequencePositions ins owner ownerTable ownerHd group posCol countCol writers ownerWriters =>
+    sequenceWindow cs sts grp law ins owner ownerTable ownerHd group posCol countCol writers ownerWriters
   where
     holdsOf : Conjunct 0 -> SqlExpr 0 NotNull
     holdsOf (Holds e) = e
@@ -2080,12 +2898,40 @@ lawCores cs sts at law grp (MkLaw _ _ _ shape) = case shape of
             let tables = filter (not . isWriter) parents
                 writersIn = filter isWriter parents
                 rank = (case judged of { AtInsertOf _ => col aliasX sts.ordinal; AtCommit => unranked }) in
-            case writersIn of
-              [] =>
+            case (judged, writersIn) of
+              (AtCommit, []) =>
                 andThen (guardsOf childWriter) $ \gs =>
                 andThen (gatherAll (\(i, p) => tableHoldingNeed cs sts [1, i] Lacking (neMap snd pairs) vals p) (numberedFrom 0 tables)) $ \inTables =>
                 Done [plainCore grp rank law True (keyText childKey ks) st keeps (inTables ++ gs)]
-              (_ :: _) =>
+              (AtInsertOf _, []) =>
+                let cq = insTarget childWriter
+                    a = neLen (insKey childWriter)
+                    m = neLen (neMap fst pairs)
+                    pkLs = colsFrom 6 (insKey childWriter)
+                    valLs = colsFrom (6 + a) (neMap fst pairs) in
+                andThen (guardNeeds cs sts [50] aliasX childWriter) $ \cgs =>
+                andThen (gatherAll (\(i, p) => tableHoldingNeed cs sts [1, i] Lacking (neMap snd pairs) (neCols aliasX valLs) p) (numberedFrom 0 tables)) $ \inTables =>
+                andThen (tableNeed cs Lacking cq (sts.catalogue.catTable cq) (aliasAt [2, 0]) (insKey childWriter) (neCols aliasX pkLs) []) $ \pkTableNone =>
+                let arm0 = StageArmNeed (armCteAlias 0)
+                             (selectAs (col aliasX sts.document) (fcol 0)
+                              ::: [ selectAs (col aliasX sts.settled) (fcol 1), selectAs rank (fcol 2)
+                                  , selectAs (keyText childKey ks) (fcol 3) ]
+                              ++ selectList ks pkLs ++ selectList vals valLs)
+                             st aliasX keeps cgs
+                    c0 = PlainCteNeed (winCteAlias 0) (fkFreshFromQuery (armCteAlias 0) pkLs valLs (6 + a + m))
+                    c1 = CteProbeNeed (winCteAlias 1)
+                           (selectSelf aliasX (fcol 0)
+                            ::: [ selectAs (ELit (LitBool True)) (fcol 1), selectSelf aliasX (fcol 2)
+                                , selectSelf aliasX (fcol 3), selectSelf aliasX (fcol 4), selectAs (col aliasX (fcol 1)) (fcol 5) ]
+                            ++ selectSelvesNE aliasX pkLs)
+                           (winCteAlias 0) aliasX [] inTables
+                    c2 = CteProbeNeed (winCteAlias 2)
+                           (selectSelf aliasX (fcol 0) ::: [selectSelf aliasX (fcol 2)])
+                           (winCteAlias 1) aliasX [col aliasX (fcol 5)] [pkTableNone]
+                    c3 = PlainCteNeed (winCteAlias 3) (fkDocTriggerQuery (winCteAlias 1) (winCteAlias 2)) in
+                Done [WindowCore grp law [arm0, c0, c1, c2, c3] (winCteAlias 3)
+                        (col aliasX (fcol 0)) (col aliasX (fcol 2)) (col aliasX (fcol 3)) (col aliasX (fcol 1)) [] []]
+              (AtCommit, _ :: _) =>
                 let m = neLen (neMap fst pairs)
                     kLabels = colsFrom 4 (neMap fst pairs) in
                 andThen (guardNeeds cs sts [50] aliasX childWriter) $ \cgs =>
@@ -2101,6 +2947,43 @@ lawCores cs sts at law grp (MkLaw _ _ _ shape) = case shape of
                 mapOutcome (\inTables => [WindowCore grp law (arm0 :: pArms ++ [winCte]) (winCteAlias 0)
                                             (col aliasX (fcol 0)) (col aliasX (fcol 2)) (col aliasX (fcol 3)) (col aliasX (fcol 1)) [] inTables])
                   (gatherAll (\(i, p) => tableHoldingNeed cs sts [1, i] Lacking (neMap snd pairs) (neCols aliasX kLabels) p) (numberedFrom 0 tables))
+              (AtInsertOf _, _ :: _) =>
+                let cq = insTarget childWriter
+                    a = neLen (insKey childWriter)
+                    m = neLen (neMap fst pairs)
+                    pkLs = colsFrom 6 (insKey childWriter)
+                    kLabels = colsFrom 4 (neMap fst pairs)
+                    valLs = colsFrom (6 + a) (neMap fst pairs)
+                    kArm0 = S (length writersIn) in
+                andThen (guardNeeds cs sts [50] aliasX childWriter) $ \cgs =>
+                andThen (gatherAll (parentArm kLabels (neMap snd pairs)) (numberedFrom 1 writersIn)) $ \pArms =>
+                andThen (gatherAll (\(i, p) => tableHoldingNeed cs sts [1, i] Lacking (neMap snd pairs) (neCols aliasX kLabels) p) (numberedFrom 0 tables)) $ \inTables =>
+                andThen (tableNeed cs Lacking cq (sts.catalogue.catTable cq) (aliasAt [2, 0]) (insKey childWriter) (neCols aliasX pkLs) []) $ \pkTableNone =>
+                let arm0 = StageArmNeed (armCteAlias 0)
+                             (selectAs (col aliasX sts.document) (fcol 0)
+                              ::: [ selectAs (col aliasX sts.settled) (fcol 1), selectAs rank (fcol 2)
+                                  , selectAs (keyText childKey ks) (fcol 3) ]
+                              ++ selectList vals kLabels)
+                             st aliasX (notE (col aliasX sts.settled) :: keeps) cgs
+                    armFull = StageArmNeed (armCteAlias kArm0)
+                                (selectAs (col aliasX sts.document) (fcol 0)
+                                 ::: [ selectAs (col aliasX sts.settled) (fcol 1), selectAs rank (fcol 2)
+                                     , selectAs (keyText childKey ks) (fcol 3) ]
+                                 ++ selectList ks pkLs ++ selectList vals valLs)
+                                st aliasX keeps cgs
+                    meta = map (\(i, p) => (i, ownCounts judged p)) (numberedFrom 1 writersIn)
+                    cIncl = PlainCteNeed (winCteAlias 0) (inclWinQuery meta kLabels m)
+                    cViol = CteProbeNeed (winCteAlias 1)
+                              (selectSelf aliasX (fcol 0) ::: selectSelves aliasX [fcol 1, fcol 2])
+                              (winCteAlias 0) aliasX [] inTables
+                    cFresh = PlainCteNeed (winCteAlias 2) (fkFreshFromQuery (armCteAlias kArm0) pkLs valLs (6 + a + m))
+                    cMerged = PlainCteNeed (winCteAlias 3) (fkMergeFreshQuery (winCteAlias 2) (winCteAlias 1) pkLs)
+                    cTrig = CteProbeNeed (winCteAlias 4)
+                              (selectSelf aliasX (fcol 0) ::: [selectSelf aliasX (fcol 2)])
+                              (winCteAlias 3) aliasX [col aliasX (fcol 5)] [pkTableNone]
+                    cOut = PlainCteNeed (winCteAlias 5) (fkDocTriggerQuery (winCteAlias 3) (winCteAlias 4)) in
+                Done [WindowCore grp law (arm0 :: pArms ++ [armFull, cIncl, cViol, cFresh, cMerged, cTrig, cOut]) (winCteAlias 5)
+                        (col aliasX (fcol 0)) (col aliasX (fcol 2)) (col aliasX (fcol 3)) (col aliasX (fcol 1)) [] []]
       _ => Done []
       where
         parentArm : {0 ph : Heading (rosterOf (envOf cs))} -> NonEmpty SqlIdent -> NonEmpty Nat -> (Nat, Source (rosterOf (envOf cs)) ph) -> Outcome (CteNeed cs)
@@ -2182,6 +3065,8 @@ export
 needDemands : DeclPath -> JsonPath -> List (Need cs) -> List (SeekDemand cs)
 needDemands _ _ [] = []
 needDemands o at (TableNeed _ rg _ _ bound _ :: ns) = MkSeekDemand rg (map fst bound) NoRange [] probeFetch o at [] BtreeSeek :: needDemands o at ns
+needDemands o at (GistTableNeed _ _ _ _ _ _ :: ns) = needDemands o at ns
+needDemands o at (ImportNeed _ _ _ _ _ _ _ :: ns) = needDemands o at ns
 needDemands o at (StageNeed _ _ _ _ below :: ns) = needDemands o at below ++ needDemands o at ns
 needDemands o at (GroupNeed _ lead partners _ _ below :: ns) =
   joinDemand o at lead ++ (joinsDemands o at partners ++ (needDemands o at below ++ needDemands o at ns))
@@ -2189,7 +3074,9 @@ needDemands o at (GroupNeed _ lead partners _ _ below :: ns) =
 cteNeedDemands : DeclPath -> JsonPath -> CteNeed cs -> List (SeekDemand cs)
 cteNeedDemands o at (StageArmNeed _ _ _ _ _ ns) = needDemands o at ns
 cteNeedDemands o at (CteProbeNeed _ _ _ _ _ ns) = needDemands o at ns
+cteNeedDemands o at (CteJoinNeed _ _ _ _ js _ ns) = joinsDemands o at js ++ needDemands o at ns
 cteNeedDemands _ _ (PlainCteNeed _ _) = []
+cteNeedDemands _ _ (RecursiveCteNeed _ _ _ _) = []
 
 ctesDemands : DeclPath -> JsonPath -> List (CteNeed cs) -> List (SeekDemand cs)
 ctesDemands _ _ [] = []
@@ -2235,6 +3122,10 @@ bindNeeds cat names o at (TableNeed k rg t a bound residual :: ns) (sk :: sks) =
     columnNameOf : Column cs rg -> IdentName
     columnNameOf c = columnName cs c
 bindNeeds _ _ o _ (TableNeed _ _ _ _ _ _ :: _) (Lost _) = Internal (MkIce InLowerProgram (Disagreed SeekPruned (SubjectDecl o)))
+bindNeeds cat names o at (GistTableNeed k _ t ix a conj :: ns) sks =
+  mapOutcome (GistTableProbe k t ix a conj ::) (bindNeeds cat names o at ns sks)
+bindNeeds cat names o at (ImportNeed k _ v pubIx a fence conj :: ns) sks =
+  mapOutcome (ImportProbe k v pubIx a fence conj ::) (bindNeeds cat names o at ns sks)
 bindNeeds cat names o at (StageNeed k st a conj below :: ns) sks =
   let (b, rest) = splitSeeks {xs = needDemands o at below} sks in
   andThen (bindNeeds cat names o at below b) $ \probes =>
@@ -2254,7 +3145,12 @@ bindCteNeed cat names o at (StageArmNeed nm items st a keeps ns) sks =
   mapOutcome (StageArmCte nm items st.table st.keyIndex a keeps) (bindNeeds cat names o at ns sks)
 bindCteNeed cat names o at (CteProbeNeed nm items src a keeps ns) sks =
   mapOutcome (CteProbeCte nm items src a keeps) (bindNeeds cat names o at ns sks)
+bindCteNeed cat names o at (CteJoinNeed nm items src a js keeps ns) sks =
+  let (jsks, nsks) = splitSeeks {xs = joinsDemands o at js} sks in
+  andThen (bindJoins cat names o at js jsks) $ \ljs =>
+  mapOutcome (CteJoinCte nm items src a ljs keeps) (bindNeeds cat names o at ns nsks)
 bindCteNeed _ _ _ _ (PlainCteNeed nm q) [] = Done (PlainCte nm q)
+bindCteNeed _ _ _ _ (RecursiveCteNeed nm cols base step) [] = Done (RecursiveCte nm cols base step)
 
 bindCteNeeds : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> CatalogRender (rosterOf (envOf cs)) -> IndexNames ip.indexes -> (o : DeclPath) -> (at : JsonPath)
             -> (cs' : List (CteNeed cs)) -> Seeks ip (ctesDemands o at cs') -> Outcome (List (LawCte ip))
@@ -2383,10 +3279,12 @@ record LoadPass {0 cs : CheckedSchema} (ip : IndexPlan cs) where
   dropRefused : List1 (DeleteStmt 0)
   unsettled : SelectStmt 0
 
--- A key law: one the key step judges again against the documents just settled (a replay, a UNIQUE).
+-- A key law: one the key step judges again against the documents just settled (a replay, a UNIQUE, an overlap key, or a sequence).
 isKey : Law r -> Bool
 isKey (MkLaw _ _ _ (KeyReplay _ _ _ _ _ _)) = True
 isKey (MkLaw _ _ _ (UniqueKey _ _ _ _ _ _ _ _)) = True
+isKey (MkLaw _ _ _ (OverlapKey _ _ _ _ _ _ _ _ _)) = True
+isKey (MkLaw _ _ _ (SequencePositions _ _ _ _ _ _ _ _ _)) = True
 isKey _ = False
 
 -- Each law with its place k and its group's (the place of the first law of its group).
@@ -2649,6 +3547,8 @@ joinTables (JoinStageNeed _ _ _ _) = []
 needTables : {cs : CheckedSchema} -> List (Need cs) -> List QualName
 needTables [] = []
 needTables (TableNeed _ rg _ _ _ _ :: ns) = declName (envOf cs) rg :: needTables ns
+needTables (GistTableNeed _ rg _ _ _ _ :: ns) = declName (envOf cs) rg :: needTables ns
+needTables (ImportNeed _ _ _ _ _ _ _ :: ns) = needTables ns
 needTables (StageNeed _ _ _ _ below :: ns) = needTables below ++ needTables ns
 needTables (GroupNeed _ lead partners _ _ below :: ns) =
   joinTables lead ++ concatMap joinTables partners ++ needTables below ++ needTables ns
@@ -2656,7 +3556,9 @@ needTables (GroupNeed _ lead partners _ _ below :: ns) =
 cteTables : {cs : CheckedSchema} -> CteNeed cs -> List QualName
 cteTables (StageArmNeed _ _ _ _ _ ns) = needTables ns
 cteTables (CteProbeNeed _ _ _ _ _ ns) = needTables ns
+cteTables (CteJoinNeed _ _ _ _ js _ ns) = concatMap joinTables js ++ needTables ns
 cteTables (PlainCteNeed _ _) = []
+cteTables (RecursiveCteNeed _ _ _ _) = []
 
 coreTables : {cs : CheckedSchema} -> Core cs -> List QualName
 coreTables (DirectCore _ _ _ _ _ _ _ js ns) = concatMap joinTables js ++ needTables ns
@@ -2666,6 +3568,29 @@ coreTables (WindowCore _ _ cs' _ _ _ _ _ _ ns) = concatMap cteTables cs' ++ need
 export
 coresTables : {cs : CheckedSchema} -> LawCores cs -> List QualName
 coresTables lc = nub (concatMap coreTables (coresOnly lc.cores))
+
+needImportTables : List (Need cs) -> List (QualName, QualIdent)
+needImportTables [] = []
+needImportTables (ImportNeed _ q v _ _ _ _ :: ns) = (q, v) :: needImportTables ns
+needImportTables (StageNeed _ _ _ _ below :: ns) = needImportTables below ++ needImportTables ns
+needImportTables (GroupNeed _ _ _ _ _ below :: ns) = needImportTables below ++ needImportTables ns
+needImportTables (_ :: ns) = needImportTables ns
+
+cteImportTables : CteNeed cs -> List (QualName, QualIdent)
+cteImportTables (StageArmNeed _ _ _ _ _ ns) = needImportTables ns
+cteImportTables (CteProbeNeed _ _ _ _ _ ns) = needImportTables ns
+cteImportTables (CteJoinNeed _ _ _ _ _ _ ns) = needImportTables ns
+cteImportTables (PlainCteNeed _ _) = []
+cteImportTables (RecursiveCteNeed _ _ _ _) = []
+
+coreImportTables : Core cs -> List (QualName, QualIdent)
+coreImportTables (DirectCore _ _ _ _ _ _ _ _ ns) = needImportTables ns
+coreImportTables (WindowCore _ _ cs' _ _ _ _ _ _ ns) = concatMap cteImportTables cs' ++ needImportTables ns
+
+||| Every imported relation's law barrier view read by any law statement of `lc` (distinct).
+export
+coresImportTables : LawCores cs -> List (QualName, QualIdent)
+coresImportTables lc = nub (concatMap coreImportTables (coresOnly lc.cores))
 
 -- Each core with its joins' and probes' seeks, in order.
 bindCores : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> CatalogRender (rosterOf (envOf cs)) -> IndexNames ip.indexes -> (o : DeclPath) -> (at : JsonPath)

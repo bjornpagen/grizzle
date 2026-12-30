@@ -19,6 +19,7 @@ import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Name
@@ -33,6 +34,7 @@ import Grizzle.Check.Catalogue
 import Grizzle.Schema.Names
 import Grizzle.Schema.Env
 import Grizzle.Program
+import Grizzle.Plan.Rel
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.Object
@@ -583,9 +585,9 @@ paramsStageOf render p scalars =
 ||| order: a scalar parameter the apply function's own, a relation input's field its stage's column.
 export
 loadStagesOf : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> (Heading (rosterOf (envOf cs)) -> QualIdent)
-            -> TypeObjects -> (overParams : Bool) -> WriteIR (rosterOf (envOf cs))
+            -> TypeObjects -> TotalMap QualName ImportTarget -> (overParams : Bool) -> WriteIR (rosterOf (envOf cs))
             -> Outcome (LoadStages (rosterOf (envOf cs)))
-loadStagesOf cs render rowType objs overParams w =
+loadStagesOf cs render rowType objs lawImports overParams w =
   let scalars = scalarParams w.params in
   andThen (sumCells render.sqlNames cs) (\cells =>
   andThen (mapOutcome concat (gatherAll (inputOf cells) w.params)) (\inps => case inps of
@@ -601,7 +603,7 @@ loadStagesOf cs render rowType objs overParams w =
               (paramTables, paramsStage, fill) =
                 the (List TableObj, ParamsStage (rosterOf (envOf cs)), ParamsFill)
                   (if overParams then (let (pt, ps, f) = paramsStageOf render w.path scalars in ([pt], ParamsRow ps, f)) else ([], NoParamsStage, NoParamsFill))
-              stages = MkStages documentCol ordinalCol settledCol render stageOf paramsStage
+              stages = MkStages documentCol ordinalCol settledCol render stageOf paramsStage lawImports
               copies = map (\x => MkStagingTableCopy x.table ((ordinalCol, TyBuiltin TInt8) ::: ((documentCol, TyBuiltin TInt4) :: (settledCol, TyBuiltin TBool) :: concatMap (.columns) x.staged))) inputs
               fnParams = map (\(_, v, ty) => MkFnParam v (sqlTypeOf render.catSpell render.sqlNames ty)) scalars
           in mapOutcome (\args => MkLoadStages stages inputs (t ::: (ts ++ paramTables)) copies (concat args) fnParams fill)

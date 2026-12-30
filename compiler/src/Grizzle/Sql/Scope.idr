@@ -158,10 +158,13 @@ mutual
   rRunning (RunSum e) = rExpr e
   rRunning (RunMin e) = rExpr e
   rRunning (RunMax e) = rExpr e
+  rRunning (RunMaxWhere e c) = Both (rExpr e) (rExpr c)
+  rRunning (RunRangeAgg e) = rExpr e
   rRunning (RunFirst e) = rExpr e
 
   rPartition : PartitionAgg p -> Reads
   rPartition PartCount = None
+  rPartition (PartSum e) = rExpr e
   rPartition (PartMin e) = rExpr e
   rPartition (PartMax e) = rExpr e
   rPartition (PartBoolOr e) = rExpr e
@@ -267,6 +270,7 @@ mutual
   rCtes : List (Cte p) -> Reads
   rCtes [] = None
   rCtes (MkCte _ _ _ b :: cs) = Both (rBody b) (rCtes cs)
+  rCtes (MkRecursiveCte _ _ b s :: cs) = Both (Both (rCore b) (rCore s)) (rCtes cs)
   rCtes (MkLockCte _ (i ::: is) fr wh (MkOrderItem oe _ ::: os) _ _ :: cs) =
     Both (Both (Fresh (rFroms fr))
                (Binds (aliasesOfAll fr) (Both (rItem i) (Both (rItems is) (Both (rWhere wh) (Both (rExpr oe) (rOrder os)))))))

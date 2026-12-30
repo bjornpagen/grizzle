@@ -1760,46 +1760,37 @@ grainDomain s tys = foldl times (FiniteGrain 1) (map values (neToList tys))
     times (FiniteGrain a) (FiniteGrain b) = FiniteGrain (a * b)
     times _ _ = OpenGrain
 
--- The lock group a change's rows lie in (its relation's checked definition: a mutable relation's group), bound at the
--- terms the key columns leading with the group's key are written from: every row it touches lies in the group's
--- instance at that key. A change no term binds wholly binds nothing.
+-- A lock group's bindings at a key: a keyed group binds its key; a bulk group binds its grain at the key's grain, and
+-- its key beside it only where the key is one a call (its terms no row's): a key a batch's rows draw is never offered,
+-- so no plan locks a row.
+groupBindingsAt : (s : CheckedSchema) -> QualName -> Decl (envOf s) KLockGroup -> GroupKey -> Outcome (List GroupBinding)
+groupBindingsAt s subject g key = let e = lockGroupEntry s g in case e.locking of
+  ByKey => Done [MkGroupBinding (Declared (declName (envOf s) g)) key]
+  ByGrain grain => case grainKey key (neMap finToNat grain) of
+    Missing => Internal (MkIce InAnalysisCatalogue (PastItsEnd MColumn (SubjectRelation subject)))
+    Found gkey =>
+      let at = MkGroupBinding (GrainOf (declName (envOf s) g) (grainDomain s (neMap (\i => snd (grainAttributeAt e.key i)) grain))) gkey
+       in Done (if keyDrawsRows key then [at] else [MkGroupBinding (Declared (declName (envOf s) g)) key, at])
+
+-- The lock group a change's rows lie in (its relation's checked definition: a mutable relation's group, or an
+-- insert-only relation clocked under a group), bound at the terms the key columns leading with the group's key are
+-- written from: every row it touches lies in the group's instance at that key. A change no term binds wholly binds
+-- nothing.
 bindingOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> InputRows -> (c : Write.Change (rosterOf (envOf s)) ls) -> (r : Decl (envOf s) KRelation) -> Outcome (List GroupBinding)
 bindingOf s rows c r = case definition s r of
   BaseMutable g lead =>
-    andThen (groupKeyOf s rows c r g lead) (\k => case k of { Found key => bindingsAt g key; Missing => Done [] })
-  BaseInsertOnly _ => Done []
+    andThen (groupKeyOf s rows c r g lead) (\k => case k of { Found key => groupBindingsAt s (relRefName c.target) g key; Missing => Done [] })
+  BaseInsertOnly (ClockedUnder g lead) =>
+    andThen (groupKeyOf s rows c r g lead) (\k => case k of { Found key => groupBindingsAt s (relRefName c.target) g key; Missing => Done [] })
+  BaseInsertOnly ClockedOwn => Done []
   DerivedBody _ => Done []
   ImportedFrom _ => Done []
-  where
-    -- a keyed group binds its key; a bulk group binds its grain at the key's grain, and its key beside it only where
-    -- the key is one a call (its terms no row's): a key a batch's rows draw is never offered, so no plan locks a row
-    bindingsAt : Decl (envOf s) KLockGroup -> GroupKey -> Outcome (List GroupBinding)
-    bindingsAt g key = let e = lockGroupEntry s g in case e.locking of
-      ByKey => Done [MkGroupBinding (Declared (declName (envOf s) g)) key]
-      ByGrain grain => case grainKey key (neMap finToNat grain) of
-        Missing => Internal (MkIce InAnalysisCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
-        Found gkey =>
-          let at = MkGroupBinding (GrainOf (declName (envOf s) g) (grainDomain s (neMap (\i => snd (grainAttributeAt e.key i)) grain))) gkey
-           in Done (if keyDrawsRows key then [at] else [MkGroupBinding (Declared (declName (envOf s) g)) key, at])
 
--- For an insert-only relation clocked under a keyed lock group that some pre-state outcome arm reads, bind the same
--- declared lock group on writers of that relation so preStateLocks synchronizes at the key rather than whole-relation.
+-- Bind a change's declared lock group via `bindingOf` (covers both `BaseMutable` and `BaseInsertOnly (ClockedUnder ...)`
+-- uniformly for pre-state outcome arms and keyed `LoadWrite` concurrency).
 changeBindingOf : TotalMap QualName () -> (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> InputRows
                -> (c : Write.Change (rosterOf (envOf s)) ls) -> (r : Decl (envOf s) KRelation) -> Outcome (List GroupBinding)
-changeBindingOf preRels s rows c r = case definition s r of
-  BaseInsertOnly (ClockedUnder g lead) =>
-    if memberMap (declName (envOf s) r) preRels
-      then andThen (groupKeyOf s rows c r g lead) (\k => case k of
-             Found key => let e = lockGroupEntry s g in case e.locking of
-               ByKey => Done [MkGroupBinding (Declared (declName (envOf s) g)) key]
-               ByGrain grain => case grainKey key (neMap finToNat grain) of
-                 Missing => Internal (MkIce InAnalysisCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
-                 Found gkey =>
-                   let at = MkGroupBinding (GrainOf (declName (envOf s) g) (grainDomain s (neMap (\i => snd (grainAttributeAt e.key i)) grain))) gkey
-                    in Done (if keyDrawsRows key then [at] else [MkGroupBinding (Declared (declName (envOf s) g)) key, at])
-             Missing => Done [])
-      else Done []
-  _ => bindingOf s rows c r
+changeBindingOf _ s rows c r = bindingOf s rows c r
 
 ||| A set-wise check whose probes lock its parent's rows (Plan.Catalogue's locking probe: ProbeBothWays, a table parent
 ||| that may lose rows), every pair read as its value on both sides and typed alike (a side's row-local selection only
@@ -1840,18 +1831,22 @@ lockedKeyings s = concatMap keying
       _ => []
 
 ||| The declared lock group a probe's relation `r` lies in at the paired values, read off the change `c` that brings them:
-||| `r` a mutable relation whose group's key columns are each paired (`at` maps a position of `r` to the position of `c`'s
-||| target the pair lands it on), its key the terms `c` writes those positions from; none otherwise.
+||| `r` a mutable or group-clocked relation whose group's key columns are each paired (`at` maps a position of `r` to the
+||| position of `c`'s target the pair lands it on), its key the terms `c` writes those positions from; none otherwise.
 pairedGroupOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> InputRows -> Write.Change (rosterOf (envOf s)) ls -> (r : Decl (envOf s) KRelation)
              -> (at : Nat -> Lookup Nat) -> Outcome (List GroupBinding)
 pairedGroupOf s rows c r at = case definition s r of
-  BaseMutable g lead => case neFound (at . columnPos) lead of
-    Found ps => mapOutcome (\k => case k of { Found key => [MkGroupBinding (Declared (declName (envOf s) g)) key]; Missing => [] })
-                  (keyAt s rows c (neMap (spellTy (envOf s)) (groupKey s g)) ps)
-    Missing => Done []
-  BaseInsertOnly _ => Done []
+  BaseMutable g lead => pairFor g lead
+  BaseInsertOnly (ClockedUnder g lead) => pairFor g lead
+  BaseInsertOnly ClockedOwn => Done []
   DerivedBody _ => Done []
   ImportedFrom _ => Done []
+  where
+    pairFor : Decl (envOf s) KLockGroup -> NonEmpty (Column s r) -> Outcome (List GroupBinding)
+    pairFor g lead = case neFound (at . columnPos) lead of
+      Found ps => andThen (keyAt s rows c (neMap (spellTy (envOf s)) (groupKey s g)) ps)
+                    (\k => case k of { Found key => groupBindingsAt s (relRefName c.target) g key; Missing => Done [] })
+      Missing => Done []
 
 ||| The write-once lock group a change founds keys of (its relation clocked under a group whose first insert is
 ||| writeOnce, v1's sealed unit), with its relation's lead columns (the group's key, in the group key's order); no
@@ -3110,10 +3105,16 @@ probeStatement _ _ _ _ _ (AccumulatedTupleProbe c) =
   in [MkStatement (MkNonEmpty (MkAccess (sideRel s (accTupleRelation c)) (KeySel cols) [] (CheckAccess (declaredRef s (accTuplePath c)) ViolationRead)) [])]
 probeStatement _ _ _ _ _ (DerivedKeyProbe c _ reads) = [definedStatement (keyCheckRef c) (\_ => []) reads]
 
+-- The child column position matching parent column position `pPos` in a native inclusion.
+nativePairAt : ResolvedInclusion s -> Nat -> Lookup Nat
+nativePairAt inc pPos =
+  mapLookup (\pr => columnPos pr.childColumn)
+    (findFirst (\pr => columnPos pr.parentColumn == pPos) (neToList (nativePairs inc)))
+
 -- A change's native foreign key checks: each inclusion out of its relation onto a key, probed (FOR KEY SHARE, as
--- ri_FastPathCheck locks) where the change writes the paired columns.
-foreignKeyChecks : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> (r : Decl (envOf s) KRelation) -> Write.Change (rosterOf (envOf s)) ls -> List Access
-foreignKeyChecks s r c = concatMap check (inclusionsOut s r)
+-- ri_FastPathCheck locks) where the change writes the paired columns, binding the parent's lock group where paired.
+foreignKeyChecks : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> InputRows -> (r : Decl (envOf s) KRelation) -> Write.Change (rosterOf (envOf s)) ls -> Outcome (List Access)
+foreignKeyChecks s rows r c = mapOutcome concat (gatherAll check (inclusionsOut s r))
   where
     writesPaired : List Nat -> Bool
     writesPaired ps = case c.op of
@@ -3122,20 +3123,21 @@ foreignKeyChecks s r c = concatMap check (inclusionsOut s r)
       UpdateOp => any (\p => elem p ps) (setPositions c)
       DeleteOp => False
       DeleteUnderOp _ => False
-    native : ResolvedInclusion s -> List Access
+    native : ResolvedInclusion s -> Outcome (List Access)
     native i =
       let cps = map (\pr => columnPos pr.childColumn) (neToList (nativePairs i))
           pps = map (\pr => columnPos pr.parentColumn) (neToList (nativePairs i))
-          rows = if oneRow c.input then OneRow else KeyOrder
+          rowsOrd = if oneRow c.input then OneRow else KeyOrder
       in if writesPaired cps
-           then [MkAccess (sideRel s (nativeParent i)) (KeyLock rows ForKeyShare (attrsAt (heading (envOf s) (nativeParent i)) pps)) []
-                          (CheckAccess (declaredRef s (nativePath i)) ParentProbe)]
-           else []
-    check : CheckedInclusion s -> List Access
+           then mapOutcome (\bs => [MkAccess (sideRel s (nativeParent i)) (KeyLock rowsOrd ForKeyShare (attrsAt (heading (envOf s) (nativeParent i)) pps)) bs
+                                             (CheckAccess (declaredRef s (nativePath i)) ParentProbe)])
+                  (pairedGroupOf s rows c (nativeParent i) (nativePairAt i))
+           else Done []
+    check : CheckedInclusion s -> Outcome (List Access)
     check (NativeInclusion i) = case nativeEnforcement i of
       Immediate _ => native i
-      AtCommit => []
-    check (SetWise _) = []
+      AtCommit => Done []
+    check (SetWise _) = Done []
 
 -- A write's read-backs as the catalogue sees them: one statement of their reads, or none where they read nothing of the
 -- catalogue (a write with no read-back reads none).
@@ -3414,14 +3416,14 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
                         (readAccesses w.at (relReads defs eg.violation))
 
     -- A LoadMode program's apply function judges its staged laws over user tables (target tables for key replay /
-    -- secondary unique keys, foreign-key parent tables, and commit-time probe tables) using plain unlocked SELECTs
-    -- before calling the per-call write function. Recording them as ProgramAccess PredSel right after stratum 0's split
-    -- reads exposes every rw-conflict with concurrent writers to SummaryGraph so LoadApply's LockStatement protects the
-    -- judged tables before LoadLaws runs. Each read keeps the group bindings that confine the rows LoadLaws inspects
-    -- (target PK replay lies in the target's lock group when the target has no secondary unique index; immediate FKs
-    -- bind the parent's declared lock group when all lead columns are paired; commit-time probes carry their computed
-    -- bindings), filtered to bindings needing no split read (LoadApply takes locks before any table read). neHead is
-    -- PredSel (opWrites = False), so Plan.WriteFacts skips it.
+    -- secondary unique keys / overlap keys, foreign-key parent tables / sequence owners, and commit-time probe tables)
+    -- using plain unlocked SELECTs before calling the per-call write function. Recording them as ProgramAccess PredSel
+    -- right after stratum 0's split reads exposes every rw-conflict with concurrent writers to SummaryGraph so
+    -- LoadApply's LockStatement protects the judged tables before LoadLaws runs. Each read keeps the group bindings
+    -- that confine the rows LoadLaws inspects (target PK replay lies in the target's lock group when the target has
+    -- no secondary unique or overlap index; immediate FKs bind the parent's declared lock group when all lead columns
+    -- are paired; commit-time probes carry their computed bindings), filtered to bindings needing no split read
+    -- (LoadApply takes locks before any table read). neHead is PredSel (opWrites = False), so Plan.WriteFacts skips it.
     loadLawStatements : List (InputRows, Write.Change (rosterOf (envOf s)) w.letEnv) -> List Statement -> Outcome (List Statement)
     loadLawStatements cs probes = case w.mode of
       CallMode => Done []
@@ -3469,7 +3471,7 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
           PutOp => True
           UpdateOp => any (\p => elem p ps) (setPositions c)
           DeleteOp => False
-          DeleteUnderOp => False
+          DeleteUnderOp _ => False
 
         fkEntry : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> CheckedInclusion s -> Outcome (List (QualName, List GroupBinding))
         fkEntry rows c (NativeInclusion inc) = case nativeEnforcement inc of
@@ -3666,16 +3668,17 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
 
     -- A family owner's accumulator update statement (each SequenceOf with its folds before the change, HierarchyOf growth
     -- after): KeySel on the owner's primary key as neHead (opWrites = False, so Plan.WriteFacts skips it) beside the
-    -- KeyUpd of its accumulator columns, exposing the owner update to SummaryGraph and RowOrder in runtime lock order.
-    ownerUpdateStmt : Decl (envOf s) KRelation -> List Nat -> Statement
-    ownerUpdateStmt owner accPos =
+    -- KeyUpd of its accumulator columns, carrying the owner's lock-group bindings so writers on disjoint lock groups
+    -- serialize only on their own keys, exposing the owner update to SummaryGraph and RowOrder in runtime lock order.
+    ownerUpdateStmt : Decl (envOf s) KRelation -> List Nat -> List GroupBinding -> Statement
+    ownerUpdateStmt owner accPos bs =
       let oh = heading (envOf s) owner
           MkNonEmpty opk _ = keyPositions s owner
           pkA = attrsAt oh (neToList opk)
           accA = attrsAt oh accPos
           oq = MkRelRef (declName (envOf s) owner) in
-      MkStatement (MkNonEmpty (MkAccess oq (KeySel pkA) [] ProgramAccess)
-                              [MkAccess oq (KeyUpd KeyOrder NonKeyColumns pkA accA) [] ProgramAccess])
+      MkStatement (MkNonEmpty (MkAccess oq (KeySel pkA) bs ProgramAccess)
+                              [MkAccess oq (KeyUpd KeyOrder NonKeyColumns pkA accA) bs ProgramAccess])
 
     movesChange : Write.Change (rosterOf (envOf s)) w.letEnv -> Bool
     movesChange c = case c.op of
@@ -3685,16 +3688,18 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
       DeleteUnderOp _ => True
       UpdateOp => False
 
-    appendsBefore : Write.Change (rosterOf (envOf s)) w.letEnv -> List Statement
-    appendsBefore c = if not (movesChange c) then [] else
+    appendsBefore : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome (List Statement)
+    appendsBefore rows c = if not (movesChange c) then Done [] else
       case relationNamed s (relRefName c.target) of
-        Missing => []
-        Found r => map (\q => ownerUpdateStmt q.owner (columnPos q.count :: map (\f => columnPos f.end) (foldsOver s q)))
-                       (memberSequences s r)
+        Missing => Done []
+        Found r => gatherAll (\q =>
+          mapOutcome (ownerUpdateStmt q.owner (columnPos q.count :: map (\f => columnPos f.end) (foldsOver s q)))
+            (pairedGroupOf s rows c q.owner (nativePairAt q.inclusion)))
+          (memberSequences s r)
 
     growsAfter : Write.Change (rosterOf (envOf s)) w.letEnv -> List Statement
     growsAfter c = if not (movesChange c) then [] else
-      map (\(rel, pos) => ownerUpdateStmt rel [pos]) (lookupOr [] (lookupMap (relRefName c.target) cache.hierarchiesByRel))
+      map (\(rel, pos) => ownerUpdateStmt rel [pos] []) (lookupOr [] (lookupMap (relRefName c.target) cache.hierarchiesByRel))
 
     -- a change's statement: its relation's access and its native foreign key checks, each read off its relation's
     -- checked declaration (found once by the change's target)
@@ -3702,13 +3707,16 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
     changeStatement rows c =
       case relationNamed s (relRefName c.target) of
         Found r => andThen (changeBindingOf preRels s rows c r) (\bs =>
-                    mapOutcome (\ks => let MkNonEmpty a as = targetAccesses s checks r (bs ++ ks) c in
-                                       MkStatement (MkNonEmpty a (as ++ foreignKeyChecks s r c)))
-                               (parentBindings s keyings rows c))
+                   andThen (parentBindings s keyings rows c) (\ks =>
+                   mapOutcome (\fks => let MkNonEmpty a as = targetAccesses s checks r (bs ++ ks) c in
+                                       MkStatement (MkNonEmpty a (as ++ fks)))
+                     (foreignKeyChecks s rows r c)))
         Missing => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
 
     changeStatements : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome (List Statement)
-    changeStatements rows c = mapOutcome (\own => appendsBefore c ++ [own] ++ growsAfter c) (changeStatement rows c)
+    changeStatements rows c =
+      andThen (appendsBefore rows c) (\before =>
+      mapOutcome (\own => before ++ [own] ++ growsAfter c) (changeStatement rows c))
 
     -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
     readBackStatement : Outcome ReadBackFacts

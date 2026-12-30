@@ -785,6 +785,11 @@ joinPartnerAdvice (JoinStage _ key a equi _) =
 ||| - a user table's rows, sought by the plan's index for the probe's demand (`sk`: the index the plan planned for it,
 |||   its membership in the plan; `indexIdent` its name), filtered by `conj` (its bound key columns' equalities, then
 |||   its residual conditions): the inner side of a plain nested loop, an index scan per outer row;
+||| - a user table's rows sought by an existing GiST exclusion index (`GistTableProbe`, e.g. `UNIQUE (... WITHOUT OVERLAPS)`):
+|||   the inner side of a plain nested loop, a GiST index scan per outer row;
+||| - an imported closed publisher relation's rows read through its consumer law barrier view (`ImportProbe`): fenced with
+|||   `OFFSET 0` inside `[NOT] EXISTS` so PostgreSQL keeps the outer correlation as a SubPlan parameter and pushes it
+|||   through both security-barrier views onto the publisher's key index (`O(s log n)`);
 ||| - a stage's rows of this transaction (an internals table read by its key index, led by the transaction), filtered by
 |||   `conj`, holding probes of its own (`below`, over its rows and theirs, never over the outer rows): the inner side of
 |||   a hash join, built once;
@@ -796,6 +801,10 @@ public export
 data LawProbe : {0 s : CheckedSchema} -> (ip : IndexPlan s) -> Type where
   TableProbe : {0 d : SeekDemand s} -> LawAsk -> (table : QualIdent) -> (sk : PlannedSeek ip d) -> (indexIdent : QualIdent)
             -> (alias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull)) -> LawProbe ip
+  GistTableProbe : LawAsk -> (table : QualIdent) -> (indexIdent : QualIdent) -> (alias : SqlIdent)
+                -> (conj : List (SqlExpr 0 NotNull)) -> LawProbe ip
+  ImportProbe : LawAsk -> (view : QualIdent) -> (pubIndex : QualIdent) -> (alias : SqlIdent) -> (fenceAlias : SqlIdent)
+             -> (conj : List (SqlExpr 0 NotNull)) -> LawProbe ip
   StageProbe : LawAsk -> (stage : ObjRef) -> (stageKey : QualIdent) -> (alias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull))
             -> (below : List (LawProbe ip)) -> LawProbe ip
   GroupProbe : LawAsk -> (lead : LawJoin ip) -> (partners : List (LawJoin ip)) -> (outerMethod : JoinMethodTag)
@@ -805,6 +814,10 @@ data LawProbe : {0 s : CheckedSchema} -> (ip : IndexPlan s) -> Type where
 mutual
   probeConjunct : LawProbe ip -> Conjunct 0
   probeConjunct (TableProbe k t _ _ a cs) = asked k (MkSelectStmt [] (BodySingle (oneOf (FromTable (Named t) a) (map Holds cs))) [] NoLimit NoOffset)
+  probeConjunct (GistTableProbe k t _ a cs) = asked k (MkSelectStmt [] (BodySingle (oneOf (FromTable (Named t) a) (map Holds cs))) [] NoLimit NoOffset)
+  probeConjunct (ImportProbe k v _ a fence cs) =
+    let inner = MkSelectStmt [] (BodySingle (oneOf (FromTable (Named v) a) (map Holds cs))) [] NoLimit OffsetFence in
+    asked k (MkSelectStmt [] (BodySingle (oneOf (FromSubquery NonLateral inner fence) [])) [] NoLimit NoOffset)
   probeConjunct (StageProbe k st _ a cs below) =
     asked k (MkSelectStmt [] (BodySingle (oneOf (FromTable st a) (map Holds cs ++ probeConjuncts below))) [] NoLimit NoOffset)
   probeConjunct (GroupProbe k lead partners _ whereConds below) =
@@ -824,70 +837,116 @@ mutual
   oneOf from cs = MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [from]
                     (case cs of { [] => NoWhere; (c :: rest) => WhereExpr (c ::: rest) }) [] NoHaving
 
--- Every relation a probe and the probes below it read, in join order.
+-- Every pulled-up join relation a probe and the probes below it read, in join order (ImportProbe stays a fenced SubPlan).
 mutual
-  probeAliases : LawProbe ip -> List1 SqlIdent
-  probeAliases (TableProbe _ _ _ _ a _) = a ::: []
-  probeAliases (StageProbe _ _ _ a _ below) = a ::: belowAliases below
+  probeAliases : LawProbe ip -> List SqlIdent
+  probeAliases (TableProbe _ _ _ _ a _) = [a]
+  probeAliases (GistTableProbe _ _ _ a _) = [a]
+  probeAliases (ImportProbe _ _ _ _ _ _) = []
+  probeAliases (StageProbe _ _ _ a _ below) = a :: belowAliases below
   probeAliases (GroupProbe _ lead partners _ _ below) =
-    joinAlias lead ::: (map joinAlias partners ++ belowAliases below)
+    joinAlias lead :: (map joinAlias partners ++ belowAliases below)
 
   belowAliases : List (LawProbe ip) -> List SqlIdent
   belowAliases [] = []
-  belowAliases (p :: ps) = forget (probeAliases p) ++ belowAliases ps
+  belowAliases (p :: ps) = probeAliases p ++ belowAliases ps
 
--- A probe's advice: its place in the join order (a sub-join of it and its probes), its join method (a nested loop
--- over its table's index, or a hash join of its stage's sub-join), its scans, each by its index, and no gather.
+-- Count prior occurrences of a barrier view name within one statement so repeated expansions get `<view>_<k>`.
+viewCount : SqlIdent -> List (SqlIdent, Bits32) -> (Bits32, List (SqlIdent, Bits32))
+viewCount v [] = (0, [(v, 1)])
+viewCount v ((u, n) :: rest) =
+  if u == v then (n, (u, n + 1) :: rest)
+  else let (k, rest') = viewCount v rest in (k, (u, n) :: rest')
+
+-- A probe's advice: its place in the join order (a sub-join of it and its probes; ImportProbe is a fenced SubPlan, so
+-- absent from JOIN_ORDER), its join method (a nested loop over its table's index, or a hash join of its stage's
+-- sub-join), its scans, each by its index, and no gather.
 mutual
-  orderItem : LawProbe ip -> JoinOrderItem
-  orderItem (TableProbe _ _ _ _ a _) = OrderRel (MkAdviceTarget a Outermost)
-  orderItem (StageProbe _ _ _ a _ []) = OrderRel (MkAdviceTarget a Outermost)
-  orderItem (StageProbe _ _ _ a _ (b :: bs)) = OrderFixed (OrderRel (MkAdviceTarget a Outermost) ::: orderItems (b :: bs))
+  orderItem : LawProbe ip -> List JoinOrderItem
+  orderItem (TableProbe _ _ _ _ a _) = [OrderRel (MkAdviceTarget a Outermost)]
+  orderItem (GistTableProbe _ _ _ a _) = [OrderRel (MkAdviceTarget a Outermost)]
+  orderItem (ImportProbe _ _ _ _ _ _) = []
+  orderItem (StageProbe _ _ _ a _ below) = case orderItems below of
+    [] => [OrderRel (MkAdviceTarget a Outermost)]
+    (b :: bs) => [OrderFixed (OrderRel (MkAdviceTarget a Outermost) ::: (b :: bs))]
   orderItem (GroupProbe _ lead partners _ _ below) =
     let leadItem = OrderRel (MkAdviceTarget (joinAlias lead) Outermost)
         rest = map (\j => OrderRel (MkAdviceTarget (joinAlias j) Outermost)) partners ++ orderItems below in
     case rest of
-      [] => leadItem
-      (_ :: _) => OrderFixed (leadItem ::: rest)
+      [] => [leadItem]
+      (_ :: _) => [OrderFixed (leadItem ::: rest)]
 
   orderItems : List (LawProbe ip) -> List JoinOrderItem
   orderItems [] = []
-  orderItems (p :: ps) = orderItem p :: orderItems ps
+  orderItems (p :: ps) = orderItem p ++ orderItems ps
 
-  probeAdvice : LawProbe ip -> List AdviceItem
-  probeAdvice (TableProbe _ _ _ ident a _) =
-    let t = MkAdviceTarget a Outermost in [JoinMethodItem NestedLoopPlainTag (InnerRel t), IndexScanItem t ident, NoGatherItem t]
-  probeAdvice p@(StageProbe _ _ key a _ below) =
+  probeAdviceAt : Bits32 -> List (SqlIdent, Bits32) -> LawProbe ip -> (List AdviceItem, Bits32, List (SqlIdent, Bits32))
+  probeAdviceAt subN seen (TableProbe _ _ _ ident a _) =
+    let t = MkAdviceTarget a Outermost in
+    ([JoinMethodItem NestedLoopPlainTag (InnerRel t), IndexScanItem t ident, NoGatherItem t], subN, seen)
+  probeAdviceAt subN seen (GistTableProbe _ _ ident a _) =
+    let t = MkAdviceTarget a Outermost in
+    ([JoinMethodItem NestedLoopPlainTag (InnerRel t), IndexScanItem t ident, NoGatherItem t], subN, seen)
+  probeAdviceAt subN seen (ImportProbe _ view pubIx a fence _) =
+    let (dup, seen') = viewCount view.name seen
+        bodyPlan = if dup == 0 then Subplan view.name else SubplanNth view.name dup
+        sublink = Subplan (spell (PlannerPlan SublinkPlan subN))
+        body = MkAdviceTarget (spell (Alias 0)) bodyPlan
+        viewT = MkAdviceTarget view.name (Subplan a)
+        aliasT = MkAdviceTarget a (Subplan fence)
+        fenceT = MkAdviceTarget fence sublink in
+    ([IndexScanItem body pubIx, NoGatherItem viewT, NoGatherItem body, NoGatherItem aliasT, NoGatherItem fenceT], subN + 1, seen')
+  probeAdviceAt subN seen p@(StageProbe _ _ key a _ below) =
     let t = MkAdviceTarget a Outermost
-        inner = case below of
+        inner = case probeAliases p of
           [] => InnerRel t
-          (_ :: _) => InnerSet (map (\x => MkAdviceTarget x Outermost) (probeAliases p)) in
-    [JoinMethodItem HashJoinTag inner, IndexScanItem t key, NoGatherItem t] ++ probesAdvice below
-  probeAdvice p@(GroupProbe _ lead partners outerMethod _ below) =
-    let inner = case (partners, below) of
-          ([], []) => InnerRel (MkAdviceTarget (joinAlias lead) Outermost)
-          _ => InnerSet (map (\x => MkAdviceTarget x Outermost) (probeAliases p)) in
-    [JoinMethodItem outerMethod inner] ++ joinLeadScanAdvice lead ++ concatMap joinPartnerAdvice partners ++ probesAdvice below
+          [x] => InnerRel (MkAdviceTarget x Outermost)
+          (x :: xs) => InnerSet (map (\y => MkAdviceTarget y Outermost) (x ::: xs))
+        (belowAdv, subN', seen') = probesAdviceAt subN seen below in
+    ([JoinMethodItem HashJoinTag inner, IndexScanItem t key, NoGatherItem t] ++ belowAdv, subN', seen')
+  probeAdviceAt subN seen p@(GroupProbe _ lead partners outerMethod _ below) =
+    let leadT = MkAdviceTarget (joinAlias lead) Outermost
+        inner = case probeAliases p of
+          [] => InnerRel leadT
+          [x] => InnerRel (MkAdviceTarget x Outermost)
+          (x :: xs) => InnerSet (map (\y => MkAdviceTarget y Outermost) (x ::: xs))
+        (belowAdv, subN', seen') = probesAdviceAt subN seen below in
+    ([JoinMethodItem outerMethod inner] ++ joinLeadScanAdvice lead ++ concatMap joinPartnerAdvice partners ++ belowAdv, subN', seen')
+
+  probesAdviceAt : Bits32 -> List (SqlIdent, Bits32) -> List (LawProbe ip) -> (List AdviceItem, Bits32, List (SqlIdent, Bits32))
+  probesAdviceAt subN seen [] = ([], subN, seen)
+  probesAdviceAt subN seen (p :: ps) =
+    let (a1, subN1, seen1) = probeAdviceAt subN seen p
+        (a2, subN2, seen2) = probesAdviceAt subN1 seen1 ps in
+    (a1 ++ a2, subN2, seen2)
 
   probesAdvice : List (LawProbe ip) -> List AdviceItem
-  probesAdvice [] = []
-  probesAdvice (p :: ps) = probeAdvice p ++ probesAdvice ps
+  probesAdvice ps = fst (probesAdviceAt 1 [] ps)
 
 coreAdvice : QualIdent -> SqlIdent -> List (LawProbe ip) -> List AdviceItem
 coreAdvice key alias probes =
   let x = MkAdviceTarget alias Outermost
-      order = case probes of
+      order = case orderItems probes of
         [] => []
-        (p :: ps) => [JoinOrder (OrderRel x ::: orderItems (p :: ps))] in
+        (o :: os) => [JoinOrder (OrderRel x ::: (o :: os))] in
   order ++ [IndexScanItem x key, NoGatherItem x] ++ probesAdvice probes
 
 cteScanAdvice : SqlIdent -> List (LawProbe ip) -> List AdviceItem
 cteScanAdvice alias probes =
   let x = MkAdviceTarget alias Outermost
-      order = case probes of
+      order = case orderItems probes of
         [] => []
-        (p :: ps) => [JoinOrder (OrderRel x ::: orderItems (p :: ps))] in
+        (o :: os) => [JoinOrder (OrderRel x ::: (o :: os))] in
   order ++ [NoGatherItem x] ++ probesAdvice probes
+
+cteJoinedAdvice : SqlIdent -> List (LawJoin ip) -> List (LawProbe ip) -> List AdviceItem
+cteJoinedAdvice alias joins probes =
+  let x = MkAdviceTarget alias Outermost
+      jOrder = map (\j => OrderRel (MkAdviceTarget (joinAlias j) Outermost)) joins ++ orderItems probes
+      order = case jOrder of
+        [] => []
+        (o :: os) => [JoinOrder (OrderRel x ::: (o :: os))] in
+  order ++ [NoGatherItem x] ++ concatMap joinPartnerAdvice joins ++ probesAdvice probes
 
 ||| A load law's statement and its complete advice, printed from one value: `SELECT <items> FROM <stage> AS <alias>
 ||| [INNER JOIN <join> ...] WHERE <keeps> AND <each probe's sublink>`, the judged staged rows read by the stage's key
@@ -917,21 +976,28 @@ projectLawCore : List1 (SelectItem 0) -> (stage : ObjRef) -> (stageKey : QualIde
               -> List (LawProbe ip) -> PrintedSelect 0
 projectLawCore items stage key alias keeps probes = projectLawCoreJoined items stage key alias keeps [] probes
 
-||| One MATERIALIZED CTE of a windowed load-law statement:
+||| One MATERIALIZED (or recursive) CTE of a windowed load-law statement:
 ||| - `StageArmCte`: one stage's rows of this transaction, filtered by its keeps and probes (its own table guards and
 |||   any 1-row parameter stage), advised under its CTE subplan name;
 ||| - `CteProbeCte`: a prior CTE's rows filtered by table probes (e.g., primary-key existence checks against the base
 |||   table), advised under its CTE subplan name;
+||| - `CteJoinCte`: a prior CTE's rows inner-joined with planned table lookups (e.g. reading an owner's current count by
+|||   its primary key), advised under its CTE subplan name;
 ||| - `PlainCte`: a pure `UNION ALL` / window-aggregate transform over prior CTEs, reading no base table or stage table
 |||   directly and needing no join advice (PostgreSQL executes Sort + WindowAgg in O(s log s) regardless of pg_statistic
-|||   or plan_cache_mode).
+|||   or plan_cache_mode);
+||| - `RecursiveCte`: a recursive `UNION ALL` CTE over prior CTEs alone (used only for within-document overlap chains),
+|||   reading no base table directly and needing no join advice.
 public export
 data LawCte : {0 s : CheckedSchema} -> (ip : IndexPlan s) -> Type where
   StageArmCte : (name : SqlIdent) -> (items : List1 (SelectItem 0)) -> (stage : ObjRef) -> (stageKey : QualIdent)
              -> (alias : SqlIdent) -> (keeps : List (SqlExpr 0 NotNull)) -> (probes : List (LawProbe ip)) -> LawCte ip
   CteProbeCte : (name : SqlIdent) -> (items : List1 (SelectItem 0)) -> (source : SqlIdent)
              -> (alias : SqlIdent) -> (keeps : List (SqlExpr 0 NotNull)) -> (probes : List (LawProbe ip)) -> LawCte ip
+  CteJoinCte : (name : SqlIdent) -> (items : List1 (SelectItem 0)) -> (source : SqlIdent)
+            -> (alias : SqlIdent) -> (joins : List (LawJoin ip)) -> (keeps : List (SqlExpr 0 NotNull)) -> (probes : List (LawProbe ip)) -> LawCte ip
   PlainCte : (name : SqlIdent) -> (query : SelectStmt 0) -> LawCte ip
+  RecursiveCte : (name : SqlIdent) -> (cols : List SqlIdent) -> (base : SelectCore 0) -> (step : SelectCore 0) -> LawCte ip
 
 lawCteSql : LawCte ip -> Cte 0
 lawCteSql (StageArmCte name items stage _ alias keeps probes) =
@@ -942,12 +1008,20 @@ lawCteSql (CteProbeCte name items source alias keeps probes) =
   let conj = map Holds keeps ++ probeConjuncts probes in
   MkCte name [] CteMaterialized (BodySelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items [FromCte source alias]
     (case conj of { [] => NoWhere; (c :: cs) => WhereExpr (c ::: cs) }) [] NoHaving)) [] NoLimit NoOffset))
+lawCteSql (CteJoinCte name items source alias joins keeps probes) =
+  let from = joinFrom (FromCte source alias) joins
+      conj = map Holds keeps ++ probeConjuncts probes in
+  MkCte name [] CteMaterialized (BodySelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items [from]
+    (case conj of { [] => NoWhere; (c :: cs) => WhereExpr (c ::: cs) }) [] NoHaving)) [] NoLimit NoOffset))
 lawCteSql (PlainCte name query) = MkCte name [] CteMaterialized (BodySelect query)
+lawCteSql (RecursiveCte name cols base step) = MkRecursiveCte name cols base step
 
 lawCteAdvice : LawCte ip -> List AdviceItem
 lawCteAdvice (StageArmCte name _ _ key alias _ probes) = map (rerootItem name) (coreAdvice key alias probes)
 lawCteAdvice (CteProbeCte name _ _ alias _ probes) = map (rerootItem name) (cteScanAdvice alias probes)
+lawCteAdvice (CteJoinCte name _ _ alias joins _ probes) = map (rerootItem name) (cteJoinedAdvice alias joins probes)
 lawCteAdvice (PlainCte _ _) = []
+lawCteAdvice (RecursiveCte _ _ _ _) = []
 
 ||| A windowed load-law statement and its complete advice: each stage-to-stage comparison runs as Sort + WindowAgg over
 ||| MATERIALIZED CTEs (eliminating stage-to-stage joins by construction so O(s^2) nested loops are unrepresentable even
