@@ -104,37 +104,33 @@ const nonTextInput = () =>
 const eqOnSearch = () =>
 	g.query("eqOnSearch", Docs).rule((r) => {
 		const { a } = r.vars({ a: Article })
-		return (
-			r
-				.atom(Article, {
-					body: a.body,
-					id: a.id,
-					searchEnglish: a.searchEnglish,
-					searchSimple: a.searchSimple,
-					title: a.title
-				})
-				// @ts-expect-error search documents have no value-identity equality
-				.select(g.eq(a.searchEnglish, a.searchEnglish))
-				.project({ id: a.id })
-		)
+		return r
+			.atom(Article, {
+				body: a.body,
+				id: a.id,
+				searchEnglish: a.searchEnglish,
+				searchSimple: a.searchSimple,
+				title: a.title
+			})
+			// @ts-expect-error search documents have no value-identity equality
+			.select(g.eq(a.searchEnglish, a.searchEnglish))
+			.project({ id: a.id })
 	})
 
 const compareOnSearch = () =>
 	g.query("compareOnSearch", Docs).rule((r) => {
 		const { a } = r.vars({ a: Article })
-		return (
-			r
-				.atom(Article, {
-					body: a.body,
-					id: a.id,
-					searchEnglish: a.searchEnglish,
-					searchSimple: a.searchSimple,
-					title: a.title
-				})
-				// @ts-expect-error search documents are not ordered
-				.select(g.lt(a.searchEnglish, a.searchEnglish))
-				.project({ id: a.id })
-		)
+		return r
+			.atom(Article, {
+				body: a.body,
+				id: a.id,
+				searchEnglish: a.searchEnglish,
+				searchSimple: a.searchSimple,
+				title: a.title
+			})
+			// @ts-expect-error search documents are not ordered
+			.select(g.lt(a.searchEnglish, a.searchEnglish))
+			.project({ id: a.id })
 	})
 
 const matchesNonSearch = () =>
