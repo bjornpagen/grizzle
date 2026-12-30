@@ -102,7 +102,7 @@ targetOf pg prior i =
   andThen ((schemaOf pg) prior i) (\(r, book, os) =>
   andThen (plannedOf cat) (\rp =>
   mapOutcome (\cm =>
-    MkTarget r i.description i.description AdviceOff (singleContract (MkMember (testLogin "l__test__app") (descDigest i.description))) [] (schemaDbObjects os) cat rp cm book [] [])
+    MkTarget r i.description i.description AdviceOff (singleContract (MkMember (testLogin "l__test__app") (descDigest i.description))) [] (schemaDbObjects os) cat rp cm book [] [] [])
     (committedOwn cat)))
 
 -- Whether a JSON value holds a string of `ns`.

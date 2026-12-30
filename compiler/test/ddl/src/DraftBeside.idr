@@ -138,7 +138,7 @@ contractOf m = singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 m
 -- it serves another one).
 targetUnder : RootName -> InstallationContract -> List InstallationContract -> Catalogue -> Committed -> Outcome (Target Ev)
 targetUnder r k kept cat c =
-  mapOutcome (\rp => MkTarget r testDesc testDesc AdviceOff k kept [DbSchema (spell (UserSchema r))] cat rp c emptyCodebook [] []) (plannedOf cat)
+  mapOutcome (\rp => MkTarget r testDesc testDesc AdviceOff k kept [DbSchema (spell (UserSchema r))] cat rp c emptyCodebook [] [] []) (plannedOf cat)
 
 targetOf : RootName -> Catalogue -> Committed -> Outcome (Target Ev)
 targetOf r = targetUnder r (contractOf "beside") []

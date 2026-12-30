@@ -47,7 +47,7 @@ Ev = NoBodies
 
 target : RobustPlan (MkCatalogue [] []) -> Committed -> RootName -> String -> List (DbObject Ev) -> Target Ev
 target rp cm r tag objs =
-  MkTarget r testDesc testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs (MkCatalogue [] []) rp cm emptyCodebook [] []
+  MkTarget r testDesc testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs (MkCatalogue [] []) rp cm emptyCodebook [] [] []
 
 required : Outcome a -> IO a
 required (Done x) = pure x

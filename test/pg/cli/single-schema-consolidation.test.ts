@@ -77,7 +77,9 @@ const testRoots = [
 	"SscUniRoot",
 	"SscFresh",
 	"SscCrRoot",
-	"SscFlowRoot"
+	"SscFlowRoot",
+	"SscFkPub",
+	"SscFkCon"
 ] as const
 
 const configText = (
@@ -780,12 +782,178 @@ console.log("FLOW_RESULT:" + JSON.stringify({
 }))
 `
 
+const crossFkPubSchemaText = (
+	consolidated: boolean
+): string => `import * as g from "@bjornpagen/grizzle/schema"
+
+export const Framework = g.relation(
+	"Framework",
+	{ id: g.int8, title: g.str.bytes(64) },
+	(f) => [f.id]
+)
+
+export const SscFkFacts = g.schema("SscFkFacts", [Framework], [])${consolidated ? `.pgSchema("SscFkPub")` : ""}
+
+export const PublishedFrameworks = g.publish("PublishedFrameworks", Framework, (f) => [f.id, f.title])
+
+export const SscFkPub = g.layer("SscFkPub", [SscFkFacts], [], [PublishedFrameworks])
+
+export const addFrameworks = g.updateProgram(
+	"addFrameworks",
+	SscFkPub,
+	g.call,
+	g
+		.transition(SscFkPub)
+		.params({ rows: g.tuplesOf(Framework) })
+		.changes((u, p) => [u.insert(Framework, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
+export const pubApp = g.principal(
+	"pubApp",
+	SscFkPub,
+	[],
+	[],
+	[addFrameworks],
+	[],
+	[],
+	[g.policy(Framework, g.allTuples)],
+	[],
+	[]
+)
+
+export const fk_pub_login = g.loginRole("fk_pub_login", SscFkPub, [pubApp], 4, 10_000)
+`
+
+const crossFkConSchemaText = `import * as g from "@bjornpagen/grizzle/schema"
+import { PublishedFrameworks } from "./fk-pub.schema.ts"
+
+export const ImportedFramework = g.import(
+	"ImportedFramework",
+	{ publication: PublishedFrameworks, definition: g.sameBundle },
+	(f) => [f.id, f.title],
+	(f) => [f.id]
+)
+
+export const TaskRef = g.relation(
+	"TaskRef",
+	{ id: g.int8, frameworkId: g.int8, label: g.str.bytes(64) },
+	(t) => [t.id]
+)
+
+export const TaskRefFramework = g.inclusion(
+	"TaskRefFramework",
+	g.hidden,
+	g.on(TaskRef, (t) => [t.frameworkId]),
+	g.on(ImportedFramework, (f) => [f.id])
+)
+
+export const SscFkCon = g.schema("SscFkCon", [ImportedFramework, TaskRef], [TaskRefFramework])
+
+export const allTaskRefs = g
+	.query("allTaskRefs", SscFkCon)
+	.scans(TaskRef)
+	.rule((r) => {
+		const { t } = r.vars({ t: TaskRef })
+		return r.atom(TaskRef, { id: t.id, frameworkId: t.frameworkId, label: t.label }).project({ id: t.id, frameworkId: t.frameworkId, label: t.label })
+	})
+
+export const addTaskRefs = g.updateProgram(
+	"addTaskRefs",
+	SscFkCon,
+	g.call,
+	g
+		.transition(SscFkCon)
+		.params({ rows: g.tuplesOf(TaskRef) })
+		.changes((u, p) => [u.insert(TaskRef, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
+export const conApp = g.principal(
+	"conApp",
+	SscFkCon,
+	[],
+	[allTaskRefs],
+	[addTaskRefs],
+	[],
+	[],
+	[g.policy(TaskRef, g.allTuples)],
+	[],
+	[]
+)
+
+export const fk_con_login = g.loginRole("fk_con_login", SscFkCon, [conApp], 4, 10_000)
+export const pubGrant = g.grant(PublishedFrameworks, [conApp])
+`
+
+const crossFkClientScript = (
+	checkoutRoot: string,
+	dir: string,
+	mode: "seed" | "verify"
+): string => `
+import { Effect } from "effect"
+import * as G from "${checkoutRoot}/packages/run/src/index.ts"
+import * as P from "${dir}/fk-pub.schema.g.js"
+import * as C from "${dir}/fk-con.schema.g.js"
+
+const reach = {
+	tag: "Socket",
+	directory: process.env.PGHOST,
+	port: Number(process.env.PGPORT),
+	database: process.env.PGDATABASE
+}
+
+const pubLayer = G.NodeDb.layer({
+	login: P.fk_pub_login,
+	deploymentId: "ssc-fk-pub-${mode}",
+	reach,
+	credential: { tag: "Peer" },
+	host: { tag: "LongLived" }
+})
+
+const conLayer = G.NodeDb.layer({
+	login: C.fk_con_login,
+	deploymentId: "ssc-fk-con-${mode}",
+	reach,
+	credential: { tag: "Peer" },
+	host: { tag: "LongLived" }
+})
+
+const pubWho = G.principal(P.fk_pub_login.roles.pubApp, {})
+const conWho = G.principal(C.fk_con_login.roles.conApp, {})
+const runPub = (eff) => Effect.runPromise(eff.pipe(G.Deadline.within("20 seconds"), Effect.provide(pubLayer)))
+const runCon = (eff) => Effect.runPromise(eff.pipe(G.Deadline.within("20 seconds"), Effect.provide(conLayer)))
+
+if (${JSON.stringify(mode)} === "seed") {
+	await runPub(G.write(P.addFrameworks, { rows: [{ id: 1n, title: "fw-1" }] }, pubWho))
+	await runCon(G.write(C.addTaskRefs, { rows: [{ id: 10n, frameworkId: 1n, label: "ref-pre" }] }, conWho))
+	const refs = await runCon(G.read(C.allTaskRefs, {}, conWho))
+	console.log("FK_RESULT:" + JSON.stringify({ refs }, (_, v) => typeof v === "bigint" ? v.toString() : v))
+} else {
+	await runPub(G.write(P.addFrameworks, { rows: [{ id: 2n, title: "fw-2" }] }, pubWho))
+	await runCon(G.write(C.addTaskRefs, { rows: [{ id: 20n, frameworkId: 2n, label: "ref-post" }] }, conWho))
+	let badRejected = false
+	try {
+		await runCon(G.write(C.addTaskRefs, { rows: [{ id: 99n, frameworkId: 999n, label: "ref-bad" }] }, conWho))
+	} catch (err) {
+		badRejected = String(err).includes("23503") || String(err).includes("TaskRefFramework") || String(err).includes("foreign")
+	}
+	const refs = await runCon(G.read(C.allTaskRefs, {}, conWho))
+	console.log("FK_RESULT:" + JSON.stringify({ badRejected, refs }, (_, v) => typeof v === "bigint" ? v.toString() : v))
+}
+`
+
 const scenarios = [
 	"consolidate-into-existing-root",
 	"consolidate-into-new-schema",
 	"fresh-single-schema",
 	"consolidate-clock-and-rank",
-	"consolidate-den-flow"
+	"consolidate-den-flow",
+	"consolidate-cross-install-fk"
 ] as const
 type Scenario = (typeof scenarios)[number]
 
@@ -1300,6 +1468,97 @@ export const consolidatesMultiLayerInstallationsIntoOnePgSchema = property.exhau
 							Str.includes('"worked":["Ended done","Ended done"]')(verifyLine) &&
 								Str.includes('"standing":["admitted done","admitted done"]')(verifyLine),
 							`Den flow preserves pre-consolidation root and drains post-consolidation root: ${verifyLine}`
+						)
+						return
+					}
+
+					if (scenario === "consolidate-cross-install-fk") {
+						yield* fs.writeFileString(
+							`${dir}/grizzle.config.ts`,
+							configText(["fk-pub.schema.ts", "fk-con.schema.ts"], "[]")
+						)
+						yield* fs.writeFileString(`${dir}/fk-pub.schema.ts`, crossFkPubSchemaText(false))
+						yield* fs.writeFileString(`${dir}/fk-con.schema.ts`, crossFkConSchemaText)
+						yield* ok(["migrate", "new", "grizzle.config.ts", "v1"])
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+						yield* ok(["ready", "grizzle.config.ts"])
+
+						const seeded = yield* node(
+							dir,
+							crossFkClientScript(checkoutRoot, dir, "seed"),
+							[],
+							member,
+							database,
+							asSuperuser
+						)
+						assert.equal(seeded.status, 0, Arr.join(seeded.lines, "\n"))
+
+						const fwBefore = yield* tableIdentity("SscFkFacts", "Framework")
+						assert.equal(fwBefore.length, 1, "SscFkFacts.Framework stands before move")
+
+						yield* fs.writeFileString(
+							`${dir}/grizzle.config.ts`,
+							configText(
+								["fk-pub.schema.ts", "fk-con.schema.ts"],
+								`[{ root: "SscFkPub", ordinal: 0 }]`
+							)
+						)
+						yield* fs.writeFileString(`${dir}/fk-pub.schema.ts`, crossFkPubSchemaText(true))
+						yield* ok(["migrate", "new", "grizzle.config.ts", "consolidate"])
+
+						const pubSql = yield* folderSql(`${dir}/migrations/SscFkPub/2_consolidate`)
+						assert.ok(!Str.includes("DROP TABLE")(pubSql), `zero DROP TABLE:\n${pubSql}`)
+						assert.ok(!Str.includes("CREATE TABLE")(pubSql), `zero CREATE TABLE:\n${pubSql}`)
+						assert.ok(
+							Str.includes('ALTER TABLE "SscFkFacts"."Framework" SET SCHEMA "SscFkPub"')(pubSql) &&
+								Str.includes('DROP SCHEMA "SscFkFacts"')(pubSql),
+							`publisher emits zero-copy SET SCHEMA + DROP SCHEMA:\n${pubSql}`
+						)
+
+						const conDir = `${dir}/migrations/SscFkCon/2_consolidate`
+						const conSqlFiles = Arr.filter(yield* fs.readDirectory(conDir), Str.endsWith(".sql"))
+						assert.equal(
+							conSqlFiles.length,
+							0,
+							`stationary consumer restamp emits 0 SQL files, got: ${Arr.join(conSqlFiles, ", ")}`
+						)
+						const conSnapText = yield* fs.readFileString(`${conDir}/snapshot.json`)
+						assert.ok(
+							Str.includes('REFERENCES \\"SscFkPub\\".\\"Framework\\"')(conSnapText) &&
+								!Str.includes("SscFkFacts")(conSnapText),
+							"consumer restamp snapshot updates FK target to SscFkPub.Framework"
+						)
+
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["drain", "grizzle.config.ts", "ssc-fk-pub-seed"])
+						yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+						yield* ok(["ready", "grizzle.config.ts"])
+
+						assert.deepEqual(
+							yield* tableIdentity("SscFkPub", "Framework"),
+							fwBefore,
+							"Framework preserved exact pg_class.oid and relfilenode"
+						)
+						assert.equal(yield* schemaExists("SscFkFacts"), false, "SscFkFacts dropped")
+
+						const verified = yield* node(
+							dir,
+							crossFkClientScript(checkoutRoot, dir, "verify"),
+							[],
+							member,
+							database,
+							asSuperuser
+						)
+						assert.equal(verified.status, 0, Arr.join(verified.lines, "\n"))
+						const verifyLine = Arr.findFirst(verified.lines, Str.startsWith("FK_RESULT:")).pipe(
+							(o) => (o._tag === "Some" ? Str.slice("FK_RESULT:".length)(o.value) : "{}")
+						)
+						assert.ok(
+							Str.includes('"badRejected":true')(verifyLine) &&
+								Str.includes('"label":"ref-pre"')(verifyLine) &&
+								Str.includes('"label":"ref-post"')(verifyLine),
+							`cross-installation FK stays enforced after publisher SET SCHEMA: ${verifyLine}`
 						)
 						return
 					}

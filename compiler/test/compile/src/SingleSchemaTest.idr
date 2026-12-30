@@ -200,6 +200,39 @@ nFlowApp = MkName "flowApp" Refl
 nArmReader : Name
 nArmReader = MkName "armReader" Refl
 
+nPubItems : Name
+nPubItems = MkName "PubItems" Refl
+
+nPubRoot : Name
+nPubRoot = MkName "PubRoot" Refl
+
+nFkCon : Name
+nFkCon = MkName "FkCon" Refl
+
+nImpItem : Name
+nImpItem = MkName "ImpItem" Refl
+
+nTaskRef : Name
+nTaskRef = MkName "TaskRef" Refl
+
+nTaskRefItem : Name
+nTaskRefItem = MkName "TaskRefItem" Refl
+
+nConApp : Name
+nConApp = MkName "conApp" Refl
+
+nConLogin : Name
+nConLogin = MkName "con_login" Refl
+
+nAddTaskRefs : Name
+nAddTaskRefs = MkName "addTaskRefs" Refl
+
+nAllTaskRefs : Name
+nAllTaskRefs = MkName "allTaskRefs" Refl
+
+nAllImpItems : Name
+nAllImpItems = MkName "allImpItems" Refl
+
 pos4 : PositiveInt
 pos4 = MkPositiveInt 4 Refl
 
@@ -735,6 +768,132 @@ testConsolidateDenFlowLayer pg = do
                        (JObject [("kind", JString "none")]) d1)
   assertUnchanged "den-gen2-noop" ans2
 
+-- Test 8: Stationary co-bundled consumer holding a native cross-installation FK (`TaskRefItem`) onto a publisher
+-- table (`OldA.Item`) that consolidates into `PubRoot`: publisher emits zero-copy `SET SCHEMA` + `DROP SCHEMA`,
+-- stationary consumer requires NO retirement, hits ZERO `GZ0090`, produces a 0-SQL-file restamp updating its
+-- snapshot FK target to `"PubRoot"."Item"`, and subsequent re-draft is `Unchanged` for both installations.
+testConsolidateCrossInstallFk : (0 pg : Pg19Assumed) -> Either String ()
+testConsolidateCrossInstallFk pg = do
+  let pubItemRel = MkRelation nItem
+                     (DefinitionBase (MkNonEmpty nId []) (WriteInsertOnly ClockOwnRows)
+                       (MkNonEmpty (MkBaseAttribute nId tInt8 WritingCaller) [MkBaseAttribute nLabel tText64 WritingCaller]))
+      pubOldA = MkSchema nOldA noNames [] [] [] [pubItemRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] []
+      pubPublication = MkPublication nPubItems nItem (MkNonEmpty nId [nLabel]) (MkNonEmpty (MkRecipient nFkCon nConApp) [])
+      qPubItems = MkQuery nAllItems Many []
+                    (RelRules (MkNonEmpty
+                      (MkRule [MkAtom (SourceRelation nItem) []] []
+                        (MkNonEmpty (MkProjected nId (HeadTerm (ExprAttribute (safeNat 0) nId)))
+                          [MkProjected nLabel (HeadTerm (ExprAttribute (safeNat 0) nLabel))]))
+                      []))
+                    [] [nItem] PremiseNone
+      uPubItems = oneStratumProgram nAddItems ModeCall
+                    [MkParam nRows (ParamRelation (MkNonEmpty (MkAttribute nId tInt8) [MkAttribute nLabel tText64]))]
+                    (MkNonEmpty (oneBranch ChangeInsert nItem (TuplesParam nRows) []) []) [] [] []
+      pubRootL = MkSchema nPubRoot (nameSet [nOldA]) [] [] [] [] [] [] [] []
+                   [MkPolicy nApp nItem PolicyAll]
+                   [qPubItems] [] [uPubItems]
+                   [MkPrincipal nApp [] [nAllItems] [nAddItems] [] [] [] [] []]
+                   [MkLoginRole nAppLogin (MkNonEmpty nApp []) pos4 pos1000]
+                   [] [pubPublication] [] [] []
+      impItemRel = MkRelation nImpItem
+                     (DefinitionImported (MkNonEmpty nId [])
+                       (MkImportSource nPubRoot nPubRoot nPubItems SameBundle)
+                       (MkNonEmpty (MkAttribute nId tInt8) [MkAttribute nLabel tText64]))
+      taskRefRel = MkRelation nTaskRef
+                     (DefinitionBase (MkNonEmpty nId []) (WriteInsertOnly ClockOwnRows)
+                       (MkNonEmpty (MkBaseAttribute nId tInt8 WritingCaller) [MkBaseAttribute nItemId tInt8 WritingCaller]))
+      crossFk = MkConstraint nTaskRefItem Hidden
+                  (RuleInclusion
+                    (MkSide nTaskRef (MkNonEmpty (TermAttribute nItemId) []) [])
+                    (MkSide nImpItem (MkNonEmpty (TermAttribute nId) []) []))
+      qConImp = MkQuery nAllImpItems Many []
+                  (RelRules (MkNonEmpty
+                    (MkRule [MkAtom (SourceRelation nImpItem) []] []
+                      (MkNonEmpty (MkProjected nId (HeadTerm (ExprAttribute (safeNat 0) nId)))
+                        [MkProjected nLabel (HeadTerm (ExprAttribute (safeNat 0) nLabel))]))
+                    []))
+                  [] [nImpItem] PremiseNone
+      qConTasks = MkQuery nAllTaskRefs Many []
+                    (RelRules (MkNonEmpty
+                      (MkRule [MkAtom (SourceRelation nTaskRef) []] []
+                        (MkNonEmpty (MkProjected nId (HeadTerm (ExprAttribute (safeNat 0) nId)))
+                          [MkProjected nItemId (HeadTerm (ExprAttribute (safeNat 0) nItemId))]))
+                      []))
+                    [] [nTaskRef] PremiseNone
+      uConTasks = oneStratumProgram nAddTaskRefs ModeCall
+                    [MkParam nRows (ParamRelation (MkNonEmpty (MkAttribute nId tInt8) [MkAttribute nItemId tInt8]))]
+                    (MkNonEmpty (oneBranch ChangeInsert nTaskRef (TuplesParam nRows) []) []) [] [] []
+      conLayer = MkSchema nFkCon noNames [] [] [] [impItemRel, taskRefRel] [crossFk] [] [] []
+                   [MkPolicy nConApp nTaskRef PolicyAll]
+                   [qConImp, qConTasks] [] [uConTasks]
+                   [MkPrincipal nConApp [] [nAllImpItems, nAllTaskRefs] [nAddTaskRefs] [] [] [] [] []]
+                   [MkLoginRole nConLogin (MkNonEmpty nConApp []) pos4 pos1000]
+                   [] [] [] [] []
+  pub0 <- buildDesc OwnPgSchemas (MkNonEmpty pubOldA [pubRootL])
+  pub1 <- buildDesc (MappedPgSchemas (MkNonEmpty (MkPgSchemaBinding nOldA nPubRoot) [])) (MkNonEmpty pubOldA [pubRootL])
+  conD <- buildDesc OwnPgSchemas (MkNonEmpty conLayer [])
+  let freshH = JObject [("kind", JString "fresh")]
+      noRet = JObject [("kind", JString "none")]
+  ans0 <- runReq pg (bundleReq conD "1_init" freshH noRet pub0 freshH noRet)
+  (conSql0, conSnap0, pubSnap0) <- extractTwo "cross-fk-gen0" ans0
+  assertTrue "cross-fk gen0: consumer FK references OldA.Item"
+    (isInfixOf "REFERENCES \"OldA\".\"Item\"" conSql0)
+  ans1 <- runReq pg (bundleReq conD "2_consolidate"
+                       (JObject [("kind", JString "installed"), ("snapshot", pubSnap0)])
+                       (JObject [("kind", JString "predecessor"), ("ordinal", JInt 0)])
+                       pub1
+                       (JObject [("kind", JString "installed"), ("snapshot", conSnap0)])
+                       noRet)
+  (conFs1, conSnap1, pubSql1, pubSnap1) <- extractTwoRestamp "cross-fk-gen1" ans1
+  assertTrue "cross-fk gen1: consumer restamp emits 0 SQL files" (null conFs1)
+  let conSnap1Text = printJson conSnap1
+  assertTrue "cross-fk gen1: consumer restamped snapshot references PubRoot.Item (not OldA.Item)"
+    (isInfixOf "REFERENCES \\\"PubRoot\\\".\\\"Item\\\"" conSnap1Text && not (isInfixOf "OldA" conSnap1Text))
+  assertTrue "cross-fk gen1: publisher moves OldA.Item -> PubRoot with zero DROP/CREATE TABLE and drops OldA"
+    (isInfixOf "ALTER TABLE \"OldA\".\"Item\" SET SCHEMA \"PubRoot\"" pubSql1
+      && isInfixOf "DROP SCHEMA \"OldA\"" pubSql1
+      && not (isInfixOf "DROP TABLE" pubSql1)
+      && not (isInfixOf "CREATE TABLE" pubSql1))
+  ans2 <- runReq pg (bundleReq conD "3_noop"
+                       (JObject [("kind", JString "following"), ("previous", pubSnap0), ("snapshot", pubSnap1)])
+                       noRet pub1
+                       (JObject [("kind", JString "following"), ("previous", conSnap0), ("snapshot", conSnap1)])
+                       noRet)
+  assertBothUnchanged "cross-fk-gen2" ans2
+  where
+    bundleReq : SemanticDesc -> String -> Json -> Json -> SemanticDesc -> Json -> Json -> Bytes
+    bundleReq conD folder hPub rPub dPub hCon rCon =
+      envelopeOf (JObject
+        [ ("authorization", JObject [("drops", JArray []), ("fills", JArray []), ("renames", JArray [])])
+        , ("installations", JArray
+            [ JObject
+                [ ("folder", JString folder), ("history", hCon), ("input", encodeInputJson (unspanned conD (MkEmitMap [])))
+                , ("installer", JString "managedAdministrator"), ("planAdvice", JString "off"), ("retirePredecessor", rCon), ("steps", JArray []) ]
+            , JObject
+                [ ("folder", JString folder), ("history", hPub), ("input", encodeInputJson (unspanned dPub (MkEmitMap [])))
+                , ("installer", JString "managedAdministrator"), ("planAdvice", JString "off"), ("retirePredecessor", rPub), ("steps", JArray []) ] ])
+        , ("kind", JString "migrateNew") ])
+
+    extractTwo : String -> Answer -> Either String (String, Json, Json)
+    extractTwo _ (AnswerMigrations (MkNonEmpty (_, Folder conFs cS _) [(_, Folder _ pS _)])) =
+      Right (concat (map snd (mapToList conFs)), cS, pS)
+    extractTwo tag (AnswerRefused rs) = Left (tag ++ " refused: " ++ show (map (\l => refusalCode l.refusal ++ " " ++ renderDoc (refusalDoc l.refusal.kind)) (neToList rs)))
+    extractTwo tag (AnswerIce ice) = Left (tag ++ " ICE: " ++ renderDoc (iceDoc ice))
+    extractTwo tag _ = Left (tag ++ ": expected two folders")
+
+    extractTwoRestamp : String -> Answer -> Either String (List (String, String), Json, String, Json)
+    extractTwoRestamp _ (AnswerMigrations (MkNonEmpty (_, Folder cFs cS _) [(_, Folder pFs pS _)])) =
+      Right (mapToList cFs, cS, concat (map snd (mapToList pFs)), pS)
+    extractTwoRestamp tag (AnswerRefused rs) = Left (tag ++ " refused: " ++ show (map (\l => refusalCode l.refusal ++ " " ++ renderDoc (refusalDoc l.refusal.kind)) (neToList rs)))
+    extractTwoRestamp tag (AnswerIce ice) = Left (tag ++ " ICE: " ++ renderDoc (iceDoc ice))
+    extractTwoRestamp tag _ = Left (tag ++ ": expected Restamped consumer + Drafted publisher")
+
+    assertBothUnchanged : String -> Answer -> Either String ()
+    assertBothUnchanged _ (AnswerMigrations (MkNonEmpty (_, Unchanged) [(_, Unchanged)])) = Right ()
+    assertBothUnchanged tag (AnswerRefused rs) = Left (tag ++ " refused: " ++ show (map (\l => refusalCode l.refusal ++ " " ++ renderDoc (refusalDoc l.refusal.kind)) (neToList rs)))
+    assertBothUnchanged tag (AnswerIce ice) = Left (tag ++ " ICE: " ++ renderDoc (iceDoc ice))
+    assertBothUnchanged tag _ = Left (tag ++ ": expected both Unchanged")
+
 runAll : (0 pg : Pg19Assumed) -> Either String ()
 runAll pg = do
   testFreshSingleSchema pg
@@ -745,13 +904,14 @@ runAll pg = do
   testConsolidateClockedLockGroup pg
   testConsolidateRankIndex pg
   testConsolidateDenFlowLayer pg
+  testConsolidateCrossInstallFk pg
 
 covering
 main : IO ()
 main = do
   pg <- assumePg19
   case runAll pg of
-    Right () => putStrLn "grizzle-compile-single-schema-test: 8/8 passed"
+    Right () => putStrLn "grizzle-compile-single-schema-test: 9/9 passed"
     Left err => do
       putStrLn ("grizzle-compile-single-schema-test FAILED: " ++ err)
       exitWith (ExitFailure 1)

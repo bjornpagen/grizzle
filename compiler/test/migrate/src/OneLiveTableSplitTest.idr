@@ -223,11 +223,11 @@ contractOf label =
 
 freshTarget : (cat : Catalogue) -> RobustPlan cat -> String -> List (DbObject Ev) -> Target Ev
 freshTarget cat rp label objs =
-  MkTarget rt emptyDesc emptyDesc AdviceOff (contractOf label) [] objs cat rp NothingCommitted emptyCodebook [] []
+  MkTarget rt emptyDesc emptyDesc AdviceOff (contractOf label) [] objs cat rp NothingCommitted emptyCodebook [] [] []
 
 nextTarget : (cat : Catalogue) -> RobustPlan cat -> String -> List (DbObject Ev) -> Target Ev
 nextTarget cat rp label objs =
-  MkTarget rt emptyDesc emptyDesc AdviceOff (contractOf label) [] objs cat rp (CommittedPlan [] [] emptyMap) emptyCodebook [] []
+  MkTarget rt emptyDesc emptyDesc AdviceOff (contractOf label) [] objs cat rp (CommittedPlan [] [] emptyMap) emptyCodebook [] [] []
 
 dropAuth : List String -> MigrationAuth
 dropAuth ts =

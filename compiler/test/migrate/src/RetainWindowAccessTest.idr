@@ -213,15 +213,15 @@ contractOf label =
 
 freshTarget : (cat : Catalogue) -> RobustPlan cat -> String -> List (DbObject Ev) -> Target Ev
 freshTarget cat rp label objs =
-  MkTarget rt emptyDesc emptyDesc AdviceOff (contractOf label) [] objs cat rp NothingCommitted emptyCodebook [] []
+  MkTarget rt emptyDesc emptyDesc AdviceOff (contractOf label) [] objs cat rp NothingCommitted emptyCodebook [] [] []
 
 windowTarget : (cat : Catalogue) -> RobustPlan cat -> String -> List InstallationContract -> List ObjKey -> List (DbObject Ev) -> Target Ev
 windowTarget cat rp label retained keptNames objs =
-  MkTarget rt emptyDesc emptyDesc AdviceOff (contractOf label) retained objs cat rp (CommittedPlan keptNames [] emptyMap) emptyCodebook [] []
+  MkTarget rt emptyDesc emptyDesc AdviceOff (contractOf label) retained objs cat rp (CommittedPlan keptNames [] emptyMap) emptyCodebook [] [] []
 
 consumerTarget : (cat : Catalogue) -> RobustPlan cat -> String -> List InstallationContract -> List ObjKey -> List ObjKey -> List (DbObject Ev) -> Target Ev
 consumerTarget cat rp label retained keptNames readByOthers objs =
-  MkTarget rt emptyDesc emptyDesc AdviceOff (contractOf label) retained objs cat rp (CommittedPlan keptNames readByOthers emptyMap) emptyCodebook [] []
+  MkTarget rt emptyDesc emptyDesc AdviceOff (contractOf label) retained objs cat rp (CommittedPlan keptNames readByOthers emptyMap) emptyCodebook [] [] []
 
 contracting : MigrationAuth
 contracting = { contract := True } noAuthorization

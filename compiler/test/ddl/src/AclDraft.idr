@@ -78,7 +78,7 @@ target rp cm root rel user key title projection =
        ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole ()),
         DbGrant ReadRole (GrantUsage schema ref)] ++
         map (\c => DbGrant ReadRole (GrantSelect table c ref)) (neToList selection))
-       (MkCatalogue [] []) rp cm emptyCodebook [] []
+       (MkCatalogue [] []) rp cm emptyCodebook [] [] []
 
 covering
 draftText : (0 pg : Pg19Assumed) -> History Snapshot -> Target NoLocks -> Either String (String, History Snapshot)
@@ -298,7 +298,7 @@ schemaUsageChecks pg = case schemaUsageResult pg of
         draftsClean : Bool
         draftsClean = case (identName "App", plannedOf (MkCatalogue [] []), committedOwn (MkCatalogue [] [])) of
           (IsIdentName r, Done rp, Done cm) =>
-            let goal = MkTarget r testDesc testDesc AdviceOff (singleContract (MkMember (testLogin "l__App__web") (sha256Utf8 "schema-usage"))) [] allObjs (MkCatalogue [] []) rp cm emptyCodebook [] [] in
+            let goal = MkTarget r testDesc testDesc AdviceOff (singleContract (MkMember (testLogin "l__App__web") (sha256Utf8 "schema-usage"))) [] allObjs (MkCatalogue [] []) rp cm emptyCodebook [] [] [] in
             case draft pg Fresh goal noAuthorization of
               Done (Drafted _ _ _) => True
               _ => False

@@ -812,16 +812,17 @@ priorIndexesOfObjects = concatMap (\o => case priorIndexOf o of { Found p => [p]
 export
 snapshotPriorIndexesWith : SemanticDesc -> Snapshot -> List PriorIndex
 snapshotPriorIndexesWith desc s =
-  let relLayer : TotalMap (String, String) SchemaName
-      relLayer = foldl (\m, sc =>
+  let relLayer = foldl (\m, sc =>
         let pg = pgSchemaTextOf desc sc.name.text
             ln = MkSchemaName sc.name.text in
-        foldl (\m', r => insertMap (pg, r.name.text) ln m') m sc.relations) emptyMap (neToList (layerList desc))
-      remap : PriorIndex -> PriorIndex
-      remap (MkPriorIndex q cols) = case lookupMap (q.schema.schemaText, q.name.userNameText) relLayer of
-        Found ln => MkPriorIndex (MkQualName ln q.name) cols
-        Missing => MkPriorIndex q cols in
-  map remap (priorIndexesOfObjects (snapshotObjects s))
+        foldl (\m', r => insertMap (pg, r.name.text) ln m') m sc.relations)
+        (the (TotalMap (String, String) SchemaName) emptyMap) (neToList (layerList desc)) in
+  map (remap relLayer) (priorIndexesOfObjects (snapshotObjects s))
+  where
+    remap : TotalMap (String, String) SchemaName -> PriorIndex -> PriorIndex
+    remap relLayer (MkPriorIndex q cols) = case lookupMap (q.schema.schemaText, q.name.userNameText) relLayer of
+      Found ln => MkPriorIndex (MkQualName ln q.name) cols
+      Missing => MkPriorIndex q cols
 
 ||| Every nominal non-unique, non-partial plain-column B-tree index recorded in a committed snapshot, remapping each
 ||| physical PostgreSQL schema back to the owning logical layer name from `snapshotDesc s`.
@@ -1026,8 +1027,7 @@ traverseLookup f (x :: xs) = case (f x, traverseLookup f xs) of
 export
 priorSumsOfObjects : List StoredObject -> TotalMap QualName PriorSumLayout
 priorSumsOfObjects objs =
-  let comps : TotalMap (List Char, List Char) (List (List Char, List Char))
-      comps = foldl addComp emptyMap objs in
+  let comps = foldl addComp (the (TotalMap (List Char, List Char) (List (List Char, List Char))) emptyMap) objs in
   foldl (addSum comps) emptyMap objs
   where
     addComp : TotalMap (List Char, List Char) (List (List Char, List Char)) -> StoredObject -> TotalMap (List Char, List Char) (List (List Char, List Char))
@@ -1075,31 +1075,37 @@ export
 snapshotPriorSumsWith : SemanticDesc -> Snapshot -> QualName -> Lookup PriorSumLayout
 snapshotPriorSumsWith desc s =
   let layouts = priorSumsOfObjects (snapshotObjects s)
-      typeLayer : TotalMap (String, String) String
       typeLayer = foldl (\m, sc =>
         let pg = pgSchemaTextOf desc sc.name.text
             ln = sc.name.text
             decls = map (.name.text) sc.enumerations ++ map (.name.text) sc.sums ++ map (.name.text) sc.refinements in
-        foldl (\m', d => insertMap (pg, d) ln m') m decls) emptyMap (neToList (layerList desc))
-      quoteSql : String -> List Char
-      quoteSql str = '"' :: concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack str) ++ ['"']
-      remapType : List Char -> List Char
-      remapType cs =
-        let (base, suf) = case stripSuffixChars (unpack "[]") cs of
-              Found b => (b, unpack "[]")
-              Missing => (cs, []) in
-        case parseQualSqlIdent base of
-          Found ((sch, nm), []) => case lookupMap (pack sch, pack nm) typeLayer of
-            Found ln => quoteSql ln ++ ('.' :: quoteSql (pack nm)) ++ suf
-            Missing => cs
-          _ => cs
-      remapLayout : PriorSumLayout -> PriorSumLayout
-      remapLayout l = { slots := map (\sl => { colTypes := map remapType sl.colTypes } sl) l.slots } l in
-  \q =>
-    let pgQ = MkQualName (MkSchemaName (pgSchemaTextOf desc q.schema.schemaText)) q.name in
-    case lookupMap pgQ layouts of
-      Found l => Found (remapLayout l)
-      Missing => mapLookup remapLayout (lookupMap q layouts)
+        foldl (\m', d => insertMap (pg, d) ln m') m decls)
+        (the (TotalMap (String, String) String) emptyMap) (neToList (layerList desc)) in
+  lookupWith desc layouts typeLayer
+  where
+    quoteSql : String -> List Char
+    quoteSql str = '"' :: concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack str) ++ ['"']
+
+    remapType : TotalMap (String, String) String -> List Char -> List Char
+    remapType typeLayer cs =
+      let (base, suf) = case stripSuffixChars (unpack "[]") cs of
+            Found b => (b, unpack "[]")
+            Missing => (cs, []) in
+      case parseQualSqlIdent base of
+        Found ((sch, nm), []) => case lookupMap (pack sch, pack nm) typeLayer of
+          Found ln => quoteSql ln ++ ('.' :: quoteSql (pack nm)) ++ suf
+          Missing => cs
+        _ => cs
+
+    remapLayout : TotalMap (String, String) String -> PriorSumLayout -> PriorSumLayout
+    remapLayout typeLayer l = { slots := map (\sl => { colTypes := map (remapType typeLayer) sl.colTypes } sl) l.slots } l
+
+    lookupWith : SemanticDesc -> TotalMap QualName PriorSumLayout -> TotalMap (String, String) String -> QualName -> Lookup PriorSumLayout
+    lookupWith d layouts typeLayer q =
+      let pgQ = MkQualName (MkSchemaName (pgSchemaTextOf d q.schema.schemaText)) q.name in
+      case lookupMap pgQ layouts of
+        Found l => Found (remapLayout typeLayer l)
+        Missing => mapLookup (remapLayout typeLayer) (lookupMap q layouts)
 
 ||| Lookup an installed sum's physical cell composite and slot layout from a committed snapshot, routing each logical
 ||| layer through `snapshotDesc s`'s physical PostgreSQL schema mapping.

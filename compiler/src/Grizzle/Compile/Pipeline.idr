@@ -175,15 +175,12 @@ modulesByProgram es =
 -- (Den.Wakes.wakesOf), what its value's `wakes` member holds.
 modulesOf : List Export -> List FlowManifest -> (wakes : DeclPath -> List Name) -> Lowered -> Outcome (TotalMap ProjectPath ModulePair)
 modulesOf es den wakes lw =
-  let byBase : TotalMap (DeclKind, Name) ProjectPath
-      byBase = foldl withFlow (modulesByProgram es) den
-      byKey : TotalMap (DeclKind, Name) ProjectPath
+  let byBase = foldl withFlow (modulesByProgram es) den
       byKey = foldl withEndpoint byBase lw.endpoints
-      idx : TotalMap UserName (List1 String)
       idx = loginRoleIndex lw.logins
       servedProgs = concatMap (\p => case servedWith idx wakes p of { Found s => [s]; Missing => [] }) lw.programs
-      empty : TotalMap ProjectPath (List (Served ev), List LoginSpec)
-      empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath ([], []) m) emptyMap es
+      empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath ([], []) m)
+                (the (TotalMap ProjectPath (List (Served lw.ev), List LoginSpec)) emptyMap) es
       withPrograms = foldl (\m, s => case exportModule s.spec.programPath.declKind s.spec.programPath.declName.name.userNameText byKey of
                                         Found mo => insertWithMap (\_, (ss, ls) => (s :: ss, ls)) mo ([s], []) m
                                         Missing  => m) empty servedProgs
@@ -857,7 +854,7 @@ record Prepared where
   ownObjects : List (DbObject Grizzle.Lower.Locks.bundleEvidence)
   crossing : List (DbObject Grizzle.Lower.Locks.bundleEvidence)
   publisher : Publisher
-  goal : Bool -> Committed -> List (DbObject Grizzle.Lower.Locks.bundleEvidence) -> List LawCheck -> Target Grizzle.Lower.Locks.bundleEvidence
+  goal : Bool -> Committed -> List (DbObject Grizzle.Lower.Locks.bundleEvidence) -> List LawCheck -> List ForeignTableMove -> Target Grizzle.Lower.Locks.bundleEvidence
 
 -- Each imported relation of `root` read by a law, mapped to its consumer law barrier view.
 lawImportViewsOf : RootName -> List ImportContract -> TotalMap QualName QualIdent
@@ -914,13 +911,13 @@ preparedOf contract priorSumsFor b ks k@(MkChecked i prev c expandedDesc _ origi
                 objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing
                 pub = publisherOf c lp in
             Done (pub, MkPrepared k root bundle retaining laws (loweredDerivedSources lp) objects crossing pub
-                   (\contract, committed, kept, held =>
+                   (\contract, committed, kept, held, fmoves =>
                       let keptNew = case kept of
                             [] => []
                             _ => let ownKeys = mapFromList (map (\o => (objKey o, ())) objects) in
                                  filter (\o => not (memberMap (objKey o) ownKeys)) kept in
                       MkTarget root i.input.description expandedDesc i.advice bundle (retaining contract) (objects ++ keptNew) (loweredCatalogue lp)
-                        (loweredRobust lp) committed (installationCodebook c) laws held)))))))
+                        (loweredRobust lp) committed (installationCodebook c) laws held fmoves)))))))
 
 -- The generation an installation advances to when its draft writes, sealed from the current checked bundle
 -- (Migrate.Installation.sealedGeneration: its publications and reads are that bundle's grants of it): its first (a
@@ -1276,14 +1273,12 @@ externalGenerationsOf = map one
 -- their external targets cleanly without shadowing any local object or adding any external object to a local snapshot.
 externalStoredObjectsOf : List ExternalCatalog -> List StoredObject -> TotalMap ObjKey () -> List StoredObject
 externalStoredObjectsOf exts prevLocalObjs nextLocalKeys =
-  let localPrevKeys = foldl (\m, o => insertMap o.key () m) emptyMap prevLocalObjs
-      isLocal : ObjKey -> Bool
-      isLocal k = memberMap k localPrevKeys || memberMap k nextLocalKeys
+  let localPrevKeys = foldl (\m, o => insertMap o.key () m) (the (TotalMap ObjKey ()) emptyMap) prevLocalObjs
+      isLocal = \k : ObjKey => memberMap k localPrevKeys || memberMap k nextLocalKeys
       fromExts = concatMap oneExt exts
-      extKeys = foldl (\m, o => insertMap o.key () m) emptyMap fromExts
-      ownerKeyOf : StoredObject -> List ObjKey
-      ownerKeyOf o = case o.owner of
-        OwnObject _ => []
+      extKeys = foldl (\m, o => insertMap o.key () m) (the (TotalMap ObjKey ()) emptyMap) fromExts
+      ownerKeyOf = \o : StoredObject => case o.owner of
+        OwnObject _ => the (List ObjKey) []
         OwnedBy _ k => [k]
       residualKeys = concatMap (\o => filter (\k => not (isLocal k) && not (memberMap k extKeys)) (o.deps ++ ownerKeyOf o)) prevLocalObjs
       fromResidual = concatMap stubForKey residualKeys in
@@ -1356,10 +1351,9 @@ coordinatedOf pg asked auth b ps =
       extRoots = map (\e : ExternalCatalog => e.root) exts
       inv = MkInventory (extRoots ++ concatMap (\p => case p.checked.history of { Installed _ => [p.root]; Fresh => [] }) all)
                         (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all)
-      schemasOf : Prepared -> List String
-      schemasOf p =
+      schemasOf = \p : Prepared =>
         let desc = p.checked.installation.input.description in
-        concatMap (\s => [s.name.text, pgSchemaTextOf desc s.name.text]) (neToList (layerList desc))
+        the (List String) (concatMap (\s => [s.name.text, pgSchemaTextOf desc s.name.text]) (neToList (layerList desc)))
           ++ (case snapshotsOf p.checked.history of
                 Fresh => []
                 Installed snap => concatMap (\o => case o of
@@ -1367,15 +1361,12 @@ coordinatedOf pg asked auth b ps =
                   MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _ => [catalogText q.schema]
                   _ => []) (snapshotObjects snap))
       allSchemas = concatMap schemasOf all
-      dropSchema : DropEntry -> String
-      dropSchema d = case d.name of
+      dropSchema = \d : DropEntry => case d.name of
         MkTarget (RelTarget q) => q.schema.schemaText
         MkTarget (AttrTarget q _) => q.schema.schemaText
-      forRoot : Prepared -> MigrationAuth
-      forRoot p =
+      forRoot = \p : Prepared =>
         let own = schemasOf p
-            mine : String -> Bool
-            mine s = elem s own || (not (elem s allSchemas) && p.root == firstRoot) in
+            mine = \s : String => elem s own || (not (elem s allSchemas) && p.root == firstRoot) in
         { drops := filter (mine . dropSchema) auth.drops
         , fills := filter (\f => mine f.relation.schema.schemaText) auth.fills
         , reshapes := filter (\sh => mine sh.relation.schema.schemaText) auth.reshapes
@@ -1384,11 +1375,15 @@ coordinatedOf pg asked auth b ps =
             RenameColumnTo q _ _ => mine q.schema.schemaText) auth.renames
         , retires := p.checked.installation.retires
         , steps := p.checked.installation.steps } auth in
+  let tableMovesByRoot = map (\p => (p.root, detectTableMoves (snapshotsOf p.checked.history) p.checked.expandedDesc p.ownObjects)) all
+      foreignMovesFor = \p : Prepared => case snapshotsOf p.checked.history of
+        Fresh => []
+        Installed _ => concatMap (\(r', ms) => if r' == p.root then [] else ms) tableMovesByRoot in
   case heldOf pg auth.contract b all of
     Left a => a
     Right held => case traverse (\p =>
       let (comm, heldLaws) = planOf held p.root in
-      map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal auth.contract comm (keptOf auth.contract held all p) heldLaws) (forRoot p))
+      map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal auth.contract comm (keptOf auth.contract held all p) heldLaws (foreignMovesFor p)) (forRoot p))
           (successorOf b p)) all of
      Left ice => AnswerIce ice
      Right rqs => case coordinateWithExternal pg extGens extObjs inv held.generations rqs of

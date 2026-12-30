@@ -330,29 +330,48 @@ buildAttached _ _ [] acc = acc
 buildAttached st f (x :: xs) acc = buildAttached st f xs (st.attach (f x) acc)
 
 public export
-relocateFromDep : Ord k => k -> k -> List (k, k) -> k -> k
-relocateFromDep oldSch newSch pairs d = if ordEq d oldSch then newSch else renameInPairs pairs d
+anyDepRelocated : Ord k => Store k s a -> k -> a -> KeySet k -> Bool
+anyDepRelocated _ _ _ [] = False
+anyDepRelocated st from fromAtt ((d, ()) :: ds) =
+  if ordEq d from || st.isAttached d fromAtt then True else anyDepRelocated st from fromAtt ds
+
+public export
+renameRelocated : Ord k => Store k s a -> k -> k -> (k -> k) -> a -> k -> k
+renameRelocated st from to relAtt fromAtt d =
+  if ordEq d from then to
+  else if st.isAttached d fromAtt then relAtt d
+  else d
+
+public export
+relocateFromDep : Ord k => Store k s a -> k -> k -> k -> k -> (k -> k) -> a -> k -> k
+relocateFromDep st from to oldSch newSch relAtt fromAtt d =
+  if ordEq d oldSch then newSch else renameRelocated st from to relAtt fromAtt d
 
 public export
 relocateUserCount : Ord k => k -> k -> k -> Nat -> Nat
 relocateUserCount oldSch newSch x u = if ordEq x oldSch then minus u 1 else if ordEq x newSch then S u else u
 
 public export
-relocateEntries : Ord k => Store k s a -> k -> k -> k -> k -> (k -> k) -> a -> List (k, k) -> List (k, Entry k a) -> s -> s
-relocateEntries _ _ _ _ _ _ _ _ [] acc = acc
-relocateEntries st from to oldSch newSch relAtt fromAtt pairs ((k, MkEntry own deps u att) :: rest) acc =
+relocateEntries : Ord k => Store k s a -> k -> k -> k -> k -> (k -> k) -> a -> List (k, Entry k a) -> s -> s
+relocateEntries _ _ _ _ _ _ _ [] acc = acc
+relocateEntries st from to oldSch newSch relAtt fromAtt ((k, MkEntry own deps u att) :: rest) acc =
   if ordEq k from then
-    let ds' = st.canon to (map (relocateFromDep oldSch newSch pairs) (map fst deps))
+    let ds' = st.canon to (map (relocateFromDep st from to oldSch newSch relAtt fromAtt) (map fst deps))
         att' = buildAttached st relAtt (st.attachedKeys fromAtt) st.noneAttached in
-    relocateEntries st from to oldSch newSch relAtt fromAtt pairs rest (st.put to (MkEntry Freestanding ds' u att') acc)
+    relocateEntries st from to oldSch newSch relAtt fromAtt rest (st.put to (MkEntry Freestanding ds' u att') (st.remove from acc))
   else if st.isAttached k fromAtt then
     let k' = relAtt k
-        ds' = st.canon k' (map (renameInPairs pairs) (map fst deps)) in
-    relocateEntries st from to oldSch newSch relAtt fromAtt pairs rest (st.put k' (MkEntry (AttachedTo to) ds' u att) acc)
-  else
+        ds' = st.canon k' (map (renameRelocated st from to relAtt fromAtt) (map fst deps)) in
+    relocateEntries st from to oldSch newSch relAtt fromAtt rest (st.put k' (MkEntry (AttachedTo to) ds' u att) (st.remove k acc))
+  else if anyDepRelocated st from fromAtt deps then
     let u' = relocateUserCount oldSch newSch k u
-        ds' = st.canon k (map (renameInPairs pairs) (map fst deps)) in
-    relocateEntries st from to oldSch newSch relAtt fromAtt pairs rest (st.put k (MkEntry own ds' u' att) acc)
+        ds' = st.canon k (map (renameRelocated st from to relAtt fromAtt) (map fst deps)) in
+    relocateEntries st from to oldSch newSch relAtt fromAtt rest (st.put k (MkEntry own ds' u' att) acc)
+  else if ordEq k oldSch || ordEq k newSch then
+    let u' = relocateUserCount oldSch newSch k u in
+    relocateEntries st from to oldSch newSch relAtt fromAtt rest (st.put k (MkEntry own deps u' att) acc)
+  else
+    relocateEntries st from to oldSch newSch relAtt fromAtt rest acc
 
 public export
 relocateOn : Ord k => Store k s a -> k -> k -> k -> k -> (k -> k) -> s -> Lookup (Entry k a) -> Step k s
@@ -363,13 +382,12 @@ relocateOn st from to oldSch newSch relAtt c (Found (MkEntry Freestanding fromDe
   else if not (inKeyList oldSch (map fst fromDeps)) then Halts (DependencyAbsent from oldSch)
   else
     let attKeys = st.attachedKeys fromAtt
-        pairs = (from, to) :: map (\a => (a, relAtt a)) attKeys
-        targets = map snd pairs in
+        targets = to :: map relAtt attKeys in
     if not (distinctKeyList targets) then Halts (CreatedPresent to)
     else
       thenStep (requireAll st [oldSch, newSch] c) (\c1 =>
       thenStep (checkAbsentAll st targets c1) (\_ =>
-      Proceeds (relocateEntries st from to oldSch newSch relAtt fromAtt pairs (st.entries c1) st.empty)))
+      Proceeds (relocateEntries st from to oldSch newSch relAtt fromAtt (st.entries c1) c1)))
 
 ||| One effect's step.
 public export

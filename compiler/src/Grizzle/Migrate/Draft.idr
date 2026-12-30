@@ -33,6 +33,7 @@ import Data.List1
 import Data.List.Quantifiers
 import Data.String
 import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.PgAxiom
@@ -96,6 +97,17 @@ data Committed : Type where
   CommittedPlan : (named : List ObjKey) -> (readByOthers : List ObjKey)
                -> (earlierRecorded : TotalMap Digest RecordedGeneration) -> Committed
 
+||| A co-bundled publisher's table `SET SCHEMA` relocation (`oldQual` -> `newSchema`), propagated into
+||| co-bundled consumers so cross-installation `KForeignKey` objects whose target table PostgreSQL updates
+||| automatically by OID diff unchanged (zero DDL on the consumer, zero `GZ0090`, zero `BesideSchemaMoved`).
+public export
+record ForeignTableMove where
+  constructor MkForeignTableMove
+  oldQual   : QualIdent
+  newSchema : SqlIdent
+  oldKey    : ObjKey
+  newKey    : ObjKey
+
 public export
 record Target (0 ev : Evidence) where
   constructor MkTarget
@@ -113,8 +125,10 @@ record Target (0 ev : Evidence) where
   ||| The laws no FOREIGN KEY checks that the target holds (Lower.LawCheck), and the ones the committed generation held:
   ||| a law the target holds and the committed generation did not (by its name and its query) is checked over the rows
   ||| the folder's tables hold (Ddl.Alter CheckLaw).
-  laws        : List LawCheck
-  heldLaws    : List LawCheck
+  laws         : List LawCheck
+  heldLaws     : List LawCheck
+  ||| Co-bundled publishers' table `SET SCHEMA` relocations (empty for standalone drafts or fresh installations).
+  foreignMoves : List ForeignTableMove
 
 ||| The schema's own objects (Ddl.Objects) as the objects an installation holds: its schemas, domains, tables, foreign
 ||| keys and indexes.
@@ -177,28 +191,205 @@ moveChangeOf (MkSchemaMove MoveKindTable q s _ _)     = MoveToSchema q s
 quoteIdentSql : String -> String
 quoteIdentSql s = pack ('"' :: concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack s) ++ ['"'])
 
-replaceOneSubstr : List Char -> List Char -> List Char -> List Char
-replaceOneSubstr [] _ cs = cs
-replaceOneSubstr needle repl cs = go (S (length cs)) cs
+-- Two-level substitution map: quoted old schema -> (quoted old ident -> quoted replacement pair).
+-- Checking the small outer map (moved schemas only) skips non-moved `"alias"."col"` pairs before
+-- scanning the second identifier.
+SubstMap : Type
+SubstMap = TotalMap String (TotalMap String String)
+
+buildSubstMap : List (String, String, String) -> SubstMap
+buildSubstMap = foldl (\m, (oldSch, oldNm, repl) =>
+  insertWithMap (\_, inner => insertMap oldNm repl inner) oldSch (singletonMap oldNm repl) m) emptyMap
+
+isSqlWordChar : Char -> Bool
+isSqlWordChar c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$'
+
+isSqlBareStart : Char -> Bool
+isSqlBareStart c = (c >= 'a' && c <= 'z') || c == '_'
+
+scanBareIdentEnd : String -> Int -> Int -> Int
+scanBareIdentEnd s n start =
+  if start >= n then n else go (cast {to = Nat} (n - start)) start
   where
-    stripP : List Char -> List Char -> Maybe (List Char)
-    stripP [] ys = Just ys
-    stripP (_ :: _) [] = Nothing
-    stripP (x :: xs) (y :: ys) = if x == y then stripP xs ys else Nothing
+    go : Nat -> Int -> Int
+    go Z k = k
+    go (S f) k =
+      if k >= n then n
+      else if isSqlWordChar (strCharAt s k) then go f (k + 1)
+      else k
 
-    go : Nat -> List Char -> List Char
-    go Z xs = xs
-    go _ [] = []
-    go (S f) xs@(c :: rest) = case stripP needle xs of
-      Just after => repl ++ go f after
-      Nothing => c :: go f rest
+startsWithStr : String -> String -> Bool
+startsWithStr pre s =
+  let np = prim__strLength pre
+      ns = prim__strLength s in
+  if np > ns then False else go (cast {to = Nat} np) np 0
+  where
+    go : Nat -> Int -> Int -> Bool
+    go Z _ _ = True
+    go (S f) np i = if i >= np then True else if strCharAt pre i == strCharAt s i then go f np (i + 1) else False
 
-replaceSqlAll : List (List Char, List Char) -> String -> String
-replaceSqlAll [] s = s
-replaceSqlAll substs s = pack (foldl (\cs, (n, r) => replaceOneSubstr n r cs) (unpack s) substs)
+-- Scan past a double-quoted SQL identifier starting at `start` (`strCharAt s start == '"'`),
+-- returning the index immediately after the closing `"`, handling doubled `""` escapes.
+scanQuotedIdentEnd : String -> Int -> Int -> Lookup Int
+scanQuotedIdentEnd s n start =
+  let j = start + 1 in
+  if j >= n then Missing else go (cast {to = Nat} (n - j)) j
+  where
+    go : Nat -> Int -> Lookup Int
+    go Z _ = Missing
+    go (S f) k =
+      if k >= n then Missing
+      else if strCharAt s k == '"' then
+        if k + 1 < n && strCharAt s (k + 1) == '"'
+          then go f (k + 2)
+          else Found (k + 1)
+      else go f (k + 1)
+
+-- Skip past a single-quoted SQL literal whose content begins at `start` (just after opening `'`),
+-- handling `''` and (when `esq` is True, for `E'...'`) backslash escapes `\\` / `\'`.
+skipSingleQuotedEnd : Bool -> String -> Int -> Int -> Int
+skipSingleQuotedEnd esq s n start =
+  if start >= n then n else go (cast {to = Nat} (n - start)) start
+  where
+    go : Nat -> Int -> Int
+    go Z _ = n
+    go (S f) k =
+      if k >= n then n
+      else let c = strCharAt s k in
+        if esq && c == '\\' then go f (k + 2)
+        else if c == '\'' then
+          if k + 1 < n && strCharAt s (k + 1) == '\''
+            then go f (k + 2)
+            else k + 1
+        else go f (k + 1)
+
+-- Single-pass O(L log M) replacement of quoted `"OldSchema"."Name"` SQL pairs using `SubstMap`.
+-- Returns `s` untouched with zero allocation when no substitution matches.
+replaceSqlAll : SubstMap -> String -> String
+replaceSqlAll substMap s =
+  if mapSize substMap == 0 then s
+  else
+    let n = prim__strLength s in
+    if n == 0 then s
+    else go (cast {to = Nat} n) n 0 0 []
+  where
+    finish : Int -> Int -> List String -> String
+    finish n runStart acc =
+      if runStart == 0 then s
+      else fastConcat (reverse (if runStart < n then prim__strSubstr runStart (n - runStart) s :: acc else acc))
+
+    go : Nat -> Int -> Int -> Int -> List String -> String
+    go Z n _ runStart acc = finish n runStart acc
+    go (S f) n i runStart acc =
+      if i >= n then finish n runStart acc
+      else let c = strCharAt s i in
+        if c == '"' then
+          case scanQuotedIdentEnd s n i of
+            Missing => finish n runStart acc
+            Found end1 =>
+              if end1 + 1 < n && strCharAt s end1 == '.' then
+                let nextC = strCharAt s (end1 + 1) in
+                if nextC == '"' then
+                  let schQ = prim__strSubstr i (end1 - i) s in
+                  case lookupMap schQ substMap of
+                    Missing => go f n (end1 + 1) runStart acc
+                    Found inner => case scanQuotedIdentEnd s n (end1 + 1) of
+                      Missing => finish n runStart acc
+                      Found end2 =>
+                        let nmQ = prim__strSubstr (end1 + 1) (end2 - (end1 + 1)) s in
+                        case lookupMap nmQ inner of
+                          Missing => go f n (end1 + 1) runStart acc
+                          Found repl =>
+                            let acc1 = if i > runStart then prim__strSubstr runStart (i - runStart) s :: acc else acc in
+                            go f n end2 end2 (repl :: acc1)
+                else if isSqlBareStart nextC then
+                  let schQ = prim__strSubstr i (end1 - i) s in
+                  case lookupMap schQ substMap of
+                    Missing => go f n (scanBareIdentEnd s n (end1 + 1)) runStart acc
+                    Found inner =>
+                      let end2 = scanBareIdentEnd s n (end1 + 1)
+                          nmBare = prim__strSubstr (end1 + 1) (end2 - (end1 + 1)) s in
+                      case lookupMap nmBare inner of
+                        Missing => go f n end2 runStart acc
+                        Found repl =>
+                          let acc1 = if i > runStart then prim__strSubstr runStart (i - runStart) s :: acc else acc in
+                          go f n end2 end2 (repl :: acc1)
+                else go f n end1 runStart acc
+              else go f n end1 runStart acc
+        else if c == '\'' then
+          go f n (skipSingleQuotedEnd False s n (i + 1)) runStart acc
+        else if (c == 'E' || c == 'e') && i + 1 < n && strCharAt s (i + 1) == '\''
+                && (i == 0 || not (isSqlWordChar (strCharAt s (i - 1)))) then
+          go f n (skipSingleQuotedEnd True s n (i + 2)) runStart acc
+        else go f n (i + 1) runStart acc
 
 sortDedupKeys : List ObjKey -> List ObjKey
 sortDedupKeys ks = mapKeys (foldl (\m, k => insertMap k () m) emptyMap ks)
+
+||| Detect every installed user-schema table of an installation whose logical layer moved to a different
+||| physical PostgreSQL schema between `previous` and `targetDesc` and still exists as a `DbTable` in `ownObjs`.
+||| Runs in O(|tables| + |prevSnap|) with zero `storedOf` rendering.
+export
+detectTableMoves : History Snapshot -> SemanticDesc -> List (DbObject ev) -> List ForeignTableMove
+detectTableMoves Fresh _ _ = []
+detectTableMoves (Installed prevSnap) targetDesc ownObjs =
+  let prevDesc = snapshotDesc prevSnap
+      oldPgOf = foldl (\m, s => insertMap s.name.text (pgSchemaTextOf prevDesc s.name.text) m)
+                  (the (TotalMap String String) emptyMap) (neToList (layerList prevDesc))
+      oldTableKeys = foldl (\m, o => case o.kind of { KTable => insertMap o.key () m; _ => m })
+                       (the (TotalMap ObjKey ()) emptyMap) (snapshotObjects prevSnap)
+      newTableKeys = foldl (\m, o => case o of { DbTable t => insertMap (typeRelKey t.name) () m; _ => m })
+                       (the (TotalMap ObjKey ()) emptyMap) ownObjs in
+  concatMap (layerTableMoves oldPgOf oldTableKeys newTableKeys) (neToList (layerList targetDesc))
+  where
+    checkTableMove : TotalMap ObjKey () -> TotalMap ObjKey () -> IdentName -> IdentName -> String -> List ForeignTableMove
+    checkTableMove oldTableKeys newTableKeys oldSch newSch declName = case identName declName of
+      NotIdentName _ => []
+      IsIdentName declU =>
+        let oldQ = spellIn (UserSchema oldSch) (UserRelation declU)
+            newS = spell (UserSchema newSch)
+            oldK = typeRelKey oldQ
+            newK = typeRelKey (MkQualIdent newS oldQ.name) in
+        if memberMap oldK oldTableKeys && memberMap newK newTableKeys
+          then [MkForeignTableMove oldQ newS oldK newK]
+          else []
+
+    layerTableMoves : TotalMap String String -> TotalMap ObjKey () -> TotalMap ObjKey () -> SchemaDesc -> List ForeignTableMove
+    layerTableMoves oldPgOf oldTableKeys newTableKeys s =
+      let newPg = pgSchemaTextOf targetDesc s.name.text in
+      case lookupMap s.name.text oldPgOf of
+        Missing => []
+        Found oldPg =>
+          if oldPg == newPg then []
+          else case (identName oldPg, identName newPg) of
+            (IsIdentName oldU, IsIdentName newU) =>
+              concatMap (\r => checkTableMove oldTableKeys newTableKeys oldU newU r.name.text) s.relations
+            _ => []
+
+||| Project the post-move image of `olds` after co-bundled publishers execute `foreignMoves`
+||| (`ALTER TABLE ... SET SCHEMA`): updates only `KForeignKey` objects whose `deps` reference a moved
+||| foreign table, rewriting their referenced table `deps` and SQL spellings. Reduces definitionally to
+||| `olds` when `foreignMoves` is empty.
+public export
+applyForeignTableMoves : List ForeignTableMove -> List StoredObject -> List StoredObject
+applyForeignTableMoves [] olds = olds
+applyForeignTableMoves fmoves olds =
+  let keyMap = mapFromList (map (\(MkForeignTableMove _ _ ok nk) => (ok, nk)) fmoves)
+      substMap = buildSubstMap (map (\(MkForeignTableMove (MkQualIdent oldSch oldNm) newS _ _) =>
+        ( quoteIdentSql (identText oldSch)
+        , quoteIdentSql (identText oldNm)
+        , quoteIdentSql (identText newS) ++ "." ++ quoteIdentSql (identText oldNm) )) fmoves) in
+  map (relocateFk keyMap substMap) olds
+  where
+    relocateFk : TotalMap ObjKey ObjKey -> SubstMap -> StoredObject -> StoredObject
+    relocateFk keyMap substMap o@(MkStoredObject k KForeignKey deps stmts dropSql parts own naming prf) =
+      if any (\d => memberMap d keyMap) deps then
+        let newDeps = sortDedupKeys (map (\d => case lookupMap d keyMap of { Found k' => k'; Missing => d }) deps)
+            newStmts = neMap (replaceSqlAll substMap) stmts
+            newDrop = replaceSqlAll substMap dropSql in
+        MkStoredObject k KForeignKey newDeps newStmts newDrop parts own naming prf
+      else o
+    relocateFk _ _ o = o
 
 ||| Detect every installed user-schema domain, composite type, or table whose logical layer moved to a different
 ||| physical PostgreSQL schema between `previous` and `targetDesc`, ordered domains -> composites -> tables.
@@ -292,71 +483,92 @@ schemaMoveConflicts prevSnap targetDesc olds =
     dedupPairs _ [] = []
     dedupPairs seen (p :: ps) = if elem p seen then dedupPairs seen ps else p :: dedupPairs (p :: seen) ps
 
-relocatePart : List (List Char, List Char) -> StoredPart -> StoredPart
-relocatePart substs (MkStoredPart n d) = MkStoredPart n (replaceSqlAll substs d)
+relocatePart : SubstMap -> StoredPart -> StoredPart
+relocatePart substMap (MkStoredPart n d) = MkStoredPart n (replaceSqlAll substMap d)
 
-relocateFill : List (List Char, List Char) -> StoredFill -> StoredFill
+relocateFill : SubstMap -> StoredFill -> StoredFill
 relocateFill _ FillSupplied = FillSupplied
-relocateFill substs (FillGenerated s) = FillGenerated (replaceSqlAll substs s)
+relocateFill substMap (FillGenerated s) = FillGenerated (replaceSqlAll substMap s)
 relocateFill _ FillXact = FillXact
 
-relocateColumn : List (List Char, List Char) -> StoredColumn -> StoredColumn
-relocateColumn substs (MkStoredColumn n t nn f) = MkStoredColumn n (replaceSqlAll substs t) nn (relocateFill substs f)
+relocateColumn : SubstMap -> StoredColumn -> StoredColumn
+relocateColumn substMap (MkStoredColumn n t nn f) = MkStoredColumn n (replaceSqlAll substMap t) nn (relocateFill substMap f)
 
-relocateConstraint : List (List Char, List Char) -> StoredConstraint -> StoredConstraint
-relocateConstraint substs (MkStoredConstraint k p) = MkStoredConstraint k (relocatePart substs p)
+relocateConstraint : SubstMap -> StoredConstraint -> StoredConstraint
+relocateConstraint substMap (MkStoredConstraint k p) = MkStoredConstraint k (relocatePart substMap p)
 
-relocateTableFill : List (List Char, List Char) -> StoredTableFill -> StoredTableFill
+relocateTableFill : SubstMap -> StoredTableFill -> StoredTableFill
 relocateTableFill _ TableWritten = TableWritten
-relocateTableFill substs (TableFilled s) = TableFilled (replaceSqlAll substs s)
+relocateTableFill substMap (TableFilled s) = TableFilled (replaceSqlAll substMap s)
 
-relocateParts : {k : ObjKind} -> List (List Char, List Char) -> StoredParts k -> StoredParts k
-relocateParts substs (TableParts p cols pk cons fill) =
-  TableParts p (neMap (relocateColumn substs) cols) (relocatePart substs pk) (map (relocateConstraint substs) cons) (relocateTableFill substs fill)
-relocateParts substs (DomainParts base checks) =
-  DomainParts (replaceSqlAll substs base) (map (relocatePart substs) checks)
-relocateParts substs (FunctionParts ts cs) =
-  FunctionParts (map (replaceSqlAll substs) ts) cs
-relocateParts substs (WriteFunctionParts ts c) =
-  WriteFunctionParts (map (replaceSqlAll substs) ts) c
+relocateParts : {k : ObjKind} -> SubstMap -> StoredParts k -> StoredParts k
+relocateParts substMap (TableParts p cols pk cons fill) =
+  TableParts p (neMap (relocateColumn substMap) cols) (relocatePart substMap pk) (map (relocateConstraint substMap) cons) (relocateTableFill substMap fill)
+relocateParts substMap (DomainParts base checks) =
+  DomainParts (replaceSqlAll substMap base) (map (relocatePart substMap) checks)
+relocateParts substMap (FunctionParts ts cs) =
+  FunctionParts (map (replaceSqlAll substMap) ts) cs
+relocateParts substMap (WriteFunctionParts ts c) =
+  WriteFunctionParts (map (replaceSqlAll substMap) ts) c
 relocateParts _ pts = pts
 
--- Split a printed `CREATE FUNCTION ... AS E'...'` statement at the top-level ` AS E'` (or ` AS '`) boundary
--- separating its OID-tracked signature/proconfig header from its raw-text `prosrc` body.
-splitFnHeaderBody : List Char -> Maybe (List Char, List Char)
-splitFnHeaderBody cs = go 0 False False False [] cs
+isAsBodyAt : String -> Int -> Int -> Bool
+isAsBodyAt s n i =
+  i + 4 < n
+    && strCharAt s i == ' '
+    && strCharAt s (i + 1) == 'A'
+    && strCharAt s (i + 2) == 'S'
+    && strCharAt s (i + 3) == ' '
+    && (strCharAt s (i + 4) == '\''
+        || (i + 5 < n && strCharAt s (i + 4) == 'E' && strCharAt s (i + 5) == '\''))
+
+-- Find the byte/char offset of the top-level ` AS E'` (or ` AS '`) boundary separating a printed
+-- `CREATE FUNCTION ...` header from its raw-text `prosrc` body without unpacking the body.
+splitFnHeaderBodyPos : String -> Maybe Int
+splitFnHeaderBodyPos s =
+  let n = prim__strLength s in
+  if n == 0 then Nothing else go (cast {to = Nat} n) n 0 0 False False False
   where
-    go : Nat -> Bool -> Bool -> Bool -> List Char -> List Char -> Maybe (List Char, List Char)
-    go _ _ _ _ _ [] = Nothing
-    go d True sq esq acc ('"' :: '"' :: rest) = go d True sq esq ('"' :: '"' :: acc) rest
-    go d True sq esq acc ('"' :: rest) = go d False sq esq ('"' :: acc) rest
-    go d True sq esq acc (c :: rest) = go d True sq esq (c :: acc) rest
-    go d False True True acc ('\\' :: c :: rest) = go d False True True (c :: '\\' :: acc) rest
-    go d False True esq acc ('\'' :: '\'' :: rest) = go d False True esq ('\'' :: '\'' :: acc) rest
-    go d False True _ acc ('\'' :: rest) = go d False False False ('\'' :: acc) rest
-    go d False True esq acc (c :: rest) = go d False True esq (c :: acc) rest
-    go d False False _ acc ('"' :: rest) = go d True False False ('"' :: acc) rest
-    go d False False _ acc ('E' :: '\'' :: rest) = go d False True True ('\'' :: 'E' :: acc) rest
-    go d False False _ acc ('\'' :: rest) = go d False True False ('\'' :: acc) rest
-    go d False False _ acc ('(' :: rest) = go (S d) False False False ('(' :: acc) rest
-    go (S d) False False _ acc (')' :: rest) = go d False False False (')' :: acc) rest
-    go Z False False _ acc rest@(c :: tl) =
-      if isPrefixOf (unpack " AS E'") rest || isPrefixOf (unpack " AS '") rest
-        then Just (reverse acc, rest)
-        else go Z False False False (c :: acc) tl
-    go d False False _ acc (c :: rest) = go d False False False (c :: acc) rest
+    go : Nat -> Int -> Int -> Nat -> Bool -> Bool -> Bool -> Maybe Int
+    go Z _ _ _ _ _ _ = Nothing
+    go (S f) n i d dq sq esq =
+      if i >= n then Nothing
+      else let c = strCharAt s i in
+        if dq then
+          if c == '"' then
+            if i + 1 < n && strCharAt s (i + 1) == '"'
+              then go f n (i + 2) d True sq esq
+              else go f n (i + 1) d False sq esq
+          else go f n (i + 1) d True sq esq
+        else if sq then
+          if esq && c == '\\' && i + 1 < n then go f n (i + 2) d False True True
+          else if c == '\'' then
+            if i + 1 < n && strCharAt s (i + 1) == '\''
+              then go f n (i + 2) d False True esq
+              else go f n (i + 1) d False False False
+          else go f n (i + 1) d False True esq
+        else if c == '"' then go f n (i + 1) d True False False
+        else if c == 'E' && i + 1 < n && strCharAt s (i + 1) == '\'' then go f n (i + 2) d False True True
+        else if c == '\'' then go f n (i + 1) d False True False
+        else if c == '(' then go f n (i + 1) (S d) False False False
+        else if c == ')' then go f n (i + 1) (minus d 1) False False False
+        else if d == 0 && isAsBodyAt s n i then Just i
+        else go f n (i + 1) d False False False
 
 -- Relocate OID-tracked type/schema spellings in a stored function statement (`CREATE FUNCTION` header and sibling
 -- `REVOKE`/`GRANT`/`ALTER FUNCTION` signature statements) while leaving the unparsed `prosrc` body (`AS E'...'`)
 -- untouched so any function whose body references a moved user schema still diffs as `Changed` and is replaced or
 -- recreated cleanly, while a function whose body touches only unmoved schemas matches unchanged with zero DDL.
-relocateFunctionStmt : List (List Char, List Char) -> String -> String
-relocateFunctionStmt substs stmt =
-  if isPrefixOf "CREATE FUNCTION " stmt
-    then case splitFnHeaderBody (unpack stmt) of
-      Just (hdr, body) => replaceSqlAll substs (pack hdr) ++ pack body
+relocateFunctionStmt : SubstMap -> String -> String
+relocateFunctionStmt substMap stmt =
+  if startsWithStr "CREATE FUNCTION " stmt
+    then case splitFnHeaderBodyPos stmt of
+      Just pos =>
+        let hdr = prim__strSubstr 0 pos stmt
+            hdr' = replaceSqlAll substMap hdr in
+        if hdr' == hdr then stmt else hdr' ++ prim__strSubstr pos (prim__strLength stmt - pos) stmt
       Nothing => stmt
-    else replaceSqlAll substs stmt
+    else replaceSqlAll substMap stmt
 
 ||| Compute the exact post-move image of `olds` after executing `moves` (`ALTER DOMAIN/TYPE/TABLE ... SET SCHEMA`),
 ||| relocating keys, owners, deps, and OID-tracked SQL spellings on moved objects, their attached/dependent table and
@@ -366,39 +578,45 @@ relocateFunctionStmt substs stmt =
 applySchemaMoves : List SchemaMove -> List StoredObject -> List StoredObject
 applySchemaMoves [] olds = olds
 applySchemaMoves moves olds =
-  let movedByOld : TotalMap ObjKey SchemaMove
-      movedByOld = mapFromList (map (\m => (m.oldKey, m)) moves)
-      attachedPairs : List (ObjKey, ObjKey)
-      attachedPairs = concatMap (\o => case o.owner of
-        OwnedBy _ p => case lookupMap p movedByOld of
-          Found m =>
-            if m.moveKind == MoveKindTable then
-              let oldQ = catalogQual m.oldQual
-                  newQ = MkQualCatalog (catalogName m.newSchema) (catalogName m.oldQual.name)
-                  k' = relocateTableAttached oldQ newQ o.key in
-              if k' == o.key then [] else [(o.key, k')]
-            else []
-          Missing => []
-        OwnObject _ => []) olds
-      keyMap : TotalMap ObjKey ObjKey
+  let movedByOld = mapFromList (map (\m => (m.oldKey, m)) moves)
+      attachedPairs = concatMap (attachedOf movedByOld) olds
       keyMap = mapFromList (map (\m => (m.oldKey, m.newKey)) moves ++ attachedPairs)
-      rekey : ObjKey -> ObjKey
-      rekey k = case lookupMap k keyMap of
-        Found k' => k'
-        Missing => k
-      typeRelSubsts : List (List Char, List Char)
-      typeRelSubsts = map (\m =>
-        ( unpack (quoteIdentSql (identText m.oldQual.schema) ++ "." ++ quoteIdentSql (identText m.oldQual.name))
-        , unpack (quoteIdentSql (identText m.newSchema) ++ "." ++ quoteIdentSql (identText m.oldQual.name)) )) moves
-      indexSubsts : List (List Char, List Char)
-      indexSubsts = concatMap (\p => case p of
+      typeRelTriples = map (\(MkSchemaMove _ (MkQualIdent oldSch oldNm) newS _ _) =>
+        ( quoteIdentSql (identText oldSch)
+        , quoteIdentSql (identText oldNm)
+        , quoteIdentSql (identText newS) ++ "." ++ quoteIdentSql (identText oldNm) )) moves
+      indexTriples = concatMap (\p => case p of
         (IndexKey (MkQualCatalog s1 n1), IndexKey (MkQualCatalog s2 n2)) =>
-          [( unpack (quoteIdentSql (catalogText s1) ++ "." ++ quoteIdentSql (catalogText n1))
-           , unpack (quoteIdentSql (catalogText s2) ++ "." ++ quoteIdentSql (catalogText n2)) )]
+          let s1q = quoteIdentSql (catalogText s1)
+              s2q = quoteIdentSql (catalogText s2)
+              n1t = catalogText n1
+              n2t = catalogText n2
+              n1q = quoteIdentSql n1t
+              n2q = quoteIdentSql n2t in
+          [ (s1q, n1q, s2q ++ "." ++ n2q)
+          , (s1q, n1t, s2q ++ "." ++ n2t) ]
         _ => []) attachedPairs
-      substs = typeRelSubsts ++ indexSubsts in
-  map (relocateObj movedByOld keyMap rekey substs) olds
+      substMap = buildSubstMap (typeRelTriples ++ indexTriples) in
+  map (relocateObj movedByOld keyMap substMap) olds
   where
+    attachedOf : TotalMap ObjKey SchemaMove -> StoredObject -> List (ObjKey, ObjKey)
+    attachedOf movedByOld o = case o.owner of
+      OwnedBy _ p => case lookupMap p movedByOld of
+        Found m =>
+          if m.moveKind == MoveKindTable then
+            let oldQ = catalogQual m.oldQual
+                newQ = MkQualCatalog (catalogName m.newSchema) (catalogName m.oldQual.name)
+                k' = relocateTableAttached oldQ newQ o.key in
+            if k' == o.key then [] else [(o.key, k')]
+          else []
+        Missing => []
+      OwnObject _ => []
+
+    rekeyWith : TotalMap ObjKey ObjKey -> ObjKey -> ObjKey
+    rekeyWith keyMap k = case lookupMap k keyMap of
+      Found k' => k'
+      Missing => k
+
     shouldRewriteSql : TotalMap ObjKey ObjKey -> ObjKind -> ObjKey -> Bool
     shouldRewriteSql keyMap kind k =
       if memberMap k keyMap then True
@@ -416,9 +634,9 @@ applySchemaMoves moves olds =
     isFunctionKind KWriteFunction = True
     isFunctionKind _              = False
 
-    relocateOwner : {k : ObjKind} -> (ObjKey -> ObjKey) -> StoredOwner k -> StoredOwner k
+    relocateOwner : {k : ObjKind} -> TotalMap ObjKey ObjKey -> StoredOwner k -> StoredOwner k
     relocateOwner _ (OwnObject st) = OwnObject st
-    relocateOwner rekey (OwnedBy att p) = OwnedBy att (rekey p)
+    relocateOwner keyMap (OwnedBy att p) = OwnedBy att (rekeyWith keyMap p)
 
     rebuildStored : (k' : ObjKey) -> (kind : ObjKind) -> List ObjKey -> NonEmpty String -> String
                  -> StoredParts kind -> StoredOwner kind -> StoredNaming -> (oldK : ObjKey)
@@ -433,26 +651,25 @@ applySchemaMoves moves olds =
     rebuildStored (GrantObjKey g) KGrant ds st dr pts own nm _ _ = MkStoredObject (GrantObjKey g) KGrant ds st dr pts own nm Refl
     rebuildStored _ kind ds st dr pts own nm oldK prf = MkStoredObject oldK kind ds st dr pts own nm prf
 
-    relocateObj : TotalMap ObjKey SchemaMove -> TotalMap ObjKey ObjKey -> (ObjKey -> ObjKey)
-               -> List (List Char, List Char) -> StoredObject -> StoredObject
-    relocateObj movedByOld keyMap rekey substs (MkStoredObject k kind deps stmts dropSql parts own naming prf) =
+    relocateObj : TotalMap ObjKey SchemaMove -> TotalMap ObjKey ObjKey -> SubstMap -> StoredObject -> StoredObject
+    relocateObj movedByOld keyMap substMap (MkStoredObject k kind deps stmts dropSql parts own naming prf) =
       let newDeps0 = case lookupMap k movedByOld of
             Found m =>
               let oldS = schemaKey m.oldQual.schema
                   newS = schemaKey m.newSchema in
-              map (\d => if d == oldS then newS else rekey d) deps
-            Missing => map rekey deps
+              map (\d => if d == oldS then newS else rekeyWith keyMap d) deps
+            Missing => map (rekeyWith keyMap) deps
           newDeps = sortDedupKeys newDeps0
-          newOwn = relocateOwner rekey own
+          newOwn = relocateOwner keyMap own
           rewriteSql = shouldRewriteSql keyMap kind k
           fnKind = isFunctionKind kind
           newStmts =
-            if rewriteSql then neMap (replaceSqlAll substs) stmts
-            else if fnKind then neMap (relocateFunctionStmt substs) stmts
+            if rewriteSql then neMap (replaceSqlAll substMap) stmts
+            else if fnKind then neMap (relocateFunctionStmt substMap) stmts
             else stmts
-          newDrop = if rewriteSql || fnKind then replaceSqlAll substs dropSql else dropSql
-          newParts = if rewriteSql || fnKind then relocateParts substs parts else parts in
-      rebuildStored (rekey k) kind newDeps newStmts newDrop newParts newOwn naming k prf
+          newDrop = if rewriteSql || fnKind then replaceSqlAll substMap dropSql else dropSql
+          newParts = if rewriteSql || fnKind then relocateParts substMap parts else parts in
+      rebuildStored (rekeyWith keyMap k) kind newDeps newStmts newDrop newParts newOwn naming k prf
 
 ||| Whether an object confers authority: a grant or a role membership. Revocation is atomic with the change that
 ||| revokes it (Bjorn, ruling 2): an authority object the next snapshot no longer holds is dropped in the migration's
@@ -597,8 +814,7 @@ keptClosure : List StoredObject -> TotalMap ObjKey () -> TotalMap ObjKey ()
 keptClosure pool seeds =
   if mapSize seeds == 0 then emptyMap
   else
-    let poolDeps : TotalMap ObjKey (List ObjKey)
-        poolDeps = mapFromList (map (\o => (o.key, o.deps)) pool)
+    let poolDeps = mapFromList (map (\o => (o.key, o.deps)) pool)
         initWork = filter (\k => memberMap k poolDeps) (mapKeys seeds) in
     walk (S (mapSize poolDeps)) poolDeps initWork seeds
   where
@@ -1025,10 +1241,10 @@ verdictOf (Installed s) (RetiresForSchemaMove ms _) = VerdictRetiring (snapshotG
 public export
 data Draft : {0 ev : Evidence} -> History Snapshot -> Target ev -> Type where
   Unchanged : {0 prior : History Snapshot} -> {0 goal : Target ev}
-           -> {0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects prior)) [] (storedCatalog (nextObjects prior goal))}
+           -> {0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (applyForeignTableMoves goal.foreignMoves (previousObjects prior))) [] (storedCatalog (nextObjects prior goal))}
            -> Draft prior goal
   Restamped : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {0 admitted : Admitted prior goal}
-           -> {0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects prior)) [] (storedCatalog (nextObjects prior goal))}
+           -> {0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (applyForeignTableMoves goal.foreignMoves (previousObjects prior))) [] (storedCatalog (nextObjects prior goal))}
            -> (next : Snapshot) -> Draft prior goal
   Drafted   : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {0 admitted : Admitted prior goal}
            -> (plan : NonEmpty (Transaction ev))
@@ -2265,13 +2481,21 @@ createdEmptyOf existing creates steps =
 -- A fresh installation's first folder creates every table it holds, empty, so it holds every law by construction; a law
 -- already held as an exact valid table CHECK in the committed snapshot, or proved vacuously empty over tables created
 -- empty in this folder (`createdEmpty`, `∅ ⋈ R = ∅` on every arm of its violation query), needs no `CheckLaw` scan.
-newLaws : History Snapshot -> TotalMap ObjKey () -> Target ev -> List LawCheck
-newLaws Fresh _ _ = []
-newLaws (Installed s) createdEmpty t =
+substMapOfMoves : List SchemaMove -> SubstMap
+substMapOfMoves [] = emptyMap
+substMapOfMoves moves =
+  buildSubstMap (map (\(MkSchemaMove _ (MkQualIdent oldSch oldNm) newS _ _) =>
+    ( quoteIdentSql (identText oldSch)
+    , quoteIdentSql (identText oldNm)
+    , quoteIdentSql (identText newS) ++ "." ++ quoteIdentSql (identText oldNm) )) moves)
+
+newLaws : History Snapshot -> List StoredObject -> SubstMap -> TotalMap ObjKey () -> Target ev -> List LawCheck
+newLaws Fresh _ _ _ _ = []
+newLaws (Installed _) olds substMap createdEmpty t =
   let oldTableCons = mapFromList (concatMap (\o => case o of
         MkStoredObject k KTable _ _ _ (TableParts _ _ _ ks _) _ _ _ => [(k, ks)]
-        _ => []) (snapshotObjects s))
-      heldSet = mapFromList (map (\h => ((catalogName h.name, render h.exists), ())) t.heldLaws) in
+        _ => []) olds)
+      heldSet = mapFromList (map (\h => ((catalogName h.name, replaceSqlAll substMap (render h.exists)), ())) t.heldLaws) in
   filter (\l => not (memberMap (catalogName l.name, render l.exists) heldSet)
                 && not (heldAsTableCheck oldTableCons l)
                 && not (vacuousOver (\q => memberMap (typeRelKey q) createdEmpty) l)) t.laws
@@ -2532,11 +2756,10 @@ changeSegments existing creating drops creates alters steps =
           -- every drop that transitively depends on one, which runs in the pre-step catalog-only transaction after
           -- `restInTx` and `alters` so `dataSteps` always commits atomically in the final transaction) and
           -- `finalDrops` (non-blocking drops that share the final transaction with `dataSteps`).
-          let preStepSet : TotalMap ObjKey ()
-              preStepSet = foldr (\o, s =>
+          let preStepSet = foldr (\o, s =>
                 if stopsTrafficOp (DropStored {ev} o) || any (\d => memberMap d s) o.deps
                   then insertMap o.key () s
-                  else s) emptyMap txDrops
+                  else s) (the (TotalMap ObjKey ()) emptyMap) txDrops
               preStepSplit = partition (\o => memberMap o.key preStepSet) txDrops
               preStepDrops = map DropStored (fst preStepSplit)
               finalDrops = map DropStored (snd preStepSplit) in
@@ -2573,7 +2796,6 @@ changeSegments existing creating drops creates alters steps =
               (deferredObjs, mainCreates) = partition (\o => isDeferredFk o || isExistingRls creating o) restInTx
               deferredFks = the (List ForeignKeyObj) (concatMap (\o => case o of { DbForeignKey fk => if isDeferredFk o then [fk] else []; _ => [] }) deferredObjs)
               deferredRls = filter (isExistingRls creating) deferredObjs
-              alterAndDropSegs : List (List (DdlChange ev))
               alterAndDropSegs =
                 if null postAlterLaws
                   then [alters ++ tailDrops]
@@ -3102,7 +3324,8 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
       olds0 = previousObjects previous
       news = snapshotObjects next
       moves = detectSchemaMoves previous target.expanded olds0 news
-      olds = applySchemaMoves moves olds0 in
+      olds1 = applyForeignTableMoves target.foreignMoves olds0
+      olds = applySchemaMoves moves olds1 in
   case diffStoredWith (not (null moves)) olds news of
     Malformed _ => Internal (MkIce InMigrateDraft (Rejected SnapshotsDoNotDiff WholeInstallation))
     Diffed nominal content =>
@@ -3119,19 +3342,16 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
           holders = if null dropped && null changed
                       then MkDropHolders goalKeyMap emptyMap emptyMap
                       else dropHoldersOf previous goalKeyMap nextGoalStored target
-          retainedByDep : TotalMap ObjKey (List StoredObject)
           retainedByDep = case dropped of
-            [] => emptyMap
+            [] => the (TotalMap ObjKey (List StoredObject)) emptyMap
             _ =>
               let contentNews = contentObjects news
                   contentNewsKeys = mapFromList (map (\o => (o.key, ())) contentNews)
                   retained = contentNews ++ filter (\o => isSourceView o && not (memberMap o.key contentNewsKeys)) news in
               indexByDep (\_ => True) retained
           -- The plan's drops before they are ordered, its alters rebuilding `rebuilt`.
-          dropInputsOf : List StoredObject -> List StoredObject
-          dropInputsOf rebuilt = dedupByKey (.key) (dropped ++ released ++ revoked ++ rebuilt)
-          txPreFirst : AlterPlan ev -> Bool
-          txPreFirst alters = null moves && (case ordered (.key) (.deps) (dropInputsOf (dedupByKey (.key) alters.rebuiltDrops)) of
+          dropInputsOf = \rebuilt : List StoredObject => dedupByKey (.key) (dropped ++ released ++ revoked ++ rebuilt)
+          txPreFirst = \alters : AlterPlan ev => null moves && (case ordered (.key) (.deps) (dropInputsOf (dedupByKey (.key) alters.rebuiltDrops)) of
             Done dropOrder => txPreIsFirst (reverse dropOrder) alters
             _ => False)
           ap = planAllAlters auth txPreFirst holders olds news keptFromOld dropped goalObjs changed
@@ -3164,7 +3384,7 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
               movePrefix = map (createChange creating . fst . snd) moveSchemaCreatesK ++ map moveChangeOf moves
               createOrder = map (fst . snd) postMoveCreatesK
               emptyCreated = createdEmptyOf existingKeys createOrder steps
-              lawSteps = map CheckLaw (newLaws previous emptyCreated target)
+              lawSteps = map CheckLaw (newLaws previous olds (substMapOfMoves moves) emptyCreated target)
               alteredSet = mapFromList (map (\tk => (tk, ())) apDedup.alteredTableKeys)
               hasDroppedFkOnAltered = any (\o => case o.kind of
                 KForeignKey => any (\tk => memberMap tk alteredSet) o.deps
@@ -3176,10 +3396,10 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
               rawSegs = if null movePrefix then postMoveSegs else movePrefix :: postMoveSegs
               splitSegs = splitExclusiveSegments olds0 news (filter (not . null) rawSegs) in
           case splitSegs of
-            [] => case sequenced {ev} (previousObjects previous) nextObjs [] of
+            [] => case sequenced {ev} (applyForeignTableMoves target.foreignMoves (previousObjects previous)) nextObjs [] of
               EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
               EffectsInOrder settled =>
-                let 0 settled' : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects previous)) [] (storedCatalog (nextObjects previous target))
+                let 0 settled' : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (applyForeignTableMoves target.foreignMoves (previousObjects previous))) [] (storedCatalog (nextObjects previous target))
                     settled' = rewrite sym nextEq in settled in
                 Done (case decided of { SnapshotUnchanged _ => Unchanged {settled = settled'}; SnapshotAdvanced s => Restamped {admitted} {settled = settled'} s },
                       Element nextObjs nextEq)

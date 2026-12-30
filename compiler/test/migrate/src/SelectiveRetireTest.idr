@@ -297,7 +297,7 @@ draftAndCoordinatedChecks pg cSafe rpSafe cBoth rpBoth cBack rpBack =
       cmMixed = CommittedPlan [] [] (mapFromList [(d0, rgSafe), (d1, rgBoth)])
       cmBothSafe = CommittedPlan [] [] (mapFromList [(d0, rgSafe), (d1, rgSafe)])
       mk : InstallationContract -> List InstallationContract -> (cat : Catalogue) -> RobustPlan cat -> Committed -> Target Ev
-      mk k kept cat rp cm = MkTarget rootName testDesc testDesc AdviceOff k kept [DbSchema (spell (UserSchema rootName))] cat rp cm emptyCodebook [] []
+      mk k kept cat rp cm = MkTarget rootName testDesc testDesc AdviceOff k kept [DbSchema (spell (UserSchema rootName))] cat rp cm emptyCodebook [] [] []
       t0 = mk c0 [] cSafe rpSafe NothingCommitted
       t0Both = mk c0 [] cBoth rpBoth NothingCommitted
       t1 = mk c1 [c0] cBoth rpBoth (CommittedPlan [] [] emptyMap)
