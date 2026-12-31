@@ -348,7 +348,7 @@ data SortDir = SortAsc | SortDesc
 ||| (ESetConfig, ECurrentSetting), set-returning functions are FROM items (SrfFn), aggregates are AggCall's.
 public export
 data CatalogFn
-  = FnPgCurrentXactId
+  = FnPgCurrentXactId | FnPgCurrentXactIdIfAssigned
   | FnAdvisoryXactLock | FnAdvisoryXactLockShared | FnTryAdvisoryXactLock | FnHashTextExtended | FnHashBytesExtended
   | FnOctetLength | FnCharLength | FnLower | FnUpper | FnAbs | FnSign | FnRound | FnTrunc | FnCeil | FnFloor | FnGcd
   | FnLcm | FnPower | FnSqrt | FnLeast | FnGreatest | FnWidthBucket | FnMinScale | FnScale | FnStartsWith | FnStrpos
@@ -366,6 +366,7 @@ data CatalogFn
 export
 catalogFnName : CatalogFn -> String
 catalogFnName FnPgCurrentXactId = "pg_current_xact_id"
+catalogFnName FnPgCurrentXactIdIfAssigned = "pg_current_xact_id_if_assigned"
 catalogFnName FnAdvisoryXactLock = "pg_advisory_xact_lock"
 catalogFnName FnAdvisoryXactLockShared = "pg_advisory_xact_lock_shared"
 catalogFnName FnTryAdvisoryXactLock = "pg_try_advisory_xact_lock"

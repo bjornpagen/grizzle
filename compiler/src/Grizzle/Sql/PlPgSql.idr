@@ -403,6 +403,17 @@ record LoopExit (ar : Nat) where
   test : SqlExpr ar NotNull
   0 none : (wExpr test).relations = []
 
+||| How a check or judge call is guarded in PL/pgSQL:
+||| - `GuardDefault`: use the statement's syntactic non-empty / `cardinality > 1` guard (or none for unguarded judges).
+||| - `GuardNonEmpty ks`: run only when at least one listed array parameter has `cardinality > 0`.
+||| - `GuardRowCountLt rcVar arr`: run only when the preceding `ON CONFLICT DO NOTHING` insert stored fewer rows
+|||   (`GET DIAGNOSTICS rcVar = ROW_COUNT`) than `cardinality(arr)`, proving at least one submitted row conflicted.
+public export
+data CheckGuard : (ar : Nat) -> Type where
+  GuardDefault : CheckGuard ar
+  GuardNonEmpty : List (Fin ar) -> CheckGuard ar
+  GuardRowCountLt : (rcVar : SqlIdent) -> (arr : Fin ar) -> CheckGuard ar
+
 ||| A body statement after the lock statement (a write, a maintenance statement, a capture).
 public export
 data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
@@ -414,9 +425,9 @@ data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
   PlNative : (b : SqlBody ar) -> Advised ev b -> Capture -> List1 (NativeRefusal ev ar) -> PlStmt ev ar
   ||| A check run where it stands, before the statements after it: raises when its SELECT answers any row (a computed
   ||| attribute's given value differing from the computed one, checked before its insert).
-  PlCheck : CheckSpec ev ar -> PlStmt ev ar
+  PlCheck : CheckGuard ar -> CheckSpec ev ar -> PlStmt ev ar
   ||| A check run where it stands through its internals judge (`j__*`), so scoped writer RLS never hides colliding rows.
-  PlJudgeCheck : (guard : List (Fin ar)) -> (state : CheckState) -> (constraint : SqlIdent) -> (call : SqlExpr ar NotNull) -> PlStmt ev ar
+  PlJudgeCheck : (guard : CheckGuard ar) -> (state : CheckState) -> (constraint : SqlIdent) -> (call : SqlExpr ar NotNull) -> PlStmt ev ar
   ||| An update or delete by key, run once: its statement answers each submitted key no stored row held (its `reason`
   ||| column 1) and each key submitted twice (2); the keys of each reason are gathered, and the call raises P0002
   ||| (no_data_found) naming the unheld ones, else 21000 (cardinality_violation, as PostgreSQL raises for a row changed
@@ -559,11 +570,9 @@ record PatternGuard where
 ||| only the violating keys' texts, which the call refuses with the law's SQLSTATE and name.
 public export
 data FnCheck : (0 ev : Evidence) -> (ar : Nat) -> Type where
-  RunCheck : CheckSpec ev ar -> FnCheck ev ar
-  ||| A law's commit-time probe run through its internals judge (`j__*`). When `guard` is non-empty, every listed
-  ||| split-read/delta local array being empty (`cardinality(p__k) = 0`) provably implies the probe returns 0 rows, so
-  ||| the call is guarded with `IF cardinality(p__a) > 0 OR ... THEN` to avoid cold-start SPI planning of unused judges.
-  JudgeCheck : (guard : List (Fin ar)) -> (state : CheckState) -> (constraint : SqlIdent) -> (call : SqlExpr ar NotNull) -> FnCheck ev ar
+  RunCheck : CheckGuard ar -> CheckSpec ev ar -> FnCheck ev ar
+  ||| A law's commit-time probe run through its internals judge (`j__*`).
+  JudgeCheck : (guard : CheckGuard ar) -> (state : CheckState) -> (constraint : SqlIdent) -> (call : SqlExpr ar NotNull) -> FnCheck ev ar
 
 ||| A body, in the order it runs: its variables, its gates (an array variable starts as its type's empty array; any other is
 ||| assigned before use, by INTO STRICT, a row count or an assignment), the split reads' fills the lock keys may read (as many as
@@ -693,7 +702,7 @@ carryCheck : (0 c : Carry a b) -> CheckSpec a ar -> CheckSpec b ar
 carryCheck c (MkCheckSpec st k key v adv) = MkCheckSpec st k key v (carryAdvised c adv)
 
 carryFnCheck : (0 c : Carry a b) -> FnCheck a ar -> FnCheck b ar
-carryFnCheck c (RunCheck k) = RunCheck (carryCheck c k)
+carryFnCheck c (RunCheck g k) = RunCheck g (carryCheck c k)
 carryFnCheck _ (JudgeCheck g st k call) = JudgeCheck g st k call
 
 ||| Whether body parameter `k` is a PL/pgSQL array local (`FromLocal`), always non-null and initialized to `'{}'`.
@@ -945,6 +954,56 @@ stmtNonEmptyGuard isLocal fillGroup stmt =
       fromGuard ctes (FromJoin _ lhs rhs) = shorterGuard (fromGuard ctes lhs) (fromGuard ctes rhs)
       fromGuard _ _ = Nothing
 
+||| Array parameters guarding a DML body whose `INSERT ... SELECT` has no CTEs: when all returned parameters are empty,
+||| the DML touches 0 rows and performs no side effects.
+export
+bodyNonEmptyGuard : {0 ar : Nat} -> (Fin ar -> Maybe Nat) -> SqlBody ar -> List (Fin ar)
+bodyNonEmptyGuard fillGroup (BodyInsert (MkInsertStmt [] _ _ _ (InsertSelect q) _ _)) =
+  stmtNonEmptyGuard (const True) fillGroup q
+bodyNonEmptyGuard _ _ = []
+
+||| Single-unnest `GROUP BY ... HAVING count(*) > 1` duplicate-key check over an array whose row count equals
+||| `cardinality(k)`: a 0- or 1-row array can never satisfy `count(*) > 1`, so `IF cardinality(k) > 1 THEN` suffices.
+export
+singleUnnestGroupDup : {0 ar : Nat} -> (Fin ar -> Maybe Nat) -> SelectStmt ar -> Maybe (Fin ar)
+singleUnnestGroupDup fillGroup
+  (MkSelectStmt [] (BodySingle (MkSelectCore _ _ [FromUnnest (EParam k ::: rest) _ _] NoWhere (_ :: _) (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1)))))) _ _ _) =
+    if sameWidth rest then Just k else Nothing
+  where
+    sameWidth : List (SqlExpr ar NotNull) -> Bool
+    sameWidth [] = True
+    sameWidth xs = case fillGroup k of
+      Nothing => False
+      Just g => all (\e => case e of { EParam k' => fillGroup k' == Just g; _ => False }) xs
+singleUnnestGroupDup _ _ = Nothing
+
+||| Lead array parameter `k` of a pure single-unnest `INSERT ... SELECT` source (optionally wrapped in one non-lateral
+||| `ORDER BY / OFFSET 0` subquery) whose emitted row count is provably at most `cardinality(k)`. When `INSERT ... ON
+||| CONFLICT DO NOTHING` reports `ROW_COUNT = cardinality(k)`, every input row was inserted and zero rows conflicted.
+export
+singleUnnestInsertLead : {0 ar : Nat} -> (Fin ar -> Maybe Nat) -> SelectStmt ar -> Maybe (Fin ar)
+singleUnnestInsertLead fillGroup stmt =
+  if stmtHasSideEffectCte stmt then Nothing else unwrap stmt
+  where
+    sameWidth : Fin ar -> List (SqlExpr ar NotNull) -> Bool
+    sameWidth _ [] = True
+    sameWidth k xs = case fillGroup k of
+      Nothing => False
+      Just g => all (\e => case e of { EParam k' => fillGroup k' == Just g; _ => False }) xs
+
+    unwrapCore : SelectCore ar -> Maybe (Fin ar)
+    unwrapCore (MkSelectCore _ _ [FromUnnest (EParam k ::: rest) _ _] _ [] NoHaving) =
+      if sameWidth k rest then Just k else Nothing
+    unwrapCore _ = Nothing
+
+    unwrap : SelectStmt ar -> Maybe (Fin ar)
+    unwrap (MkSelectStmt [] (BodySingle (MkSelectCore _ _ [FromSubquery NonLateral inner _] NoWhere [] NoHaving)) _ _ _) =
+      case inner of
+        MkSelectStmt [] (BodySingle innerCore) _ _ _ => unwrapCore innerCore
+        _ => Nothing
+    unwrap (MkSelectStmt [] (BodySingle core) _ _ _) = unwrapCore core
+    unwrap _ = Nothing
+
 carryNative : (0 c : Carry a b) -> NativeRefusal a ar -> NativeRefusal b ar
 carryNative c (MkNativeRefusal cond k key probe adv) = MkNativeRefusal cond k key probe (carryAdvised c adv)
 carryNative _ (JudgeNativeRefusal cond k call) = JudgeNativeRefusal cond k call
@@ -957,7 +1016,7 @@ mutual
   carryStmt c (PlRun q adv cap) = PlRun q (carryAdvised c adv) cap
   carryStmt _ (PlAssign v e) = PlAssign v e
   carryStmt c (PlNative q adv cap rs) = PlNative q (carryAdvised c adv) cap (map (carryNative c) rs)
-  carryStmt c (PlCheck k) = PlCheck (carryCheck c k)
+  carryStmt c (PlCheck g k) = PlCheck g (carryCheck c k)
   carryStmt _ (PlJudgeCheck g st k call) = PlJudgeCheck g st k call
   carryStmt c (PlKeyed q adv r ks k rs) = PlKeyed q (carryAdvised c adv) r ks k (map (carryNative c) rs)
   carryStmt c (PlFill fill) = PlFill (carryFill c fill)

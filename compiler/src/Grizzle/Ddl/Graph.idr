@@ -198,7 +198,7 @@ writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
     locksRefs (k :: ks) a = selectRefs k.keys (locksRefs ks a)
     -- a check run in the function reads its violation query; a law's judge is called by name over the body's parameters
     checkRefs' : FnCheck ev' ar -> Acc
-    checkRefs' (RunCheck c) a = selectRefs c.violation a
+    checkRefs' (RunCheck _ c) a = selectRefs c.violation a
     checkRefs' (JudgeCheck _ _ _ call) a = exprRefs call a
     checksRefs : List (FnCheck ev' ar) -> Acc
     checksRefs [] a = a
@@ -212,7 +212,7 @@ writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
       stmtRefs (PlRun body _ _) a = sqlBodyRefs body a
       stmtRefs (PlAssign _ e) a = exprRefs e a
       stmtRefs (PlNative body _ _ rs) a = sqlBodyRefs body (nativesRefs (forget rs) a)
-      stmtRefs (PlCheck c) a = checkRefs' (RunCheck c) a
+      stmtRefs (PlCheck _ c) a = checkRefs' (RunCheck GuardDefault c) a
       stmtRefs (PlJudgeCheck _ _ _ call) a = exprRefs call a
       stmtRefs (PlKeyed body _ _ _ _ rs) a = sqlBodyRefs body (nativesRefs rs a)
       stmtRefs (PlFill f) a = selectRefs f.query a

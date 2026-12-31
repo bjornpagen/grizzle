@@ -107,6 +107,8 @@ data Plain
   | PlainMemberAdmin
   -- empty-table reshape runtime guard SQLSTATE
   | PlainReshapeNonEmptyCode
+  -- zero literal `'0'` for `coalesce(pg_current_xact_id_if_assigned(), '0'::xid8)`
+  | PlainZero
 
 mutual
   ||| An escaped string constant, `E'…'`, by where its text comes from (a statement's own: a function's body).
@@ -735,6 +737,7 @@ render root =
         PlainReadCommitted => "read committed"
         PlainEmptyArray => "{}"
         PlainReshapeNonEmptyCode => "GZ010"
+        PlainZero => "0"
       decimalText = \u, sc =>
         let ds = show u
             dlen = length ds
@@ -2044,8 +2047,27 @@ guardedBy pr ks body =
   let cond = sepBy (sp <+> kw KOr <+> sp) (map (\k => cardinality (fst (pr k)) <~> op OpGt <~> nat 0) ks) in
   line (kw KIf <~> cond <~> kw KThen) ++ deeper body ++ endIf
 
-checkLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> CheckSpec ev ar -> List Line
-checkLines mode _ _ pr (MkCheckSpec (OutcomeArmCheck fire) c _ v a) =
+-- Wrap a statement or check in `IF cardinality(p__a) > 0 OR ... THEN <body...> ELSE <onSkip...> END IF;`
+-- (used when a skipped DML statement still needs to zero its `RowCountInto` variable).
+guardedOrElse : (pr : Fin ar -> (Sql, SqlPrec)) -> List (Fin ar) -> List Line -> List Line -> List Line
+guardedOrElse _ [] body _ = body
+guardedOrElse pr ks body [] = guardedBy pr ks body
+guardedOrElse pr ks body onSkip =
+  let cond = sepBy (sp <+> kw KOr <+> sp) (map (\k => cardinality (fst (pr k)) <~> op OpGt <~> nat 0) ks) in
+  line (kw KIf <~> cond <~> kw KThen) ++ deeper body ++ line (kw KElse) ++ deeper onSkip ++ endIf
+
+-- Guard a check by a `CheckGuard`:
+-- - `GuardRowCountLt rcVar arr`: `IF rcVar < cardinality(arr) THEN ... END IF;`
+-- - `GuardNonEmpty ks`: `IF cardinality(k1) > 0 OR ... THEN ... END IF;`
+-- - `GuardDefault`: fall back to `fallback` (for `PlCheck`/`RunCheck`: `cardinality > 1` on dup checks, else `stmtNonEmptyGuard`).
+applyCheckGuard : (pr : Fin ar -> (Sql, SqlPrec)) -> CheckGuard ar -> List Line -> List Line
+applyCheckGuard pr (GuardRowCountLt rcVar arr) body =
+  line (kw KIf <~> ident rcVar <~> op OpLt <~> cardinality (fst (pr arr)) <~> kw KThen) ++ deeper body ++ endIf
+applyCheckGuard pr (GuardNonEmpty ks) body = guardedBy pr ks body
+applyCheckGuard _ GuardDefault body = body
+
+checkLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> CheckGuard ar -> CheckSpec ev ar -> List Line
+checkLines mode _ _ pr _ (MkCheckSpec (OutcomeArmCheck fire) c _ v a) =
   let cond = case fire of
         FireWhenPresent => kw KFound
         FireWhenAbsent => kws [KNot, KFound] in
@@ -2058,34 +2080,45 @@ checkLines mode _ _ pr (MkCheckSpec (OutcomeArmCheck fire) c _ v a) =
                         , assign (kw KMessage) (esc (EscIdent c)) ]))
     ++ endIf
     ++ line (kw KClose <~> local LocalP <+> semi)
-checkLines mode isLocal fillGroup pr (MkCheckSpec st c ks v a) =
-  guardedBy pr (stmtNonEmptyGuard isLocal fillGroup v) (keysInto mode pr ks v (adviceOf a) ++ refuseAny LocalKeys (checkSqlstate st) c)
+checkLines mode _ fillGroup pr guard (MkCheckSpec st c ks v a) =
+  let body = keysInto mode pr ks v (adviceOf a) ++ refuseAny LocalKeys (checkSqlstate st) c in
+  case guard of
+    GuardRowCountLt _ _ => applyCheckGuard pr guard body
+    GuardNonEmpty gks => guardedBy pr gks body
+    GuardDefault => case singleUnnestGroupDup fillGroup v of
+      Just k =>
+        line (kw KIf <~> cardinality (fst (pr k)) <~> op OpGt <~> nat 1 <~> kw KThen) ++ deeper body ++ endIf
+      Nothing =>
+        guardedBy pr (stmtNonEmptyGuard (const True) fillGroup v) body
 
 -- A function's closing check: one it runs itself, or its law's judge called over the body's parameters, its keys
 -- refused alike.
 fnCheckLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> FnCheck ev ar -> List Line
-fnCheckLines mode isLocal fillGroup pr (RunCheck k) = checkLines mode isLocal fillGroup pr k
+fnCheckLines mode isLocal fillGroup pr (RunCheck g k) = checkLines mode isLocal fillGroup pr g k
 fnCheckLines _ _ _ pr (JudgeCheck guard st c call) =
-  guardedBy pr guard (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c)
+  applyCheckGuard pr guard (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c)
 
 -- A body parameter's name, `p_k` for `$k`: a split read's local is named so (and a function parameter is too).
 paramVar : Fin ar -> Sql
 paramVar k = ident (spell (ParamName (cast (S (finToNat k)))))
 
 -- A split read's fill: every column's values gathered into its local in one statement, so the locals stand row for row.
-fillLines : AdviceMode -> (Fin ar -> Bool) -> (pr : Fin ar -> (Sql, SqlPrec)) -> SplitFill ev ar -> List Line
-fillLines mode isTextLocal pr f =
+-- For top-level fills (`inLoop = False`), locals start as `'{}'` from DECLARE; when `stmtNonEmptyGuard` proves all
+-- required input arrays are empty, the entire SELECT is skipped.
+fillLines : AdviceMode -> Bool -> (Fin ar -> Bool) -> (Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> SplitFill ev ar -> List Line
+fillLines mode inLoop isTextLocal fillGroup pr f =
   let x = wrapAs LocalC (adviceOf (advice f)) (BodySelect (query f))
       ks = forget (into f)
-      vs = map paramVar ks in
-  underWrapper mode x
-    (line (withLifted pr x [] <+> kw KSelect
-         <~> commaSep (map (\k =>
-               let colRef = local LocalC <+> pu PDot <+> paramVar k
-                   elemExpr = if isTextLocal k then castTo colRef (TyBuiltin TText) else colRef in
-               orEmpty (STok (TAgg AggArray) <+> parens elemExpr)) ks)
-         <~> kw KInto <~> commaSep vs
-         <~> kw KFrom <~> fromWrapped pr x <+> parens (commaSep vs) <+> semi))
+      vs = map paramVar ks
+      stmt = underWrapper mode x
+        (line (withLifted pr x [] <+> kw KSelect
+             <~> commaSep (map (\k =>
+                   let colRef = local LocalC <+> pu PDot <+> paramVar k
+                       elemExpr = if isTextLocal k then castTo colRef (TyBuiltin TText) else colRef in
+                   orEmpty (STok (TAgg AggArray) <+> parens elemExpr)) ks)
+             <~> kw KInto <~> commaSep vs
+             <~> kw KFrom <~> fromWrapped pr x <+> parens (commaSep vs) <+> semi)) in
+  if inLoop then stmt else guardedBy pr (stmtNonEmptyGuard (const True) fillGroup (query f)) stmt
 
 -- Whether any statement, inside a loop too, is of a kind (natively checked, by key): its body declares that kind's locals.
 mutual
@@ -2107,7 +2140,7 @@ isKeyed (PlKeyed _ _ _ _ _ _) = True
 isKeyed _ = False
 
 isPreStateArm : PlStmt ev ar -> Bool
-isPreStateArm (PlCheck (MkCheckSpec (OutcomeArmCheck _) _ _ _ _)) = True
+isPreStateArm (PlCheck _ (MkCheckSpec (OutcomeArmCheck _) _ _ _ _)) = True
 isPreStateArm _ = False
 
 isCommittedArm : PlStmt ev ar -> Bool
@@ -2148,26 +2181,39 @@ nativeLines mode pr run (r ::: rs) =
     arm k (JudgeNativeRefusal cond c call) =
       deeper (line (kw k <~> assign (local LocalConstraint) (esc (EscIdent c)) <~> kw KThen))
         ++ deeper (deeper (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
-mutual
-  stmtLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (isTextLocal : Fin ar -> Bool) -> (isTextIdent : SqlIdent -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
-  stmtLines mode _ _ isTextIdent _ pr (PlRun s a c) = runLines mode isTextIdent pr (adviceOf a) s c
-  stmtLines _ _ _ _ _ pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
-  stmtLines mode _ _ isTextIdent _ pr (PlNative s a c rs) = nativeLines mode pr (runLines mode isTextIdent pr (adviceOf a) s c) rs
-  stmtLines mode isLocal _ _ fillGroup pr (PlCheck c) = checkLines mode isLocal fillGroup pr c
-  stmtLines _ _ _ _ _ pr (PlJudgeCheck g st c call) =
-    guardedBy pr g (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c)
-  stmtLines mode _ _ _ _ pr (PlKeyed b a r ks c []) = keyedLines mode pr (adviceOf a) b r ks c
-  stmtLines mode _ _ _ _ pr (PlKeyed b a r ks c (r0 :: rs)) = nativeLines mode pr (keyedLines mode pr (adviceOf a) b r ks c) (r0 ::: rs)
-  stmtLines mode _ isTextLocal _ _ pr (PlFill f) = fillLines mode isTextLocal pr f
-  stmtLines mode isLocal isTextLocal isTextIdent fillGroup pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
-    line (kw KLoop)
-      ++ deeper (stmtLines mode isLocal isTextLocal isTextIdent fillGroup pr h ++ stmtsLines mode isLocal isTextLocal isTextIdent fillGroup pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines mode isLocal isTextLocal isTextIdent fillGroup pr t)
-      ++ line (kws [KEnd, KLoop] <+> semi)
-  stmtLines _ _ _ _ _ pr (PlMaintainCall call) = line (kw KPerform <~> exprSql pr call <+> semi)
+-- Guard an INSERT/DML statement whose `bodyNonEmptyGuard` proves 0 input rows when its arrays are empty,
+-- zeroing any `RowCountInto` variable on the skipped branch.
+guardedDml : (pr : Fin ar -> (Sql, SqlPrec)) -> (Fin ar -> Maybe Nat) -> SqlBody ar -> Capture -> List Line -> List Line
+guardedDml pr fillGroup s cap body = case cap of
+  NoCapture => guardedBy pr (bodyNonEmptyGuard fillGroup s) body
+  AppendColumns _ => guardedBy pr (bodyNonEmptyGuard fillGroup s) body
+  RowCountInto v => guardedOrElse pr (bodyNonEmptyGuard fillGroup s) body (line (ident v <~> pu PAssign <~> nat 0 <+> semi))
+  ExactlyInto _ => body
+  OutcomeArmInto _ _ _ => body
 
-  stmtsLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (isTextLocal : Fin ar -> Bool) -> (isTextIdent : SqlIdent -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> List (PlStmt ev ar) -> List Line
-  stmtsLines _ _ _ _ _ _ [] = []
-  stmtsLines mode isLocal isTextLocal isTextIdent fillGroup pr (s :: ss) = stmtLines mode isLocal isTextLocal isTextIdent fillGroup pr s ++ stmtsLines mode isLocal isTextLocal isTextIdent fillGroup pr ss
+mutual
+  stmtLines : AdviceMode -> Bool -> (isLocal : Fin ar -> Bool) -> (isTextLocal : Fin ar -> Bool) -> (isTextIdent : SqlIdent -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
+  stmtLines mode _ _ _ isTextIdent fillGroup pr (PlRun s a c) =
+    guardedDml pr fillGroup s c (runLines mode isTextIdent pr (adviceOf a) s c)
+  stmtLines _ _ _ _ _ _ pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
+  stmtLines mode _ _ _ isTextIdent fillGroup pr (PlNative s a c rs) =
+    guardedDml pr fillGroup s c (nativeLines mode pr (runLines mode isTextIdent pr (adviceOf a) s c) rs)
+  stmtLines mode _ isLocal _ _ fillGroup pr (PlCheck g c) = checkLines mode isLocal fillGroup pr g c
+  stmtLines _ _ _ _ _ _ pr (PlJudgeCheck g st c call) =
+    applyCheckGuard pr g (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c)
+  stmtLines mode _ _ _ _ _ pr (PlKeyed b a r ks c []) = keyedLines mode pr (adviceOf a) b r ks c
+  stmtLines mode _ _ _ _ _ pr (PlKeyed b a r ks c (r0 :: rs)) = nativeLines mode pr (keyedLines mode pr (adviceOf a) b r ks c) (r0 ::: rs)
+  stmtLines mode inLoop _ isTextLocal _ fillGroup pr (PlFill f) = fillLines mode inLoop isTextLocal fillGroup pr f
+  stmtLines mode _ isLocal isTextLocal isTextIdent fillGroup pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
+    line (kw KLoop)
+      ++ deeper (stmtLines mode True isLocal isTextLocal isTextIdent fillGroup pr h ++ stmtsLines mode True isLocal isTextLocal isTextIdent fillGroup pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines mode True isLocal isTextLocal isTextIdent fillGroup pr t)
+      ++ line (kws [KEnd, KLoop] <+> semi)
+  stmtLines _ _ _ _ _ _ pr (PlMaintainCall call) = line (kw KPerform <~> exprSql pr call <+> semi)
+
+  stmtsLines : AdviceMode -> Bool -> (isLocal : Fin ar -> Bool) -> (isTextLocal : Fin ar -> Bool) -> (isTextIdent : SqlIdent -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> List (PlStmt ev ar) -> List Line
+  stmtsLines _ _ _ _ _ _ _ [] = []
+  stmtsLines mode inLoop isLocal isTextLocal isTextIdent fillGroup pr (s :: ss) =
+    stmtLines mode inLoop isLocal isTextLocal isTextIdent fillGroup pr s ++ stmtsLines mode inLoop isLocal isTextLocal isTextIdent fillGroup pr ss
 
 modeFlag : AdvisoryMode -> Sql
 modeFlag LockExclusive = kw KTrue
@@ -2178,60 +2224,112 @@ rankArm (MkLockKey _ m q) =
   kw KSelect <~> localDot LocalL LocalId <~> kw KAs <~> local LocalId <+> pu PComma <~> modeFlag m <~> kw KAs <~> local LocalX
     <~> kw KFrom <~> parens (selectSql q) <~> kw KAs <~> local LocalL <+> parens (local LocalId)
 
+-- Merge identical lock SELECT arms, keeping LockExclusive whenever any duplicate arm requests exclusive mode.
+coalesceLocks : List LockKey -> List LockKey
+coalesceLocks = go []
+  where
+    stronger : AdvisoryMode -> AdvisoryMode -> AdvisoryMode
+    stronger LockExclusive _ = LockExclusive
+    stronger _ LockExclusive = LockExclusive
+    stronger LockShared LockShared = LockShared
+
+    insertArm : LockKey -> List (String, LockKey) -> List (String, LockKey)
+    insertArm lk [] = [(render (selectSql lk.keys), lk)]
+    insertArm lk ((kSql, cur) :: rest) =
+      let s = render (selectSql lk.keys) in
+      if s == kSql
+        then (kSql, MkLockKey cur.rank (stronger cur.mode lk.mode) cur.keys) :: rest
+        else (kSql, cur) :: insertArm lk rest
+
+    go : List (String, LockKey) -> List LockKey -> List LockKey
+    go acc [] = map snd acc
+    go acc (x :: xs) = go (insertArm x acc) xs
+
+-- A single-row scalar lock SELECT (`SELECT <expr>` with no FROM, WHERE, CTEs, GROUP BY, or UNION): guaranteed to
+-- produce exactly 1 lock id, so it lowers directly to one `PERFORM pg_advisory_xact_lock[_shared](<expr>);`.
+singleLockExpr : SelectStmt 0 -> Maybe (SqlExpr 0 NotNull)
+singleLockExpr (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr e _ ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset) = Just e
+singleLockExpr _ = Nothing
+
+needsLockLoop : LockStatement ev dp -> Bool
+needsLockLoop (MkLockStatement [] _ _ _) = False
+needsLockLoop (MkLockStatement (k :: ks) _ _ _) = case coalesceLocks (k :: ks) of
+  [MkLockKey _ _ q] => case singleLockExpr q of { Just _ => False; Nothing => True }
+  _ => True
+
 -- Every id once, in its strongest requested mode, in id order alone: one global order whatever the ranks. Admitted first:
 -- the window counts every distinct id before the first is locked, and a call past its transaction's share of the lock
 -- table (max_locks_per_transaction, the server's own) by its ids and what its transaction holds beside them is refused
--- GZ005, its DETAIL the entries it would take, holding no advisory lock.
+-- GZ005, its DETAIL the entries it would take, holding no advisory lock. A single scalar lock specializes directly to
+-- one `PERFORM pg_advisory_xact_lock[_shared](<expr>);` without a cursor loop or window sort.
 lockLines : AdviceMode -> LockStatement ev dp -> List Line
 lockLines _ (MkLockStatement [] _ _ _) = []
 lockLines mode (MkLockStatement (k :: ks) reserve a _) =
-  advised mode a $
-    line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
-      <~> commaSep [ localDot LocalD LocalId, localDot LocalD LocalX
-                   , kw KCount <+> parens (pu PStar) <~> kw KOver <~> parens neutral <~> kw KAs <~> local LocalN ]
-      <~> kw KFrom <~> parens (kws [KSelect, KDistinct, KOn] <~> parens (localDot LocalK LocalId)
-        <~> commaSep [localDot LocalK LocalId, localDot LocalK LocalX] <~> kw KFrom
-        <~> parens (sepBy (sp <+> kws [KUnion, KAll] <+> sp) (map rankArm (k :: ks))) <~> kw KAs <~> local LocalK
-        <~> kws [KOrder, KBy] <~> commaSep [localDot LocalK LocalId, localDot LocalK LocalX <~> kw KDesc])
-      <~> kw KAs <~> local LocalD <~> kws [KOrder, KBy] <~> localDot LocalD LocalId <~> kw KLoop)
-    ++ deeper (line (kw KIf <~> taking <~> op OpGt
-         <~> castTo (kw KCurrentSetting <+> parens (plain (PlainSetting MaxLocksPerTransaction))) (TyBuiltin TInt4) <~> kw KThen))
-    ++ deeper (deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlLockShareExceeded))
+  case coalesceLocks (k :: ks) of
+    [] => []
+    [MkLockKey _ m q] => case singleLockExpr q of
+      Just e =>
+        let takingConst = nat (S reserve)
+            fn = case m of { LockExclusive => FnAdvisoryXactLock; LockShared => FnAdvisoryXactLockShared } in
+        advised mode a $
+          line (kw KIf <~> takingConst <~> op OpGt
+               <~> castTo (kw KCurrentSetting <+> parens (plain (PlainSetting MaxLocksPerTransaction))) (TyBuiltin TInt4) <~> kw KThen)
+            ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlLockShareExceeded))
                                    , assign (kw KMessage) (plain (PlainMessage LockShareExceeded))
-                                   , assign (kw KDetail) (castTo (parens taking) (TyBuiltin TText)) ])))
-    ++ deeper endIf
-    ++ deeper (line (kw KIf <~> localDot LocalLock LocalX <~> kw KThen
-      <~> kw KPerform <~> catalogFn FnAdvisoryXactLock <+> parens (localDot LocalLock LocalId) <+> semi
-      <~> kw KElse <~> kw KPerform <~> catalogFn FnAdvisoryXactLockShared <+> parens (localDot LocalLock LocalId) <+> semi
-      <~> kws [KEnd, KIf] <+> semi))
-    ++ line (kws [KEnd, KLoop] <+> semi)
+                                   , assign (kw KDetail) (castTo takingConst (TyBuiltin TText)) ]))
+            ++ endIf
+            ++ line (kw KPerform <~> catalogFn fn <+> parens (exprSql bare e) <+> semi)
+      Nothing => loopLines [MkLockKey k.rank m q]
+    arms => loopLines arms
   where
-    -- the entries the call's transaction would take: its distinct ids and what it holds beside them
     taking : Sql
     taking = localDot LocalLock LocalN <~> op OpAdd <~> nat reserve
+
+    loopLines : List LockKey -> List Line
+    loopLines arms =
+      advised mode a $
+        line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
+          <~> commaSep [ localDot LocalD LocalId, localDot LocalD LocalX
+                       , kw KCount <+> parens (pu PStar) <~> kw KOver <~> parens neutral <~> kw KAs <~> local LocalN ]
+          <~> kw KFrom <~> parens (kws [KSelect, KDistinct, KOn] <~> parens (localDot LocalK LocalId)
+            <~> commaSep [localDot LocalK LocalId, localDot LocalK LocalX] <~> kw KFrom
+            <~> parens (sepBy (sp <+> kws [KUnion, KAll] <+> sp) (map rankArm arms)) <~> kw KAs <~> local LocalK
+            <~> kws [KOrder, KBy] <~> commaSep [localDot LocalK LocalId, localDot LocalK LocalX <~> kw KDesc])
+          <~> kw KAs <~> local LocalD <~> kws [KOrder, KBy] <~> localDot LocalD LocalId <~> kw KLoop)
+        ++ deeper (line (kw KIf <~> taking <~> op OpGt
+             <~> castTo (kw KCurrentSetting <+> parens (plain (PlainSetting MaxLocksPerTransaction))) (TyBuiltin TInt4) <~> kw KThen))
+        ++ deeper (deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlLockShareExceeded))
+                                       , assign (kw KMessage) (plain (PlainMessage LockShareExceeded))
+                                       , assign (kw KDetail) (castTo (parens taking) (TyBuiltin TText)) ])))
+        ++ deeper endIf
+        ++ deeper (line (kw KIf <~> localDot LocalLock LocalX <~> kw KThen
+          <~> kw KPerform <~> catalogFn FnAdvisoryXactLock <+> parens (localDot LocalLock LocalId) <+> semi
+          <~> kw KElse <~> kw KPerform <~> catalogFn FnAdvisoryXactLockShared <+> parens (localDot LocalLock LocalId) <+> semi
+          <~> kws [KEnd, KIf] <+> semi))
+        ++ line (kws [KEnd, KLoop] <+> semi)
 
 declLines : (SqlIdent, SqlType) -> List Line
 declLines (v, t@(TyArray _)) = line (ident v <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
 declLines (v, t) = line (ident v <~> sqlType t <+> semi)
 
--- One statement's rows answered into OUT arrays: its arrays started empty (an OUT parameter starts NULL), then its rows,
--- in the order its query delivers them, each column appended to its array. Its query is opened as the cursor `__p`,
--- which plans it, under its advice alone; the rows are fetched after the advice is cleared, so the loop's own
--- expressions (the fetch's test, each append) are planned under none (a FOR loop would plan them under the query's).
+-- One statement's rows answered into OUT arrays in a single SQL statement via `array_agg` over an OFFSET 0 fenced
+-- subquery (exact `fillLines` pattern: preserves query row order, coalesces empty results to `'{}'`, casts array-typed
+-- columns to `::text`, and eliminates PL/pgSQL `OPEN/FETCH/LOOP` cursor and O(n^2) array concatenation overhead).
 answeredLines : AdviceMode -> (pr : Fin n -> (Sql, SqlPrec)) -> (q : SelectStmt n) -> Advised ev (BodySelect q) -> List1 (SqlIdent, SqlIdent, SqlType) -> List Line
 answeredLines mode pr q a cs =
-  concatMap (\(_, v, _) => line (ident v <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) (forget cs)
-    ++ advised mode (adviceOf a) (line (kw KOpen <~> local LocalP <~> kws [KNo, KScroll, KFor] <~> selectWith pr q <+> semi))
-    ++ line (kw KLoop)
-    ++ deeper (line (kw KFetch <~> local LocalP <~> kw KInto <~> local LocalR <+> semi)
-         ++ line (kws [KExit, KWhen, KNot, KFound] <+> semi)
-         ++ concatMap (\(c, v, t) =>
-              let val = case t of
-                          TyArray _ => castTo (local LocalR <+> pu PDot <+> ident c) (TyBuiltin TText)
-                          _ => local LocalR <+> pu PDot <+> ident c in
-              line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> val <+> semi)) (forget cs))
-    ++ line (kws [KEnd, KLoop] <+> semi)
-    ++ line (kw KClose <~> local LocalP <+> semi)
+  let x = wrapAs LocalC (adviceOf a) (BodySelect q)
+      items = forget cs
+      vs = map (\(_, v, _) => ident v) items in
+  underWrapper mode x
+    (line (withLifted pr x [] <+> kw KSelect
+         <~> commaSep (map (\(_, v, t) =>
+               let colRef = local LocalC <+> pu PDot <+> ident v
+                   elemExpr = case t of
+                                TyArray _ => castTo colRef (TyBuiltin TText)
+                                _ => colRef in
+               orEmpty (STok (TAgg AggArray) <+> parens elemExpr)) items)
+         <~> kw KInto <~> commaSep vs
+         <~> kw KFrom <~> fromWrapped pr x <+> parens (commaSep vs) <+> semi))
 
 -- A read-back child's parameter as its statement reads it: the function's own (`pr`), or its parent's OUT array.
 childParam : (pr : Fin ar -> (Sql, SqlPrec)) -> Vect w (ChildBind ar) -> Fin w -> (Sql, SqlPrec)
@@ -2252,30 +2350,26 @@ mutual
 backLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> BackOut ev ar -> List Line
 backLines mode pr (MkBackOut q a cs kids) = answeredLines mode pr q a cs ++ childrenLines mode pr kids
 
--- The answer: a write's every read-back's arrays, then the commit mark, then RETURN of the OUT parameters' one row; a
--- load apply's query, returned as its table.
+-- The answer: a write's every read-back's arrays, then the commit mark (reading `pg_current_xact_id_if_assigned()` so
+-- 0-row idempotent replays allocate zero XIDs), then RETURN of the OUT parameters' one row; a load apply's query,
+-- returned as its table.
 resultLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> PlResult ev ar -> List Line
 resultLines mode pr (ReturnsOut bs) =
   concatMap (backLines mode pr) bs
-    ++ line (ident markOut <~> pu PAssign <~> catalogFn FnPgCurrentXactId <+> parens neutral <+> semi)
+    ++ line (ident markOut <~> pu PAssign <~> kw KCoalesce <+> parens (commaSep [catalogFn FnPgCurrentXactIdIfAssigned <+> parens neutral, castTo (plain PlainZero) (TyBuiltin TXid8)]) <+> semi)
     ++ line (kw KReturn <+> semi)
 resultLines mode pr (ReturnsTable _ q a) =
   advised mode (adviceOf a) (line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi)) ++ line (kw KReturn <+> semi)
 
--- Whether a result reads a read-back's rows, by the cursor `__p` into the record variable `__r`.
-readsBacks : PlResult ev ar -> Bool
-readsBacks (ReturnsOut (_ :: _)) = True
-readsBacks _ = False
-
 -- One relation parameter's row array checked: one-dimensional first (array_position refuses a multidimensional array
 -- with its own error), then no row NULL nor holding a NULL column (`NOT (__e IS NOT NULL)`: a row value IS NOT NULL
--- only where every column is).
+-- only where every column is), short-circuiting empty arrays via `cardinality(x) > 0`.
 guardLines : RowsGuard -> List Line
 guardLines (MkRowsGuard x) =
   line (kw KIf <~> kw KCoalesce <+> parens (commaSep [kw KArrayNdims <+> parens (ident x), nat 1]) <~> op OpNeq <~> nat 1
       <~> kw KThen)
     ++ refuse ++ endIf
-    ++ line (kw KIf <~> kw KExists
+    ++ line (kw KIf <~> cardinality (ident x) <~> op OpGt <~> nat 0 <~> kw KAnd <~> kw KExists
          <~> parens (kws [KSelect, KFrom] <~> kw KPgCatalog <+> pu PDot <+> kw KUnnest <+> parens (ident x) <~> kw KAs
                <~> local LocalE <~> kw KWhere <~> kw KNot <~> parens (local LocalE <~> kws [KIs, KNot, KNull]))
          <~> kw KThen)
@@ -2381,10 +2475,12 @@ export
 fnBodySql : AdviceMode -> Vect ar (BodyParam args) -> FnBody ev dp ar -> Sql
 fnBodySql mode binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
   let (armStmts, bodyStmts) = partition isCommittedArm ss
-      needsCursor = readsBacks res || anyStmt isPreStateArm bodyStmts || not (isNil armStmts) in
+      needsCursor = anyStmt isPreStateArm bodyStmts || not (isNil armStmts)
+      fg = fillGroupOf rs bodyStmts in
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
-      ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
+      ++ (if needsLockLoop lk then line (local LocalLock <~> kw KRecord <+> semi) else [])
+      ++ line (local LocalDiscard <~> kw KBigint <+> semi)
       ++ (if needsCursor then line (local LocalR <~> kw KRecord <+> semi) ++ line (local LocalP <~> pgCatalog KRefcursor <+> semi) else [])
       ++ (if anyStmt isNative bodyStmts then line (local LocalConstraint <~> builtin TText <+> semi) else [])
       ++ (if any eachSource pgs then line (local LocalX <~> builtin TText <+> semi) else [])
@@ -2403,12 +2499,12 @@ fnBodySql mode binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
       ++ gateLines pr gates
       ++ concatMap guardLines gs
       ++ concatMap patternLines pgs
-      ++ concatMap (fillLines mode (isTextLocalParam binds) pr) rs
+      ++ concatMap (fillLines mode False (isTextLocalParam binds) fg pr) rs
       ++ lockLines mode lk
-      ++ stmtsLines mode (isLocalParam binds) (isTextLocalParam binds) (\v => elem v (textLocalIdents binds)) (fillGroupOf rs bodyStmts) pr bodyStmts
-      ++ concatMap (fnCheckLines mode (isLocalParam binds) (fillGroupOf rs bodyStmts) pr) cs
+      ++ stmtsLines mode False (isLocalParam binds) (isTextLocalParam binds) (\v => elem v (textLocalIdents binds)) fg pr bodyStmts
+      ++ concatMap (fnCheckLines mode (isLocalParam binds) fg pr) cs
       ++ armInitLines armStmts
-      ++ stmtsLines mode (isLocalParam binds) (isTextLocalParam binds) (\v => elem v (textLocalIdents binds)) (fillGroupOf rs bodyStmts) pr armStmts
+      ++ stmtsLines mode False (isLocalParam binds) (isTextLocalParam binds) (\v => elem v (textLocalIdents binds)) fg pr armStmts
       ++ armEpilogueLines armStmts
       ++ resultLines mode pr res)
     <+> kw KEnd

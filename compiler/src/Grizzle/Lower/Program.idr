@@ -1201,11 +1201,11 @@ plannedChange _ (DeleteByKey _ _) = Done ()
 -- An insert's input checks: 23514 under the check's name, the submitted keys in DETAIL.
 inputChecksOf : WriteAccess {r} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
 inputChecksOf (InsertRows _ _ conflict ccs _) =
-  andThen (traverseO (\cc => mapOutcome (\pk => PlCheck (MkCheckSpec CheckViolation cc.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)))
+  andThen (traverseO (\cc => mapOutcome (\pk => PlCheck GuardDefault (MkCheckSpec CheckViolation cc.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)))
                                 (probeKeys cc.probe)) ccs) $ \checks =>
   case conflict of
     ReplaceByKey _ pr _ =>
-      mapOutcome (\pk => checks ++ [PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
+      mapOutcome (\pk => checks ++ [PlCheck GuardDefault (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
         (probeKeys pr.probe)
     _ => Done checks
 inputChecksOf _ = Done []
@@ -1303,29 +1303,162 @@ violationDisclosed ds (ViolatesUnique ref) = elem (constraintPath ref) ds
 violationDisclosed ds (ViolatesConstraint ref) = elem (constraintPath ref) ds
 violationDisclosed _ _ = False
 
+-- Split top-level AND conjuncts from a SQL boolean expression.
+splitAndExpr : SqlExpr ar NotNull -> List (SqlExpr ar NotNull)
+splitAndExpr (EBinOp OpAnd a b) = splitAndExpr a ++ splitAndExpr b
+splitAndExpr e = [e]
+
+-- Extract top-level `(lhs, rhs)` equality pairs from a `WhereClause`.
+whereEqualities : WhereClause ar -> List (SqlExpr ar NotNull, SqlExpr ar NotNull)
+whereEqualities NoWhere = []
+whereEqualities (WhereExpr (c ::: cs)) = concatMap one (c :: cs)
+  where
+    eqOf : SqlExpr ar NotNull -> List (SqlExpr ar NotNull, SqlExpr ar NotNull)
+    eqOf (EBinOp OpEq a b) = [(a, b)]
+    eqOf _ = []
+    one : Conjunct ar -> List (SqlExpr ar NotNull, SqlExpr ar NotNull)
+    one (Holds e) = concatMap eqOf (splitAndExpr e)
+    one _ = []
+
+-- Walk top-level FROM items (inner/cross joins only) collecting `(table, alias)` pairs and ON-clause equalities.
+mutual
+  fromTablesAndEqs : FromItem ar -> (List (QualIdent, SqlIdent), List (SqlExpr ar NotNull, SqlExpr ar NotNull))
+  fromTablesAndEqs (FromTable (Named q) a) = ([(q, a)], [])
+  fromTablesAndEqs (FromJoin (InnerJoin on) l r) =
+    let (lt, le) = fromTablesAndEqs l
+        (rt, re) = fromTablesAndEqs r
+        oe = concatMap (\e => case e of { EBinOp OpEq a b => [(a, b)]; _ => [] }) (splitAndExpr on) in
+    (lt ++ rt, le ++ re ++ oe)
+  fromTablesAndEqs (FromJoin CrossJoin l r) =
+    let (lt, le) = fromTablesAndEqs l
+        (rt, re) = fromTablesAndEqs r in
+    (lt ++ rt, le ++ re)
+  fromTablesAndEqs _ = ([], [])
+
+  fromsTablesAndEqs : List (FromItem ar) -> (List (QualIdent, SqlIdent), List (SqlExpr ar NotNull, SqlExpr ar NotNull))
+  fromsTablesAndEqs [] = ([], [])
+  fromsTablesAndEqs (f :: fs) =
+    let (t0, e0) = fromTablesAndEqs f
+        (ts, es) = fromsTablesAndEqs fs in
+    (t0 ++ ts, e0 ++ es)
+
+-- Parse a native FK violation probe (`SELECT ... FROM unnest(p_0, ...) AS g(c_0, ...) WHERE NOT EXISTS (SELECT 1 FROM parent AS p WHERE p.pk_i = g.fk_i AND ...)`)
+-- into `(parentQual, fkBindings)` where each binding pairs a parent column name with the body parameter `Fin ar` carrying that FK value.
+parseFkProbe : {0 ar : Nat} -> SelectStmt ar -> Maybe (QualIdent, List1 (SqlIdent, Fin ar))
+parseFkProbe (MkSelectStmt [] (BodySingle (MkSelectCore _ _ [FromUnnest arrs unnestAlias (FnCols colNames)] (WhereExpr (NotExistsIn sub ::: [])) [] NoHaving)) _ _ _) =
+  case sub of
+    MkSelectStmt [] (BodySingle (MkSelectCore _ _ [FromTable (Named parentQ) pAlias] wh [] NoHaving)) _ _ _ =>
+      let colToParam = paramCols (forget arrs) colNames
+          eqs = whereEqualities wh in
+      case traverse (matchEq pAlias colToParam) eqs of
+        Just (b0 :: bs) => Just (parentQ, b0 ::: bs)
+        _ => Nothing
+    _ => Nothing
+  where
+    paramCols : List (SqlExpr ar NotNull) -> List SqlIdent -> List (SqlIdent, Fin ar)
+    paramCols (EParam k :: es) (c :: cs) = (c, k) :: paramCols es cs
+    paramCols _ _ = []
+
+    lookupCol : SqlIdent -> List (SqlIdent, Fin ar) -> Maybe (Fin ar)
+    lookupCol _ [] = Nothing
+    lookupCol target ((c, k) :: rest) = if c == target then Just k else lookupCol target rest
+
+    matchEq : SqlIdent -> List (SqlIdent, Fin ar) -> (SqlExpr ar NotNull, SqlExpr ar NotNull) -> Maybe (SqlIdent, Fin ar)
+    matchEq pAlias m (ECol a1 c1, ECol a2 c2) =
+      if a1 == pAlias && a2 == unnestAlias then map (\k => (c1, k)) (lookupCol c2 m)
+      else if a2 == pAlias && a1 == unnestAlias then map (\k => (c2, k)) (lookupCol c1 m)
+      else Nothing
+    matchEq _ _ _ = Nothing
+parseFkProbe _ = Nothing
+
+-- Whether a native FK check is provably satisfied by a post-lock `SplitFill` that already inner-joined the exact
+-- parent table on every FK column pair, while no change of this write deletes from or updates that parent table.
+-- PostgreSQL's native FK constraint remains installed and active; omitting the unreachable `BEGIN ... EXCEPTION`
+-- wrapper eliminates happy-path subtransaction allocation.
+fkSatisfiedBySplitRead : {0 ar : Nat} -> List QualIdent -> List (SplitFill ev ar) -> NativeCheck {r} p ar -> Bool
+fkSatisfiedBySplitRead mutatedParents postLockFills nc =
+  case (probeImportReads nc.probe.probe, nc.probe.probe.sql) of
+    ([], BodySelect q) => case parseFkProbe q of
+      Just (parentQ, bindings) =>
+        if elem parentQ mutatedParents then False
+        else any (fillProves parentQ bindings) postLockFills
+      Nothing => False
+    _ => False
+  where
+    exprText : SqlExpr ar NotNull -> String
+    exprText = render . exprSql bare
+
+    sameExpr : SqlExpr ar NotNull -> SqlExpr ar NotNull -> Bool
+    sameExpr a b = exprText a == exprText b
+
+    colEquated : SqlIdent -> SqlIdent -> SqlExpr ar NotNull -> List (SqlExpr ar NotNull, SqlExpr ar NotNull) -> Bool
+    colEquated pAlias pCol targetExpr eqs =
+      let pExpr = ECol pAlias pCol in
+      sameExpr pExpr targetExpr
+        || any (\(l, r) => (sameExpr l pExpr && sameExpr r targetExpr) || (sameExpr r pExpr && sameExpr l targetExpr)) eqs
+
+    projForParam : List (Fin ar) -> List (SelectItem ar) -> Fin ar -> Maybe (SqlExpr ar NotNull)
+    projForParam (k :: ks) (SelectExpr e _ :: is) target =
+      if k == target then Just e else projForParam ks is target
+    projForParam (_ :: ks) (_ :: is) target = projForParam ks is target
+    projForParam _ _ _ = Nothing
+
+    fillProves : QualIdent -> List1 (SqlIdent, Fin ar) -> SplitFill ev ar -> Bool
+    fillProves parentQ bindings sf = case sf.query of
+      MkSelectStmt [] (BodySingle (MkSelectCore _ selItems fromItems wh _ _)) _ _ _ =>
+        let (tbls, joinEqs) = fromsTablesAndEqs fromItems
+            allEqs = whereEqualities wh ++ joinEqs
+            parentAliases = map snd (filter (\(q, _) => q == parentQ) tbls)
+            intoList = forget sf.into
+            itemList = forget selItems in
+        any (\pAlias =>
+          all (\(pCol, paramFin) =>
+            case projForParam intoList itemList paramFin of
+              Just projE => colEquated pAlias pCol projE allEqs
+              Nothing => False) (forget bindings)) parentAliases
+      _ => False
+
+lookupRcGuard : Nat -> List (Nat, SqlIdent, Fin ar) -> CheckGuard ar
+lookupRcGuard _ [] = GuardDefault
+lookupRcGuard ch ((c, rcVar, leadArr) :: rest) =
+  if ch == c then GuardRowCountLt rcVar leadArr else lookupRcGuard ch rest
+
+lookupRcVar : Nat -> List (Nat, SqlIdent, Fin ar) -> Maybe SqlIdent
+lookupRcVar _ [] = Nothing
+lookupRcVar ch ((c, rcVar, _) :: rest) =
+  if ch == c then Just rcVar else lookupRcVar ch rest
+
 ||| `capture` is how a change's statement keeps what it returns: an insert a read-back reads the added tuples of appends
-||| its RETURNING columns to its relation's AddedColumn locals (Capture's AppendColumns), every other runs for its effect.
+||| its RETURNING columns to its relation's AddedColumn locals (Capture's AppendColumns), every other runs for its effect
+||| (or captures `ROW_COUNT` into a local when gating post-insert conflict checks).
 plStmtOf : {ar, args : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> RootName -> AdviceMode -> JsonPath
         -> (disclosed : List DeclPath)
         -> (writers : List (RoleRef WriterRole)) -> Vect ar (BodyParam args) -> Vect args FnParam
+        -> List QualIdent -> List (SplitFill (installationEvidence rp) ar) -> List (Nat, SqlIdent, Fin ar)
         -> Capture -> PlannedStmt {r} p ar
         -> Outcome (List (PlStmt (installationEvidence rp) ar), List JudgedFn, List MaintainHelper)
 -- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
 -- statement runs as it is.
-plStmtOf root advice at _ writers binds fps _ (ChangeStmt _ (UpdateByKey _ _ rs ixs) st []) =
+plStmtOf root advice at _ writers binds fps _ _ _ _ (ChangeStmt _ (UpdateByKey _ _ rs ixs) st []) =
   andThen (traverseO (indexRefusal {rp} root advice at writers binds fps) ixs) $ \ixRefs =>
   let (refs, js) = unzip ixRefs in
   mapOutcome (\xs => (xs, concat js, [])) (keyedStmt at rs st refs)
-plStmtOf _ _ at _ _ _ _ _ (ChangeStmt _ (DeleteByKey _ rs) st []) = mapOutcome (\xs => (xs, [], [])) (keyedStmt at rs st [])
-plStmtOf _ _ at _ _ _ _ _ (ChangeStmt _ (UpdateByKey _ _ _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
-plStmtOf _ _ at _ _ _ _ _ (ChangeStmt _ (DeleteByKey _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
-plStmtOf root advice at _ writers binds fps cap (ChangeStmt _ access st checks) =
+plStmtOf _ _ at _ _ _ _ _ _ _ _ (ChangeStmt _ (DeleteByKey _ rs) st []) = mapOutcome (\xs => (xs, [], [])) (keyedStmt at rs st [])
+plStmtOf _ _ at _ _ _ _ _ _ _ _ (ChangeStmt _ (UpdateByKey _ _ _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
+plStmtOf _ _ at _ _ _ _ _ _ _ _ (ChangeStmt _ (DeleteByKey _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
+plStmtOf root advice at _ writers binds fps mutatedParents postLockFills rcMap cap (ChangeStmt ch access st checks) =
   let ixs : List (IndexProbe {r} p ar)
       ixs = case access of
         InsertRows _ _ (ReplaceByKey _ _ ps) _ _ => ps
-        _ => [] in
+        _ => []
+      effCap : Capture
+      effCap = case (cap, lookupRcVar ch rcMap) of
+        (NoCapture, Just rcVar) => RowCountInto rcVar
+        _ => cap
+      liveChecks : List (NativeCheck {r} p ar)
+      liveChecks = filter (not . fkSatisfiedBySplitRead mutatedParents postLockFills) checks in
   andThen (plannedChange at access) (\_ => andThen (inputChecksOf access) (\pre =>
-    andThen (traverseO (fkRefusal {rp} root advice at writers binds fps) checks) (\fkRefs =>
+    andThen (traverseO (fkRefusal {rp} root advice at writers binds fps) liveChecks) (\fkRefs =>
     andThen (traverseO (indexRefusal {rp} root advice at writers binds fps) ixs) (\ixRefs =>
       let (fks, fkJs) = unzip fkRefs
           (ixRs, ixJs) = unzip ixRefs
@@ -1334,51 +1467,54 @@ plStmtOf root advice at _ writers binds fps cap (ChangeStmt _ access st checks) 
           allJs : List JudgedFn
           allJs = concat fkJs ++ concat ixJs in
       case allRefs of
-        [] => Done (pre ++ [PlRun st.sql (byPlan st.advice st.advised) cap], allJs, [])
-        (r0 :: rs) => Done (pre ++ [PlNative st.sql (byPlan st.advice st.advised) cap (r0 ::: rs)], allJs, [])))))
-plStmtOf root advice at _ writers binds fps _ (GuardBeforeEffects v st) =
+        [] => Done (pre ++ [PlRun st.sql (byPlan st.advice st.advised) effCap], allJs, [])
+        (r0 :: rs) => Done (pre ++ [PlNative st.sql (byPlan st.advice st.advised) effCap (r0 ::: rs)], allJs, [])))))
+plStmtOf root advice at _ writers binds fps _ _ _ _ (GuardBeforeEffects v st) =
   andThen (probeKeys st) $ \pk => case v.ref of
     ViolatesConstraint (ConstraintDecl _) => case (probeLocalReads st, probeImportReads st) of
-      ([], []) => Done ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
-      _ => mapOutcome (\(call, jfn) => ([PlJudgeCheck [] CheckViolation v.name call], [jfn], []))
+      ([], []) => Done ([PlCheck GuardDefault (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
+      _ => mapOutcome (\(call, jfn) => ([PlJudgeCheck GuardDefault CheckViolation v.name call], [jfn], []))
              (mintJudgeStmt root advice at writers binds fps st pk)
-    _ => Done ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
+    _ => Done ([PlCheck GuardDefault (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
 -- a family append's statements: its owners' lock and advance run for their effect, its positions' check raises 23514
 -- under the sequence's name with the members it refuses
-plStmtOf _ _ _ _ _ _ _ _ (AppendRun _ st) = Done ([PlRun st.sql (byPlan st.advice st.advised) NoCapture], [], [])
-plStmtOf _ _ _ _ _ _ _ _ (AppendCheck _ v st) =
-  mapOutcome (\pk => ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])) (probeKeys st)
+plStmtOf _ _ _ _ _ _ _ _ _ _ _ (AppendRun _ st) = Done ([PlRun st.sql (byPlan st.advice st.advised) NoCapture], [], [])
+plStmtOf _ _ _ _ _ _ _ _ _ _ _ (AppendCheck _ v st) =
+  mapOutcome (\pk => ([PlCheck GuardDefault (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])) (probeKeys st)
 -- a call of a stored relation's maintenance: run inline when it reads no table or import, or in an internals-owned helper otherwise
-plStmtOf root advice at _ writers binds fps _ (MaintainCall _ st) =
+plStmtOf root advice at _ writers binds fps _ _ _ _ (MaintainCall _ st) =
   mapOutcome (\(ps, mhs) => (ps, [], mhs)) (maintainCallOf {rp} root advice at writers binds fps st)
 -- a unique index's or exclusion's check of an insert runs right after its insert (in planInsert's order: before later
 -- inserts' foreign keys, which would otherwise see a silently skipped parent row and raise 23503 instead of 23505/23P01).
 -- When the constraint is disclosed beyond a serving principal's RLS view, lift it into an InternalsRole judge so scoped
 -- writer RLS never hides colliding rows.
-plStmtOf root advice at disclosed writers binds fps _ (ExclusionCheck _ v st) =
+plStmtOf root advice at disclosed writers binds fps _ _ rcMap _ (ExclusionCheck ch v st) =
+  let g = lookupRcGuard ch rcMap in
   andThen (probeKeys st) $ \pk =>
   if violationDisclosed disclosed v.ref && not (isNil (probeLocalReads st))
-    then mapOutcome (\(call, jfn) => ([PlJudgeCheck [] RangeConflict v.name call], [jfn], []))
+    then mapOutcome (\(call, jfn) => ([PlJudgeCheck g RangeConflict v.name call], [jfn], []))
            (mintJudgeStmt root advice at writers binds fps st pk)
-    else Done ([PlCheck (MkCheckSpec RangeConflict v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
-plStmtOf root advice at disclosed writers binds fps _ (UniqueCheck _ pr) =
+    else Done ([PlCheck g (MkCheckSpec RangeConflict v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
+plStmtOf root advice at disclosed writers binds fps _ _ rcMap _ (UniqueCheck ch pr) =
+  let g = lookupRcGuard ch rcMap in
   andThen (probeKeys pr.probe) $ \pk =>
   if violationDisclosed disclosed pr.violation.ref && not (isNil (probeLocalReads pr.probe))
-    then mapOutcome (\(call, jfn) => ([PlJudgeCheck [] KeyConflict pr.violation.name call], [jfn], []))
+    then mapOutcome (\(call, jfn) => ([PlJudgeCheck g KeyConflict pr.violation.name call], [jfn], []))
            (mintJudgeStmt root advice at writers binds fps pr.probe pk)
-    else Done ([PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
+    else Done ([PlCheck g (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])
 
 ||| The body's checks the function runs itself, after every statement, each raising when its SELECT answers any row,
 ||| every violating row's key (its select list's columns, named by the planner) in DETAIL: each replayed insert's probe
 ||| (23505, naming the key: a submitted row its key already holds with another row). A commit-time probe of a law is its
 ||| judge's (judgesOf), never the function's own.
-checksOf : {0 ar : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> List (PlannedStmt {r} p ar)
-        -> Outcome (List (CheckSpec (installationEvidence rp) ar))
-checksOf sts = mapOutcome concat (traverseO one sts)
+checksOf : {0 ar : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> List (Nat, SqlIdent, Fin ar) -> List (PlannedStmt {r} p ar)
+        -> Outcome (List (FnCheck (installationEvidence rp) ar))
+checksOf rcMap sts = mapOutcome concat (traverseO one sts)
   where
-    one : PlannedStmt {r} p ar -> Outcome (List (CheckSpec (installationEvidence rp) ar))
-    one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _ _) _ _) =
-      mapOutcome (\pk => [MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)]) (probeKeys pr.probe)
+    one : PlannedStmt {r} p ar -> Outcome (List (FnCheck (installationEvidence rp) ar))
+    one (ChangeStmt ch (InsertRows _ _ (ReplayIdentical pr) _ _) _ _) =
+      let g = lookupRcGuard ch rcMap in
+      mapOutcome (\pk => [RunCheck g (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))]) (probeKeys pr.probe)
     one _ = Done []
 
 stmtOfPlanned : PlannedStmt {r} p ar -> Grizzle.Plan.Statement.Stmt {r} p ar
@@ -1997,9 +2133,9 @@ judgesOf root advice at writers binds fps fills probes = traverseO one probes
     one : PlannedProbe {r} p ar -> Outcome (FnCheck (installationEvidence rp) ar, List JudgedFn)
     one pr = andThen (probeKeys pr.probe) $ \pk =>
       case (probeLocalReads pr.probe, probeImportReads pr.probe) of
-        ([], []) => Done (RunCheck (MkCheckSpec CheckViolation pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)), [])
+        ([], []) => Done (RunCheck GuardDefault (MkCheckSpec CheckViolation pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)), [])
         _ =>
-          let guard = stmtNonEmptyGuard (isLocalParam binds) fillGrp pk.query in
+          let guard = GuardNonEmpty (stmtNonEmptyGuard (isLocalParam binds) fillGrp pk.query) in
           mapOutcome (\(call, jfn) => (JudgeCheck guard CheckViolation pr.violation.name call, [jfn]))
             (mintJudgeStmt root advice at writers binds fps pr.probe pk)
 
@@ -2042,11 +2178,42 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
                  (map (.stmt) (writeSplitReads w) ++ concatMap stmtsOfPlanned sts ++ map (.probe) probes)) (\_ =>
       andThen (traverseO (\b => withinLimits ir.at (StmtSelect b.statement)) (writeReadBacks w ++ writePreState w ++ writeArms w)) (\_ =>
       andThen (packWriteParams ir.at root env.speller ns rowId (writeParams w) sent) (\pack =>
+      andThen (fillsOf {rp} (writeParams w) (writeSplitReads w)) (\(fills, filled) =>
+      -- Each fill tagged by the stratum of the change it feeds: the first stratum's lead the function, a later
+      -- stratum's run right before that stratum's first statement, after every statement of the strata before it.
+      let tagged = zip (map (\s => stratumOfFill s.feeds) (writeSplitReads w)) (zip fills filled)
+          leading = map snd (filter (\(k, _) => k == 0) tagged)
+          later = map (\(k, (f, _)) => (k, f)) (filter (\(k, _) => k > 0) tagged)
+          postLockFills = case lockPlacementOf rp (writeProgramIx w) of
+            BeforeFirstStatement => fills
+            AfterSplitReads _ => map snd later
+          mutatedParents = mapMaybe (\c => case c.op of { InsertOp _ => Nothing; _ => Just (cr.catTable (relRefName c.target)) }) (writeChanges ir)
+          fg = fillGroupOf fills []
+          hasPostCheck : Nat -> Bool
+          hasPostCheck ch = any (\s => case s of
+            UniqueCheck c' _ => c' == ch
+            ExclusionCheck c' _ _ => c' == ch
+            _ => False) sts
+          rcEntries : List (Nat, SqlIdent, Fin (length (writeParams w)))
+          rcEntries = mapMaybe (\s => case s of
+            ChangeStmt ch (InsertRows _ _ conflict _ []) st _ =>
+              let needsRc = case conflict of { ReplayIdentical _ => True; _ => hasPostCheck ch } in
+              if not needsRc then Nothing
+              else case st.sql of
+                BodyInsert (MkInsertStmt [] _ _ _ (InsertSelect q) oc _) =>
+                  case oc of
+                    ConflictSkip => map (\lead => (ch, spell (LowerAlias (5000 + cast ch)), lead)) (singleUnnestInsertLead fg q)
+                    ConflictNothing _ => map (\lead => (ch, spell (LowerAlias (5000 + cast ch)), lead)) (singleUnnestInsertLead fg q)
+                    _ => Nothing
+                _ => Nothing
+            _ => Nothing) sts
+          rcDecls : List (SqlIdent, SqlType)
+          rcDecls = map (\(_, v, _) => (v, TyBuiltin TInt8)) rcEntries in
       -- a founding's keys are the rows its change added, read off the arrays the change's statement appends them to;
       -- cross-installation FK probes and table-reading MaintainCalls are lowered into internals-owned helpers over `pack`'s parameters
-      andThen (traverseO (\st => andThen (captureFor st) (\cap => andThen (plStmtOf {rp} root advice ir.at disclosed writers pack.binds pack.fnParams cap st) (\(own, fkJudges, mhs) =>
+      andThen (traverseO (\st => andThen (captureFor st) (\cap => andThen (plStmtOf {rp} root advice ir.at disclosed writers pack.binds pack.fnParams mutatedParents postLockFills rcEntries cap st) (\(own, fkJudges, mhs) =>
                  mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es, fkJudges, mhs)) (foundingFor {rp} cs env root addedArrays path (writeChanges ir) st)))) sts) (\parts =>
-      andThen (checksOf sts) (\runChecks =>
+      andThen (checksOf rcEntries sts) (\runChecks =>
       andThen (traverseO (gateSqlOf {ar = length (writeParams w)} root cr WriterClaims ir.at) ir.gates) (\gates =>
       andThen (admissionOf root cr ir.at ir.gates) (\adm =>
           andThen (inputOf env ir.at (writeParamWires u)) (\members =>
@@ -2062,13 +2229,7 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
               outs = map fst answered
               preStmts = preStateStmtsOf (zip ir.preState (writePreState w)) in
           andThen (refusalsOf {k = length members} cs (writeChanges ir) env sts probes (concatMap (\(_, _, es, _, _) => es) parts)) (\refusals =>
-          andThen (fillsOf {rp} (writeParams w) (writeSplitReads w)) (\(fills, filled) =>
-          -- Each fill tagged by the stratum of the change it feeds: the first stratum's lead the function, a later
-          -- stratum's run right before that stratum's first statement, after every statement of the strata before it.
-          let tagged = zip (map (\s => stratumOfFill s.feeds) (writeSplitReads w)) (zip fills filled)
-              leading = map snd (filter (\(k, _) => k == 0) tagged)
-              later = map (\(k, (f, _)) => (k, f)) (filter (\(k, _) => k > 0) tagged)
-              body = placed 0 later (map (\(c, ps, _, _, _) => (c, ps)) parts)
+          let body = placed 0 later (map (\(c, ps, _, _, _) => (c, ps)) parts)
               maintainHelpers = concatMap (\(_, _, _, _, mhs) => mhs) parts in
           -- The leading fills run before the lock statement where the plan locks right after them (a lock key may
           -- read their rows), else first after it. Pre-state outcome arms run immediately after the lock statement,
@@ -2084,11 +2245,11 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
                      Right fp => callFootprintOf path members fp
                      Left _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
           andThen (judgesOf root advice ir.at writers pack.binds pack.fnParams fills probes) (\judged =>
-          let checks = map RunCheck runChecks ++ map fst judged
+          let checks = runChecks ++ map fst judged
               allJudges = concatMap (\(_, _, _, js, _) => js) parts ++ concatMap snd judged
               sentTypes = sentTypesOf env.speller ns rowId sent
               bundledWriters = if isNil pack.bundles then [] else writers in
-          andThen (traverseO (perRole members rps sentTypes pack gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
+          andThen (traverseO (perRole members rps sentTypes pack rcDecls gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
           -- each expected constraint: its DDL constraint name, every SQLSTATE it can raise, its arm and HTTP status;
           -- pre-state outcome arms enter the same expected channel with origin `FromOutcomeArm` (GZ006)
           andThen (andThen (traverseO expectedArmOf ir.expected) (answeredOnce 0 [])) (\constraintArms =>
@@ -2312,7 +2473,7 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
             WhenPresent => FireWhenPresent
             WhenAbsent => FireWhenAbsent
           armId = spell (UserColumn (armTagName pa.preArm)) in
-      PlCheck (MkCheckSpec (OutcomeArmCheck fire) armId (armId ::: []) rb.statement (byPlan rb.advice rb.advised)))
+      PlCheck GuardDefault (MkCheckSpec (OutcomeArmCheck fire) armId (armId ::: []) rb.statement (byPlan rb.advice rb.advised)))
 
     -- Committed outcome arms lowered to `PlRun (BodySelect q) adv (OutcomeArmInto ix o__1 cols)` statements and their
     -- `CommittedArmSpec`s, numbering scalar OUT columns from `o__2` on and returning the starting OUT column number for
@@ -2336,14 +2497,11 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
         armColumns : Bits32 -> SelectStmt (length (writeParams w)) -> List (Attribute (rosterOf (envOf cs)))
                   -> Outcome (List (SqlIdent, SqlIdent, SqlType), Bits32)
         armColumns k q attrs =
-          let at = (writeIR w).at in
           andThen (selectLabels q) (\labels =>
-          andThen (traverseO (\a => case sqlTypeOf env.speller ns a.attributeTy of
-                                      TyArray _ => notYet at ArrayColumnReadBack
-                                      t => Done t) attrs) (\tys =>
+          let tys = map (\a => sqlTypeOf env.speller ns a.attributeTy) attrs in
           if length labels /= length tys
             then ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
-            else Done (zip3 labels (map (\j => spell (OutColumn (k + cast j))) [0 .. length tys]) tys, k + cast (length tys))))
+            else Done (zip3 labels (map (\j => spell (OutColumn (k + cast j))) [0 .. length tys]) tys, k + cast (length tys)))
 
         go : Nat -> Bits32 -> SqlIdent
           -> List (OutcomeArm (rosterOf (envOf cs)) wr, (PlannedReadBack {r = rosterOf (envOf cs)} p (length (writeParams w)), List (Attribute (rosterOf (envOf cs)), WireFacts)))
@@ -2370,19 +2528,20 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
 
     perRole : {sentCount : Nat} -> (members : List InputMember) -> List (RootParam (length members) WholeInput)
            -> Vect sentCount SqlType -> WritePack (length (writeParams w))
+           -> List (SqlIdent, SqlType)
            -> List (SqlExpr (length (writeParams w)) NotNull) -> List (SplitFill (installationEvidence rp) (length (writeParams w)))
            -> List (PlStmt (installationEvidence rp) (length (writeParams w)))
            -> List (FnCheck (installationEvidence rp) (length (writeParams w)))
            -> List (BackOut (installationEvidence rp) (length (writeParams w)))
            -> LockStatement (installationEvidence rp) (writeRef w).path
            -> WriteProof v (writeRef w) -> Outcome (RoleWrite (installationEvidence rp) (length members))
-    perRole members rps sentTypes pack gates before body checks outs lock wp =
+    perRole members rps sentTypes pack rcDecls gates before body checks outs lock wp =
       let principal = writePrincipal wp in
       case rolesOf rs principal of
         Missing => ice (Missed (LookupMember MPrincipal (SubjectDecl principal)))
         Found (readRole, writerRole) =>
           let sentW = sentOf (writeParams w)
-              fbody = MkFnBody [] gates (guardsOf sentW) (patternsOf sentW) before lock body checks (ReturnsOut outs)
+              fbody = MkFnBody rcDecls gates (guardsOf sentW) (patternsOf sentW) before lock body checks (ReturnsOut outs)
               content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
                           ++ adviceModeText advice ++ "\n"
                           ++ identText (roleIdent writerRole) ++ "\n"

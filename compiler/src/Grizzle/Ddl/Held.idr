@@ -513,7 +513,7 @@ mutual
       checkNatives : List (NativeRefusal ev ar) -> Outcome ()
       checkNatives [] = Done ()
       checkNatives (r :: more) = andThen (checkNative ix role stmtDoc r) (\_ => checkNatives more)
-  checkPlStmt ix role stmtDoc (PlCheck (MkCheckSpec _ _ _ v _)) = checkBody ix role stmtDoc (BodySelect v)
+  checkPlStmt ix role stmtDoc (PlCheck _ (MkCheckSpec _ _ _ v _)) = checkBody ix role stmtDoc (BodySelect v)
   checkPlStmt ix role stmtDoc (PlJudgeCheck _ _ _ call) = checkExpr ix role stmtDoc call
   checkPlStmt ix role stmtDoc (PlKeyed b _ _ _ _ rs) =
     andThen (checkBody ix role stmtDoc b) (\_ => checkNatives rs)
@@ -548,7 +548,7 @@ checkBackOut ix role stmtDoc (MkBackOut q _ _ kids) =
   andThen (checkBody ix role stmtDoc (BodySelect q)) (\_ => checkBackChildren ix role stmtDoc kids)
 
 checkFnCheck : HeldIndex -> SqlIdent -> Doc -> FnCheck ev ar -> Outcome ()
-checkFnCheck ix role stmtDoc (RunCheck (MkCheckSpec _ _ _ v _)) = checkBody ix role stmtDoc (BodySelect v)
+checkFnCheck ix role stmtDoc (RunCheck _ (MkCheckSpec _ _ _ v _)) = checkBody ix role stmtDoc (BodySelect v)
 checkFnCheck ix role stmtDoc (JudgeCheck _ _ _ call) = checkExpr ix role stmtDoc call
 
 checkWriteFunction : HeldIndex -> WriteFunctionObj ev -> Outcome ()

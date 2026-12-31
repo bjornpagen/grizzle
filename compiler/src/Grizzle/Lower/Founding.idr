@@ -92,7 +92,7 @@ consolidatedFoundingStmts q root l n columns batches = do
   foundAdvice <- internalsOnly (BodyInsert found)
   checkAdvice <- internalsOnly (BodySelect violation)
   Right [ PlRun (BodyInsert found) foundAdvice NoCapture
-        , PlCheck (MkCheckSpec KeyFoundedElsewhere (spell (FoundingKey l n)) cols1 violation checkAdvice) ]
+        , PlCheck GuardDefault (MkCheckSpec KeyFoundedElsewhere (spell (FoundingKey l n)) cols1 violation checkAdvice) ]
   where
     internalsOnly : (b : SqlBody ar) -> Either Ice (Advised (installationEvidence rp) b)
     internalsOnly b with (relationsNamed b) proof none
