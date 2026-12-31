@@ -4108,30 +4108,50 @@ importViewsOf cs b =
                                        Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k)))))
                               prefixes)
           _ => ice (Missed (LookupDecl (MkDeclPath DeclPublication pub)))
+    -- find the key index serving `key` on `rel` (exact column-order match first, then any enforcer index whose
+    -- columns are a subset of `key`, such as an `ImpliedByPrimary` superkey or permuted key on a stored derived table)
+    findKeyIndex : (s : CheckedSchema) -> (rel : Decl (envOf s) KRelation) -> NonEmpty (Column s rel) -> Lookup (Index s)
+    findKeyIndex s rel key =
+      let keyPos = map columnPos (neToList key)
+          relIxs = filter (\ix => ix.indexRel == rel) (keyIndexesOf s) in
+      case findFirst (\ix => map columnPos (neToList ix.indexCols) == keyPos) relIxs of
+        Found ix => Found ix
+        Missing => findFirst (\ix => all (\c => elem (columnPos c) keyPos) (neToList ix.indexCols)) relIxs
+
     -- how the publisher holds the publication's rows (same-bundle `b.members` or external catalog `b.externals`)
     planOf : ImportContract -> Outcome ImportPlan
     planOf k =
       let bound = map (\a => attrNameText a.columnName) (neToList (contractBinding k)) in
       case findFirst (\m => fst m == contractPublisher k) b.members of
         Found (_, pub) =>
-          let ps = installationSchema pub.installation in
+          let pls = installationLogical pub.installation
+              ps = schemaOf pls
+              psp = storagePlanOf pls in
           case findFirst (\p => declName (envOf ps) p == contractPublication k) (declarations (envOf ps) KPublication) of
             Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractPublication k))))
             Found p =>
-              let rel = publicationRelation ps p
-                  named = \key => map (\c => identNameText (columnName ps c)) (neToList key) in
-              case definition ps rel of
+              let relName = declName (envOf ps) (publicationRelation ps p)
+                  named = \key => map (\c => identNameText (columnName ps c)) (neToList key)
+                  tableKeyPlan : Outcome ImportPlan
+                  tableKeyPlan =
+                    case findFirst (\key => andB (all (\n => elem n bound) (named key)) (length (named key) == length bound)) (neToList (publicationKeys ps p)) of
+                      Missing => ice (Missed (LookupMember MKey (SubjectRelation relName)))
+                      Found key => case findKeyIndex ps (publicationRelation ps p) key of
+                        Found ix =>
+                          let ixNames = map (\c => identNameText (columnName ps c)) (neToList ix.indexCols)
+                              ordered = ixNames ++ filter (\n => not (elem n ixNames)) (named key) in
+                          case importColumns k of
+                            Found cols => case traverse (\n => lookup n cols) ordered of
+                              Just ps' => mapOutcome (\q => SeeksKey q ps') (indexName ps ix)
+                              Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
+                            Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
+                        Missing => ice (Missed (LookupMember MKey (SubjectRelation relName))) in
+              case definition ps (publicationRelation ps p) of
                 DerivedBody _ =>
-                  derivedPlan k pub.plans (map (\c => identNameText (columnName ps c)) (neToList (primaryKey ps rel)))
-                _ => case findFirst (\key => andB (all (\n => elem n bound) (named key)) (length (named key) == length bound)) (neToList (publicationKeys ps p)) of
-                  Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
-                  Found key => case findFirst (\ix => ix.indexRel == rel && map columnPos (neToList ix.indexCols) == map columnPos (neToList key)) (keyIndexesOf ps) of
-                    Found ix => case (importColumns k, named key) of
-                      (Found cols, names) => case traverse (\n => lookup n cols) names of
-                        Just ps' => mapOutcome (\q => SeeksKey q ps') (indexName ps ix)
-                        Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
-                      (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
-                    Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
+                  if isStored psp relName
+                    then tableKeyPlan
+                    else derivedPlan k pub.plans (map (\c => identNameText (columnName ps c)) (neToList (primaryKey ps (publicationRelation ps p))))
+                _ => tableKeyPlan
         Missing => case findFirst (\ext => ext.root == contractPublisher k) b.externals of
           Missing => ice (Missed (LookupMember MInstallation WholeInstallation))
           Found ext => case findExternalPublication (contractPublication k) ext of
@@ -4269,9 +4289,22 @@ buildExternalCatalog priorSums ordinal contract i plans =
 
     keyIndexOf : (s : CheckedSchema) -> (rel : Decl (envOf s) KRelation) -> NonEmpty (Column s rel) -> Outcome ExternalKeyIndex
     keyIndexOf s rel key =
-      case findFirst (\ix => ix.indexRel == rel && map columnPos (neToList ix.indexCols) == map columnPos (neToList key)) (keyIndexesOf s) of
+      let keyPos = map columnPos (neToList key)
+          relIxs = filter (\ix => ix.indexRel == rel) (keyIndexesOf s)
+          found = case findFirst (\ix => map columnPos (neToList ix.indexCols) == keyPos) relIxs of
+                    Found ix => Found ix
+                    Missing => findFirst (\ix => all (\c => elem (columnPos c) keyPos) (neToList ix.indexCols)) relIxs in
+      case found of
         Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf s) rel))))
-        Found ix => mapOutcome (MkExternalKeyIndex (neMap (columnName s) key)) (indexName s ix)
+        Found ix =>
+          let ixNames = neMap (columnName s) ix.indexCols
+              ixTexts = map identNameText (neToList ixNames)
+              extra = filter (\c => not (elem (identNameText c) ixTexts)) (map (columnName s) (neToList key))
+              cols = case ixNames of MkNonEmpty c cs => MkNonEmpty c (cs ++ extra) in
+          mapOutcome (MkExternalKeyIndex cols) (indexName s ix)
+
+    dedupKeyIndexes : List ExternalKeyIndex -> List ExternalKeyIndex
+    dedupKeyIndexes = nubBy (\a, b => map identNameText (neToList a.columns) == map identNameText (neToList b.columns) && a.indexName == b.indexName)
 
     onePub : (ls : LogicalSet) -> Codebook -> List (SumCell (rosterOf (envOf (schemaOf ls)))) -> RootName
           -> Decl (envOf (schemaOf ls)) KPublication -> Outcome ExternalPublication
@@ -4289,20 +4322,26 @@ buildExternalCatalog priorSums ordinal contract i plans =
           case extCols of
             [] => ice (WasEmpty (EmptyOf MColumn) (SubjectDecl (MkDeclPath DeclPublication pubName)))
             (c0 :: cs) =>
-              andThen (backingOf (schemaOf ls) p pubName) (\backing =>
+              andThen (backingOf (schemaOf ls) (storagePlanOf ls) p pubName) (\backing =>
                 Done (MkExternalPublication pubName def sv (MkNonEmpty c0 cs) keys recs closedLaw backing)))
       where
-        backingOf : (s : CheckedSchema) -> (p : Decl (envOf s) KPublication) -> QualName -> Outcome ExternalBacking
-        backingOf s p pubName =
-          let pk = neMap (columnName s) (primaryKey s (publicationRelation s p)) in
+        backingOf : (s : CheckedSchema) -> StoragePlan -> (p : Decl (envOf s) KPublication) -> QualName -> Outcome ExternalBacking
+        backingOf s sp p pubName =
+          let relName = declName (envOf s) (publicationRelation s p)
+              pk = neMap (columnName s) (primaryKey s (publicationRelation s p))
+              tableBacking : Outcome ExternalBacking
+              tableBacking =
+                mapOutcome (ExtBase (closedBasePublished s (publicationRelation s p)) relName pk . dedupKeyIndexes)
+                  (traverseO (keyIndexOf s (publicationRelation s p)) (neToList (publicationKeys s p))) in
           case definition s (publicationRelation s p) of
             DerivedBody _ =>
-              let whole = case findFirst (\(q, _) => q == pubName) plans.reads of
-                            Found (_, adv) => adv.items
-                            Missing => []
-                  prefixes = map (\a => MkExternalPrefixAdvice a.bound a.advice.items)
-                               (sortBy (comparing (.bound)) (filter (\a => a.publication == pubName) plans.prefixes)) in
-              Done (ExtDerived pk whole prefixes)
-            _ =>
-              mapOutcome (ExtBase (closedBasePublished s (publicationRelation s p)) (declName (envOf s) (publicationRelation s p)) pk)
-                (traverseO (keyIndexOf s (publicationRelation s p)) (neToList (publicationKeys s p)))
+              if isStored sp relName
+                then tableBacking
+                else
+                  let whole = case findFirst (\(q, _) => q == pubName) plans.reads of
+                                Found (_, adv) => adv.items
+                                Missing => []
+                      prefixes = map (\a => MkExternalPrefixAdvice a.bound a.advice.items)
+                                   (sortBy (comparing (.bound)) (filter (\a => a.publication == pubName) plans.prefixes)) in
+                  Done (ExtDerived pk whole prefixes)
+            _ => tableBacking

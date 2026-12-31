@@ -2204,6 +2204,7 @@ record AlterIndex (0 ev : Evidence) where
   goalByKey         : TotalMap ObjKey (DbObject ev)
   holders           : DropHolders
   oldTableKeys      : TotalMap ObjKey ()
+  oldPolicies       : List StoredObject
   allDomSet         : TotalMap ObjKey ()
   compDoms          : TotalMap ObjKey (List ObjKey)
   oldGrantsByOwner  : TotalMap ObjKey (List StoredObject)
@@ -2240,12 +2241,14 @@ indexGrantsByOwner objs =
 buildAlterIndex : DropHolders -> List StoredObject -> List StoredObject -> List StoredObject -> List (DbObject ev) -> AlterIndex ev
 buildAlterIndex holders olds news keptFromOld goal =
   let oldTbls = mapFromList (concatMap (\o => case o.kind of { KTable => [(o.key, ())]; _ => [] }) olds)
+      oldPols = filter (\o => case o.kind of { KPolicy => True; _ => False }) olds
       domSet = mapFromList (concatMap (\o => case o.kind of { KDomain => [(o.key, ())]; _ => [] }) (olds ++ news))
       cDoms = compositeDomainsOf domSet (olds ++ news) in
   MkAlterIndex
     (mapFromList (map (\o => (objKey o, o)) goal))
     holders
     oldTbls
+    oldPols
     domSet
     cDoms
     (indexGrantsByOwner olds)
@@ -2267,8 +2270,11 @@ survivingGrants cands goalByKey =
 planViewChange : AlterIndex ev -> StoredObject -> AlterPlan ev
 planViewChange ix old@(MkStoredObject k KView ds _ _ _ _ _ _) =
   case lookupMap k ix.goalByKey of
-    Found (DbView v@(MkViewObj _ SourceBarrierView (PublisherOwns _ _) _)) =>
-      { inPlaceOthers := [ReplaceView v], protectedOldDeps := ds } emptyAlterPlan
+    Found (DbView v@(MkViewObj _ SourceBarrierView (PublisherOwns owner _) _)) =>
+      let ownerRole = roleKey (roleIdent owner)
+          oldTbls = mapFromList (map (\d => (d, ())) (filter isRelation ds))
+          pubPolicies = map (.key) (filter (\p => elem ownerRole p.deps && any (\d => memberMap d oldTbls) p.deps) ix.oldPolicies) in
+      { inPlaceOthers := [ReplaceView v], protectedOldDeps := ds ++ pubPolicies } emptyAlterPlan
     Found (DbView v@(MkViewObj _ ConsumerBarrierView (ImporterOwns _ _) _)) =>
       { inPlaceOthers := [ReplaceView v], protectedOldDeps := ds } emptyAlterPlan
     Found (DbView v@(MkViewObj _ ReaderBarrierView (ReaderOwns _ _) _)) =>

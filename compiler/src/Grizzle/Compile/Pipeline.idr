@@ -46,6 +46,7 @@ import Grizzle.Check.Program as CP
 import Grizzle.Check.Access
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
+import Grizzle.Analysis.Storage
 import Grizzle.Logical.Sql
 import Grizzle.Scalar.Sql
 import Grizzle.Emit.Admin
@@ -1007,12 +1008,15 @@ hasOpenWindow (WindowAdjacent _) = True
 hasOpenWindow (WindowRetained _) = True
 hasOpenWindow (WindowBreakingRetained _ _) = True
 
--- Whether an installation publishes any derived relation (the only publications whose source views read `DerivedSource`s).
+-- Whether an installation publishes any non-stored derived relation (the only publications whose source views read `DerivedSource`s).
 hasDerivedPub : CheckedInstallation -> Bool
 hasDerivedPub c =
-  let s = installationSchema c in
-  any (\pub => case definition s (publicationRelation s pub) of
-                 DerivedBody _ => True
+  let ls = installationLogical c
+      s = schemaOf ls
+      sp = storagePlanOf ls in
+  any (\pub => let r = publicationRelation s pub in
+               case definition s r of
+                 DerivedBody _ => not (isStored sp (declName (envOf s) r))
                  _ => False) (declarations (envOf s) KPublication)
 
 -- Whether an installation participates in any cross-installation publication, import, or foreign-key reference.
