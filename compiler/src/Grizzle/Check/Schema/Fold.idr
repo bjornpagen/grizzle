@@ -203,6 +203,14 @@ stepPlaneType layers (S fuel) (TypeRefinement n) = case refinementNamed layers n
   Missing => Missing
 stepPlaneType _ _ _ = Missing
 
+||| Whether a type is `natural` or a refinement (directly or transitively) over `natural`.
+isOverNatural : List (Nat, SchemaDesc) -> Nat -> TypeDesc -> Bool
+isOverNatural _ _ (TypeScalar ScalarNatural) = True
+isOverNatural layers (S fuel) (TypeRefinement n) = case refinementNamed layers n of
+  Found rf => isOverNatural layers fuel rf.base
+  Missing => False
+isOverNatural _ _ _ = False
+
 sameScalar : TypeDesc -> TypeDesc -> Bool
 sameScalar (TypeScalar a) (TypeScalar b) = a == b
 sameScalar _ _ = False
@@ -253,8 +261,9 @@ isAccumulated _ = False
 
 ||| A sequence's check: its member and owner are base relations; its member terms, attributes alone, are its group
 ||| then its position, the group pairing in order and type (`sameType`, the checker's) with its owner's primary key;
-||| its position is a natural written as the sequence states (by its caller, whose positions the program appending
-||| them checks continue its owner's count, or as its position), and its count a natural written as accumulated from 0.
+||| its position is written as the sequence states (by its caller, a natural or a refinement over one whose positions
+||| the program appending them checks continue its owner's count, or as its position, a plain natural), and its count a
+||| natural written as accumulated from 0.
 export
 checkSequence : (sameType : TypeDesc -> TypeDesc -> Bool) -> List (Nat, SchemaDesc) -> (constraint : QualName)
              -> (rule : JsonPath) -> SideDesc -> SlotsDesc -> SequenceWritingDesc -> Verdict SequenceAt
@@ -271,8 +280,8 @@ checkSequence sameType layers c rp m slots w = case (relationNamed layers m.rela
             else case (attributeNamed mas pos.text, attributeNamed oas slots.count.text) of
               (Missing, _) => declinedAt (rp ++ [AtKey "member", AtKey "terms"]) (UnknownAttribute (OfDecl mq) pos.text NoNearest)
               (_, Missing) => declinedAt (rp ++ [AtKey "slots", AtKey "count"]) (UnknownAttribute (OfDecl oq) slots.count.text NoNearest)
-              (Found p, Found n) => case (positionWritten w p.writing, p.type, n.type, startOf n.writing) of
-                (True, TypeScalar ScalarNatural, TypeScalar ScalarNatural, Found 0) => Accepted (MkSequenceAt mq oq pairs (PositionAt pos.text) slots.count.text)
+              (Found p, Found n) => case (positionWritten w p.writing, positionTyped w p.type, n.type, startOf n.writing) of
+                (True, True, TypeScalar ScalarNatural, Found 0) => Accepted (MkSequenceAt mq oq pairs (PositionAt pos.text) slots.count.text)
                 _ => refused SequenceSlotsMiswritten
       (_, _, Missing) => refused FoldSideNotPlain
       _ => declinedAt rp (NotImplemented SequenceOverDerivedOrImported)
@@ -282,6 +291,12 @@ checkSequence sameType layers c rp m slots w = case (relationNamed layers m.rela
     positionWritten SequenceCaller WritingCaller = True
     positionWritten (SequencePosition _) WritingPosition = True
     positionWritten _ _ = False
+    -- a caller-written position may be a natural or a refinement (directly or transitively) over one;
+    -- a drawn position is a plain natural (Check.Schema.Position)
+    positionTyped : SequenceWritingDesc -> TypeDesc -> Bool
+    positionTyped SequenceCaller t = isOverNatural layers (S (refinementCount layers)) t
+    positionTyped (SequencePosition _) (TypeScalar ScalarNatural) = True
+    positionTyped (SequencePosition _) _ = False
     refused : FamilyRule -> Verdict SequenceAt
     refused k = declinedAt rp (FamilyRefused c k)
     -- the group's attributes paired with the key's, as many of each
@@ -331,7 +346,7 @@ sumTypeNamed : List (Nat, SchemaDesc) -> Name -> Lookup SumTypeDesc
 sumTypeNamed layers n =
   firstFound (\(_, s) => findFirst (\st => st.name == n) s.sums) layers
 
-||| A fold's check, given its layer's sequences by name (each admitted, or refused): its family an admitted one; its
+||| A fold's check, given the installation's sequences by name (each admitted, or refused): its family an admitted one; its
 ||| step over the family's member, its group's attributes then its value (none for count; an attribute or a sum-arm
 ||| field for sum/max) then none or one (before, after) pair, optionally narrowed by a row-local `where` selection;
 ||| its end over the family's owner, its key's attributes then one; its plane (count's natural, else its value's type)

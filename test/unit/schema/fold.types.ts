@@ -7,6 +7,26 @@
 
 import * as g from "@bjornpagen/grizzle-schema"
 
+const NonNegInt4 = g.checkedRefinement("NonNegInt4", g.int4, (v) => g.ge(v, g.int4.of(0n)))
+const ScoreBps = g.checkedRefinement("ScoreBps", NonNegInt4, (v) => g.le(v, NonNegInt4.of(10_000n)))
+const EpochMicros = g.checkedRefinement("EpochMicros", g.int8, (v) => g.ge(v, 0n))
+const BoundedMicros = g.checkedRefinement("BoundedMicros", EpochMicros, (v) =>
+	g.le(v, EpochMicros.of(1_000_000n))
+)
+const QuestionPos = g.checkedRefinement("QuestionPos", g.natural, (v) => g.le(v, 500n))
+const SmallScore = g.checkedRefinement("SmallScore", g.int2, (v) => g.ge(v, g.int2.of(0n)))
+const DigestRef = g.refinement("DigestRef", g.sha256)
+const OutcomeTag = g.enumeration("OutcomeTag", ["scored", "blank"])
+const Outcome = g.sum(
+	"Outcome",
+	OutcomeTag,
+	{
+		scored: { bps: ScoreBps },
+		blank: {}
+	},
+	{ scored: g.noCheck, blank: g.noCheck }
+)
+
 const Bag = g.relation(
 	"Bag",
 	{
@@ -14,6 +34,9 @@ const Bag = g.relation(
 		n: g.accumulated(g.natural, g.Monoid.count),
 		total: g.accumulated(g.int4, g.Monoid.sum),
 		heaviest: g.accumulated(g.int4, g.Monoid.max),
+		micros: g.accumulated(g.int8, g.Monoid.sum),
+		posMax: g.accumulated(g.natural, g.Monoid.max),
+		smallMax: g.accumulated(g.int2, g.Monoid.max),
 		label: g.sha256,
 		plain: g.natural
 	},
@@ -26,7 +49,15 @@ const Line = g.relation(
 		at: g.natural,
 		w: g.int4,
 		big: g.int8,
+		nonNeg: NonNegInt4,
+		bps: ScoreBps,
+		dur: EpochMicros,
+		boundedDur: BoundedMicros,
+		qPos: QuestionPos,
+		tiny: SmallScore,
+		outcome: Outcome,
 		label: g.sha256,
+		labelRef: DigestRef,
 		before: g.accumulated(g.int4, g.Monoid.sum),
 		after: g.accumulated(g.int4, g.Monoid.sum)
 	},
@@ -65,6 +96,78 @@ export const accepted = [
 		g.Monoid.count,
 		() => g.countStep(g.notRunning),
 		(b) => b.n
+	),
+	g.fold(
+		"refinedNonNegSum",
+		g.hidden,
+		lines,
+		g.Monoid.sum,
+		(l) => g.valueStep(l.nonNeg, g.notRunning),
+		(b) => b.total
+	),
+	g.fold(
+		"refinedBpsSum",
+		g.hidden,
+		lines,
+		g.Monoid.sum,
+		(l) => g.valueStep(l.bps, g.notRunning),
+		(b) => b.total
+	),
+	g.fold(
+		"refinedBpsSumRunning",
+		g.hidden,
+		lines,
+		g.Monoid.sum,
+		(l) => g.valueStep(l.bps, g.running(l.before, l.after)),
+		(b) => b.total
+	),
+	g.fold(
+		"refinedBpsMax",
+		g.hidden,
+		lines,
+		g.Monoid.max,
+		(l) => g.valueStep(l.bps, g.notRunning),
+		(b) => b.heaviest
+	),
+	g.fold(
+		"refinedSumArmBps",
+		g.hidden,
+		lines,
+		g.Monoid.sum,
+		(l) => g.valueStep(Outcome.field(l.outcome, "scored", "bps"), g.notRunning),
+		(b) => b.total
+	),
+	g.fold(
+		"refinedMicrosSum",
+		g.hidden,
+		lines,
+		g.Monoid.sum,
+		(l) => g.valueStep(l.dur, g.notRunning),
+		(b) => b.micros
+	),
+	g.fold(
+		"refinedBoundedMicrosSum",
+		g.hidden,
+		lines,
+		g.Monoid.sum,
+		(l) => g.valueStep(l.boundedDur, g.notRunning),
+		(b) => b.micros
+	),
+	g.fold(
+		"refinedPosMax",
+		g.hidden,
+		lines,
+		g.Monoid.max,
+		(l) => g.valueStep(l.qPos, g.notRunning),
+		(b) => b.posMax
+	),
+	g.fold(
+		"refinedSmallMax",
+		g.hidden,
+		lines,
+		g.Monoid.max,
+		(l) => g.valueStep(l.tiny, g.notRunning),
+		(b) => b.smallMax
 	)
 ]
 
@@ -133,3 +236,47 @@ export const refusedRunningOfPlain = g.fold(
 /** An accumulator of a type no monoid folds. */
 // @ts-expect-error an accumulator is an integer
 export const refusedDigestAccumulator = g.accumulated(g.sha256, g.Monoid.sum)
+
+/** A sum of a refined digest. */
+export const refusedRefinedNonIntegerValue = g.fold(
+	"refinedDigestSum",
+	g.hidden,
+	lines,
+	g.Monoid.sum,
+	// @ts-expect-error a fold's value is an integer or refinement over one
+	(l) => g.valueStep(l.labelRef, g.notRunning),
+	(b) => b.total
+)
+
+/** A sum of a refined int8 into an int4 end. */
+export const refusedRefinedPlaneMismatch = g.fold(
+	"refinedWideSum",
+	g.hidden,
+	lines,
+	g.Monoid.sum,
+	(l) => g.valueStep(l.dur, g.notRunning),
+	// @ts-expect-error the end is of the fold's plane, its refined value's base type
+	(b) => b.total
+)
+
+/** A sum of a 2-level refined int8 into an int4 end. */
+export const refusedTransitiveRefinedPlaneMismatch = g.fold(
+	"transitiveRefinedWideSum",
+	g.hidden,
+	lines,
+	g.Monoid.sum,
+	(l) => g.valueStep(l.boundedDur, g.notRunning),
+	// @ts-expect-error the end is of the fold's plane, its transitive refined value's base type
+	(b) => b.total
+)
+
+/** A sum of a 2-level refined int8 with an int4 running pair. */
+export const refusedRefinedRunningPlaneMismatch = g.fold(
+	"transitiveRefinedWideRunning",
+	g.hidden,
+	lines,
+	g.Monoid.sum,
+	// @ts-expect-error the running pair is of the fold's plane, its transitive refined value's base type
+	(l) => g.valueStep(l.boundedDur, g.running(l.before, l.after)),
+	(b) => b.micros
+)
