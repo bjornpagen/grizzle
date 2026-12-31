@@ -355,13 +355,21 @@ programMembers p logins = valueOf (shape p)
     gateValue Ungated = EObject [("tag", EString "Ungated")]
     gateValue (GatedBy s) = EObject [("tag", EString "Gated"), ("statement", jsonExpr (statementJson s))]
 
-    ||| A write's or load's lock footprint, `{ fixed, perRow: [{ input, entries }] }`: the entries one call takes whatever its
-    ||| relation inputs' sizes, and per row of each relation input, by its name, the entries the row adds (packages/run packs
-    ||| a batch and admits a call by it).
+    footprintGroupSource : CallFootprintSource (length (input p)) -> TsExpr
+    footprintGroupSource s =
+      EObject [ ("input", EString (keyText (memberName (index' (input p) s.input))))
+              , ("fields", EArray (map (EString . keyText) (neToList s.fields))) ]
+
+    ||| A write's or load's lock footprint, `{ fixed, perRow: [{ input, entries }], groups?: [[{ input, fields }]] }`:
+    ||| the entries one call takes whatever its relation inputs' sizes, per row of each relation input the linear upper
+    ||| bound, and (when row-scaled lock groups exist) the distinct-key lock groups (packages/run packs a batch and
+    ||| admits a call by it).
     footprint : CallFootprint (length (input p)) -> TsExpr
     footprint fp =
-      EObject [ ("fixed", EInteger (natToInteger fp.fixed))
-              , ("perRow", EArray (map (\(i, n) => EObject [("input", EString (keyText (memberName (index' (input p) i)))), ("entries", EInteger (natToInteger n))]) fp.perRow)) ]
+      EObject ( [ ("fixed", EInteger (natToInteger fp.fixed))
+                , ("perRow", EArray (map (\(i, n) => EObject [("input", EString (keyText (memberName (index' (input p) i)))), ("entries", EInteger (natToInteger n))]) fp.perRow)) ]
+                ++ (if isNil fp.groups then []
+                    else [("groups", EArray (map (\g => EArray (map footprintGroupSource (neToList g))) fp.groups))]) )
 
     ||| A snapshot body: `{ name, prepared, cardinality, children }`, its statement over the snapshot's whole input and its
     ||| children, as a read's.

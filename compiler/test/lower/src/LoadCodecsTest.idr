@@ -44,6 +44,7 @@ import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
+import Grizzle.Emit.LoginData
 
 %default total
 
@@ -121,7 +122,13 @@ checkLoadCodecsFixture pg text = case decodeInputBytes (bytesFromUtf8 (trim text
               then Left ("expected c.armIn + c.armField for nested sum inside PolicyRuleUnit lock key in JS")
             else if not (isInfixOf "l__4000" ddl)
               then Left ("expected disjoint nested unnest alias l__4000 in DDL")
-            else Right ()
+            else if not (isInfixOf "footprint: { fixed: 3, perRow: [{ input: \"rules\", entries: 1 }, { input: \"metas\", entries: 1 }], groups: [[{ input: \"rules\", fields: [\"target\"] }, { input: \"metas\", fields: [\"target\"] }]] }" js)
+              then Left ("expected shared distinct lock group in JS footprint for addPolicyRules/loadPolicyRules")
+            else
+              let jsonText = concatMap (\(_, j) => printJson j) (loginDataFiles (map (\l => (l, loweredPrograms lp)) (loweredLogins lp))) in
+              if not (isInfixOf "\"groups\":[[{\"fields\":[\"target\"],\"input\":\"rules\"},{\"fields\":[\"target\"],\"input\":\"metas\"}]]" jsonText)
+                then Left ("expected shared distinct lock group in loginData JSON footprint, got: " ++ jsonText)
+              else Right ()
           other => Left ("moduleValues failed: " ++ failOf other)
       other => Left ("lower failed: " ++ failOf other)
     other => Left ("checkInstallation failed: " ++ failOf other)
@@ -177,7 +184,7 @@ checkNestedSumMismatchedStage =
                []
                Columns
                65536
-               (LoadCase (copySpec ::: []) [] (MkCallFootprint 0 []) [] emptyMap)
+               (LoadCase (copySpec ::: []) [] (MkCallFootprint 0 [] []) [] emptyMap)
                Ungated
                Open in
   case programMembers spec ("app" ::: []) of
