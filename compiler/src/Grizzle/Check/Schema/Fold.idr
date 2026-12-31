@@ -185,6 +185,24 @@ planeType (TypeScalar ScalarInt8) = Found TyInt8
 planeType (TypeScalar ScalarNatural) = Found TyNatural
 planeType _ = Missing
 
+refinementNamed : List (Nat, SchemaDesc) -> Name -> Lookup RefinementDesc
+refinementNamed layers n =
+  firstFound (\(_, s) => findFirst (\rf => rf.name == n) s.refinements) layers
+
+refinementCount : List (Nat, SchemaDesc) -> Nat
+refinementCount layers = foldl (\acc, (_, s) => acc + length s.refinements) 0 layers
+
+||| A fold step value's plane type: a plane scalar, or a refinement (directly or transitively) over one.
+stepPlaneType : List (Nat, SchemaDesc) -> Nat -> TypeDesc -> Lookup (ScalarTy r)
+stepPlaneType _ _ (TypeScalar ScalarInt2) = Found TyInt2
+stepPlaneType _ _ (TypeScalar ScalarInt4) = Found TyInt4
+stepPlaneType _ _ (TypeScalar ScalarInt8) = Found TyInt8
+stepPlaneType _ _ (TypeScalar ScalarNatural) = Found TyNatural
+stepPlaneType layers (S fuel) (TypeRefinement n) = case refinementNamed layers n of
+  Found rf => stepPlaneType layers fuel rf.base
+  Missing => Missing
+stepPlaneType _ _ _ = Missing
+
 sameScalar : TypeDesc -> TypeDesc -> Bool
 sameScalar (TypeScalar a) (TypeScalar b) = a == b
 sameScalar _ _ = False
@@ -361,18 +379,18 @@ checkFold declared layers sequences f rp family m step end = case lookupAssoc fa
     refused : FamilyRule -> Verdict (FoldAt r)
     refused k = declinedAt rp (FamilyRefused f k)
 
-    -- the plane's type: count's natural, a plain attribute's scalar type, or a sum arm's field's scalar type
+    -- the plane's type: count's natural, a plain attribute's (or refined) scalar type, or a sum arm's field's (or refined) scalar type
     planeOf : {0 m' : MonoidDesc} -> List BaseAttributeDesc -> StepAt m' -> Lookup (ScalarTy r)
     planeOf _ StepOne = Found TyNatural
     planeOf mas (StepValue _ x) = case attributeNamed mas x.text of
-      Found b => planeType b.type
+      Found b => stepPlaneType layers (S (refinementCount layers)) b.type
       Missing => Missing
     planeOf mas (StepSumField _ x tag fld) = case attributeNamed mas x.text of
       Found b => case b.type of
         TypeSum sn => case sumTypeNamed layers sn of
           Found sumDesc => case findFirst (\arm => arm.tag.text == tag.text) (neToList sumDesc.arms) of
             Found arm => case findFirst (\fa => fa.name.text == fld.text) arm.attributes of
-              Found fa => planeType fa.type
+              Found fa => stepPlaneType layers (S (refinementCount layers)) fa.type
               Missing => Missing
             Missing => Missing
           Missing => Missing

@@ -145,10 +145,31 @@ narrowExcept k (Between a b) =
   else Between a b
 narrowExcept _ Unbounded = Unbounded
 
+-- Truncating integer quotient toward zero (matching PostgreSQL's `/` on integers and `div()` on numeric), defined for
+-- any non-zero divisor `y`.
+truncQuot : Integer -> Integer -> Integer
+truncQuot x y =
+  let ax = if x < 0 then negate x else x
+      ay = if y < 0 then negate y else y
+      q = ax `div` ay
+      neg = (x < 0) /= (y < 0) in
+  if neg then negate q else q
+
+-- Exact bounded interval of truncating integer quotient `x / y` over `x in [a, b]`, `y in [c, d]` when `0 not in [c, d]`:
+-- monotonic in each variable on every sign-fixed quadrant, so the extremes lie among the four corners.
+quotInterval : Integer -> Integer -> Integer -> Integer -> Interval
+quotInterval a b c d =
+  if 0 < c || d < 0 then
+    let q0 = truncQuot a c
+        qs = [truncQuot a d, truncQuot b c, truncQuot b d] in
+    Between (minOf q0 qs) (maxOf q0 qs)
+  else Unbounded
+
 ||| The exact interval of a function's result, before its result type holds it, from its arguments' intervals in
-||| order: interval arithmetic for integer addition, subtraction, negation, multiplication and absolute value, an
-||| integral cast's argument's own, a refinement's value at its base the interval its check states, and a text length's
-||| bound. Unbounded for every other function, so its overflow is never proved by an interval it does not compute.
+||| order: interval arithmetic for integer addition, subtraction, negation, multiplication, truncating quotient,
+||| integral division and absolute value, an integral cast's argument's own, a refinement's value at its base the
+||| interval its check states, and a text length's bound. Unbounded for every other function, so its overflow is never
+||| proved by an interval it does not compute.
 export
 applyInterval : (ScalarFn r) -> List Interval -> Interval
 applyInterval (FnArith Add _) [Between a b, Between c d] = Between (a + c) (b + d)
@@ -156,6 +177,9 @@ applyInterval (FnArith Sub _) [Between a b, Between c d] = Between (a - d) (b - 
 applyInterval (FnArith Neg _) [Between a b] = Between (negate b) (negate a)
 applyInterval (FnArith Mul _) [Between a b, Between c d] =
   let ps = [a * d, b * c, b * d] in Between (minOf (a * c) ps) (maxOf (a * c) ps)
+applyInterval (FnArith Quot _) [Between a b, Between c d] = quotInterval a b c d
+applyInterval (FnArith Div t) [Between a b, Between c d] =
+  if integral t then quotInterval a b c d else Unbounded
 applyInterval (FnArith Abs _) [Between a b] =
   if 0 <= a then Between a b else if b <= 0 then Between (negate b) (negate a) else Between 0 (maxOf (negate a) [b])
 -- the lesser (greater) of two values lies between the lesser (greater) of their lows and of their highs

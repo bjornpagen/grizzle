@@ -474,11 +474,11 @@ data RawOrdering : RelEntry h -> Type where
   RPositioned : PlaneSlot e TyNatural -> RawOrdering e
   RCounted : RawOrdering e
 
--- A fold's step over its member's entry: one per member (count), a column at the plane's type, or a field of one arm
--- of a sum-typed column at the plane's type.
+-- A fold's step over its member's entry: one per member (count), a column whose base type is the plane's, or a field
+-- of one arm of a sum-typed column whose base type is the plane's.
 data RawStep : RelEntry h -> MonoidDesc -> (ScalarTy h.roster) -> Type where
   RStepOne : RawStep e MonoidCount t
-  RStepValue : (0 reads : ReadsValue m) -> PlaneSlot e t -> RawStep e m t
+  RStepValue : {0 e : RelEntry h} -> (0 reads : ReadsValue m) -> (col : Fin (Arity e.heading)) -> RawStep e m t
   RStepSumField : {0 e : RelEntry h} -> (0 reads : ReadsValue m) -> (col : Fin (Arity e.heading)) -> (tag : Name) -> (field : Name) -> RawStep e m t
 
 -- A fold's running values on its member's entry: none, or (before, after) at the plane's type.
@@ -1701,7 +1701,7 @@ constraintRole s d = case (ftAt s.fastConstraints (slotIn d)).role of
     FoldOf (MkCheckedFold (slotDecl f) (slotDecl m) (slotDecl o) mo pl ad
               (case st of
                  RStepOne => StepOneEach
-                 RStepValue rd v => StepOf rd (colOfIndex s m v.slot)
+                 RStepValue rd c => StepOf rd (colOfIndex s m c)
                  RStepSumField rd c tg fl => StepArmField rd (colOfIndex s m c) tg fl)
               (map (tupleAtIndex s m) flt)
               (case pr of { RPairNone => NoRunning; RPairOf b a => Running (colOfIndex s m b.slot) (colOfIndex s m a.slot) })
@@ -5211,18 +5211,31 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
     orderingAt : (e : RelEntry h) -> OrderingAt -> Outcome (RawOrdering e)
     orderingAt e (PositionAt a) = mapOutcome RPositioned (planeSlot e TyNatural a)
     orderingAt _ CountedAt = Done RCounted
+    stepBaseScalar : Nat -> ScalarTy h.roster -> ScalarTy h.roster
+    stepBaseScalar Z ty = ty
+    stepBaseScalar (S k) (TyRefinement d) = case res.typeEntry (res.spell.slotName d).name of
+      Found (RefinementType _ _ base _ _) => stepBaseScalar k base
+      _ => TyRefinement d
+    stepBaseScalar _ ty = ty
     stepAt : (e : RelEntry h) -> (t : (ScalarTy h.roster)) -> StepAt m -> Outcome (RawStep e m t)
     stepAt _ _ StepOne = Done RStepOne
-    stepAt e t (StepValue rd a) = mapOutcome (RStepValue rd) (planeSlot e t a.text)
+    stepAt e t (StepValue rd a) =
+      andThen (slotOf e.heading a.text) (\j =>
+        let base = stepBaseScalar (S h.roster.counts.nRefinements) (attributeTy (atSlot (attributes e.heading) j)) in
+        case decEq base t of
+          Yes _ => Done (RStepValue rd j)
+          No _ => ice (Mistyping (TwoHeadings WholeInstallation)))
     stepAt e t (StepSumField rd a tag fld) =
       andThen (slotOf e.heading a.text) (\j =>
         case attributeTy (atSlot (attributes e.heading) j) of
           TySum q => case res.typeEntry (res.spell.slotName q).name of
             Found (SumType _ _ arms) => case lookupAssoc tag.text arms of
               Found fields => case lookupAssoc fld.text fields of
-                Found ft => case decEq ft t of
-                  Yes _ => Done (RStepSumField rd j tag fld)
-                  No _ => ice (Mistyping (TwoHeadings WholeInstallation))
+                Found ft =>
+                  let base = stepBaseScalar (S h.roster.counts.nRefinements) ft in
+                  case decEq base t of
+                    Yes _ => Done (RStepSumField rd j tag fld)
+                    No _ => ice (Mistyping (TwoHeadings WholeInstallation))
                 Missing => ice (Mistyping (TwoHeadings WholeInstallation))
               Missing => ice (Mistyping (TwoHeadings WholeInstallation))
             _ => ice (Mistyping (TwoHeadings WholeInstallation))

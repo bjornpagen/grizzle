@@ -2194,10 +2194,13 @@ export const valueStep = <V, P>(value: V, state: P): ValueStep<V, P> => ({
 	running: state
 })
 
-/** What a fold's step states of each member: a count, its running pair alone; a sum or a max, its value (attribute or sum-arm field) too. */
+/** What a fold's step states of each member: a count, its running pair alone; a sum or a max, its value (attribute or sum-arm field, or a refinement over the plane) too. */
 export type StepOf<M extends D.Monoid, HM extends Heading, T extends Ty> = M extends "count"
 	? CountStep<Running<HM, M, readonly ["prim", "natural"]>>
-	: ValueStep<Field<T, keyof HM & string> | SumFieldTerm<T>, Running<HM, M, T>>
+	: ValueStep<
+			Field<T | Refined<T>, keyof HM & string> | SumFieldTerm<T | Refined<T>>,
+			Running<HM, M, T>
+		>
 
 /** The fold's plane: a count's natural, else its value's type. */
 type PlaneOf<M extends D.Monoid, T extends Ty> = M extends "count"

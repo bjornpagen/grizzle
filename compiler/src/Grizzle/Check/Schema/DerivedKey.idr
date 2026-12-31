@@ -163,6 +163,8 @@ record Arm where
   inSets : List ((Nat, KeySubject), NonEmpty ValueDesc)
   -- the antijoins of its selection: the relation and the bindings
   antijoins : List (Name, List BindingDesc)
+  -- the semijoins of its selection: the relation and the bindings
+  semijoins : List (Name, List BindingDesc)
   -- its heads, by name
   heads : List (Name, HeadDesc)
 
@@ -205,6 +207,10 @@ antijoinOf : ExprDesc -> List (Name, List BindingDesc)
 antijoinOf (ExprAntijoin (SourceRelation n) bs) = [(n, bs)]
 antijoinOf _ = []
 
+semijoinOf : ExprDesc -> List (Name, List BindingDesc)
+semijoinOf (ExprSemijoin (SourceRelation n) bs) = [(n, bs)]
+semijoinOf _ = []
+
 export
 armOf : RuleDesc -> Arm
 armOf r =
@@ -217,6 +223,7 @@ armOf r =
            (concatMap (\(_, p, _) => p) facts)
            (concatMap (\(_, _, ins) => ins) facts)
            (concatMap antijoinOf r.selection)
+           (concatMap semijoinOf r.selection)
            (map (\p => (p.name, p.head)) (neToList r.projection))
 
 -- The attributes a computed term reads, where it reads only attributes of the arm's atoms and literals through
@@ -363,12 +370,37 @@ excludes key ex o bs m = all covered bs
                    _ => False) key
     covered _ = False
 
+-- Whether arm `ex`'s antijoin on `rel` with bindings `bs` excludes every row witnessing arm `o`'s semijoin on `rel`
+-- with bindings `cs` when both arms agree on `key`: every binding of `bs` is implied by some binding of `cs` on the
+-- same attribute of `rel` (matching literal, or key-head variables read alike in both arms).
+excludesSemijoin : List Name -> Arm -> Arm -> List BindingDesc -> List BindingDesc -> Bool
+excludesSemijoin key ex o bs cs = all covered bs
+  where
+    covered : BindingDesc -> Bool
+    covered (MkBinding s (ExprLiteral v)) =
+      any (\(MkBinding s' w) => s' == s && case w of
+             ExprLiteral u => isSame (literalsAre v u)
+             ExprAttribute j b => any (\((i, a), u) => i == j.value && a == b && isSame (literalsAre v u)) o.pinned
+             _ => False) cs
+    covered (MkBinding s (ExprAttribute i b)) =
+      any (\(MkBinding s' w) => s' == s && case w of
+             ExprAttribute j c =>
+               any (\k => case (lookupHead k ex, lookupHead k o) of
+                            (Found hx, Found ho) => case (headVar hx, headVar ho) of
+                              (Found vx, Found vo) => sameVar ex vx (i.value, b) && sameVar o vo (j.value, c)
+                              _ => False
+                            _ => False) key
+             _ => False) cs
+    covered _ = False
+
 byAntijoin : List Name -> Arm -> Arm -> Lookup Name
 byAntijoin key ex o =
-  case concatMap (\(rel, bs) => if any (\(m, src) => case src of
-                                         Found n => n == rel && excludes key ex o bs m
-                                         Missing => False) (zip [0 .. length o.sources] o.sources)
-                                  then [rel] else []) ex.antijoins of
+  case concatMap (\(rel, bs) =>
+         if any (\(m, src) => case src of
+                  Found n => n == rel && excludes key ex o bs m
+                  Missing => False) (zip [0 .. length o.sources] o.sources)
+            || any (\(n, cs) => n == rel && excludesSemijoin key ex o bs cs) o.semijoins
+           then [rel] else []) ex.antijoins of
     (rel :: _) => Found rel
     [] => Missing
 
