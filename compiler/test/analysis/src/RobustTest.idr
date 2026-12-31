@@ -1211,10 +1211,12 @@ cases =
            hLocks = map (\(_, h) => (h.target, h.heldMode)) (filter (\(p, _) => p == 0) got)
            aLocks = map (\(_, h) => (h.target, h.heldMode)) (filter (\(p, _) => p == 1) got)
            okH = hLocks == [(RelationLock (rel "flowAdmission"), SharedLock)]
-           okA = aLocks == [(RelationLock (rel "flowAdmission"), ExclusiveLock)]
+           okA = elem (RelationLock (rel "flowAdmission"), ExclusiveLock) aLocks
+                   && not (elem (RelationLock (rel "flowRequest"), SharedLock) aLocks)
+                   && not (elem (RelationLock (rel "flowRequest"), ExclusiveLock) aLocks)
         in [ MkOutcome "G7-P3 Den flow shared admission: plan checks" (holdsOk check) (checkName check)
            , MkOutcome "G7-P3 Den flow shared admission: handIn holds ONLY Shared(flowAdmission)" okH (showLocks got)
-           , MkOutcome "G7-P3 Den flow shared admission: admitRoots holds ONLY Exclusive(flowAdmission)" okA (showLocks got)
+           , MkOutcome "G7-P3 Den flow shared admission: admitRoots holds Exclusive(flowAdmission) without locking flowRequest" okA (showLocks got)
            , MkOutcome "G7-P3 Den flow shared admission: every dropped lock caught" (isNil uncaught) (concat (intersperse ", " uncaught)) ])
        "G7-P3 Den flow shared admission"
   ++ expectUnlockedRefused "G7-P3 Den flow shared admission" denFlowSharedAdmission

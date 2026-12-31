@@ -375,10 +375,13 @@ wholeHeldOf h p =
     stronger _ ExclusiveLock = ExclusiveLock
     stronger SharedLock SharedLock = SharedLock
 
-||| Whether two sorted whole-relation lock lists share a relation that at least one holds exclusively: because a
-||| whole-relation lock is a single constant advisory lock taken at the lock point and held until commit, any two
-||| transactions holding conflicting modes on the same whole-relation lock have disjoint `[lockPoint, commit]`
-||| intervals, serializing every post-lock-point counterflow edge and row-lock wait between them across all relations.
+||| Whether two sorted whole-relation lock lists share a relation held in opposite modes (`SharedLock` vs
+||| `ExclusiveLock`): because a whole-relation lock is a single constant advisory lock taken at the lock point and held
+||| until commit, a shared holder and an exclusive holder have disjoint `[lockPoint, commit]` intervals, serializing
+||| every post-lock-point counterflow edge and row-lock wait between them (such as Den's `Shared(Admission)` callers
+||| against `Exclusive(Admission)` drain/admit workers). Matching opposite modes alone (never `Exclusive` vs
+||| `Exclusive`) prevents a program from using an unrelated table's `Exclusive` lock to drop its own table's
+||| `Exclusive` lock, preserving generation-to-generation online compatibility (`checkAcross`).
 export
 globalSerialized : List (RelRef, LockMode) -> List (RelRef, LockMode) -> Bool
 globalSerialized [] _ = False
@@ -387,7 +390,7 @@ globalSerialized ((r1, m1) :: xs) ((r2, m2) :: ys) =
   case compare r1 r2 of
     LT => globalSerialized xs ((r2, m2) :: ys)
     GT => globalSerialized ((r1, m1) :: xs) ys
-    EQ => if orB (m1 == ExclusiveLock) (m2 == ExclusiveLock) then True else globalSerialized xs ys
+    EQ => if m1 /= m2 then True else globalSerialized xs ys
 
 modeAt : Holdings -> Nat -> LockTarget -> Lookup LockMode
 modeAt h p t = mapLookup heldMode (findFirst (\x => x.target == t) (holdingsOf h p))
