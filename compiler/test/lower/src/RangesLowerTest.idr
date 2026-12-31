@@ -207,6 +207,57 @@ checkRangesFixture pg raw = case decodeInputBytes (bytesFromUtf8 (trim raw)) of
               other => Left ("endpoint docs failed: " ++ failOf other)
           other => Left ("emit failed: " ++ failOf other)
 
+checkG1BoundedWidthAndPredLower : (0 pg : Pg19Assumed) -> Either String ()
+checkG1BoundedWidthAndPredLower pg =
+  let raw =
+        "{\"description\":{\"root\":\"G1Lower\",\"schemas\":[{\"bases\":[],\"claims\":[{\"attributes\":[{\"name\":\"sub\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}],\"name\":\"Sess\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"},\"kind\":\"token\"}}],"
+        ++ "\"constraints\":["
+        ++ "{\"disclosure\":\"hidden\",\"name\":\"headHasNext\",\"rule\":{\"from\":{\"relation\":\"Head\",\"terms\":[{\"attribute\":\"doc\",\"kind\":\"attribute\"},{\"attribute\":\"at\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Version\",\"terms\":[{\"attribute\":\"doc\",\"kind\":\"attribute\"},{\"attribute\":\"number\",\"kind\":\"pred\"}],\"where\":[]}}},"
+        ++ "{\"disclosure\":\"hidden\",\"name\":\"versionsGapless\",\"rule\":{\"from\":{\"relation\":\"Version\",\"terms\":[{\"attribute\":\"doc\",\"kind\":\"attribute\"},{\"attribute\":\"number\",\"kind\":\"pred\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Version\",\"terms\":[{\"attribute\":\"doc\",\"kind\":\"attribute\"},{\"attribute\":\"number\",\"kind\":\"attribute\"}],\"where\":[]}}}"
+        ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],"
+        ++ "\"loginRoles\":[{\"connections\":4,\"name\":\"app\",\"principals\":[\"editor\"],\"slaMillis\":5000}],"
+        ++ "\"name\":\"G1Lower\","
+        ++ "\"policies\":["
+        ++ "{\"principal\":\"editor\",\"relation\":\"Head\",\"rows\":{\"kind\":\"all\"}},"
+        ++ "{\"principal\":\"editor\",\"relation\":\"Version\",\"rows\":{\"kind\":\"all\"}},"
+        ++ "{\"principal\":\"editor\",\"relation\":\"Window\",\"rows\":{\"kind\":\"where\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"attribute\":\"owner\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"attribute\":\"sub\",\"claims\":\"Sess\",\"kind\":\"claim\"}}}}"
+        ++ "],"
+        ++ "\"principals\":[{\"claims\":[\"Sess\"],\"hiddenReads\":[],\"name\":\"editor\",\"opens\":[],\"reads\":[\"myWindows\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"addHeads\",\"addVersions\"]}],"
+        ++ "\"psqlLogins\":[],\"publications\":[],"
+        ++ "\"queries\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"owner\",\"value\":{\"attribute\":\"sub\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Window\"}}],\"projection\":["
+        ++ "{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"args\":[{\"atom\":0,\"attribute\":\"during\",\"kind\":\"attribute\"}],\"fn\":\"width\",\"kind\":\"compute\"},{\"kind\":\"literal\",\"value\":{\"integer\":\"60\",\"kind\":\"integer\"}}],\"fn\":\"div\",\"kind\":\"compute\"}},\"name\":\"hours\"},"
+        ++ "{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"atom\":0,\"attribute\":\"during\",\"kind\":\"attribute\"}],\"fn\":\"width\",\"kind\":\"compute\"}},\"name\":\"mins\"},"
+        ++ "{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}"
+        ++ "],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"myWindows\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}],"
+        ++ "\"refinements\":["
+        ++ "{\"base\":{\"kind\":\"int4\"},\"check\":{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"1440\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}},\"name\":\"MinuteOfDay\"},"
+        ++ "{\"base\":{\"kind\":\"int4\"},\"check\":{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"2147483647\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}},\"name\":\"Int32NonNeg\"}"
+        ++ "],\"relations\":["
+        ++ "{\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":{\"kind\":\"refinement\",\"name\":\"Int32NonNeg\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"doc\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"doc\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Head\"},"
+        ++ "{\"definition\":{\"attributes\":[{\"name\":\"doc\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"number\",\"type\":{\"kind\":\"refinement\",\"name\":\"Int32NonNeg\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"doc\",\"number\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Version\"},"
+        ++ "{\"definition\":{\"attributes\":[{\"name\":\"during\",\"type\":{\"endpoint\":{\"kind\":\"refinement\",\"name\":\"MinuteOfDay\"},\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"minutes\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"expr\":{\"args\":[{\"attribute\":\"during\",\"kind\":\"field\"}],\"fn\":\"width\",\"kind\":\"compute\"},\"kind\":\"computed\"}},{\"name\":\"owner\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"owner\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Window\"}"
+        ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":["
+        ++ "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addHeads\",\"outcome\":[],\"params\":[{\"name\":\"heads\",\"type\":{\"heading\":[{\"name\":\"at\",\"type\":{\"kind\":\"refinement\",\"name\":\"Int32NonNeg\"}},{\"name\":\"doc\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"heads\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Head\"}}],\"lets\":[]}]},"
+        ++ "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addVersions\",\"outcome\":[],\"params\":[{\"name\":\"versions\",\"type\":{\"heading\":[{\"name\":\"doc\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}},{\"name\":\"number\",\"type\":{\"kind\":\"refinement\",\"name\":\"Int32NonNeg\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"versions\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Version\"}}],\"lets\":[]}]}"
+        ++ "],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}" in
+  case decodeInputBytes (bytesFromUtf8 raw) of
+    NotDecoded u => Left ("decode G1Lower: " ++ u.message)
+    Decoded inp => case (checkInstallation pg) Fresh authorsOnly inp of
+      Refused rs => Left ("checkInstallation refused: " ++ failOf (the (Outcome ()) (Refused rs)))
+      Internal e => Left ("checkInstallation ICE: " ++ renderDoc (iceDoc e))
+      Done ci => case lower BootstrapSuperuser AdviceOn ci noBundleImports of
+        Refused rs => Left ("lower refused: " ++ failOf (the (Outcome ()) (Refused rs)))
+        Internal e => Left ("lower ICE: " ++ renderDoc (iceDoc e))
+        Done lp =>
+          let ddl = unlines (installationDdl (loweredObjects lp)) in
+          requireAll "G1Lower DDL" ddl
+            [ "GENERATED ALWAYS AS (pg_catalog.upper(\"during\") - pg_catalog.lower(\"during\")) STORED"
+            , "INDEX_ONLY_SCAN(g__1@__v \"G1Lower\".\"Version__pkey\")"
+            , "::int4 > 0::int4"
+            , "::int4 - 1::int4"
+            , "::int4 + 1::int4"
+            ]
+
 report : List (String, Either String ()) -> IO Bool
 report [] = pure True
 report ((label, Right ()) :: rest) = do
@@ -233,6 +284,7 @@ main = do
         , ("GET path int8range refused GZ0090", checkUrlBindingRefused pg "GET path int8range" "{\"kind\":\"int8\"}" pathParam)
         , ("GET path tstzrange refused GZ0090", checkUrlBindingRefused pg "GET path tstzrange" "{\"kind\":\"timestamp\"}" pathParam)
         , ("Full ranges.desc fixture lowers DDL, COPY, framedSha256, PointIn, OpenAPI, and Client", checkRangesFixture pg raw)
+        , ("G1: bounded range width + div in claim-bound query and g.pred on checked Int32NonNeg lower end-to-end", checkG1BoundedWidthAndPredLower pg)
         ]
   ok <- report results
   if ok

@@ -101,7 +101,7 @@ leakproofFn eq f = case fnLeakproof eq f of
 preconditionTracked : ScalarFn r -> Bool
 preconditionTracked (FnArith _ _) = True
 preconditionTracked (FnCast _ _) = True
-preconditionTracked (FnRange Width _) = True
+preconditionTracked (FnRange (Width _) _) = True
 preconditionTracked (FnTime _) = True
 preconditionTracked _ = False
 

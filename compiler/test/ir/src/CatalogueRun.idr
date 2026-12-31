@@ -437,6 +437,22 @@ nAsRefinement : String -> String
 nAsRefinement = replaceFirst "{\"name\":\"n\",\"type\":{\"kind\":\"natural\"}" "{\"name\":\"n\",\"type\":{\"kind\":\"refinement\",\"name\":\"No\"}"
   . replaceFirst "\"name\":\"ItemId\"}]" "\"name\":\"ItemId\"},{\"base\":{\"kind\":\"natural\"},\"check\":{\"kind\":\"none\"},\"name\":\"No\"}]"
 
+-- The fixture with a checked refinement named `rn` (base `base`, predicate `pred`) typing Step's `n`, and a
+-- predecessor inclusion `Step[item, pred(n)] ⊆ Step[item, n]` named `stepPred` first in constraints.
+withStepPredRef : String -> String -> String -> String -> String
+withStepPredRef rn base checkJson s =
+  replaceFirst "\"constraints\":["
+    ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"stepPred\",\"rule\":{\"from\":{\"relation\":\"Step\",\"terms\":[{\"attribute\":\"item\",\"kind\":\"attribute\"},{\"attribute\":\"n\",\"kind\":\"pred\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Step\",\"terms\":[{\"attribute\":\"item\",\"kind\":\"attribute\"},{\"attribute\":\"n\",\"kind\":\"attribute\"}],\"where\":[]}}},")
+    (replaceFirst "{\"name\":\"n\",\"type\":{\"kind\":\"natural\"}" ("{\"name\":\"n\",\"type\":{\"kind\":\"refinement\",\"name\":\"" ++ rn ++ "\"}")
+      (replaceFirst "\"name\":\"ItemId\"}]" ("\"name\":\"ItemId\"},{\"base\":" ++ base ++ ",\"check\":" ++ checkJson ++ ",\"name\":\"" ++ rn ++ "\"}]")
+        (withStep "caller" s)))
+
+-- Checked non-negative int4 refinement `[0, 2147483647]` typing Step's `n`.
+nAsInt32NonNeg : String -> String
+nAsInt32NonNeg =
+  replaceFirst "{\"name\":\"n\",\"type\":{\"kind\":\"natural\"}" "{\"name\":\"n\",\"type\":{\"kind\":\"refinement\",\"name\":\"NonNeg4\"}"
+  . replaceFirst "\"name\":\"ItemId\"}]" "\"name\":\"ItemId\"},{\"base\":{\"kind\":\"int4\"},\"check\":{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"2147483647\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}},\"name\":\"NonNeg4\"}]"
+
 -- Step keyed by n alone (withStep keys it by item then n).
 keyedByN : String -> String
 keyedByN = replaceFirst "\"key\":[\"item\",\"n\"]" "\"key\":[\"n\"]"
@@ -752,6 +768,23 @@ main = do
             (denseCheckOf pg "denseN") (withCallerDense "denseN" (keyedByN (withStep "caller" text))) == "Step into Step n-1=n arrivals by [1]")
         , ("a dense sequence its caller writes over a refinement over natural, keyed alone, is the same inclusion, compared at the refinement's base",
             (denseCheckOf pg "denseN") (nAsRefinement (withCallerDense "denseN" (keyedByN (withStep "caller" text)))) == "Step into Step n-1=n arrivals by [1]")
+        , ("G1: a dense sequence its caller writes over a checked non-negative int4 refinement [0, INT4_MAX], keyed alone, is admitted",
+            (denseCheckOf pg "denseN") (nAsInt32NonNeg (withCallerDense "denseN" (keyedByN (withStep "caller" text)))) == "Step into Step n-1=n arrivals by [1]")
+        , ("G1: g.pred on a checked non-negative int4 refinement [0, INT4_MAX] in an inclusion side is admitted",
+            (denseCheckOf pg "stepPred") (withStepPredRef "NonNeg4" "{\"kind\":\"int4\"}" "{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"2147483647\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}}" text)
+              == "Step into Step item=item,n-1=n arrivals by [0, 1]")
+        , ("G1: g.pred on a checked positive int4 refinement [1, INT4_MAX] in an inclusion side is admitted",
+            (denseCheckOf pg "stepPred") (withStepPredRef "Pos4" "{\"kind\":\"int4\"}" "{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"2147483647\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}}}}" text)
+              == "Step into Step item=item,n-1=n arrivals by [0, 1]")
+        , ("G1: g.pred on a checked refinement over natural (<= 100) in an inclusion side is admitted",
+            (denseCheckOf pg "stepPred") (withStepPredRef "SmallNat" "{\"kind\":\"natural\"}" "{\"kind\":\"check\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"kind\":\"value\"},\"op\":\"le\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"100\",\"kind\":\"integer\"}}}}" text)
+              == "Step into Step item=item,n-1=n arrivals by [0, 1]")
+        , ("G1 negative control: g.pred on an unchecked int4 refinement is refused GZ0218",
+            (refusedOnce pg) (withStepPredRef "RawInt4" "{\"kind\":\"int4\"}" "{\"kind\":\"none\"}" text)
+                        (webAt "constraints" 0 ++ [AtKey "rule", AtKey "from", AtKey "terms", AtIndex 1]) "GZ0218")
+        , ("G1 negative control: g.pred on a checked int4 refinement allowing negative values [-2, 20] is refused GZ0218",
+            (refusedOnce pg) (withStepPredRef "Signed4" "{\"kind\":\"int4\"}" "{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"20\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"-2\",\"kind\":\"integer\"}}}}" text)
+                        (webAt "constraints" 0 ++ [AtKey "rule", AtKey "from", AtKey "terms", AtIndex 1]) "GZ0218")
         , ("a dense sequence its caller writes over an attribute no key holds alone is refused GZ0252 at its attribute",
             (refusedOnce pg) (withCallerDense "denseN" (withStep "caller" text)) (webAt "constraints" 0 ++ [AtKey "rule", AtKey "attribute"]) "GZ0252")
         , ("a dense sequence its caller writes over an int8 is refused GZ0252 at its attribute",

@@ -52,6 +52,7 @@ castTotalByType from to = from == to || isFound (widens from to) || (integral fr
 
 -- Whether a precondition holds of the arguments' facts and the result's unbounded interval.
 proved : List ArgFact -> Interval -> (Precondition r) -> Bool
+proved _ result (NoOverflow (TyNumeric NumericIntegral)) = within result numericSafeInterval
 proved _ result (NoOverflow t) = integral t && within result (tyInterval t)
 proved args _ (CastTotal from to) =
   castTotalByType from to ||
@@ -135,19 +136,25 @@ flippedCmp op = op
 -- An integer literal's value, or none: a literal of an integral type, or a numeric's whose text is an integer.
 data LitValue = IsInt Integer | NotInt
 
--- Whether a type's literals of integer text are integers: an integral type's, and a numeric's of any typmod.
+-- Whether a type's literals of integer text are integers: an integral type's, a numeric's of any typmod, or a
+-- refinement's (guardedExact applies extracted bounds only where the unwrapped base is exactInteger).
 integerValued : (ScalarTy r) -> Bool
-integerValued t = integral t || (case t of { TyNumeric _ => True; _ => False })
+integerValued (TyRefinement _) = True
+integerValued (TyNumeric _) = True
+integerValued t = integral t
 
 litValue : Expr {r} ctx t -> LitValue
 litValue (ELit t (LitInteger n)) = if integerValued t then IsInt n else NotInt
 litValue (ELit t (LitTyped s)) = if integerValued t && isIntegerText s then IsInt (cast s) else NotInt
 litValue _ = NotInt
 
--- The key a guard bounds: the compared term's own, under any relabel the comparison carried it by (a numeric of a
--- typmod at numeric of no typmod, a natural at int8, Typing's carriedTo), which changes no value.
+-- The key a guard bounds: the compared term's own, under any value-preserving conversion (a relabel cast such as
+-- numeric typmod -> numeric or natural -> int8, or a refinement read at its base / wrapped as its refinement), which
+-- changes no value.
 guardKey : Expr {r} ctx t -> ExprKey r
 guardKey (EApply (FnCast a b) (ArgCons x ArgNil)) = if relabels a b then guardKey x else exprKey (EApply (FnCast a b) (ArgCons x ArgNil))
+guardKey (EApply (FnAtBase _ _ _) (ArgCons x ArgNil)) = guardKey x
+guardKey (EApply (FnAsRefinement _ _) (ArgCons x ArgNil)) = guardKey x
 guardKey e = exprKey e
 
 -- Whether a term is one a guard bounds: a column or a computed operand, never a literal.
@@ -236,13 +243,14 @@ mutual
   factOf _ (ELit t _) = (MkArgFact (tyInterval t) True, [])
   factOf env ETransactionTime = (MkArgFact unbounded False, [])
   factOf env (EStamp _ t as) = (MkArgFact (tyInterval t) False, snd (argsFacts env as))
-  -- a computed operand's interval within what its guards state of it (`cond(between(x, lo, hi), cast(t, x), …)`)
+  -- a computed operand's interval within what its guards state of it (`cond(between(x, lo, hi), cast(t, x), …)`),
+  -- looked up by `guardKey` so guards stated on a refinement apply when unwrapped via `FnAtBase`
   factOf env e@(EApply f as) =
     let (facts, inner) = argsFacts env as
         result = applyInterval f (map argInterval facts)
         rt = sigReturn (scalarSig f)
         unproved = map (MkUnproved f) (filter (not . proved facts result) (fnPreconditions f)) in
-    (MkArgFact (guardedExact env rt (exprKey e) (clampTo rt result)) False, inner ++ unproved)
+    (MkArgFact (guardedExact env rt (guardKey e) (clampTo rt result)) False, inner ++ unproved)
   factOf env (ECall _ t as) = (MkArgFact (tyInterval t) False, namedUnproved env as)
   factOf env (EAnd x y ys) = (MkArgFact unbounded False, snd (factOf env x) ++ snd (factOf env y) ++ listUnproved env ys)
   factOf env (EOr x y ys) = (MkArgFact unbounded False, snd (factOf env x) ++ snd (factOf env y) ++ listUnproved env ys)

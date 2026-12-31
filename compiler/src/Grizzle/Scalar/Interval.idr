@@ -165,11 +165,56 @@ quotInterval a b c d =
     Between (minOf q0 qs) (maxOf q0 qs)
   else Unbounded
 
+-- Tightest interval holding values in both intervals.
+intersectInterval : Interval -> Interval -> Interval
+intersectInterval (Between a b) (Between c d) =
+  let lo = if a > c then a else c
+      hi = if b < d then b else d in
+  if lo <= hi then Between lo hi else Between a b
+intersectInterval (Between a b) Unbounded = Between a b
+intersectInterval Unbounded (Between c d) = Between c d
+intersectInterval Unbounded Unbounded = Unbounded
+
+||| Safe integer bound well inside PostgreSQL's unconstrained `numeric` format (`10^1000 - 1`, matching
+||| `pgNumericMaxPrecision = 1000`, far below `numeric`'s 131,072-digit limit): any exact-integer operation whose
+||| result lies within it cannot overflow `numeric`.
+export
+numericSafeInterval : Interval
+numericSafeInterval =
+  let p10 = 10000000000
+      p20 = p10 * p10
+      p40 = p20 * p20
+      p80 = p40 * p40
+      p160 = p80 * p80
+      p320 = p160 * p160
+      p640 = p320 * p320
+      p1000 = p640 * p320 * p40 - 1 in
+  Between (negate p1000) p1000
+
+-- Exact width [1, maxWidth] of a non-empty half-open discrete range `[lower, upper)`:
+-- - `daterange`: every finite PG date lies in `[4714-11-24 BC, 5874897-12-31 AD]`, so width is at most 2,147,483,493 days.
+-- - refined `int4`/`int8` range with endpoint check `[lo, hi]`: every member lies in `[lo, hi]`, so `lower >= lo` and
+--   the canonical exclusive upper bound satisfies `upper <= min(hi + 1, baseMax)`; hence width lies in
+--   `[1, min(hi + 1, baseMax) - lo]` when `lo < min(hi + 1, baseMax)`.
+rangeWidthInterval : RangeTy r -> RefinedValues -> Interval
+rangeWidthInterval e vals = case rangeBase e of
+  RangeDate => Between 1 2147483493
+  RangeInt4 => refinedWidth 2147483647 vals
+  RangeInt8 => refinedWidth 9223372036854775807 vals
+  _ => Unbounded
+  where
+    refinedWidth : Integer -> RefinedValues -> Interval
+    refinedWidth baseMax (ValuesWithin lo hi) =
+      let hiUpper = if hi + 1 < baseMax then hi + 1 else baseMax
+          maxW = hiUpper - lo in
+      if 1 <= maxW then Between 1 maxW else Unbounded
+    refinedWidth _ _ = Unbounded
+
 ||| The exact interval of a function's result, before its result type holds it, from its arguments' intervals in
 ||| order: interval arithmetic for integer addition, subtraction, negation, multiplication, truncating quotient,
-||| integral division and absolute value, an integral cast's argument's own, a refinement's value at its base the
-||| interval its check states, and a text length's bound. Unbounded for every other function, so its overflow is never
-||| proved by an interval it does not compute.
+||| integral division, absolute value, and discrete range width, an integral cast's argument's own, a refinement's
+||| value at its base intersected with the interval its check states, and a text length's bound. Unbounded for every
+||| other function, so its overflow is never proved by an interval it does not compute.
 export
 applyInterval : (ScalarFn r) -> List Interval -> Interval
 applyInterval (FnArith Add _) [Between a b, Between c d] = Between (a + c) (b + d)
@@ -179,18 +224,22 @@ applyInterval (FnArith Mul _) [Between a b, Between c d] =
   let ps = [a * d, b * c, b * d] in Between (minOf (a * c) ps) (maxOf (a * c) ps)
 applyInterval (FnArith Quot _) [Between a b, Between c d] = quotInterval a b c d
 applyInterval (FnArith Div t) [Between a b, Between c d] =
-  if integral t then quotInterval a b c d else Unbounded
+  if exactInteger t then quotInterval a b c d else Unbounded
 applyInterval (FnArith Abs _) [Between a b] =
   if 0 <= a then Between a b else if b <= 0 then Between (negate b) (negate a) else Between 0 (maxOf (negate a) [b])
 -- the lesser (greater) of two values lies between the lesser (greater) of their lows and of their highs
 applyInterval (FnLeast _) [Between a b, Between c d] = Between (minOf a [c]) (minOf b [d])
 applyInterval (FnGreatest _) [Between a b, Between c d] = Between (maxOf a [c]) (maxOf b [d])
+applyInterval (FnRange (Width vals) e) _ = rangeWidthInterval e vals
 applyInterval (FnText CharLength) _ = Between 0 maxVarlenaBytes
 applyInterval (FnText OctetLength) _ = Between 0 maxVarlenaBytes
 applyInterval (FnText Utf16Length) _ = Between 0 maxVarlenaBytes
 applyInterval (FnCast from to) [i] = if exactInteger from && exactInteger to then i else Unbounded
--- a refinement's value at its base lies in the interval its check states; a base value as a refinement is itself
+-- a refinement's value at its base lies in the interval its check states (intersected with any tighter argument bound);
+-- a base value as a refinement is itself
+applyInterval (FnAtBase _ _ (ValuesWithin low high)) [i] = intersectInterval (Between low high) i
 applyInterval (FnAtBase _ _ (ValuesWithin low high)) _ = Between low high
+applyInterval (FnAtBase _ _ _) [i] = i
 applyInterval (FnAsRefinement _ _) [i] = i
 applyInterval _ _ = Unbounded
 
