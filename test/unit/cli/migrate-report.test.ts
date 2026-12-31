@@ -42,7 +42,8 @@ const judgeCliCase = (c: CliCase): void => {
 					config: "grizzle.config.ts",
 					lockWait: { nanos: 5_000_000_000n },
 					output: { kind: "default" },
-					drain: { kind: "none" }
+					drain: { kind: "none" },
+					target: { kind: "all" }
 				}
 			})
 			return
@@ -54,7 +55,8 @@ const judgeCliCase = (c: CliCase): void => {
 					config: "grizzle.config.ts",
 					lockWait: { nanos: 12_000_000_000n },
 					output: { kind: "default" },
-					drain: { kind: "none" }
+					drain: { kind: "none" },
+					target: { kind: "all" }
 				}
 			})
 			return
@@ -68,7 +70,8 @@ const judgeCliCase = (c: CliCase): void => {
 						config: "grizzle.config.ts",
 						lockWait: { nanos: 5_000_000_000n },
 						output: { kind: "report" },
-						drain: { kind: "none" }
+						drain: { kind: "none" },
+						target: { kind: "all" }
 					}
 				}
 			)
@@ -83,7 +86,8 @@ const judgeCliCase = (c: CliCase): void => {
 						config: "grizzle.config.ts",
 						lockWait: { nanos: 3_000_000_000n },
 						output: { kind: "report" },
-						drain: { kind: "none" }
+						drain: { kind: "none" },
+						target: { kind: "all" }
 					}
 				}
 			)
@@ -138,7 +142,7 @@ const judgeCliCase = (c: CliCase): void => {
 		case "usageDocumentsReportAndFormula":
 			assert.ok(
 				Str.includes(
-					"  grizzle migrate <config> --lock-wait <seconds> [--report] [--drain-all | --drain <deployment>...]\n"
+					"  grizzle migrate <config> --lock-wait <seconds> [--root <key>] [--report] [--drain-all | --drain <deployment>...]\n"
 				)(usage) &&
 					Str.includes("two wire round")(usage) &&
 					Str.includes("per file on resume")(usage) &&

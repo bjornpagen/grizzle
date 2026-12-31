@@ -146,7 +146,7 @@ const runMigrateReportJsonOverProxy = (
 					`import { Effect } from "effect"`,
 					`import { migrate } from "${checkoutRoot}/packages/cli/src/apply.ts"`,
 					`import { loadProject } from "${checkoutRoot}/packages/cli/src/project.ts"`,
-					`const report = await Effect.runPromise(Effect.gen(function* () { const project = yield* loadProject("grizzle.config.ts"); return yield* migrate(project, { nanos: ${String(lockWaitSeconds)}n * 1_000_000_000n }) }).pipe(Effect.provide(NodeServices.layer)))`,
+					`const report = await Effect.runPromise(Effect.gen(function* () { const project = yield* loadProject("grizzle.config.ts"); return yield* migrate(project, { nanos: ${String(lockWaitSeconds)}n * 1_000_000_000n }, { kind: "none" }, { kind: "all" }) }).pipe(Effect.provide(NodeServices.layer)))`,
 					`console.log("GRIZZLE_REPORT_JSON=" + JSON.stringify(report))`
 				],
 				"\n"

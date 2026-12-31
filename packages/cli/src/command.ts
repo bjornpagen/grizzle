@@ -34,6 +34,11 @@ export type MigrateDrain =
 	| { readonly kind: "all" }
 	| { readonly kind: "named"; readonly deployments: Arr.NonEmptyReadonlyArray<string> }
 
+/** Which installations `grizzle migrate` targets: every installation in the configuration (`all`) or one named installation (`root`). */
+export type MigrateTarget =
+	| { readonly kind: "all" }
+	| { readonly kind: "root"; readonly root: string }
+
 /** Which deployments `grizzle drain` ends leases for: every live deployment (`all`) or explicitly named ones (`named`). */
 export type DrainTarget =
 	| { readonly kind: "all" }
@@ -67,6 +72,7 @@ export type Command =
 			readonly lockWait: LockWait
 			readonly output: MigrateOutput
 			readonly drain: MigrateDrain
+			readonly target: MigrateTarget
 	  }
 	| { readonly kind: "ready"; readonly config: string }
 	| { readonly kind: "verify"; readonly config: string; readonly target: VerifyTarget }
@@ -152,7 +158,7 @@ export const usage = `Usage:
       refused while that v1 login can still write a carried table, as any role it can act as (inherited, or SET
       ROLE to), printing the REVOKE statements to run at v1, which end all of its reach; a login that only reads
       keeps reading v1.
-  grizzle migrate <config> --lock-wait <seconds> [--report] [--drain-all | --drain <deployment>...]
+  grizzle migrate <config> --lock-wait <seconds> [--root <key>] [--report] [--drain-all | --drain <deployment>...]
       apply each installation's committed folders, in order, to the database PostgreSQL's environment
       names (PGHOST, PGDATABASE, ...): each folder in one transaction under the installation's history
       lock, waited for at most <seconds> (a positive whole number), pipelining single-transaction batches
@@ -179,6 +185,10 @@ export const usage = `Usage:
       leases are drained on the same connection inside the retiring folder's cutover transaction right
       after acquiring the retirement barrier so old servers keep serving until cutover and roll back
       intact on any refusal, while leases admitted by the folder's accepted contracts stay untouched.
+      With --root <key>, checks rights, verifies admin/<key>.ts against reports/<key>/build.json, acquires
+      locks, and applies folders for only the named installation (refused GZ0903 before connecting to
+      PostgreSQL if <key> names no installation of the configuration), leaving every other installation in
+      the configuration untouched.
       With --report, also prints the measured post-startup PostgreSQL wire query/sync round-trip counts
       (main connection and parallel crossing workers separately, connection count) and local elapsed time
       so a rehearsal can estimate added post-startup network latency (mainRoundTrips * prodRttMs for one
@@ -487,9 +497,10 @@ export const argumentAt =
 	}
 
 /**
- * `--lock-wait <seconds>` (or `--lock-wait=<seconds>`), a positive whole number, optional `--report`, and optional
- * `--drain-all` or `--drain <deployment>...` (repeatable, or `--drain=<deployment>`) in any order. Any argument list
- * without `--report` / `--drain*` yields the exact refusal text of `--lock-wait` alone.
+ * `--lock-wait <seconds>` (or `--lock-wait=<seconds>`), a positive whole number, optional `--root <key>` (or
+ * `--root=<key>`), optional `--report`, and optional `--drain-all` or `--drain <deployment>...` (repeatable, or
+ * `--drain=<deployment>`) in any order. Any argument list without `--root` / `--report` / `--drain*` yields the exact
+ * refusal text of `--lock-wait` alone.
  */
 const readMigrateFlags = (
 	args: ReadonlyArray<string>
@@ -499,6 +510,7 @@ const readMigrateFlags = (
 			readonly lockWait: LockWait
 			readonly output: MigrateOutput
 			readonly drain: MigrateDrain
+			readonly target: MigrateTarget
 	  }
 	| Malformed => {
 	const refused = malformed(
@@ -510,6 +522,7 @@ const readMigrateFlags = (
 	let output: MigrateOutput = { kind: "default" }
 	let drainAll = false
 	const drainNames: Array<string> = []
+	let target: MigrateTarget = { kind: "all" }
 	let left: ReadonlyArray<string> = args
 	while (Arr.isReadonlyArrayNonEmpty(left)) {
 		const [arg, ...after] = left
@@ -523,6 +536,22 @@ const readMigrateFlags = (
 		}
 		if (Str.startsWith("--report=")(arg)) {
 			return malformed("--report takes no value")
+		}
+		if (arg === "--root" || Str.startsWith("--root=")(arg)) {
+			if (target.kind === "root") {
+				return malformed("grizzle migrate takes --root at most once")
+			}
+			const inline = Str.startsWith("--root=")(arg)
+			const [value, ...extra] = inline ? [Str.slice("--root=".length)(arg), ...after] : after
+			if (value === undefined || value === "" || Str.startsWith("-")(value)) {
+				return malformed("--root takes an installation name")
+			}
+			if (!isNfc(value)) {
+				return malformed(`--root ${value}: names are NFC text`)
+			}
+			target = { kind: "root", root: value }
+			left = extra
+			continue
 		}
 		if (arg === "--drain-all") {
 			if (drainAll) {
@@ -601,7 +630,7 @@ const readMigrateFlags = (
 		: Arr.isReadonlyArrayNonEmpty(deduped)
 			? { kind: "named", deployments: deduped }
 			: { kind: "none" }
-	return { kind: "read", lockWait: lockWait.value, output, drain }
+	return { kind: "read", lockWait: lockWait.value, output, drain, target }
 }
 
 /** Reads `grizzle drain`'s target after `<config>`: either `--all` alone or one or more non-empty NFC deployment names. */
@@ -792,7 +821,8 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 							config,
 							lockWait: read.lockWait,
 							output: read.output,
-							drain: read.drain
+							drain: read.drain,
+							target: read.target
 						}
 					}
 		}

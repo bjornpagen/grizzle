@@ -605,7 +605,7 @@ export const applyLoadsHashEncodedAdminPathAndRefusesNonArraySnapshotObjects = p
 									})}\n`
 								)
 								const err = yield* Effect.flip(
-									migrate(hashProject, { nanos: 1_000_000_000n }, { kind: "none" })
+									migrate(hashProject, { nanos: 1_000_000_000n }, { kind: "none" }, { kind: "all" })
 								)
 								assert.equal(err.reason._tag, "AdminUnloaded")
 								if (err.reason._tag === "AdminUnloaded") {
@@ -638,7 +638,7 @@ export const applyLoadsHashEncodedAdminPathAndRefusesNonArraySnapshotObjects = p
 					const snap = { ...parsedSnap, root, description: desc, objects: "not-an-array" }
 					yield* fs.writeFileString(joinPath(folder, "snapshot.json"), textOf(snap))
 					const err = yield* Effect.flip(
-						migrate(project, { nanos: 1_000_000_000n }, { kind: "none" })
+						migrate(project, { nanos: 1_000_000_000n }, { kind: "none" }, { kind: "all" })
 					)
 					assert.equal(
 						err.reason._tag,

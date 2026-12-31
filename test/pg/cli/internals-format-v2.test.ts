@@ -2203,10 +2203,12 @@ export const formatMigrationConcurrencyKillBoundariesAndMultiInstallation = prop
 							const holder = yield* pgClient(target.member, target.name)
 							yield* queryRows(holder, "BEGIN")
 							yield* queryRows(holder, `LOCK TABLE ${internals}.call_gate IN ACCESS SHARE MODE`)
-							const blocked = yield* migrate(gateProject, { nanos: 1n }, { kind: "none" }).pipe(
-								Effect.provideService(AdminConnectionConfig, gateConn),
-								Effect.result
-							)
+							const blocked = yield* migrate(
+								gateProject,
+								{ nanos: 1n },
+								{ kind: "none" },
+								{ kind: "all" }
+							).pipe(Effect.provideService(AdminConnectionConfig, gateConn), Effect.result)
 							yield* queryRows(holder, "ROLLBACK")
 							assert.ok(Result.isFailure(blocked), "held call_gate must refuse format upgrade")
 							if (Result.isFailure(blocked)) {
@@ -2357,7 +2359,8 @@ for await (const line of rl) {
 									const ran = yield* migrate(
 										v4Project,
 										{ nanos: 60_000_000_000n },
-										{ kind: "none" }
+										{ kind: "none" },
+										{ kind: "all" }
 									).pipe(
 										Effect.provideService(AdminConnectionConfig, {
 											tag: "Explicit",
@@ -2499,7 +2502,8 @@ for await (const line of rl) {
 										return yield* migrate(
 											v4Project,
 											{ nanos: 60_000_000_000n },
-											{ kind: "none" }
+											{ kind: "none" },
+											{ kind: "all" }
 										).pipe(
 											Effect.provideService(AdminConnectionConfig, {
 												tag: "Explicit",
@@ -2555,7 +2559,8 @@ for await (const line of rl) {
 								const rerunExit = yield* migrate(
 									v4Project,
 									{ nanos: 60_000_000_000n },
-									{ kind: "none" }
+									{ kind: "none" },
+									{ kind: "all" }
 								).pipe(Effect.provideService(AdminConnectionConfig, directConn), Effect.exit)
 								assert.ok(
 									Exit.isSuccess(rerunExit),
@@ -2606,7 +2611,8 @@ for await (const line of rl) {
 							const cleanPendingExit = yield* migrate(
 								v4WithPendingProject,
 								{ nanos: 60_000_000_000n },
-								{ kind: "none" }
+								{ kind: "none" },
+								{ kind: "all" }
 							).pipe(Effect.provideService(AdminConnectionConfig, directConn), Effect.exit)
 							assert.ok(
 								Exit.isSuccess(cleanPendingExit),
@@ -2638,7 +2644,8 @@ for await (const line of rl) {
 										return yield* migrate(
 											v4WithPendingProject,
 											{ nanos: 60_000_000_000n },
-											{ kind: "none" }
+											{ kind: "none" },
+											{ kind: "all" }
 										).pipe(
 											Effect.provideService(AdminConnectionConfig, {
 												tag: "Explicit",
@@ -2660,7 +2667,8 @@ for await (const line of rl) {
 								const pendRerun = yield* migrate(
 									v4WithPendingProject,
 									{ nanos: 60_000_000_000n },
-									{ kind: "none" }
+									{ kind: "none" },
+									{ kind: "all" }
 								).pipe(Effect.provideService(AdminConnectionConfig, directConn), Effect.exit)
 								assert.ok(
 									Exit.isSuccess(pendRerun),
@@ -5480,7 +5488,12 @@ setInterval(() => {}, 1000)
 								)
 								const migState = { done: false }
 								const migFiber = yield* Effect.forkChild(
-									migrate(drainProject, { nanos: 600_000_000_000n }, { kind: "none" }).pipe(
+									migrate(
+										drainProject,
+										{ nanos: 600_000_000_000n },
+										{ kind: "none" },
+										{ kind: "all" }
+									).pipe(
 										Effect.provideService(AdminConnectionConfig, {
 											tag: "Explicit",
 											reach: {
@@ -5622,7 +5635,8 @@ setInterval(() => {}, 1000)
 								return yield* migrate(
 									drainProject,
 									{ nanos: 60_000_000_000n },
-									{ kind: "none" }
+									{ kind: "none" },
+									{ kind: "all" }
 								).pipe(
 									Effect.provideService(AdminConnectionConfig, {
 										tag: "Explicit",
@@ -5654,7 +5668,8 @@ setInterval(() => {}, 1000)
 								const expiredOutcome = yield* migrate(
 									drainProject,
 									{ nanos: 1n },
-									{ kind: "none" }
+									{ kind: "none" },
+									{ kind: "all" }
 								).pipe(
 									Effect.provideService(AdminConnectionConfig, {
 										tag: "Explicit",
@@ -5699,7 +5714,8 @@ setInterval(() => {}, 1000)
 						const afterCommit = yield* migrate(
 							drainProject,
 							{ nanos: 60_000_000_000n },
-							{ kind: "none" }
+							{ kind: "none" },
+							{ kind: "all" }
 						).pipe(
 							Effect.provideService(AdminConnectionConfig, {
 								tag: "Explicit",

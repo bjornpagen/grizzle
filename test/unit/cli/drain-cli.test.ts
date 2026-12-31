@@ -218,7 +218,8 @@ export const migrateCommandParsesIntegratedDrainFlags = property.exhaust(finite(
 								config: "grizzle.config.ts",
 								lockWait: { nanos: 5_000_000_000n },
 								output: { kind: "default" },
-								drain: { kind: "none" }
+								drain: { kind: "none" },
+								target: { kind: "all" }
 							}
 						})
 						return
@@ -232,7 +233,8 @@ export const migrateCommandParsesIntegratedDrainFlags = property.exhaust(finite(
 									config: "grizzle.config.ts",
 									lockWait: { nanos: 5_000_000_000n },
 									output: { kind: "default" },
-									drain: { kind: "all" }
+									drain: { kind: "all" },
+									target: { kind: "all" }
 								}
 							}
 						)
@@ -253,7 +255,8 @@ export const migrateCommandParsesIntegratedDrainFlags = property.exhaust(finite(
 									config: "grizzle.config.ts",
 									lockWait: { nanos: 15_000_000_000n },
 									output: { kind: "report" },
-									drain: { kind: "all" }
+									drain: { kind: "all" },
+									target: { kind: "all" }
 								}
 							}
 						)
@@ -275,7 +278,8 @@ export const migrateCommandParsesIntegratedDrainFlags = property.exhaust(finite(
 									config: "grizzle.config.ts",
 									lockWait: { nanos: 5_000_000_000n },
 									output: { kind: "default" },
-									drain: { kind: "named", deployments: ["dep-1"] }
+									drain: { kind: "named", deployments: ["dep-1"] },
+									target: { kind: "all" }
 								}
 							}
 						)
@@ -299,7 +303,8 @@ export const migrateCommandParsesIntegratedDrainFlags = property.exhaust(finite(
 									config: "grizzle.config.ts",
 									lockWait: { nanos: 5_000_000_000n },
 									output: { kind: "default" },
-									drain: { kind: "named", deployments: ["dep-2", "dep-1"] }
+									drain: { kind: "named", deployments: ["dep-2", "dep-1"] },
+									target: { kind: "all" }
 								}
 							}
 						)
@@ -323,7 +328,8 @@ export const migrateCommandParsesIntegratedDrainFlags = property.exhaust(finite(
 									config: "grizzle.config.ts",
 									lockWait: { nanos: 5_000_000_000n },
 									output: { kind: "default" },
-									drain: { kind: "named", deployments: ["dep-1", "dep-2"] }
+									drain: { kind: "named", deployments: ["dep-1", "dep-2"] },
+									target: { kind: "all" }
 								}
 							}
 						)
@@ -345,7 +351,8 @@ export const migrateCommandParsesIntegratedDrainFlags = property.exhaust(finite(
 									config: "grizzle.config.ts",
 									lockWait: { nanos: 5_000_000_000n },
 									output: { kind: "default" },
-									drain: { kind: "named", deployments: ["dep-1", "dep-2"] }
+									drain: { kind: "named", deployments: ["dep-1", "dep-2"] },
+									target: { kind: "all" }
 								}
 							}
 						)
@@ -369,7 +376,8 @@ export const migrateCommandParsesIntegratedDrainFlags = property.exhaust(finite(
 									config: "grizzle.config.ts",
 									lockWait: { nanos: 10_000_000_000n },
 									output: { kind: "report" },
-									drain: { kind: "named", deployments: ["dep-a", "dep-b"] }
+									drain: { kind: "named", deployments: ["dep-a", "dep-b"] },
+									target: { kind: "all" }
 								}
 							}
 						)

@@ -38,7 +38,7 @@ import {
 	Result,
 	String as Str
 } from "effect"
-import { isMigrationName } from "#cli/command.ts"
+import { isMigrationName, type MigrateTarget } from "#cli/command.ts"
 import { isModulePath, isOwnedSegment, isPackageModule } from "#cli/config.ts"
 import { type Described, describe, packageModuleFiles } from "#cli/describe.ts"
 import {
@@ -466,6 +466,55 @@ export const installationsOf = (
 		return first === undefined
 			? yield* cliError(new NoInstallation({ file: project.configFile }))
 			: [first, ...rest]
+	})
+
+/**
+ * The installations `grizzle migrate` targets: every installation declared by `project` when `target` is `all`, or
+ * only the single named installation when `target` is `root` (refused `ArgumentsMalformed` GZ0903 before reading any
+ * other installation's committed folders, admin module, or database when `target.root` names no installation of
+ * `project`), together with the bundle's total installation count so `admin.position` bounds still hold.
+ */
+export const migrateInstallationsOf = (
+	project: Project,
+	target: MigrateTarget
+): Effect.Effect<
+	{ readonly installations: NonEmpty<Installation>; readonly totalInstallations: number },
+	CliError,
+	FileSystem.FileSystem | Path.Path
+> =>
+	Effect.gen(function* () {
+		const described = yield* describedInstallationsOf(project)
+		const selected: NonEmpty<Described> =
+			target.kind === "all"
+				? described
+				: yield* Effect.flatMap(
+						Effect.succeed(
+							Arr.findFirst(described, (d) => d.input.description.root === target.root)
+						),
+						Option.match({
+							onNone: () =>
+								cliError(
+									new ArgumentsMalformed({
+										detail: `--root ${target.root}: ${jsonString(target.root)} is no installation of this project`
+									})
+								),
+							onSome: (d): Effect.Effect<NonEmpty<Described>, CliError> => Effect.succeed([d])
+						})
+					)
+		const out: Array<Installation> = []
+		for (const d of selected) {
+			const root = d.input.description.root
+			out.push({
+				root,
+				input: d.input,
+				text: d.text,
+				folders: yield* committedFolders(project, root)
+			})
+		}
+		const [first, ...rest] = out
+		return first === undefined
+			? yield* cliError(new NoInstallation({ file: project.configFile }))
+			: { installations: [first, ...rest], totalInstallations: described.length }
 	})
 
 /**

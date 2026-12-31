@@ -121,7 +121,7 @@ export const runCliWith = <R>(
 				)
 				break
 			case "migrate": {
-				const report = yield* migrate(project, command.lockWait, command.drain)
+				const report = yield* migrate(project, command.lockWait, command.drain, command.target)
 				if (command.output.kind === "report") {
 					yield* Console.log(formatMigrateReport(report))
 				}

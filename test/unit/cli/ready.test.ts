@@ -4043,9 +4043,9 @@ export const migrateAndDrainRefuseBeforeDatabaseConnectionAndVerifyAdminReportBr
 				{
 					file: "packages/cli/src/apply.ts",
 					original:
-						"\t\tconst installations = yield* installationsOf(project)\n\t\tconst loaded: Array<Loaded> = []\n\t\tfor (const i of installations) {\n\t\t\tconst admin = yield* adminOf(project, i.root)",
+						"\t\tconst { installations, totalInstallations } = yield* migrateInstallationsOf(\n\t\t\tproject,\n\t\t\tmigrateTarget\n\t\t)\n\t\tconst loaded: Array<Loaded> = []\n\t\tfor (const i of installations) {\n\t\t\tconst admin = yield* adminOf(project, i.root)",
 					replacement:
-						"\t\tyield* meteredAdminConnection.pipe(\n\t\t\tEffect.mapError((u) => cliError(new DatabaseFault({ detail: `connecting: ${u.detail}` }))),\n\t\t\tEffect.scoped\n\t\t)\n\t\tconst installations = yield* installationsOf(project)\n\t\tconst loaded: Array<Loaded> = []\n\t\tfor (const i of installations) {\n\t\t\tconst admin = yield* adminOf(project, i.root)",
+						"\t\tyield* meteredAdminConnection.pipe(\n\t\t\tEffect.mapError((u) => cliError(new DatabaseFault({ detail: `connecting: ${u.detail}` }))),\n\t\t\tEffect.scoped\n\t\t)\n\t\tconst { installations, totalInstallations } = yield* migrateInstallationsOf(\n\t\t\tproject,\n\t\t\tmigrateTarget\n\t\t)\n\t\tconst loaded: Array<Loaded> = []\n\t\tfor (const i of installations) {\n\t\t\tconst admin = yield* adminOf(project, i.root)",
 					why: "Opening meteredAdminConnection before adminOf connects to PostgreSQL before verifying admin/<root>.ts."
 				},
 				{

@@ -1,5 +1,5 @@
 /**
- * `grizzle migrate <config> --lock-wait <seconds> [--report]`: applies every installation's committed folders
+ * `grizzle migrate <config> --lock-wait <seconds> [--root <key>] [--report]`: applies every installation's committed folders
  * (`migrations/<root>/<n>_<name>/`, by ordinal) to the database the process's PostgreSQL environment names (PGHOST,
  * PGDATABASE, ...), over one pipelined client, with the history statements of each installation's generated admin
  * module (`admin/<root>.ts`, packages/run's Admin), in ONE transaction, publishers before their readers (`migrate`),
@@ -54,7 +54,7 @@ import {
 	String as Str
 } from "effect"
 import { verifyAdminBytesAgainstBuildReport } from "#cli/build-report.ts"
-import type { DrainTarget, LockWait, MigrateDrain } from "#cli/command.ts"
+import type { DrainTarget, LockWait, MigrateDrain, MigrateTarget } from "#cli/command.ts"
 import {
 	adminConnectionError,
 	AdminUnloaded,
@@ -97,6 +97,7 @@ import {
 	type Installation,
 	installationsOf,
 	isHex32,
+	migrateInstallationsOf,
 	textOrder
 } from "#cli/installations.ts"
 import { type MigrateDrained, planLeaseDrain } from "#cli/lease-drain.ts"
@@ -1451,17 +1452,34 @@ interface Locked extends Loaded {
 
 /**
  * The installations in the bundle's one apply order, publishers before readers: the engine's, which each admin module
- * states as its position (Migrate.Coordinated.applyOrder). The positions not exactly 0 to n - 1, one each, is Diverged:
- * the admin modules were generated from different bundles.
+ * states as its position (Migrate.Coordinated.applyOrder). When migrating the whole bundle (`all`), the positions must
+ * be exactly 0 to n - 1, one each (else Diverged: admin modules were generated from different bundles). When migrating
+ * a single root (`root`), its bundle position must lie within `0 .. totalInstallations - 1` (e.g. a consumer at
+ * position 1 or 2 may migrate alone once its publisher is already installed).
  */
-const inApplyOrder = <L extends Loaded>(
-	loaded: ReadonlyArray<L>
+const orderApplyTargets = <L extends Loaded>(
+	loaded: ReadonlyArray<L>,
+	target: MigrateTarget,
+	totalInstallations: number
 ): Effect.Effect<ReadonlyArray<L>, CliError> =>
 	Effect.gen(function* () {
 		const placed = Arr.sort(
 			loaded,
 			Order.mapInput(Order.Number, (l: L) => l.admin.position)
 		)
+		if (target.kind === "root") {
+			for (const l of placed) {
+				if (l.admin.position < 0 || l.admin.position >= totalInstallations) {
+					return yield* cliError(
+						new Diverged({
+							at: `admin/${l.root}.ts`,
+							detail: `its position ${l.admin.position} in the bundle's apply order is not within the ${totalInstallations} installations' positions: run grizzle generate`
+						})
+					)
+				}
+			}
+			return placed
+		}
 		for (const [n, l] of placed.entries()) {
 			if (l.admin.position !== n) {
 				return yield* cliError(
@@ -6402,11 +6420,15 @@ const migrateWithCrossingConfig = (
 	project: Project,
 	lockWait: LockWait,
 	migrateDrain: MigrateDrain,
+	migrateTarget: MigrateTarget,
 	crossingConfig: CrossingExecutionConfig
 ): Effect.Effect<MigrateReport, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const startedNanos = yield* Clock.monotonicTimeNanos
-		const installations = yield* installationsOf(project)
+		const { installations, totalInstallations } = yield* migrateInstallationsOf(
+			project,
+			migrateTarget
+		)
 		const loaded: Array<Loaded> = []
 		for (const i of installations) {
 			const admin = yield* adminOf(project, i.root)
@@ -6415,6 +6437,10 @@ const migrateWithCrossingConfig = (
 			const finalSchemas = Option.isSome(lastFolder) ? lastFolder.value.stated.schemas : []
 			loaded.push({ root: i.root, admin, folders, finalSchemas })
 		}
+		const inApplyOrder = <L extends Loaded>(
+			items: ReadonlyArray<L>
+		): Effect.Effect<ReadonlyArray<L>, CliError> =>
+			orderApplyTargets(items, migrateTarget, totalInstallations)
 		const byRoot = Arr.sort(
 			loaded,
 			Order.mapInput(textOrder, (l: Loaded) => l.root)
@@ -7390,17 +7416,19 @@ const migrateWithCrossingConfig = (
 	})
 
 /**
- * `grizzle migrate`: every installation's committed folders applied in ONE transaction with pipelined segments
- * (and parallel crossing / online folders running through their executors), publishers before their readers,
- * optionally draining blocked leases atomically inside each retiring folder's cutover transaction (`migrateDrain`),
- * returning the measured post-startup wire round-trip counts per connection and elapsed duration for honest rehearsals.
+ * `grizzle migrate`: every installation's committed folders (or only the single installation named by `target`) applied
+ * in ONE transaction with pipelined segments (and parallel crossing / online folders running through their executors),
+ * publishers before their readers, optionally draining blocked leases atomically inside each retiring folder's cutover
+ * transaction (`migrateDrain`), returning the measured post-startup wire round-trip counts per connection and elapsed
+ * duration for honest rehearsals.
  */
 export const migrate = (
 	project: Project,
 	lockWait: LockWait,
-	migrateDrain: MigrateDrain
+	migrateDrain: MigrateDrain,
+	target: MigrateTarget
 ): Effect.Effect<MigrateReport, CliError, FileSystem.FileSystem | Path.Path> =>
-	migrateWithCrossingConfig(project, lockWait, migrateDrain, defaultCrossingExecutionConfig)
+	migrateWithCrossingConfig(project, lockWait, migrateDrain, target, defaultCrossingExecutionConfig)
 
 /** One deployment's leases in one installation, as `grizzle drain` read them under the installation's history lock. */
 interface Drained {
