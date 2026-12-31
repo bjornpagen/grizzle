@@ -18,6 +18,7 @@ import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Derived
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Tuple
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Storage.Shape
@@ -204,10 +205,121 @@ seeks names sh rd = orB rd.ordered (case rd.pins of
 everyCol : (s : CheckedSchema) -> Decl (envOf s) KRelation -> List Col
 everyCol s d = map fst (numbered (attributes (heading (envOf s) d)))
 
-changeEffects : (s : CheckedSchema) -> NameTable (envOf s) -> ChangeDesc -> List (QualName, List WriteEffect)
-changeEffects s nt ch = case ch.target of
+-- Projected attribute names of a relation expression description (for resolving ChangeUpdate set columns).
+exprProjectedNames : RelationExprDesc -> List String
+exprProjectedNames (RelRules (MkNonEmpty a as)) =
+  nub (concatMap (\r => map (\p => p.name.text) (neToList r.projection)) (a :: as))
+exprProjectedNames (RelValues hd _ _) = map (\a => a.name.text) (neToList hd)
+exprProjectedNames (RelRecursive hd _ _) = map (\a => a.name.text) (neToList hd)
+exprProjectedNames (RelNest inp _ _ _) = exprProjectedNames inp
+exprProjectedNames (RelOrder inp _) = exprProjectedNames inp
+exprProjectedNames (RelTake inp _) = exprProjectedNames inp
+exprProjectedNames (RelNearest inp _ _) = exprProjectedNames inp
+exprProjectedNames (RelPage inp _ _) = exprProjectedNames inp
+
+-- Projected attribute names supplied by one branch of a change, or Missing when a parameter/let cannot be resolved.
+branchProjectedNames : List ParamDesc -> List (String, List String) -> BranchDesc -> Lookup (List String)
+branchProjectedNames params lets br = case br.tuples of
+  TuplesParam p => case findFirst (\q => q.name.text == p.text) params of
+    Found (MkParam _ (ParamRelation hd)) => Found (map (\a => a.name.text) (neToList hd))
+    _ => Missing
+  TuplesLet l => lookupAssoc l.text lets
+  TuplesExpr e => Found (exprProjectedNames e)
+
+-- Directly updated non-key columns of a `ChangeUpdate` (caller-supplied non-PK columns plus transaction-time columns),
+-- failing closed to `everyCol` if any branch's projected names cannot be determined.
+updateDirectCols : (s : CheckedSchema) -> List ParamDesc -> List (String, List String) -> Decl (envOf s) KRelation -> ChangeDesc -> List Col
+updateDirectCols s params lets d ch =
+  case traverseBranches (neToList ch.branches) of
+    Missing => everyCol s d
+    Found branchCols =>
+      let given = nub (concat branchCols)
+          MkNonEmpty pk _ = keyPositions s d
+          pkList = neToList pk
+          isDirect : Column s d -> List Col
+          isDirect col =
+            let pos = columnPos col in
+            if elem pos pkList then []
+            else if roleDirect given col (columnRole s col) then [pos] else []
+       in concatMap isDirect (neToList (columns s d))
+  where
+    roleDirect : List String -> Column s d -> {0 tp : ScalarTy (rosterOf (envOf s))} -> ColumnRole s d tp -> Bool
+    roleDirect _ _ AtTransactionTime = True
+    roleDirect _ _ (AtTransactionMicros _) = True
+    roleDirect given col ByCaller = elem (identNameText (columnName s col)) given
+    roleDirect _ _ _ = False
+
+    traverseBranches : List BranchDesc -> Lookup (List (List String))
+    traverseBranches [] = Found []
+    traverseBranches (b :: bs) = case (branchProjectedNames params lets b, traverseBranches bs) of
+      (Found x, Found xs) => Found (x :: xs)
+      _ => Missing
+
+-- Directly updated columns plus every computed column on `d` whose stored inputs intersect them.
+expandComputedCols : (s : CheckedSchema) -> Decl (envOf s) KRelation -> List Col -> List Col
+expandComputedCols s d direct =
+  let derived = concatMap (\col => case columnRole s col of
+                  Computed _ => if any (\p => elem p direct) (colTouchPositions s d col) then [columnPos col] else []
+                  _ => []) (neToList (columns s d))
+   in nub (direct ++ derived)
+
+-- Fold triggers by member relation: `(touchCols, owner, ownerCols)` for each sequence group or fold on `s`.
+storageFoldTriggers : (s : CheckedSchema) -> TotalMap QualName (List (List Col, QualName, NonEmpty Col))
+storageFoldTriggers s = foldl addConstraint emptyMap (declarations (envOf s) KConstraint)
+  where
+    mergeCols : NonEmpty Col -> NonEmpty Col -> NonEmpty Col
+    mergeCols (MkNonEmpty h t) more = MkNonEmpty h (nub (t ++ filter (/= h) (neToList more)))
+
+    stepTouch : {r : Decl (envOf s) KRelation} -> {0 m : MonoidDesc} -> FoldStep s r m -> List Col
+    stepTouch StepOneEach = []
+    stepTouch (StepOf _ v) = colTouchPositions s r v
+    stepTouch (StepArmField _ v _ _) = colTouchPositions s r v
+
+    foldTouch : CheckedFold s -> List Col
+    foldTouch f =
+      let flt = case f.filter of { Nothing => []; Just t => tupleCheckDeps s f.member t }
+       in nub (stepTouch f.step ++ flt)
+
+    addTrigger : QualName -> (List Col, QualName, NonEmpty Col)
+              -> TotalMap QualName (List (List Col, QualName, NonEmpty Col))
+              -> TotalMap QualName (List (List Col, QualName, NonEmpty Col))
+    addTrigger mem entry m = insertWithMap (\_, old => entry :: old) mem [entry] m
+
+    addConstraint : TotalMap QualName (List (List Col, QualName, NonEmpty Col)) -> Decl (envOf s) KConstraint
+                 -> TotalMap QualName (List (List Col, QualName, NonEmpty Col))
+    addConstraint m k = case constraintRole s k of
+      SequenceOf sq =>
+        let mem = declName (envOf s) sq.member
+            own = declName (envOf s) sq.owner
+            gpos = map (columnPos . childColumn) (neToList (nativePairs sq.inclusion))
+            allCols = foldl (\acc, f => mergeCols acc (affectedColumnDeps s sq.owner (columnPos f.end)))
+                        (affectedColumnDeps s sq.owner (columnPos sq.count)) (foldsOver s sq)
+         in addTrigger mem (gpos, own, allCols) m
+      FoldOf fl =>
+        let touch = foldTouch fl in
+        if isNil touch then m
+        else addTrigger (declName (envOf s) fl.member)
+               (touch, declName (envOf s) fl.owner, affectedColumnDeps s fl.owner (columnPos fl.end)) m
+      _ => m
+
+changeEffects : (s : CheckedSchema) -> NameTable (envOf s)
+             -> TotalMap QualName (List (QualName, NonEmpty Col))
+             -> TotalMap QualName (List (List Col, QualName, NonEmpty Col))
+             -> List ParamDesc -> List (String, List String) -> ChangeDesc -> List (QualName, List WriteEffect)
+changeEffects s nt accMap trigMap params lets ch = case ch.target of
   TargetRelation rel => case lookupName nt KRelation rel of
-    Found d => [(declName (envOf s) d, effectsOf (everyCol s d) ch.op)]
+    Found d =>
+      let q = declName (envOf s) d in
+      case ch.op of
+        ChangeInsert => (q, [Inserts]) :: ownerAdvs q
+        ChangeDelete => (q, [Deletes]) :: ownerAdvs q
+        ChangePut => (q, Inserts :: updates (everyCol s d)) :: ownerAdvs q
+        ChangeUpdate =>
+          let direct = updateDirectCols s params lets d ch
+              effCols = expandComputedCols s d direct
+              ownTrigs = concatMap (\(touch, o, ps) => if any (\p => elem p direct) touch then [(o, [Updates ps])] else [])
+                                   (lookupOr [] (lookupMap q trigMap))
+           in (q, updates effCols) :: ownTrigs
     Missing => []
   -- den's expansion resolves every request target to its relation before the schema is checked
   TargetRequest _ => []
@@ -216,18 +328,27 @@ changeEffects s nt ch = case ch.target of
     updates : List Col -> List WriteEffect
     updates [] = []
     updates (c :: cs) = [Updates (MkNonEmpty c cs)]
-    effectsOf : List Col -> ChangeOp -> List WriteEffect
-    effectsOf _ ChangeInsert = [Inserts]
-    effectsOf _ ChangeDelete = [Deletes]
-    effectsOf cols ChangeUpdate = updates cols
-    effectsOf cols ChangePut = Inserts :: updates cols
 
--- An update program's effects: each change of each stratum, by relation.
-programInput : (s : CheckedSchema) -> Admission s -> Decl (envOf s) KUpdate -> ProgramInput
-programInput s adm d =
+    ownerAdvs : QualName -> List (QualName, List WriteEffect)
+    ownerAdvs q = map (\(o, ps) => (o, [Updates ps])) (lookupOr [] (lookupMap q accMap))
+
+-- An update program's effects: each change of each stratum, by relation, tracking in-scope let projections and
+-- family owner accumulator advances so column-disjoint updates skip unaffected stored derived relations cleanly.
+programInput : (s : CheckedSchema) -> Admission s
+            -> TotalMap QualName (List (QualName, NonEmpty Col))
+            -> TotalMap QualName (List (List Col, QualName, NonEmpty Col))
+            -> Decl (envOf s) KUpdate -> ProgramInput
+programInput s adm accMap trigMap d =
   let u = snd (updateNode adm d)
-      effects = concatMap (\st => concatMap (changeEffects s (admissionNames adm)) (neToList st.changes)) (neToList u.strata) in
+      effects = walkStrata [] (neToList u.strata) u.params in
   MkProgramInput (declPath (envOf s) d) (MkEffects (foldl (\m, (q, es) => insertWithMap (++) q es m) emptyMap effects))
+  where
+    walkStrata : List (String, List String) -> List StratumDesc -> List ParamDesc -> List (QualName, List WriteEffect)
+    walkStrata _ [] _ = []
+    walkStrata lets (st :: rest) params =
+      let lets' = map (\l => (l.name.text, exprProjectedNames l.body)) st.lets ++ lets
+          here = concatMap (changeEffects s (admissionNames adm) accMap trigMap params lets') (neToList st.changes)
+       in here ++ walkStrata lets' rest params
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The decision
@@ -256,8 +377,10 @@ export
 storageInput : (s : CheckedSchema) -> Admission s -> (rowFit : QualName -> RowFit)
             -> List (DerivedDefinition s, Shaped) -> StorageInput
 storageInput s adm rowFit shaped =
+  let accMap = advancedOwnerColumns s
+      trigMap = storageFoldTriggers s in
   MkStorageInput (map derivedInput shaped)
-                 (map (programInput s adm) (declarations (envOf s) KUpdate))
+                 (map (programInput s adm accMap trigMap) (declarations (envOf s) KUpdate))
                  []
                  (map (declName (envOf s)) (filter (\r => case definition s r of { ImportedFrom _ => True; _ => False }) (declarations (envOf s) KRelation)))
   where

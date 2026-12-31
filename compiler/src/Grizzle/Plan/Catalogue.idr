@@ -296,14 +296,27 @@ export
 derivedReadColumns : PlannedDerivedRead {r} k v p -> List (QualName, List (Attribute r))
 derivedReadColumns = (.columnsRead)
 
--- A late lock would move a split read across its declared lock point.
-lockedAtEntry : RobustPlan cat -> ProgramIx cat dp -> AC.RelRef -> Bool
-lockedAtEntry rp ix src =
-  lockPointOf rp ix == 0 && any (\t => takeGroup t == WholeRelation src) (lockTakes rp ix)
+-- A late lock would move a split read across its declared lock point. `guardLocks` synchronizes a guard source `src`
+-- at entry either by `WholeRelation src` or, when every touching write binds `src`'s declared lock group `g`, by
+-- `KeyedGroup (Declared g)`.
+lockedAtEntry : CheckedSchema -> RobustPlan cat -> ProgramIx cat dp -> AC.RelRef -> Bool
+lockedAtEntry s rp ix src =
+  lockPointOf rp ix == 0 && any matches (lockTakes rp ix)
+  where
+    matches : LockTake -> Bool
+    matches t = case takeGroup t of
+      WholeRelation r => r == src
+      KeyedGroup (Declared g) => case relationNamed s src.relName of
+        Found r => case definition s r of
+          BaseMutable g' _ => declName (envOf s) g' == g
+          BaseInsertOnly (ClockedUnder g' _) => declName (envOf s) g' == g
+          _ => False
+        Missing => False
+      _ => False
 
 data Decision : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> RobustPlan cat -> ProgramIx cat dp -> Nat -> Type where
   Direct : Decision {r} p rp ix ar
-  Require : (source : AC.RelRef) -> (0 underLock : lockedAtEntry rp ix source = True)
+  Require : (source : AC.RelRef) -> (0 underLock : lockedAtEntry s rp ix source = True)
          -> Violation -> Stmt {r} p ar -> Decision {r} p rp ix ar
 
 ||| A write's read-back planned: a read of the state after its changes, run inside the write function after its last
@@ -8015,10 +8028,30 @@ storedRel ls rel at rep = case relationNamed (schemaOf ls) rel of
 reachedKeys : (ls : LogicalSet) -> (st : StoredRel ls) -> ChangedRows (SetRoster ls) -> Outcome (List (Reach {r = SetRoster ls} st.kh))
 reachedKeys ls st ch =
     if not (any (\(q, _) => q == ch.target) (sideReadsOf (definitionsOf ls) st.rel)) then Done []
+    else if disjointUpdate ch then Done []
     else case nub (concatMap (storedArmKeyReads st.hd ch.target st.keys) (indexed st.arms)) of
       [] => refuseAt st.at (NotImplemented MaintainKeyUnread)
       reads => mapOutcome flatten (gatherAll (byKey ch) reads)
   where
+    -- True when `ch` is an UpdateOp whose updated columns (plus computed columns reading them) are provably disjoint
+    -- from every attribute of `ch.target` read anywhere by `st.body` (expanded through computed derived definitions).
+    disjointUpdate : ChangedRows (SetRoster ls) -> Bool
+    disjointUpdate (MkChangedRows tgt _ _ (SetTo updatedAttrs)) =
+      case (AC.relReadAttrs (definitionsOf ls) st.body, relationNamed (schemaOf ls) tgt) of
+        (Found readMap, Found r) => case lookupMap tgt readMap of
+          Missing => True
+          Found readAttrs =>
+            let th = heading (envOf (schemaOf ls)) r
+                updList = forget updatedAttrs
+                directPos = concatMap (\(pos, attr) => if elem (attributeName attr) updList then [pos] else [])
+                                      (indexed (attributes th))
+                compPos = concatMap (\col => case columnRole (schemaOf ls) col of
+                            Computed _ => if any (\p => elem p directPos) (colTouchPositions (schemaOf ls) r col) then [columnPos col] else []
+                            _ => []) (neToList (columns (schemaOf ls) r))
+                effAttrs = AC.attrsAt th (nub (directPos ++ compPos))
+             in not (AC.attrsMeet effAttrs readAttrs)
+        _ => False
+    disjointUpdate _ = False
     -- the table's key column `j` (row 0) equal to the change row's cell (row 1)
     heldAt : (ch : ChangedRows (SetRoster ls)) -> (Nat, KeyCell (SetRoster ls)) -> Lookup (Expr {r = SetRoster ls} [st.hd, ch.head] TyBool)
     heldAt ch (j, cell) = case indexList j st.keys of
@@ -10214,7 +10247,7 @@ planGuard : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {cat : AC.Catalogue}
          -> (g : (GuardReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (guardDemands g ws)
          -> Outcome (Decision {r = rosterOf (envOf cs)} ixp rp ix (length params), Seeks ixp ws)
 planGuard _ _ _ _ _ _ _ _ Unguarded ss = Done (Direct, ss)
-planGuard rp ix names sp imports sz w params (MatchRequired src v p) ss with (lockedAtEntry rp ix src) proof ok
+planGuard rp ix names sp imports sz w params (MatchRequired src v p) ss with (lockedAtEntry cs rp ix src) proof ok
   _ | False = refuseAt w.at (NotImplemented GuardWithoutSourceLock)
   _ | True =
     let (mine, rest) = splitSeeks {xs = p.query.demands} ss in

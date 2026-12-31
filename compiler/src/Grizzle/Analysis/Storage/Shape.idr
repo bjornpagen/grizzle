@@ -38,12 +38,38 @@ record Shaped where
   outputs : Lineage
   next : NodeId
 
--- Every input of a region, numbered from `from`, with the columns a literal or a parameter fixes: a relation's leaf, or
+-- Every (row, column) read by a projection or builtin in a region (row 0 = last atom).
+projCols : Proj {r} ctx fs -> List (Nat, Nat)
+projCols ProjNil = []
+projCols (ProjCons e rest) = exprCols e ++ projCols rest
+
+builtinCols : Builtin {r} ctx f -> List (Nat, Nat)
+builtinCols (BRest a b) = exprCols a ++ exprCols b
+builtinCols (BSplit a _) = exprCols a
+builtinCols (BSplitLast a _) = exprCols a
+builtinCols (BTokens a) = exprCols a
+builtinCols (BSeries a b) = exprCols a ++ exprCols b
+builtinCols (BSumArm _ c _ _) = exprCols c
+
+atomsCols : Nat -> Atoms {r} renv cenv out -> List (Nat, Nat)
+atomsCols _ AtomsNil = []
+atomsCols shift (AtomsSnoc rest _) = atomsCols (S shift) rest
+atomsCols shift (AtomsBuiltin rest b _) =
+  map (\(row, col) => (S shift + row, col)) (builtinCols b) ++ atomsCols (S shift) rest
+
+-- Every (row, column) read anywhere in a match region (builtins, selection predicates, and projection).
+regionUsedCols : Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> Proj {r} out fs -> List (Nat, Nat)
+regionUsedCols atoms sel p = atomsCols Z atoms ++ concatMap exprCols sel ++ projCols p
+
+-- Every input of a region, numbered from `from`, with the columns actually read by the region (`used` in `exprCols`
+-- row order, where row `n - 1 - i` is atom `i`) and the columns a literal or a parameter fixes: a relation's leaf, or
 -- a let's bound shape (`lets` the shapes of the lets in scope, innermost first), none of its columns fixed; Missing for
 -- any other atom (a rows parameter, a call, a builtin).
-leaves : NodeId -> List Shaped -> List (ViewAtom r) -> List (ViewTerm r, ViewTerm r) -> Lookup (List OpShape)
-leaves from lets atoms eqs = everyFound one (zip [from .. from + length atoms] (zip [0 .. length atoms] atoms))
+leaves : NodeId -> List Shaped -> List (Nat, Nat) -> List (ViewAtom r) -> List (ViewTerm r, ViewTerm r) -> Lookup (List OpShape)
+leaves from lets used atoms eqs = everyFound one (zip [from .. from + length atoms] (zip [0 .. length atoms] atoms))
   where
+    nAtoms : Nat
+    nAtoms = length atoms
     fixedOf : Nat -> List Col
     fixedOf i = concatMap (\(a, b) => case (a, b) of
       (ViewSlot j c, ViewConst _ _ _) => if j == i then [c] else []
@@ -51,17 +77,19 @@ leaves from lets atoms eqs = everyFound one (zip [from .. from + length atoms] (
       (ViewConst _ _ _, ViewSlot j c) => if j == i then [c] else []
       (ViewParam _ _, ViewSlot j c) => if j == i then [c] else []
       _ => []) eqs
-    everyCol : Nat -> List Col
-    everyCol arity = map fst (numbered (replicate arity ()))
+    readOf : Nat -> List Col
+    readOf i =
+      let row = minus nAtoms (S i) in
+      sort (nub (map snd (filter (\(r, _) => r == row) used)))
     keysOf : ViewAtom r -> Lookup (NonEmpty (NonEmpty Col))
     keysOf v = case v.declaredKeys of
       (k :: ks) => Found (MkNonEmpty k ks)
       [] => Missing
     one : (NodeId, (Nat, ViewAtom r)) -> Lookup OpShape
     one (n, (i, v)) = case v.identity of
-      OfRelation q => mapLookup (\ks => Leaf n (Table q ks) (everyCol v.arity) (fixedOf i)) (keysOf v)
-      OfDerived q => mapLookup (\ks => Leaf n (Table q ks) (everyCol v.arity) (fixedOf i)) (keysOf v)
-      OfValues _ => Found (Leaf n Constant (everyCol v.arity) (fixedOf i))
+      OfRelation q => mapLookup (\ks => Leaf n (Table q ks) (readOf i) (fixedOf i)) (keysOf v)
+      OfDerived q => mapLookup (\ks => Leaf n (Table q ks) (readOf i) (fixedOf i)) (keysOf v)
+      OfValues _ => Found (Leaf n Constant (readOf i) (fixedOf i))
       OfLet k => case (fixedOf i, drop k lets) of
         ([], (b :: _)) => Found b.shape
         _ => Missing
@@ -70,10 +98,10 @@ leaves from lets atoms eqs = everyFound one (zip [from .. from + length atoms] (
 -- A region's view as a Join of its inputs (numbered from `from`, the Join itself the next number): its classes the
 -- equalities of two of its atoms' columns, its lineage each head a column of one of its atoms (a let's column its
 -- bound's sources). `outer` reads a correlation row's column as the position the reader's lineage gives it.
-regionShape : NodeId -> List Shaped -> (outer : Nat -> Nat -> Lookup (List ColRef)) -> RegionView r -> Lookup Shaped
-regionShape from lets outer v =
+regionShape : NodeId -> List Shaped -> (outer : Nat -> Nat -> Lookup (List ColRef)) -> List (Nat, Nat) -> RegionView r -> Lookup Shaped
+regionShape from lets outer used v =
   let n = length v.viewAtoms in
-  case leaves from lets v.viewAtoms v.equalities of
+  case leaves from lets used v.viewAtoms v.equalities of
     Missing => Missing
     Found ls =>
       let refs = \i, c => case drop i v.viewAtoms of
@@ -117,7 +145,7 @@ mutual
   ||| first), read under correlation rows whose columns `outer` names.
   export
   shapeFrom : NodeId -> List Shaped -> (outer : Nat -> Nat -> Lookup (List ColRef)) -> Rel {r} renv cenv h -> Lookup Shaped
-  shapeFrom from lets outer (Join _ atoms sel p _ _) = regionShape from lets outer (regionView atoms sel p)
+  shapeFrom from lets outer (Join _ atoms sel p _ _) = regionShape from lets outer (regionUsedCols atoms sel p) (regionView atoms sel p)
   shapeFrom from lets outer (DJoin DSemi left right SemiOut _) = tested Semi from lets outer left right
   shapeFrom from lets outer (DJoin DAnti left right AntiOut _) = tested Anti from lets outer left right
   shapeFrom from lets outer (FacetUnion a b rest _) =
@@ -152,7 +180,7 @@ mutual
       Found ls =>
         let v = regionView atoms sel p
             leftRow = \row, c => if row == 0 then lookupAssoc c ls.outputs else outer (minus row 1) c in
-        case regionShape ls.next lets leftRow v of
+        case regionShape ls.next lets leftRow (regionUsedCols atoms sel p) v of
           Found (MkShaped (Join _ classes [leaf@(Leaf _ _ _ _)]) _ next) =>
             Found (MkShaped (mk next classes ls.shape leaf) ls.outputs (S next))
           _ => Missing

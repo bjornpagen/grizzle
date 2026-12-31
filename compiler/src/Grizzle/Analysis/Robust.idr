@@ -227,56 +227,112 @@ breakCycles ctx (S fuel) (seen, h, passes) = case dangerousCycles h ctx.graph of
 -- Deadlock freedom: serialize a relation of each row-order cycle
 -- ===========================================================================================================
 
-||| Serialize every row lock of one relation: by a keyed group every row-locking class binds (each member at the
-||| key its class binds), else by the relation's own lock; never a group where a wait is in a secondary unique index.
-relationNeeds : Context -> RelRef -> List LockNeed
-relationNeeds ctx r =
-  let lockers = lockersOf ctx.lockers r
-      byGroup = if any (\c => entersSecondaryUnique c.sample.op) lockers then Missing
-                else commonGroup (if any (\c => orB (opInserts c.sample.op) (entersGroupScopedUnique c.sample.op)) lockers then declaredOnly else groupsOf) lockers
-   in foldl (\acc, c => foldl (\a, n => addNeed n a) acc (needOf byGroup c)) [] lockers
+-- The class's lockable groups, read off its targets (never its sample's bindings: a binding whose key is not
+-- known at the lock point is not among the targets).
+lockerGroupsOf : AccessClass -> List GroupId
+lockerGroupsOf c = case c.lockable of
+  BeforeLockPoint => []
+  AfterLockPoint gs _ => map fst gs
+
+-- An insert's or unique-index wait is serialized only by a group leading the relation's key, or a grain of one
+-- (`RowOrder.keyWaitServes`).
+lockerDeclaredOnly : AccessClass -> List GroupId
+lockerDeclaredOnly c =
+  filter (\g => case g of { Declared _ => True; GrainOf _ _ => True; StoredKey _ => True; ConstraintKey _ => False }) (lockerGroupsOf c)
+
+commonLockerGroup : (AccessClass -> List GroupId) -> List AccessClass -> Lookup GroupId
+commonLockerGroup _ [] = Missing
+commonLockerGroup gs (c :: rest) = headLookup (sort (filter (\g => all (\d => elem g (gs d)) rest) (gs c)))
+
+groupNeedOf : GroupId -> AccessClass -> List LockNeed
+groupNeedOf g c = case c.lockable of
+  BeforeLockPoint => []
+  AfterLockPoint gs r =>
+    let wholeNeed = MkLockNeed c (length gs) (RelationLock r)
+     in [findG wholeNeed 0 gs]
   where
-    -- The class's lockable groups, read off its targets (never its sample's bindings: a binding whose key is not
-    -- known at the lock point is not among the targets).
-    groupsOf : AccessClass -> List GroupId
-    groupsOf c = case c.lockable of
-      BeforeLockPoint => []
-      AfterLockPoint gs _ => map fst gs
+    findG : LockNeed -> Nat -> List (GroupId, GroupKey) -> LockNeed
+    findG none _ [] = none
+    findG none i ((h, k) :: rest) = if h == g then MkLockNeed c i (GroupAt h k) else findG none (S i) rest
 
-    -- an insert's key wait is serialized only by a group leading the relation's key, or a grain of one
-    -- (`RowOrder.keyWaitServes`)
-    declaredOnly : AccessClass -> List GroupId
-    declaredOnly c = filter (\g => case g of { Declared _ => True; GrainOf _ _ => True; StoredKey _ => True; ConstraintKey _ => False }) (groupsOf c)
+wholeNeedOf : AccessClass -> List LockNeed
+wholeNeedOf c = case c.lockable of
+  BeforeLockPoint => []
+  AfterLockPoint gs r => [MkLockNeed c (length gs) (RelationLock r)]
 
-    commonGroup : (AccessClass -> List GroupId) -> List AccessClass -> Lookup GroupId
-    commonGroup _ [] = Missing
-    commonGroup gs (c :: rest) = headLookup (sort (filter (\g => all (\d => elem g (gs d)) rest) (gs c)))
+||| Tier 0: purely keyed serialization of `r` (ZERO whole-relation locks), available when no locker enters a
+||| cross-group secondary unique index and all lockers share a lockable group.
+relationKeyedNeeds : Context -> RelRef -> Lookup (List LockNeed)
+relationKeyedNeeds ctx r =
+  let lockers = lockersOf ctx.lockers r
+   in if any (\c => entersSecondaryUnique c.sample.op) lockers then Missing
+      else case commonLockerGroup (if any (\c => orB (opInserts c.sample.op) (entersGroupScopedUnique c.sample.op)) lockers then lockerDeclaredOnly else lockerGroupsOf) lockers of
+        Missing => Missing
+        Found g => Found (foldl (\acc, c => foldl (\a, n => addNeed n a) acc (groupNeedOf g c)) [] lockers)
 
-    -- The class's lock of that group, else its relation's lock, which is always last among a class's targets past
-    -- its lock point. A row-locking class is a statement's access, and statements follow the lock point, so the
-    -- before-lock-point arm locks nothing because nothing there takes a row lock.
-    needOf : Lookup GroupId -> AccessClass -> List LockNeed
-    needOf byG c = case c.lockable of
-      BeforeLockPoint => []
-      AfterLockPoint gs r =>
-        let wholeNeed = MkLockNeed c (length gs) (RelationLock r)
-         in case byG of
-              Missing => [wholeNeed]
-              Found g => [groupNeed g wholeNeed 0 gs]
-      where
-        groupNeed : GroupId -> LockNeed -> Nat -> List (GroupId, GroupKey) -> LockNeed
-        groupNeed _ none _ [] = none
-        groupNeed g none i ((h, k) :: rest) = if h == g then MkLockNeed c i (GroupAt h k) else groupNeed g none (S i) rest
+||| Tier 1: secondary-unique split on `r` when all lockers share a common declared/grain/stored group `g`: every locker
+||| takes `GroupAt g` (serializing all heap/PK/group-scoped waits and breaking `S` self-loops), while ONLY lockers that
+||| `entersSecondaryUnique` also take `RelationLock r`.
+relationSplitNeeds : Context -> RelRef -> Lookup (List LockNeed)
+relationSplitNeeds ctx r =
+  let lockers = lockersOf ctx.lockers r
+   in if not (any (\c => entersSecondaryUnique c.sample.op) lockers) then Missing
+      else case commonLockerGroup lockerDeclaredOnly lockers of
+        Missing => Missing
+        Found g =>
+          let forOne : AccessClass -> List LockNeed
+              forOne c = if entersSecondaryUnique c.sample.op
+                           then wholeNeedOf c ++ groupNeedOf g c
+                           else groupNeedOf g c
+           in Found (foldl (\acc, c => foldl (\a, n => addNeed n a) acc (forOne c)) [] lockers)
 
-||| Serialize one relation of a precedence cycle per round until none is left; each round leaves its relation
-||| with no exposed row lock, so the rounds are at most the relations. Maintains `Holdings` incrementally so each
-||| round only inserts the newly serialized relation's needs instead of rebuilding every program's locks from scratch.
+||| Tier 2 (fallback): whole-relation lock on every locker of `r`, eliminating every exposed row lock on `r`.
+relationWholeNeeds : Context -> RelRef -> List LockNeed
+relationWholeNeeds ctx r =
+  foldl (\acc, c => foldl (\a, n => addNeed n a) acc (wholeNeedOf c)) [] (lockersOf ctx.lockers r)
+
+||| Whether applying `ns` adds at least one new lock target to at least one program in `h`.
+addsHoldings : Context -> Holdings -> List LockNeed -> Bool
+addsHoldings ctx h = any addsOne
+  where
+    lacks : Nat -> LockTarget -> Bool
+    lacks p t = not (any (\x => x.target == t) (holdingsOf h p))
+    addsOne : LockNeed -> Bool
+    addsOne n = case lookupMap n.needClass.classId ctx.membersByProgram of
+      Missing => any (\(p, _) => lacks p n.needLock) n.needClass.members
+      Found pm => any (\p => lacks p n.needLock) (mapKeys pm)
+
+||| Choose the finest lock needs that make progress on a precedence cycle:
+||| 1. Any relation in the cycle with purely keyed `GroupAt` serialization (zero whole-table locks);
+||| 2. Any relation in the cycle with a secondary-unique split (`GroupAt` on all + `RelationLock` on `entersSecondaryUnique` only);
+||| 3. Fallback to whole-table `RelationLock` on a relation of the cycle (eliminating all exposed row locks on it).
+pickCycleNeeds : Context -> Holdings -> NonEmpty RelRef -> List LockNeed
+pickCycleNeeds ctx h (MkNonEmpty r rs) =
+  let cycle = r :: rs
+      tier0 = firstFound (\rel => case relationKeyedNeeds ctx rel of
+                                    Found ns => if addsHoldings ctx h ns then Found ns else Missing
+                                    Missing => Missing) cycle
+   in case tier0 of
+        Found ns => ns
+        Missing =>
+          let tier1 = firstFound (\rel => case relationSplitNeeds ctx rel of
+                                            Found ns => if addsHoldings ctx h ns then Found ns else Missing
+                                            Missing => Missing) cycle
+           in case tier1 of
+                Found ns => ns
+                Missing =>
+                  case firstFound (\rel => let ns = relationWholeNeeds ctx rel in if addsHoldings ctx h ns then Found ns else Missing) cycle of
+                    Found ns => ns
+                    Missing => relationWholeNeeds ctx r
+
+||| Serialize one relation of a precedence cycle per round until none is left: preferring purely keyed `GroupAt`
+||| relations first, then secondary-unique splits, then whole-relation fallback (at most two rounds per relation).
 orderRows : Context -> Nat -> (List LockNeed, Holdings, Nat) -> (List LockNeed, Holdings, Nat)
 orderRows _ Z done = done
 orderRows ctx (S fuel) (ns, h, passes) = case precedenceCycle (precedence ctx.lockers h) of
   Missing => (ns, h, S passes)
-  Found (MkNonEmpty r _) =>
-    let added = relationNeeds ctx r
+  Found cyc =>
+    let added = pickCycleNeeds ctx h cyc
         h' = foldl (addNeedHoldings ctx) h added
      in orderRows ctx fuel (added ++ ns, h', S passes)
 
@@ -767,7 +823,7 @@ planWithCoord : (cat : Catalogue) -> Coordination cat -> TotalMap Nat Nat -> (Lo
 planWithCoord cat coord lps =
   let ctx = contextWithCoord cat coord lps
       (robust, h1, p1) = breakCycles ctx (S (length ctx.graph.links)) (emptyMap, noHoldings, 0)
-      (ordered, h0, p2) = orderRows ctx (S (lockedRelationCount ctx.lockers)) (robust, h1, p1)
+      (ordered, h0, p2) = orderRows ctx (S (2 * lockedRelationCount ctx.lockers)) (robust, h1, p1)
       order = dedupOrder (filter (relationWide ctx) ordered ++ filter (not . relationWide ctx) ordered)
       kept0 = foldl (\m, x => insertMap x () m) emptyMap order
       w0 = MkPlanWork (ctx.accessCount + length ctx.graph.links) (length ordered) (S p2) 0 0 0

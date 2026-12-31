@@ -85,8 +85,14 @@ readTypeOf op = readType (stmtType op)
 
 ||| Whether a locking read's mode blocks a write (PostgreSQL's row lock matrix): `FOR KEY SHARE` lets an update
 ||| that changes no key column through (`FOR NO KEY UPDATE`); every mode blocks a delete and a key update, and
-||| every other mode blocks every update. Against anything but an update, a locking read keeps its promotion.
+||| every other mode blocks every update. Read-only accesses (`KeySel`, `PredSel`, `KeyLock`, `PredLock`) never write
+||| any tuple version and never conflict with a locking read, and inserts never wait on an existing row's share lock.
 blocks : LockingRead -> AccessOp -> Bool
+blocks _ (KeySel _) = False
+blocks _ (PredSel _ _) = False
+blocks _ (KeyLock _ _ _) = False
+blocks _ (PredLock _ _ _) = False
+blocks _ (Ins _ _) = False
 blocks ForKeyShare (KeyUpd _ NonKeyColumns _ _) = False
 blocks ForKeyShare (PredUpd _ NonKeyColumns _ _ _) = False
 blocks _ _ = True
