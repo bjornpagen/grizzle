@@ -254,7 +254,7 @@ jsVectorSumArmSpec stagedElemTy armWire =
        []
        Columns
        65536
-       (LoadCase (copySpec ::: []) [] (MkCallFootprint 0 []) [] emptyMap)
+       (LoadCase (copySpec ::: []) [] (MkCallFootprint 0 [] []) [] emptyMap)
        Ungated
        Open
 

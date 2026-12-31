@@ -279,6 +279,99 @@ export
 footprintParts : ProgramFootprint -> (Nat, List (Source, Nat))
 footprintParts fp = (fp.footprint.fixed, perSource fp)
 
+||| One relation input's fields that feed a distinct lock group: each row of `input` yields the tuple of values
+||| at `fields` (in lock-key slot order).
+public export
+record FootprintGroupSource where
+  constructor MkFootprintGroupSource
+  input : String
+  fields : NonEmpty String
+
+||| A group of relation-input key bindings sharing one LockGroupRef and the same call-constant key slots (so
+||| PostgreSQL's `SELECT DISTINCT ON (__k.__id)` deduplicates their lock ids across all rows, sibling inputs,
+||| and staged load documents).
+public export
+FootprintGroup : Type
+FootprintGroup = NonEmpty FootprintGroupSource
+
+data ConstSlotTerm : Type where
+  ConstParam : String -> ConstSlotTerm
+  ConstClaim : String -> ConstSlotTerm
+  ConstLit   : String -> ConstSlotTerm
+
+Eq ConstSlotTerm where
+  ConstParam a == ConstParam b = a == b
+  ConstClaim a == ConstClaim b = a == b
+  ConstLit a == ConstLit b = a == b
+  _ == _ = False
+
+extractBatchKey : GroupKey -> Maybe (List (Nat, ConstSlotTerm), FootprintGroupSource)
+extractBatchKey k = go 0 Nothing [] [] (keyTermsOf k.terms)
+  where
+    go : Nat -> Maybe String -> List (Nat, ConstSlotTerm) -> List String -> List (t ** KeyTerm t)
+      -> Maybe (List (Nat, ConstSlotTerm), FootprintGroupSource)
+    go _ Nothing _ _ [] = Nothing
+    go _ (Just inp) cs fs [] = case reverse fs of
+      [] => Nothing
+      (f :: restFs) => Just (reverse cs, MkFootprintGroupSource inp (MkNonEmpty f restFs))
+    go idx mInp cs fs ((_ ** term) :: rest) = case term of
+      KeyBatchField inp field => case mInp of
+        Nothing => go (S idx) (Just inp) cs (field :: fs) rest
+        Just prev => if prev == inp then go (S idx) mInp cs (field :: fs) rest else Nothing
+      KeyParam p => go (S idx) mInp ((idx, ConstParam p) :: cs) fs rest
+      KeyClaim c => go (S idx) mInp ((idx, ConstClaim c) :: cs) fs rest
+      KeyConst lit => go (S idx) mInp ((idx, ConstLit lit.raw) :: cs) fs rest
+      KeyFromRead _ _ => Nothing
+
+||| Distinct-key lock groups for a program's row-scaled relation-input lock takes, in lock-take order.
+||| Mirrors `footprintOf`: whole-relation takes, finite grains (already bounded in `fixed`), constant keys, and
+||| split-read keys contribute no group; every `RowsOf` key binding in a non-finite-grain `GroupTake` lands in
+||| the group for its `(LockGroupRef, constant-slot signature)`, so the sum of source counts per relation input
+||| equals its `perRow` entry in `footprintOf`.
+export
+footprintGroupsOf : RobustPlan cat -> ProgramIx cat dp -> Either LockGroupRef (List FootprintGroup)
+footprintGroupsOf rp ix = map concat (traverse takeGroups (lockTakes rp ix))
+  where
+    addBucket : List (Nat, ConstSlotTerm) -> FootprintGroupSource
+             -> List (List (Nat, ConstSlotTerm), List FootprintGroupSource)
+             -> List (List (Nat, ConstSlotTerm), List FootprintGroupSource)
+    addBucket cs src [] = [(cs, [src])]
+    addBucket cs src ((k, srcs) :: rest) =
+      if cs == k
+        then (k, src :: srcs) :: rest
+        else (k, srcs) :: addBucket cs src rest
+
+    closeBuckets : List (List (Nat, ConstSlotTerm), List FootprintGroupSource) -> List FootprintGroup
+    closeBuckets [] = []
+    closeBuckets ((_, srcs) :: rest) = case reverse srcs of
+      [] => closeBuckets rest
+      (s :: ss) => MkNonEmpty s ss :: closeBuckets rest
+
+    addKey : LockGroupRef
+          -> List (List (Nat, ConstSlotTerm), List FootprintGroupSource)
+          -> GroupKey
+          -> Either LockGroupRef (List (List (Nat, ConstSlotTerm), List FootprintGroupSource))
+    addKey ref acc k = case keySourceOf k of
+      KeyMixes _ _ => Left ref
+      KeyAlong NoRows => Right acc
+      KeyAlong (ReadOf _) => Right acc
+      KeyAlong (RowsOf _) => case extractBatchKey k of
+        Just (cs, src) => Right (addBucket cs src acc)
+        Nothing => Left ref
+
+    checkSource : LockGroupRef -> () -> GroupKey -> Either LockGroupRef ()
+    checkSource ref () k = case keySourceOf k of
+      KeyMixes _ _ => Left ref
+      KeyAlong _ => Right ()
+
+    takeGroups : LockTake -> Either LockGroupRef (List FootprintGroup)
+    takeGroups t = case t.target of
+      RelationTake _ => Right []
+      GroupTake g@(GrainOf _ (FiniteGrain _)) ks =>
+        foldlM (checkSource (KeyedGroup g)) () (neToList ks) >>= \_ => Right []
+      GroupTake g ks =>
+        map closeBuckets (foldlM (addKey (KeyedGroup g)) [] (neToList ks))
+
 -- ===========================================================================================================
 -- The lock statement's proof
 -- ===========================================================================================================

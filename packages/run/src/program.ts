@@ -491,15 +491,25 @@ export type RowsMember<I> = {
 	[K in keyof I & string]: I[K] extends ReadonlyArray<unknown> ? K : never
 }[keyof I & string]
 
+/** One relation input's fields that feed a distinct lock group: each row's tuple of values at `fields` identifies a lock key. */
+export interface LockGroupSource<I> {
+	readonly input: RowsMember<I>
+	readonly fields: ReadonlyArray<string>
+}
+
 /**
  * A write's or load's lock footprint (the compiler's Grizzle.LockTable.Footprint over its relation inputs): `fixed`, the
- * entries one call's transaction takes in the server's shared lock table whatever its relation inputs' sizes, and per
- * relation input the entries each of its rows adds. A call is admitted by it before it is sent, and a batch packed to
- * it (locks.ts); a split read's rows, which no caller knows, the function's lock statement admits itself (GZ005).
+ * entries one call's transaction takes in the server's shared lock table whatever its relation inputs' sizes, per
+ * relation input the linear upper bound `perRow` each of its rows adds, and optional `groups` partitioning row-scaled
+ * lock takes by shared lock group and call-constant key slots (matching PostgreSQL's `SELECT DISTINCT ON (__k.__id)`
+ * deduplication across rows, relation inputs, and staged documents). A call is admitted by it before it is sent, and a
+ * batch packed to it (locks.ts); a split read's rows, which no caller knows, the function's lock statement admits
+ * itself (GZ005).
  */
 export interface LockFootprint<I> {
 	readonly fixed: number
 	readonly perRow: ReadonlyArray<{ readonly input: RowsMember<I>; readonly entries: number }>
+	readonly groups?: ReadonlyArray<ReadonlyArray<LockGroupSource<I>>>
 }
 
 /** The calls of a write or apply function, keyed by role: a role a program names without a call cannot be written. */

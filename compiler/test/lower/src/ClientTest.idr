@@ -458,7 +458,7 @@ synCheckOneSpec loginSpec pe counted call armCounts withReadBack (expLabel, expe
       synProg = MkProgramSpec
         (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "Syn") (userNameLit "op")))
         (sha256 emptyBytes) "op" [FieldInput "id" (synText 64)] outFields Columns 1024
-        (WriteCase [] backs (MkCallFootprint 2 []) expectedArms commitShape (singletonMap (userNameLit "editor") call))
+        (WriteCase [] backs (MkCallFootprint 2 [] []) expectedArms commitShape (singletonMap (userNameLit "editor") call))
         Ungated Open
       synRoute : Route
       synRoute = MkRoute synProg RouteWrite
@@ -658,7 +658,7 @@ checkDenArmedEmit loginSpec call =
         let p = MkProgramSpec
               (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "Syn") (userNameLit nm)))
               (sha256 emptyBytes) nm [FieldInput "root" (synText 64)] [] Columns 1024
-              (WriteCase [] [] (MkCallFootprint 2 []) exps cs (singletonMap (userNameLit "editor") call))
+              (WriteCase [] [] (MkCallFootprint 2 [] []) exps cs (singletonMap (userNameLit "editor") call))
               Ungated Open in
         MkServed p (loginName loginSpec ::: []) []
       mkRead : (nm : String) -> {auto 0 ok : followsNameRule (nameRule nm) = True} -> Served NoBodies

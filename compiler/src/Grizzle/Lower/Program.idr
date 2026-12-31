@@ -2033,23 +2033,46 @@ foundingFor cs env root added path changes (ChangeStmt i _ _ _) = case drop i ch
           _ => Missing
 foundingFor _ _ _ _ _ _ _ = Done ([], [])
 
-||| A write's lock footprint as its caller packs a batch: the analysis's (Analysis.LockId.footprintOf) over its relation
-||| inputs, each by its index among the inputs. A split read's rows are no caller's to know: the function's lock
-||| statement admits them (GZ005), so the contract states none.
-callFootprintOf : DeclPath -> (ms : List InputMember) -> ProgramFootprint -> Outcome (CallFootprint (length ms))
-callFootprintOf path ms fp =
+||| A write's lock footprint as its caller packs a batch: the analysis's (Analysis.LockId.footprintOf and
+||| footprintGroupsOf) over its relation inputs, each by its index among the inputs. A split read's rows are no
+||| caller's to know: the function's lock statement admits them (GZ005), so the contract states none.
+callFootprintOf : DeclPath -> (ms : List InputMember) -> ProgramFootprint -> List FootprintGroup -> Outcome (CallFootprint (length ms))
+callFootprintOf path ms fp gs =
   let (fixed, scaled) = footprintParts fp in
-  mapOutcome (MkCallFootprint fixed . concat) (traverseO one scaled)
+  andThen (traverseO one scaled) (\perRow =>
+  mapOutcome (MkCallFootprint fixed (concat perRow)) (traverseO group gs))
   where
-    indexOf : PropKey -> (xs : List InputMember) -> Lookup (Fin (length xs))
+    indexOf : PropKey -> (xs : List InputMember) -> Lookup (Fin (length xs), InputMember)
     indexOf _ [] = Missing
-    indexOf n (m :: rest) = if memberName m == n then Found FZ else mapLookup FS (indexOf n rest)
+    indexOf n (m :: rest) =
+      if memberName m == n then Found (FZ, m)
+      else mapLookup (\(i, found) => (FS i, found)) (indexOf n rest)
 
     one : (Source, Nat) -> Outcome (List (Fin (length ms), Nat))
     one (ReadRows _, _) = Done []
     one (InputRows name, n) = case indexOf (propKey name) ms of
-      Found i => Done [(i, n)]
+      Found (i, _) => Done [(i, n)]
       Missing => ice (Missed (LookupMember MParameter (SubjectDecl path)))
+
+    fieldOf : List (PropKey, Wire) -> String -> Outcome PropKey
+    fieldOf fs name =
+      let key = propKey name in
+      if any (\(k, _) => k == key) fs
+        then Done key
+        else ice (Missed (LookupMember MField (SubjectDecl path)))
+
+    source : FootprintGroupSource -> Outcome (CallFootprintSource (length ms))
+    source s = case indexOf (propKey s.input) ms of
+      Found (i, RowsInput _ fs) =>
+        andThen (fieldOf fs s.fields.neHead) (\f0 =>
+        mapOutcome (\rest => MkCallFootprintSource i (MkNonEmpty f0 rest)) (traverseO (fieldOf fs) s.fields.neTail))
+      Found (_, FieldInput _ _) => ice (Missed (LookupMember MParameter (SubjectDecl path)))
+      Missing => ice (Missed (LookupMember MParameter (SubjectDecl path)))
+
+    group : FootprintGroup -> Outcome (NonEmpty (CallFootprintSource (length ms)))
+    group (MkNonEmpty s0 ss) =
+      andThen (source s0) (\r0 =>
+      mapOutcome (MkNonEmpty r0) (traverseO source ss))
 
 ||| A load program's laws, built before the installation's index plan, whose demands their probes are: its stages
 ||| (Lower.LoadStage), its laws (Lower.LoadLaws' programLaws) and its law statements' cores (loadLawCores).
@@ -2247,9 +2270,9 @@ lowerWrite cs admitting writesByAt env ns rowId root cr objs names loads rs advi
           andThen (rootParamsOf members wholeRoot sent) (\rps =>
           andThen (signatureOf cs ns sent reads) (\sig =>
           andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
-          andThen (case footprintOf rp (writeProgramIx w) of
-                     Right fp => callFootprintOf path members fp
-                     Left _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
+          andThen (case (footprintOf rp (writeProgramIx w), footprintGroupsOf rp (writeProgramIx w)) of
+                     (Right fp, Right gs) => callFootprintOf path members fp gs
+                     _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
           andThen (judgesOf root advice ir.at writers pack.binds pack.fnParams fills probes) (\judged =>
           let checks = runChecks ++ map fst judged
               allJudges = concatMap (\(_, _, _, js, _) => js) parts ++ concatMap snd judged

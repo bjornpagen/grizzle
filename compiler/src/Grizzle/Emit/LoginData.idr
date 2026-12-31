@@ -51,11 +51,18 @@ refusalJson r =
 stagingTableJson : CopySpec k -> Json
 stagingTableJson c = JObject [("copy", jstr (copyText c.table)), ("columns", stagingTableColumnsJson c.table)]
 
-||| A write's or load's lock footprint: `{ fixed, perRow: [{ input, entries }] }`, each relation input by its name.
+footprintGroupSourceJson : (ms : List InputMember) -> CallFootprintSource (length ms) -> Json
+footprintGroupSourceJson ms s =
+  JObject [ ("input", jstr (keyText (memberName (index' ms s.input))))
+          , ("fields", JArray (map (jstr . keyText) (neToList s.fields))) ]
+
+||| A write's or load's lock footprint: `{ fixed, perRow: [{ input, entries }], groups?: [[{ input, fields }]] }`, each relation input by its name.
 footprintJson : (ms : List InputMember) -> CallFootprint (length ms) -> Json
 footprintJson ms fp =
-  JObject [ ("fixed", JInt (natToInteger fp.fixed))
-          , ("perRow", JArray (map (\(i, n) => JObject [("input", jstr (keyText (memberName (index' ms i)))), ("entries", JInt (natToInteger n))]) fp.perRow)) ]
+  JObject ( [ ("fixed", JInt (natToInteger fp.fixed))
+            , ("perRow", JArray (map (\(i, n) => JObject [("input", jstr (keyText (memberName (index' ms i)))), ("entries", JInt (natToInteger n))]) fp.perRow)) ]
+            ++ (if isNil fp.groups then []
+                else [("groups", JArray (map (\g => JArray (map (footprintGroupSourceJson ms) (neToList g))) fp.groups))]) )
 
 header : String -> (ProgramSpec ev) -> List (String, Json)
 header tag p = [("tag", jstr tag), ("name", jstr (exportName p)), ("roles", JArray (map (\r => jstr r.userNameText) (roleNames p)))
