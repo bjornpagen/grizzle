@@ -191,6 +191,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Plan.Statement
         , Grizzle.Plan.WriteFacts
         , Grizzle.Plan.Positioned
+        , Grizzle.Plan.Budget
         , Grizzle.Plan.Catalogue
 -- layer ddl
         , Grizzle.Ddl.Law

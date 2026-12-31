@@ -46,6 +46,7 @@ import {
 } from "#schema/value.ts"
 
 export {
+	actionBudget,
 	allTuples,
 	appsRead,
 	appsReadAndWrite,
@@ -65,6 +66,8 @@ export {
 	forApp,
 	forModel,
 	forModelAndApp,
+	forPrincipal,
+	forProgram,
 	expected,
 	expectedRefusal,
 	GET,
@@ -73,8 +76,11 @@ export {
 	http,
 	interactive,
 	load,
+	LockScope,
 	loginRole,
+	MaxGrowth,
 	mcp,
+	noForeignRoot,
 	noView,
 	outcomeArm,
 	refuseUnless,
@@ -118,6 +124,8 @@ export {
 	watch
 } from "#schema/program.ts"
 export type {
+	ActionBudget,
+	ActionBudgetLimits,
 	AppResource,
 	ConfirmField,
 	CspEntry,
@@ -127,7 +135,9 @@ export type {
 	ExpectedOutcome,
 	ExpectedRefusalStatus,
 	ExpectedStatus,
+	ForeignRootTarget,
 	Gate,
+	NoForeignRoot,
 	TextResource,
 	View,
 	Visibility,

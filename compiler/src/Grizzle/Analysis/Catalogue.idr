@@ -1398,6 +1398,8 @@ nativeAtCommit k = case constraintRole s (checkPath k) of
   HierarchyOf _ => False
   ErasableLinkOf _ _ _ => False
   EraseGuardOf _ _ _ _ _ _ => False
+  ActionBudgetOf _ _ => False
+  NoForeignRootOf _ => False
 
 ||| A schema's set-wise checks in the catalogue's order: the native ones checked at commit, then the set-wise ones. Read
 ||| once per installation: the catalogue and the planner take the same list, so a write's probes are one derivation.
@@ -1472,6 +1474,8 @@ constraintsOfSchema s d checks denials =
       HierarchyOf _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeKey ::), tuple $= (MkConstraintFacts (declaredRef s k) NativeTuple ::) } gs
       ErasableLinkOf _ _ _ => gs
       EraseGuardOf _ _ _ _ _ _ => gs
+      ActionBudgetOf _ _ => gs
+      NoForeignRootOf _ => gs
 
 -- Writes ----------------------------------------------------------------------------------------------------------
 

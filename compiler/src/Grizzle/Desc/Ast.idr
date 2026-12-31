@@ -1069,6 +1069,44 @@ record SlotsDesc where
 public export
 data MonoidDesc = MonoidCount | MonoidSum | MonoidMax
 
+||| The asymptotic growth class ceiling of an action budget (`g.actionBudget`).
+public export
+data MaxGrowthDesc = BudgetConst | BudgetLog | BudgetOutputSeek | BudgetLinear | BudgetLogLinear | BudgetSuperLinear
+
+export
+Eq MaxGrowthDesc where
+  BudgetConst == BudgetConst = True
+  BudgetLog == BudgetLog = True
+  BudgetOutputSeek == BudgetOutputSeek = True
+  BudgetLinear == BudgetLinear = True
+  BudgetLogLinear == BudgetLogLinear = True
+  BudgetSuperLinear == BudgetSuperLinear = True
+  _ == _ = False
+
+||| The advisory lock scope ceiling of an action budget (`g.actionBudget`): `LockKeyedOnly` forbids any whole-relation
+||| `RelationLock` in `RobustPlan`; `LockAllowWholeRelation` permits one.
+public export
+data LockScopeDesc = LockKeyedOnly | LockAllowWholeRelation
+
+export
+Eq LockScopeDesc where
+  LockKeyedOnly == LockKeyedOnly = True
+  LockAllowWholeRelation == LockAllowWholeRelation = True
+  _ == _ = False
+
+||| What a root isolation constraint (`g.noForeignRoot`) targets: a single named program (`Query`, `Snapshot`, or
+||| `UpdateProgram`) or a `Principal` (checking every program served by that principal).
+public export
+data ForeignRootTargetDesc : Type where
+  ForeignRootProgram : (program : Name) -> ForeignRootTargetDesc
+  ForeignRootPrincipal : (principal : Name) -> ForeignRootTargetDesc
+
+export
+Eq ForeignRootTargetDesc where
+  ForeignRootProgram a == ForeignRootProgram b = a == b
+  ForeignRootPrincipal a == ForeignRootPrincipal b = a == b
+  _ == _ = False
+
 public export
 data ConstraintRuleDesc : Type where
   RuleKey : (side : SideDesc) -> ConstraintRuleDesc
@@ -1103,6 +1141,22 @@ data ConstraintRuleDesc : Type where
   ||| `erase<lockGroup>`. When `blocker` holds any tuple matching the erased key, the erase refuses with this named
   ||| constraint (`23514`) and rolls back cleanly.
   RuleEraseGuard : (lockGroup : Name) -> (blocker : SideDesc) -> ConstraintRuleDesc
+  ||| An action budget over a declared program (`Query`, `Snapshot`, or `UpdateProgram`): bounds its wire round trips,
+  ||| index seeks, heap fetches, worst-case growth class, unbounded passes, materializations, emitted statements, and
+  ||| advisory lock scope (`LockKeyedOnly` forbids any whole-table `RelationLock` in `RobustPlan`).
+  RuleActionBudget : (program : Name)
+                  -> (maxTrips : SafeNat)
+                  -> (maxIndexSeeks : SafeNat)
+                  -> (maxHeapFetches : SafeNat)
+                  -> (maxGrowth : MaxGrowthDesc)
+                  -> (maxUnboundedPasses : SafeNat)
+                  -> (maxMaterializations : SafeNat)
+                  -> (maxStatements : SafeNat)
+                  -> (lockScope : LockScopeDesc)
+                  -> ConstraintRuleDesc
+  ||| A root isolation constraint forbidding any direct or transitive reach into any `ImportedFrom` foreign-root
+  ||| relation from a single declared program or from every program served by a declared principal.
+  RuleNoForeignRoot : (target : ForeignRootTargetDesc) -> ConstraintRuleDesc
 
 ||| Whether a write the constraint refuses may disclose that a tuple its caller cannot read exists: `Disclosed` is the
 ||| author's declaration; `Hidden` the engine proves of every write.

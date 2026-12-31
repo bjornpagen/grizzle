@@ -2562,6 +2562,169 @@ export const watch = (name: string, watched: AnyQueryProgram, freshnessMillis: n
 	}
 }
 
+/** The closed vocabulary of asymptotic growth ceilings for `g.actionBudget`. */
+export const MaxGrowth: { readonly [G in D.MaxGrowth]: G } = {
+	const: "const",
+	log: "log",
+	outputSeek: "outputSeek",
+	linear: "linear",
+	logLinear: "logLinear",
+	superLinear: "superLinear"
+}
+
+/** The closed vocabulary of advisory lock-scope ceilings for `g.actionBudget`. */
+export const LockScope: { readonly [S in D.LockScope]: S } = {
+	keyedOnly: "keyedOnly",
+	allowWholeRelation: "allowWholeRelation"
+}
+
+/** The static cost and lock-scope limits of an action budget (`g.actionBudget`), all required. */
+export interface ActionBudgetLimits {
+	readonly maxTrips: number
+	readonly maxIndexSeeks: number
+	readonly maxHeapFetches: number
+	readonly maxGrowth: D.MaxGrowth
+	readonly maxUnboundedPasses: number
+	readonly maxMaterializations: number
+	readonly maxStatements: number
+	readonly lockScope: D.LockScope
+}
+
+/** An action budget law (`g.actionBudget`): exported from a schema module alongside the program it bounds. */
+export interface ActionBudget extends Decl {
+	readonly name: string
+}
+
+const budgetCountRefusal = (
+	name: string,
+	field: string,
+	value: number,
+	span: SourceSpan
+): ReadonlyArray<Refusal> =>
+	refusedWhen(
+		!Number.isSafeInteger(value) || value < 0,
+		"GZ0102",
+		span,
+		`action budget ${name}'s ${field} is a non-negative safe integer`
+	)
+
+/**
+ * `g.actionBudget("hotPath", getStudent, { maxTrips: 1, maxIndexSeeks: 1, maxHeapFetches: 1, maxGrowth: "log",
+ * maxUnboundedPasses: 0, maxMaterializations: 0, maxStatements: 1, lockScope: "keyedOnly" })`:
+ * declares a compile-time cost and lock-scope law over a named `Query`, `Snapshot`, or `UpdateProgram`.
+ * Refuses compilation with `GZ0311` (`ActionBudgetExceeded`) when any limit is exceeded or when `lockScope` is
+ * `"keyedOnly"` and `RobustPlan` assigns a whole-table `RelationLock`.
+ */
+export const actionBudget = (
+	name: string,
+	program: AnyProgram,
+	limits: ActionBudgetLimits
+): ActionBudget => {
+	const span = here()
+	return {
+		name,
+		decl: reads(
+			"constraint",
+			program.layer,
+			name,
+			span,
+			[
+				...budgetCountRefusal(name, "maxTrips", limits.maxTrips, span),
+				...budgetCountRefusal(name, "maxIndexSeeks", limits.maxIndexSeeks, span),
+				...budgetCountRefusal(name, "maxHeapFetches", limits.maxHeapFetches, span),
+				...budgetCountRefusal(name, "maxUnboundedPasses", limits.maxUnboundedPasses, span),
+				...budgetCountRefusal(name, "maxMaterializations", limits.maxMaterializations, span),
+				...budgetCountRefusal(name, "maxStatements", limits.maxStatements, span)
+			],
+			lowers((l) => ({
+				kind: "constraint",
+				node: l.spanned(
+					{
+						name,
+						disclosure: "hidden",
+						rule: {
+							kind: "actionBudget",
+							lockScope: limits.lockScope,
+							maxGrowth: limits.maxGrowth,
+							maxHeapFetches: limits.maxHeapFetches,
+							maxIndexSeeks: limits.maxIndexSeeks,
+							maxMaterializations: limits.maxMaterializations,
+							maxStatements: limits.maxStatements,
+							maxTrips: limits.maxTrips,
+							maxUnboundedPasses: limits.maxUnboundedPasses,
+							program: l.ref(program)
+						}
+					},
+					span
+				)
+			}))
+		)
+	}
+}
+
+/** What a root isolation law (`g.noForeignRoot`) targets: one program, or every program served by a principal. */
+export type ForeignRootTarget =
+	| { readonly kind: "program"; readonly program: AnyProgram }
+	| { readonly kind: "principal"; readonly principal: Principal }
+
+/** Targets a single `Query`, `Snapshot`, or `UpdateProgram` in `g.noForeignRoot`. */
+export const forProgram = (program: AnyProgram): ForeignRootTarget => ({
+	kind: "program",
+	program
+})
+
+/** Targets every program served by `actor` in `g.noForeignRoot`. */
+export const forPrincipal = (actor: Principal): ForeignRootTarget => ({
+	kind: "principal",
+	principal: actor
+})
+
+/** A root isolation law (`g.noForeignRoot`): exported from a schema module alongside the program or principal it isolates. */
+export interface NoForeignRoot extends Decl {
+	readonly name: string
+}
+
+/**
+ * `g.noForeignRoot("localHotPath", g.forProgram(getStudent))` or
+ * `g.noForeignRoot("studentIsolation", g.forPrincipal(student))`:
+ * forbids any direct or transitive reach into any `g.import` foreign-root relation from the target program or
+ * principal (direct reads, nested children, derived relations, lets, guards, read-backs, outcome arms, outgoing
+ * cross-root foreign keys, commit-time law probes, and triggered stored-derived maintenance).
+ * Refuses compilation with `GZ1112` (`ForeignRootRead`) naming the rule, target, imported relation, publisher root,
+ * and reach path.
+ */
+export const noForeignRoot = (name: string, target: ForeignRootTarget): NoForeignRoot => {
+	const span = here()
+	const layer = target.kind === "program" ? target.program.layer : target.principal.layer
+	return {
+		name,
+		decl: reads(
+			"constraint",
+			layer,
+			name,
+			span,
+			[],
+			lowers((l) => ({
+				kind: "constraint",
+				node: l.spanned(
+					{
+						name,
+						disclosure: "hidden",
+						rule: {
+							kind: "noForeignRoot",
+							target:
+								target.kind === "program"
+									? { kind: "program", program: l.ref(target.program) }
+									: { kind: "principal", principal: l.ref(target.principal) }
+						}
+					},
+					span
+				)
+			}))
+		)
+	}
+}
+
 export interface Endpoint extends Decl {
 	readonly name: string
 }

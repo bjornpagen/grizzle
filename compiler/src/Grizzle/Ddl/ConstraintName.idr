@@ -152,6 +152,8 @@ constraintIdent s d = case constraintRole s d of
     HierarchyOf q => declaredKeyIdent s q.relation d
     ErasableLinkOf _ r _ => primaryKeyOf s r
     EraseGuardOf _ _ _ _ _ _ => Done (denialIdent (declIdent (envOf s) d))
+    ActionBudgetOf _ _ => Done (denialIdent (declIdent (envOf s) d))
+    NoForeignRootOf _ => Done (denialIdent (declIdent (envOf s) d))
   where
     enforcedBy : (r : Decl (envOf s) KRelation) -> Decl (envOf s) KConstraint -> Outcome SqlIdent
     enforcedBy r k = case uniqueHolding s r k of

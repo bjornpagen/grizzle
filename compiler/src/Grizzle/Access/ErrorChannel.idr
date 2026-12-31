@@ -267,6 +267,8 @@ relationConstraints cs r =
         else []
       ErasableLinkOf _ _ _ => []
       EraseGuardOf _ _ _ _ _ _ => []
+      ActionBudgetOf _ _ => []
+      NoForeignRootOf _ => []
 
 letsClaims : RefinementEq r -> (QualName -> InsertGrant r) -> Lets r ls -> List (List (Nat, Bound r))
 letsClaims _ _ NoLets = []

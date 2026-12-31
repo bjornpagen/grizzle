@@ -223,3 +223,5 @@ setWiseChecks s = mapOutcome concat (gatherAll one (declarations (envOf s) KCons
                          mapOutcome (\gl => [pl, gl]) (fromSetWise s k q.relation q.relation q.gapless))
       ErasableLinkOf _ _ _ => Done []
       EraseGuardOf _ _ _ _ _ _ => Done []
+      ActionBudgetOf _ _ => Done []
+      NoForeignRootOf _ => Done []

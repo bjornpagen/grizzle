@@ -297,6 +297,8 @@ rq_constraint s c = mapOutcome (\ru => { rule := ru } c) (rule c.rule)
     rule (RuleCounted m sl) = mapOutcome (\m' => RuleCounted m' sl) (rq_side s m)
     rule r@(RuleErasableLink _ _ _) = Done r
     rule (RuleEraseGuard g b) = mapOutcome (RuleEraseGuard g) (rq_side s b)
+    rule r@(RuleActionBudget _ _ _ _ _ _ _ _ _) = Done r
+    rule r@(RuleNoForeignRoot _) = Done r
 
 rq_policy : Walk -> PolicyDesc -> Outcome PolicyDesc
 rq_policy s p = case p.rows of

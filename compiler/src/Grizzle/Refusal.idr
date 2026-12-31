@@ -1420,6 +1420,67 @@ Eq WholeCheckReason where
   UnprovenTrigramNeedle == UnpinnedScan = False
   UnprovenTrigramNeedle == UnprovenTrigramNeedle = True
 
+||| The planned worst-case asymptotic growth class reported in `GZ0311` (`ActionBudgetExceeded`).
+public export
+data ActualGrowth
+  = ActualConst
+  | ActualLogSeek
+  | ActualOutputSeek
+  | ActualFullScan
+  | ActualLogLinear
+  | ActualSuperLinear
+
+||| Which metric of an action budget (`g.actionBudget`, GZ0311) was exceeded, with its actual value and declared limit.
+public export
+data BudgetMetric : Type where
+  BudgetTrips : (actual : Nat) -> (limit : Nat) -> BudgetMetric
+  BudgetIndexSeeks : (actual : Nat) -> (limit : Nat) -> BudgetMetric
+  BudgetHeapFetches : (actual : Nat) -> (limit : Nat) -> BudgetMetric
+  BudgetGrowth : (actual : ActualGrowth) -> (limit : MaxGrowthDesc) -> BudgetMetric
+  BudgetUnboundedPasses : (actual : Nat) -> (limit : Nat) -> BudgetMetric
+  BudgetMaterializations : (actual : Nat) -> (limit : Nat) -> BudgetMetric
+  BudgetStatements : (actual : Nat) -> (limit : Nat) -> BudgetMetric
+  BudgetWholeRelationLock : BudgetMetric
+
+||| Which statement part of a planned program caused an action budget violation.
+public export
+data BudgetPart
+  = PartReadQuery
+  | PartNestedChild
+  | PartSnapshotBody
+  | PartWriteGuard
+  | PartEraseGuard
+  | PartSplitRead
+  | PartWriteChange
+  | PartForeignKeyCheck
+  | PartConflictProbe
+  | PartCommitProbe
+  | PartMaintenance
+  | PartReadBack
+  | PartOutcomeArm
+  | PartAdvisoryLock
+
+||| The offending statement/relation site of an action budget violation (`GZ0311`).
+public export
+data BudgetSite : Type where
+  BudgetAtProgram : (part : BudgetPart) -> BudgetSite
+  BudgetAtRelation : (part : BudgetPart) -> (relation : QualName) -> BudgetSite
+
+||| How a program reaches an imported foreign-root relation (`g.noForeignRoot`, GZ1112).
+public export
+data ForeignRootReach
+  = ReachDirect
+  | ReachDerived
+  | ReachGuard
+  | ReachForeignKey
+  | ReachLawProbe
+  | ReachMaintenance
+
+||| Whether a `g.noForeignRoot` refusal targets one program or a principal (naming the offending served program).
+public export
+data ForeignRootScope : Type where
+  ScopeProgram : (program : DeclPath) -> ForeignRootScope
+  ScopePrincipal : (principal : DeclPath) -> (program : DeclPath) -> ForeignRootScope
 public export
 data RefusalKind : Type where
   -- GZ00xx: the engine's own limits
@@ -1495,6 +1556,10 @@ data RefusalKind : Type where
   ||| installed reader generation still reading one the migration withdraws. A publication is withdrawn only after
   ||| every installed reader has stopped reading it, so no reader is left with a read nothing serves.
   ReadOfUnpublished : (reader : SchemaName) -> (publisher : SchemaName) -> (publication : QualName) -> RefusalKind
+  ||| A program (or a program served by a principal) under `g.noForeignRoot` reaches an imported relation of another
+  ||| installation root, directly or transitively.
+  ForeignRootRead : (rule : QualName) -> (scope : ForeignRootScope) -> (imported : QualName)
+                 -> (publisher : IdentName) -> (via : ForeignRootReach) -> (chain : List QualName) -> RefusalKind
   NotAUserName : (name : String) -> (fault : NameFault) -> RefusalKind
   ||| A name grizzle derives from a declaration's (its parts joined by `__`) past PostgreSQL's 63 bytes, refused at the
   ||| declaration: never truncated.
@@ -1622,6 +1687,8 @@ data RefusalKind : Type where
   ||| index prefix of it, or the program reads none of it. The declaration states a cost no statement pays, dead
   ||| configuration as a policy no login holds is (DeadPolicy); the fix is to delete it.
   UnusedScan : (program : QualName) -> (relation : QualName) -> RefusalKind
+  ||| A program whose planned cost or lock scope exceeds a declared `g.actionBudget` law.
+  ActionBudgetExceeded : (rule : QualName) -> (program : DeclPath) -> (metric : BudgetMetric) -> (site : BudgetSite) -> RefusalKind
   ||| A read claiming one row or at least one that the compiler cannot prove so, at the half `fault` names.
   CardinalityUnproved : (read : QualName) -> (cardinality : Cardinality) -> (fault : CardinalityFault) -> RefusalKind
   -- GZ04xx: constraints
@@ -1828,6 +1895,7 @@ data RefusalTag : Type where
   TagImportNotHeld : RefusalTag
   TagPublisherNotInRequest : RefusalTag
   TagReadOfUnpublished : RefusalTag
+  TagForeignRootRead : RefusalTag
   TagDerivedNameTooLong : RefusalTag
   TagDuplicateAttribute : RefusalTag
   TagAttributeNotCallerWritten : RefusalTag
@@ -1880,6 +1948,7 @@ data RefusalTag : Type where
   TagUndigestedText : RefusalTag
   TagUndeclaredScan : RefusalTag
   TagUnusedScan : RefusalTag
+  TagActionBudgetExceeded : RefusalTag
   TagTextBesideRefused : RefusalTag
   TagCardinalityUnproved : RefusalTag
   TagInclusionDependencyUnindexed : RefusalTag
@@ -1991,6 +2060,7 @@ tagCode TagCannotImportSelf = MkBelow32 1107 Refl
 tagCode TagImportNotHeld = MkBelow32 1108 Refl
 tagCode TagPublisherNotInRequest = MkBelow32 1109 Refl
 tagCode TagReadOfUnpublished = MkBelow32 1111 Refl
+tagCode TagForeignRootRead = MkBelow32 1112 Refl
 tagCode TagDerivedNameTooLong = MkBelow32 112 Refl
 tagCode TagDuplicateAttribute = MkBelow32 201 Refl
 tagCode TagAttributeNotCallerWritten = MkBelow32 202 Refl
@@ -2043,6 +2113,7 @@ tagCode TagKeyTooManyAttributes = MkBelow32 304 Refl
 tagCode TagUndigestedText = MkBelow32 305 Refl
 tagCode TagUndeclaredScan = MkBelow32 307 Refl
 tagCode TagUnusedScan = MkBelow32 310 Refl
+tagCode TagActionBudgetExceeded = MkBelow32 311 Refl
 tagCode TagTextBesideRefused = MkBelow32 309 Refl
 tagCode TagCardinalityUnproved = MkBelow32 318 Refl
 tagCode TagInclusionDependencyUnindexed = MkBelow32 401 Refl
@@ -2158,6 +2229,7 @@ codeOwner 1107 = OwnedBy TagCannotImportSelf
 codeOwner 1108 = OwnedBy TagImportNotHeld
 codeOwner 1109 = OwnedBy TagPublisherNotInRequest
 codeOwner 1111 = OwnedBy TagReadOfUnpublished
+codeOwner 1112 = OwnedBy TagForeignRootRead
 codeOwner 112 = OwnedBy TagDerivedNameTooLong
 codeOwner 201 = OwnedBy TagDuplicateAttribute
 codeOwner 202 = OwnedBy TagAttributeNotCallerWritten
@@ -2213,6 +2285,7 @@ codeOwner 307 = OwnedBy TagUndeclaredScan
 codeOwner 308 = OwnedBy TagTupleRefutedByBody
 codeOwner 309 = OwnedBy TagTextBesideRefused
 codeOwner 310 = OwnedBy TagUnusedScan
+codeOwner 311 = OwnedBy TagActionBudgetExceeded
 codeOwner 318 = OwnedBy TagCardinalityUnproved
 codeOwner 401 = OwnedBy TagInclusionDependencyUnindexed
 codeOwner 402 = OwnedBy TagInclusionDependencyTypes
@@ -2323,6 +2396,7 @@ codesDistinct TagCannotImportSelf = Refl
 codesDistinct TagImportNotHeld = Refl
 codesDistinct TagPublisherNotInRequest = Refl
 codesDistinct TagReadOfUnpublished = Refl
+codesDistinct TagForeignRootRead = Refl
 codesDistinct TagDerivedNameTooLong = Refl
 codesDistinct TagDuplicateAttribute = Refl
 codesDistinct TagAttributeNotCallerWritten = Refl
@@ -2375,6 +2449,7 @@ codesDistinct TagKeyTooManyAttributes = Refl
 codesDistinct TagUndigestedText = Refl
 codesDistinct TagUndeclaredScan = Refl
 codesDistinct TagUnusedScan = Refl
+codesDistinct TagActionBudgetExceeded = Refl
 codesDistinct TagTextBesideRefused = Refl
 codesDistinct TagCardinalityUnproved = Refl
 codesDistinct TagInclusionDependencyUnindexed = Refl
@@ -2490,6 +2565,7 @@ outsideCliBand TagCannotImportSelf = Refl
 outsideCliBand TagImportNotHeld = Refl
 outsideCliBand TagPublisherNotInRequest = Refl
 outsideCliBand TagReadOfUnpublished = Refl
+outsideCliBand TagForeignRootRead = Refl
 outsideCliBand TagDerivedNameTooLong = Refl
 outsideCliBand TagDuplicateAttribute = Refl
 outsideCliBand TagAttributeNotCallerWritten = Refl
@@ -2542,6 +2618,7 @@ outsideCliBand TagKeyTooManyAttributes = Refl
 outsideCliBand TagUndigestedText = Refl
 outsideCliBand TagUndeclaredScan = Refl
 outsideCliBand TagUnusedScan = Refl
+outsideCliBand TagActionBudgetExceeded = Refl
 outsideCliBand TagTextBesideRefused = Refl
 outsideCliBand TagCardinalityUnproved = Refl
 outsideCliBand TagInclusionDependencyUnindexed = Refl
@@ -2654,6 +2731,7 @@ refusalTag (CannotImportSelf _) = TagCannotImportSelf
 refusalTag (ImportNotHeld _ _) = TagImportNotHeld
 refusalTag (PublisherNotInRequest _ _) = TagPublisherNotInRequest
 refusalTag (ReadOfUnpublished _ _ _) = TagReadOfUnpublished
+refusalTag (ForeignRootRead _ _ _ _ _ _) = TagForeignRootRead
 refusalTag (DerivedNameTooLong _ _) = TagDerivedNameTooLong
 refusalTag (DuplicateAttribute _ _) = TagDuplicateAttribute
 refusalTag (AttributeNotCallerWritten _ _) = TagAttributeNotCallerWritten
@@ -2707,6 +2785,7 @@ refusalTag (KeyTooManyAttributes _ _ _ _) = TagKeyTooManyAttributes
 refusalTag (UndigestedText _ _) = TagUndigestedText
 refusalTag (UndeclaredScan _ _) = TagUndeclaredScan
 refusalTag (UnusedScan _ _) = TagUnusedScan
+refusalTag (ActionBudgetExceeded _ _ _ _) = TagActionBudgetExceeded
 refusalTag (TextBesideRefused _) = TagTextBesideRefused
 refusalTag (CardinalityUnproved _ _ _) = TagCardinalityUnproved
 refusalTag (InclusionDependencyUnindexed _ _) = TagInclusionDependencyUnindexed

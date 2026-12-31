@@ -386,6 +386,19 @@ export type ConstraintRule =
 			readonly relation: string
 	  }
 	| { readonly kind: "eraseGuard"; readonly blocker: Side; readonly lockGroup: string }
+	| {
+			readonly kind: "actionBudget"
+			readonly lockScope: LockScope
+			readonly maxGrowth: MaxGrowth
+			readonly maxHeapFetches: number
+			readonly maxIndexSeeks: number
+			readonly maxMaterializations: number
+			readonly maxStatements: number
+			readonly maxTrips: number
+			readonly maxUnboundedPasses: number
+			readonly program: string
+	  }
+	| { readonly kind: "noForeignRoot"; readonly target: ForeignRootTarget }
 
 /** One side of a key or inclusion dependency: a relation's terms, over its tuples meeting every `where` conjunct. */
 export interface Side {
@@ -774,6 +787,28 @@ export interface Slots {
 /** The closed monoids a fold combines by: count adds one per member, sum its value, max keeps the greater. */
 export const monoids = ["count", "sum", "max"] as const
 export type Monoid = (typeof monoids)[number]
+
+/**
+ * The advisory lock scope ceiling declared by an action budget (`g.actionBudget`):
+ * `keyedOnly` forbids any whole-table `RelationLock` in `RobustPlan`; `allowWholeRelation` permits one.
+ */
+export const lockScopes = ["keyedOnly", "allowWholeRelation"] as const
+export type LockScope = (typeof lockScopes)[number]
+
+/**
+ * The asymptotic growth class ceiling declared by an action budget (`g.actionBudget`):
+ * `const`, `log`, `outputSeek`, `linear`, `logLinear`, or `superLinear`.
+ */
+export const maxGrowths = ["const", "log", "outputSeek", "linear", "logLinear", "superLinear"] as const
+export type MaxGrowth = (typeof maxGrowths)[number]
+
+/**
+ * What a root isolation constraint (`g.noForeignRoot`) targets: a single named program (`Query`, `Snapshot`, or
+ * `UpdateProgram`) or a declared `Principal` (checking every program served by that principal).
+ */
+export type ForeignRootTarget =
+	| { readonly kind: "program"; readonly program: string }
+	| { readonly kind: "principal"; readonly principal: string }
 
 /**
  * An endpoint: an MCP door (its title, description, tools and resources; under `apps: "reads"`, an app-visible tool

@@ -1071,6 +1071,88 @@ besideDoc (BesideRowCycle rs) =
 besideDoc (BesideSchemaMoved f t) =
   "objects move from PostgreSQL schema " <+> Quote (QName f) <+> " to " <+> Quote (QName t) <+> ", retiring committed SQL referencing " <+> Quote (QName f)
 
+||| An actual worst-case growth class, as `GZ0311` names it.
+actualGrowthDoc : ActualGrowth -> Doc
+actualGrowthDoc ActualConst = quoted "const"
+actualGrowthDoc ActualLogSeek = quoted "log"
+actualGrowthDoc ActualOutputSeek = quoted "outputSeek"
+actualGrowthDoc ActualFullScan = quoted "linear"
+actualGrowthDoc ActualLogLinear = quoted "logLinear"
+actualGrowthDoc ActualSuperLinear = quoted "superLinear"
+
+||| A declared growth ceiling, as `GZ0311` names it.
+maxGrowthDoc : MaxGrowthDesc -> Doc
+maxGrowthDoc BudgetConst = quoted "const"
+maxGrowthDoc BudgetLog = quoted "log"
+maxGrowthDoc BudgetOutputSeek = quoted "outputSeek"
+maxGrowthDoc BudgetLinear = quoted "linear"
+maxGrowthDoc BudgetLogLinear = quoted "logLinear"
+maxGrowthDoc BudgetSuperLinear = quoted "superLinear"
+
+||| Which statement part caused an action budget violation.
+budgetPartDoc : BudgetPart -> Doc
+budgetPartDoc PartReadQuery = "read query"
+budgetPartDoc PartNestedChild = "nested child"
+budgetPartDoc PartSnapshotBody = "snapshot body"
+budgetPartDoc PartWriteGuard = "write guard"
+budgetPartDoc PartEraseGuard = "erase guard"
+budgetPartDoc PartSplitRead = "split read"
+budgetPartDoc PartWriteChange = "write change"
+budgetPartDoc PartForeignKeyCheck = "foreign key check"
+budgetPartDoc PartConflictProbe = "conflict probe"
+budgetPartDoc PartCommitProbe = "commit-time probe"
+budgetPartDoc PartMaintenance = "stored-derived maintenance"
+budgetPartDoc PartReadBack = "read-back"
+budgetPartDoc PartOutcomeArm = "outcome arm"
+budgetPartDoc PartAdvisoryLock = "advisory lock"
+
+budgetSiteDoc : BudgetSite -> Doc
+budgetSiteDoc (BudgetAtProgram p) = budgetPartDoc p
+budgetSiteDoc (BudgetAtRelation p r) = budgetPartDoc p <+> " on " <+> qual r
+
+budgetMetricDoc : BudgetMetric -> Doc
+budgetMetricDoc (BudgetTrips actual limit) =
+  "wire trips " <+> numNat actual <+> " exceeds maxTrips " <+> numNat limit
+    <+> "; flatten nested children into joins or a snapshot, or raise maxTrips"
+budgetMetricDoc (BudgetIndexSeeks actual limit) =
+  "index seeks " <+> numNat actual <+> " exceeds maxIndexSeeks " <+> numNat limit
+    <+> "; reduce joined relations, foreign keys, commit probes or maintained derived tables, or raise maxIndexSeeks"
+budgetMetricDoc (BudgetHeapFetches actual limit) =
+  "heap fetches " <+> numNat actual <+> " exceeds maxHeapFetches " <+> numNat limit
+    <+> "; reduce scanned or sought tables and probes, or raise maxHeapFetches"
+budgetMetricDoc (BudgetGrowth actual limit) =
+  "worst-case growth " <+> actualGrowthDoc actual <+> " exceeds maxGrowth " <+> maxGrowthDoc limit
+    <+> "; bind a key or add a take bound so every scan seeks within the allowed class, or raise maxGrowth"
+budgetMetricDoc (BudgetUnboundedPasses actual limit) =
+  "unbounded passes " <+> numNat actual <+> " exceeds maxUnboundedPasses " <+> numNat limit
+    <+> "; bind a key or index prefix instead of scanning whole tables, or raise maxUnboundedPasses"
+budgetMetricDoc (BudgetMaterializations actual limit) =
+  "materializations " <+> numNat actual <+> " exceeds maxMaterializations " <+> numNat limit
+    <+> "; align ordering with an index or remove sorts, CTEs or deduplicating unions, or raise maxMaterializations"
+budgetMetricDoc (BudgetStatements actual limit) =
+  "emitted statements " <+> numNat actual <+> " exceeds maxStatements " <+> numNat limit
+    <+> "; reduce changes, commit probes, read-backs or maintained derived tables, or raise maxStatements"
+budgetMetricDoc BudgetWholeRelationLock =
+  "lock scope requires a whole-table RelationLock, which lockScope " <+> quoted "keyedOnly"
+    <+> " forbids; bind conflicting accesses to a shared keyed lock group so RobustPlan takes keyed locks, or set lockScope to "
+    <+> quoted "allowWholeRelation"
+
+foreignRootReachWord : ForeignRootReach -> String
+foreignRootReachWord ReachDirect = "direct"
+foreignRootReachWord ReachDerived = "derived"
+foreignRootReachWord ReachGuard = "guard"
+foreignRootReachWord ReachForeignKey = "foreignKey"
+foreignRootReachWord ReachLawProbe = "lawProbe"
+foreignRootReachWord ReachMaintenance = "maintenance"
+
+foreignRootScopeDoc : ForeignRootScope -> Doc
+foreignRootScopeDoc (ScopeProgram p) = declDoc p
+foreignRootScopeDoc (ScopePrincipal prin p) = declDoc p <+> " served by " <+> declDoc prin
+
+foreignRootChainDoc : List QualName -> Doc
+foreignRootChainDoc [] = Blank
+foreignRootChainDoc (q :: qs) = " through " <+> joinDocs " -> " (map qual (q :: qs))
+
 ||| A refusal's message, without its location: what Idris's macros report at their call.
 public export
 refusalDoc : RefusalKind -> Doc
@@ -1158,6 +1240,11 @@ refusalDoc (PublisherNotInRequest r p) =
 refusalDoc (ReadOfUnpublished r p pub) =
   "the installation " <+> Quote (QSchema r) <+> " reads " <+> qual pub <+> ", which " <+> Quote (QSchema p)
     <+> " does not publish; remove " <+> Quote (QSchema r) <+> "'s import of it and migrate that first, then withdraw the publication"
+refusalDoc (ForeignRootRead rule scope imp pub via chain) =
+  "root isolation rule " <+> qual rule <+> " forbids " <+> foreignRootScopeDoc scope
+    <+> " from reaching foreign-root relation " <+> qual imp <+> " (publisher " <+> quoted (identNameText pub)
+    <+> ") via " <+> quoted (foreignRootReachWord via) <+> foreignRootChainDoc chain
+    <+> "; remove the foreign-root read, guard, cross-root foreign key, law probe or maintenance dependency, or lift " <+> qual rule
 refusalDoc (NotAUserName n f) =
   Shown n <+> " is not a name: " <+> nameFaultDoc f
     <+> "; a name is ASCII letters and digits, a letter first, in runs joined by single underscores, at most 63 bytes"
@@ -1297,6 +1384,8 @@ refusalDoc (UndeclaredScan p r) =
 refusalDoc (UnusedScan p r) =
   qual p <+> " declares a scan of " <+> qual r <+> " but reads no row of it whole: each of its reads of " <+> qual r
     <+> " binds a key or an index prefix, or it reads none; delete the declaration"
+refusalDoc (ActionBudgetExceeded rule prog metric site) =
+  "action budget " <+> qual rule <+> " on " <+> declDoc prog <+> " exceeded at " <+> budgetSiteDoc site <+> ": " <+> budgetMetricDoc metric
 refusalDoc (InclusionDependencyUnindexed from to) =
   "the inclusion dependency from " <+> qual from <+> " to " <+> qual to <+> " names attributes no key of " <+> qual to <+> " covers; declare that key"
 refusalDoc (InclusionDependencyTypes from to a) =

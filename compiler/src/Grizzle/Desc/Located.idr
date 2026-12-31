@@ -1386,6 +1386,7 @@ export Encoded RelationDesc where encoding = encodeOut encodeKnot (SObj relation
 export Encoded TermDesc where encoding x = encodeChoice encodeKnot (Sum termArms) (termFrom x)
 export Encoded SideDesc where encoding = encodeOut encodeKnot (SObj sideObj)
 export Encoded SlotsDesc where encoding = encodeOut encodeKnot (SObj slotsObj)
+export Encoded ForeignRootTargetDesc where encoding x = encodeChoice encodeKnot (Sum foreignRootTargetArms) (foreignRootTargetFrom x)
 export Encoded ConstraintRuleDesc where encoding x = encodeChoice encodeKnot (Sum constraintRuleArms) (constraintRuleFrom x)
 export Encoded ConstraintDesc where encoding = encodeOut encodeKnot (SObj constraintObj)
 export Encoded Locking where encoding x = encodeChoice encodeKnot (Sum lockingArms) (lockingFrom x)
@@ -2154,17 +2155,104 @@ ruleErasableLinkRelation = shapeStep (Sum constraintRuleArms)
    MThere $ MKind $ MThere MHere)
 
 export
+foreignRootTargetProgram : {p : Name} -> At (ForeignRootProgram p) -> At p
+foreignRootTargetProgram = shapeStep (Sum foreignRootTargetArms) (Here [p]) (InArm (ArmHere (MKind MHere)))
+
+export
+foreignRootTargetPrincipal : {p : Name} -> At (ForeignRootPrincipal p) -> At p
+foreignRootTargetPrincipal = shapeStep (Sum foreignRootTargetArms) (There (Here [p])) (InArm (ArmThere (ArmLast (MKind MHere))))
+
+export
 ruleEraseGuardBlocker : {g : Name} -> {b : SideDesc} -> At (RuleEraseGuard g b) -> At b
 ruleEraseGuardBlocker = shapeStep (Sum constraintRuleArms)
   (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [b, g])
-  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast MHere)
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
 ruleEraseGuardLockGroup : {g : Name} -> {b : SideDesc} -> At (RuleEraseGuard g b) -> At g
 ruleEraseGuardLockGroup = shapeStep (Sum constraintRuleArms)
   (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [b, g])
-  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
    MThere $ MKind MHere)
+
+export
+ruleActionBudgetLockScope : {p : Name} -> {mt, mi, mh, mu, mm, ms : SafeNat} -> {mg : MaxGrowthDesc} -> {ls : LockScopeDesc}
+                         -> At (RuleActionBudget p mt mi mh mg mu mm ms ls) -> At ls
+ruleActionBudgetLockScope = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [ls, mg, mh, mi, mm, ms, mt, mu, p])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MKind MHere)
+
+export
+ruleActionBudgetMaxGrowth : {p : Name} -> {mt, mi, mh, mu, mm, ms : SafeNat} -> {mg : MaxGrowthDesc} -> {ls : LockScopeDesc}
+                         -> At (RuleActionBudget p mt mi mh mg mu mm ms ls) -> At mg
+ruleActionBudgetMaxGrowth = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [ls, mg, mh, mi, mm, ms, mt, mu, p])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MKind $ MThere MHere)
+
+export
+ruleActionBudgetMaxHeapFetches : {p : Name} -> {mt, mi, mh, mu, mm, ms : SafeNat} -> {mg : MaxGrowthDesc} -> {ls : LockScopeDesc}
+                              -> At (RuleActionBudget p mt mi mh mg mu mm ms ls) -> At mh
+ruleActionBudgetMaxHeapFetches = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [ls, mg, mh, mi, mm, ms, mt, mu, p])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MKind $ MThere $ MThere MHere)
+
+export
+ruleActionBudgetMaxIndexSeeks : {p : Name} -> {mt, mi, mh, mu, mm, ms : SafeNat} -> {mg : MaxGrowthDesc} -> {ls : LockScopeDesc}
+                             -> At (RuleActionBudget p mt mi mh mg mu mm ms ls) -> At mi
+ruleActionBudgetMaxIndexSeeks = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [ls, mg, mh, mi, mm, ms, mt, mu, p])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MKind $ MThere $ MThere $ MThere MHere)
+
+export
+ruleActionBudgetMaxMaterializations : {p : Name} -> {mt, mi, mh, mu, mm, ms : SafeNat} -> {mg : MaxGrowthDesc} -> {ls : LockScopeDesc}
+                                   -> At (RuleActionBudget p mt mi mh mg mu mm ms ls) -> At mm
+ruleActionBudgetMaxMaterializations = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [ls, mg, mh, mi, mm, ms, mt, mu, p])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MKind $ MThere $ MThere $ MThere $ MThere MHere)
+
+export
+ruleActionBudgetMaxStatements : {p : Name} -> {mt, mi, mh, mu, mm, ms : SafeNat} -> {mg : MaxGrowthDesc} -> {ls : LockScopeDesc}
+                             -> At (RuleActionBudget p mt mi mh mg mu mm ms ls) -> At ms
+ruleActionBudgetMaxStatements = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [ls, mg, mh, mi, mm, ms, mt, mu, p])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MKind $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+
+export
+ruleActionBudgetMaxTrips : {p : Name} -> {mt, mi, mh, mu, mm, ms : SafeNat} -> {mg : MaxGrowthDesc} -> {ls : LockScopeDesc}
+                        -> At (RuleActionBudget p mt mi mh mg mu mm ms ls) -> At mt
+ruleActionBudgetMaxTrips = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [ls, mg, mh, mi, mm, ms, mt, mu, p])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MKind $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+
+export
+ruleActionBudgetMaxUnboundedPasses : {p : Name} -> {mt, mi, mh, mu, mm, ms : SafeNat} -> {mg : MaxGrowthDesc} -> {ls : LockScopeDesc}
+                                  -> At (RuleActionBudget p mt mi mh mg mu mm ms ls) -> At mu
+ruleActionBudgetMaxUnboundedPasses = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [ls, mg, mh, mi, mm, ms, mt, mu, p])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MKind $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+
+export
+ruleActionBudgetProgram : {p : Name} -> {mt, mi, mh, mu, mm, ms : SafeNat} -> {mg : MaxGrowthDesc} -> {ls : LockScopeDesc}
+                       -> At (RuleActionBudget p mt mi mh mg mu mm ms ls) -> At p
+ruleActionBudgetProgram = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [ls, mg, mh, mi, mm, ms, mt, mu, p])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $
+   MKind $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+
+export
+ruleNoForeignRootTarget : {t : ForeignRootTargetDesc} -> At (RuleNoForeignRoot t) -> At t
+ruleNoForeignRootTarget = shapeStep (Sum constraintRuleArms)
+  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ Here [t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $
+   MKind MHere)
 
 export
 ruleFoldEnd : {f : Name} -> {m : MonoidDesc} -> {s, e : SideDesc} -> At (RuleFold f m s e) -> At e

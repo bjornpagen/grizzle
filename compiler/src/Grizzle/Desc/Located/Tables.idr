@@ -47,6 +47,7 @@ data Outer
   | OTerm
   | OSide
   | OSlots
+  | OForeignRootTarget
   | OConstraintRule
   | OConstraint
   | OLocking
@@ -162,6 +163,7 @@ OuterTy ORelation = RelationDesc
 OuterTy OTerm = TermDesc
 OuterTy OSide = SideDesc
 OuterTy OSlots = SlotsDesc
+OuterTy OForeignRootTarget = ForeignRootTargetDesc
 OuterTy OConstraintRule = ConstraintRuleDesc
 OuterTy OConstraint = ConstraintDesc
 OuterTy OLocking = Locking
@@ -277,6 +279,7 @@ OuterArms ORelation = relationObj.arms
 OuterArms OTerm = [[Name], [Name], [Name], [Name, Name, Name]]
 OuterArms OSide = sideObj.arms
 OuterArms OSlots = slotsObj.arms
+OuterArms OForeignRootTarget = [[Name], [Name]]
 OuterArms OConstraintRule = ConstraintRuleArms
 OuterArms OConstraint = constraintObj.arms
 OuterArms OLocking = [[], [NonEmpty Name]]
@@ -392,6 +395,7 @@ outerShape ORelation = relationObj.shape
 outerShape OTerm = Sum termArms
 outerShape OSide = sideObj.shape
 outerShape OSlots = slotsObj.shape
+outerShape OForeignRootTarget = Sum foreignRootTargetArms
 outerShape OConstraintRule = Sum constraintRuleArms
 outerShape OConstraint = constraintObj.shape
 outerShape OLocking = Sum lockingArms
@@ -770,6 +774,8 @@ outerSteps OSide FZ (FS FZ) = \[r, t, w] => sideTerms {s = MkSide r t w}
 outerSteps OSide FZ (FS (FS FZ)) = \[r, t, w] => sideWhere {s = MkSide r t w}
 outerSteps OSlots FZ FZ = \[c, o] => slotsCount {s = MkSlots o c}
 outerSteps OSlots FZ (FS FZ) = \[c, o] => slotsOwner {s = MkSlots o c}
+outerSteps OForeignRootTarget FZ FZ = \[p] => foreignRootTargetProgram {p}
+outerSteps OForeignRootTarget (FS FZ) FZ = \[p] => foreignRootTargetPrincipal {p}
 outerSteps OConstraintRule FZ FZ = \[s] => ruleKeySide {s}
 outerSteps OConstraintRule (FS FZ) FZ = \[f, t] => ruleInclusionFrom {f} {t}
 outerSteps OConstraintRule (FS FZ) (FS FZ) = \[f, t] => ruleInclusionTo {f} {t}
@@ -798,6 +804,16 @@ outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))) 
 outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))) (FS (FS FZ)) = \[c, g, r] => ruleErasableLinkRelation {c} {g} {r}
 outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))) FZ = \[b, g] => ruleEraseGuardBlocker {b} {g}
 outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))) (FS FZ) = \[b, g] => ruleEraseGuardLockGroup {b} {g}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) FZ = \[ls, mg, mh, mi, mm, ms, mt, mu, p] => ruleActionBudgetLockScope {p} {mt} {mi} {mh} {mg} {mu} {mm} {ms} {ls}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) (FS FZ) = \[ls, mg, mh, mi, mm, ms, mt, mu, p] => ruleActionBudgetMaxGrowth {p} {mt} {mi} {mh} {mg} {mu} {mm} {ms} {ls}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) (FS (FS FZ)) = \[ls, mg, mh, mi, mm, ms, mt, mu, p] => ruleActionBudgetMaxHeapFetches {p} {mt} {mi} {mh} {mg} {mu} {mm} {ms} {ls}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) (FS (FS (FS FZ))) = \[ls, mg, mh, mi, mm, ms, mt, mu, p] => ruleActionBudgetMaxIndexSeeks {p} {mt} {mi} {mh} {mg} {mu} {mm} {ms} {ls}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) (FS (FS (FS (FS FZ)))) = \[ls, mg, mh, mi, mm, ms, mt, mu, p] => ruleActionBudgetMaxMaterializations {p} {mt} {mi} {mh} {mg} {mu} {mm} {ms} {ls}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) (FS (FS (FS (FS (FS FZ))))) = \[ls, mg, mh, mi, mm, ms, mt, mu, p] => ruleActionBudgetMaxStatements {p} {mt} {mi} {mh} {mg} {mu} {mm} {ms} {ls}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) (FS (FS (FS (FS (FS (FS FZ)))))) = \[ls, mg, mh, mi, mm, ms, mt, mu, p] => ruleActionBudgetMaxTrips {p} {mt} {mi} {mh} {mg} {mu} {mm} {ms} {ls}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) (FS (FS (FS (FS (FS (FS (FS FZ))))))) = \[ls, mg, mh, mi, mm, ms, mt, mu, p] => ruleActionBudgetMaxUnboundedPasses {p} {mt} {mi} {mh} {mg} {mu} {mm} {ms} {ls}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))) (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))) = \[ls, mg, mh, mi, mm, ms, mt, mu, p] => ruleActionBudgetProgram {p} {mt} {mi} {mh} {mg} {mu} {mm} {ms} {ls}
+outerSteps OConstraintRule (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))))) FZ = \[t] => ruleNoForeignRootTarget {t}
 outerSteps OConstraint FZ FZ = \[d, n, r] => constraintDisclosure {c = MkConstraint n d r}
 outerSteps OConstraint FZ (FS FZ) = \[d, n, r] => constraintName {c = MkConstraint n d r}
 outerSteps OConstraint FZ (FS (FS FZ)) = \[d, n, r] => constraintRuleAt {c = MkConstraint n d r}
@@ -1200,7 +1216,22 @@ outerReach ORelation = ((ODefinition ** Refl), ((), ()))
 outerReach OTerm = (((), ()), (((), ()), (((), ()), ((), ((), ((), ()))))))
 outerReach OSide = ((), ((OTerm ** Refl), ((), ())))
 outerReach OSlots = ((), ((), ()))
-outerReach OConstraintRule = (((OSide ** Refl), ()), (((OSide ** Refl), ((OSide ** Refl), ())), (((), ((), ())), (((), ()), (((), ()), (((), ((), ((OSequenceWriting ** Refl), ()))), (((OSide ** Refl), ((OSlots ** Refl), ((OSequenceWriting ** Refl), ()))), (((OSide ** Refl), ((), ((OSlots ** Refl), ((OSequenceWriting ** Refl), ())))), (((OSide ** Refl), ((), ((), ((OSide ** Refl), ())))), (((OSide ** Refl), ((OSlots ** Refl), ())), (((), ((), ((), ()))), ((OSide ** Refl), ((), ())))))))))))))
+outerReach OForeignRootTarget = (((), ()), ((), ()))
+outerReach OConstraintRule =
+  ( ((OSide ** Refl), ())
+  , ( ((OSide ** Refl), ((OSide ** Refl), ()))
+    , ( ((), ((), ()))
+      , ( ((), ())
+        , ( ((), ())
+          , ( ((), ((), ((OSequenceWriting ** Refl), ())))
+            , ( ((OSide ** Refl), ((OSlots ** Refl), ((OSequenceWriting ** Refl), ())))
+              , ( ((OSide ** Refl), ((), ((OSlots ** Refl), ((OSequenceWriting ** Refl), ()))))
+                , ( ((OSide ** Refl), ((), ((), ((OSide ** Refl), ()))))
+                  , ( ((OSide ** Refl), ((OSlots ** Refl), ()))
+                    , ( ((), ((), ((), ())))
+                      , ( ((OSide ** Refl), ((), ()))
+                        , ( ((), ((), ((), ((), ((), ((), ((), ((), ((), ())))))))))
+                          , ((OForeignRootTarget ** Refl), ()) ) ) ) ) ) ) ) ) ) ) ) ) )
 outerReach OConstraint = ((), ((), ((OConstraintRule ** Refl), ())))
 outerReach OLocking = ((), ((), ()))
 outerReach ORetention = ((), ((), ((), ())))

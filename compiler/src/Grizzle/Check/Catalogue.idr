@@ -555,6 +555,28 @@ data RawKeyTerm : (n : Nat) -> Type where
   RKeyCol : Fin n -> RawKeyTerm n
   RKeySumField : Fin n -> (tag : Name) -> (field : Name) -> RawKeyTerm n
 
+||| The static cost and lock-scope limits of a checked `g.actionBudget` rule.
+public export
+record ActionBudgetSpec where
+  constructor MkActionBudgetSpec
+  maxTrips : Nat
+  maxIndexSeeks : Nat
+  maxHeapFetches : Nat
+  maxGrowth : MaxGrowthDesc
+  maxUnboundedPasses : Nat
+  maxMaterializations : Nat
+  maxStatements : Nat
+  lockScope : LockScopeDesc
+
+data RawProgramTarget : Counts -> Type where
+  RTargetQuery : Fin c.nQueries -> RawProgramTarget c
+  RTargetSnapshot : Fin c.nSnapshots -> RawProgramTarget c
+  RTargetUpdate : Fin c.nUpdates -> RawProgramTarget c
+
+data RawIsolationTarget : Counts -> Type where
+  RIsolateProgram : RawProgramTarget c -> RawIsolationTarget c
+  RIsolatePrincipal : Fin c.nPrincipals -> RawIsolationTarget c
+
 data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> PerRel h rels -> Type where
   ||| A declared key, a member of its relation's declared keys (a functional dependency of every read over it), and how
   ||| it is held.
@@ -639,6 +661,10 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
              -> (wherePred : Maybe (TupleCheck (index blocker rels).heading))
              -> (keyHeading : Heading h.roster) -> (0 authored : AllAuthored (attributes keyHeading))
              -> RawConstraint h rels us
+  ||| An action budget law over a declared program (`Query`, `Snapshot`, or `UpdateProgram`).
+  RActionBudget : RawProgramTarget h.roster.counts -> ActionBudgetSpec -> RawConstraint h rels us
+  ||| A root isolation law forbidding any direct or transitive reach into any `ImportedFrom` relation.
+  RNoForeignRoot : RawIsolationTarget h.roster.counts -> RawConstraint h rels us
 
 record ConstraintEntry (h : EnvBase) (rels : Vect h.roster.counts.nRelations (RelEntry h)) (us : PerRel h rels) where
   constructor MkConstraintEntry
@@ -847,6 +873,8 @@ record CheckedSchema where
   periodRefSlots : List (Fin envBase.roster.counts.nConstraints)
   erasableLinkSlots : List (Fin envBase.roster.counts.nConstraints)
   eraseGuardSlots : List (Fin envBase.roster.counts.nConstraints)
+  actionBudgetSlots : List (Fin envBase.roster.counts.nConstraints)
+  noForeignRootSlots : List (Fin envBase.roster.counts.nConstraints)
   firstWriterRels : TotalMap Nat ()
   inclusionsOutByRel : TotalMap Nat (List (Fin envBase.roster.counts.nConstraints))
   inclusionsInByRel : TotalMap Nat (List (Fin envBase.roster.counts.nConstraints))
@@ -1616,6 +1644,19 @@ allPlainKeyTerms (MkNonEmpty t ts) = case (one t, go ts) of
     go [] = Found []
     go (x :: xs) = case (one x, go xs) of { (Found c, Found cs) => Found (c :: cs); _ => Missing }
 
+||| A declared program targeted by `g.actionBudget` or `g.noForeignRoot`.
+public export
+data ProgramTarget : CheckedSchema -> Type where
+  TargetQuery : Decl (envOf s) KQuery -> ProgramTarget s
+  TargetSnapshot : Decl (envOf s) KSnapshot -> ProgramTarget s
+  TargetUpdate : Decl (envOf s) KUpdate -> ProgramTarget s
+
+||| What a `g.noForeignRoot` rule targets: one declared program, or every program served by a declared principal.
+public export
+data IsolationTarget : CheckedSchema -> Type where
+  IsolateProgram : ProgramTarget s -> IsolationTarget s
+  IsolatePrincipal : Decl (envOf s) KPrincipal -> IsolationTarget s
+
 ||| What a constraint is, with the checked value it was minted as.
 public export
 data ConstraintRole : CheckedSchema -> Type where
@@ -1672,6 +1713,10 @@ data ConstraintRole : CheckedSchema -> Type where
               -> NonEmpty (Column s blocker) -> Maybe (TupleCheck (heading (envOf s) blocker))
               -> (keyHeading : Heading (rosterOf (envOf s))) -> (0 authored : AllAuthored (attributes keyHeading))
               -> ConstraintRole s
+  ||| An action budget law over a declared program (`Query`, `Snapshot`, or `UpdateProgram`).
+  ActionBudgetOf : ProgramTarget s -> ActionBudgetSpec -> ConstraintRole s
+  ||| A root isolation law forbidding any direct or transitive reach into any `ImportedFrom` relation.
+  NoForeignRootOf : IsolationTarget s -> ConstraintRole s
 
 ||| An inclusion into an imported relation's key as its constraint declares it: the constraint, its child, its import
 ||| and each child column with the key column it names (the bundle lays it as a foreign key onto the publisher's key).
@@ -1743,6 +1788,52 @@ constraintRole s d = case (ftAt s.fastConstraints (slotIn d)).role of
                   (colOfIndex s r cnt.slot) pl gl)
   RErasableLink g r cs => ErasableLinkOf (slotDecl g) (slotDecl r) (neMap (colOfIndex s r) cs)
   REraseGuard g r cs wp hd auth => EraseGuardOf (slotDecl g) (slotDecl r) (neMap (colOfIndex s r) cs) (map (tupleAtIndex s r) wp) hd auth
+  RActionBudget tgt spec => ActionBudgetOf (programTargetOf tgt) spec
+  RNoForeignRoot tgt => NoForeignRootOf (isolationTargetOf tgt)
+  where
+    programTargetOf : RawProgramTarget s.envBase.roster.counts -> ProgramTarget s
+    programTargetOf (RTargetQuery q) = TargetQuery (slotDecl q)
+    programTargetOf (RTargetSnapshot sn) = TargetSnapshot (slotDecl sn)
+    programTargetOf (RTargetUpdate u) = TargetUpdate (slotDecl u)
+
+    isolationTargetOf : RawIsolationTarget s.envBase.roster.counts -> IsolationTarget s
+    isolationTargetOf (RIsolateProgram p) = IsolateProgram (programTargetOf p)
+    isolationTargetOf (RIsolatePrincipal pr) = IsolatePrincipal (slotDecl pr)
+
+||| A checked `g.actionBudget` rule: its constraint declaration, target program, and static cost/lock-scope limits.
+public export
+record CheckedActionBudget (s : CheckedSchema) where
+  constructor MkCheckedActionBudget
+  constraint : Decl (envOf s) KConstraint
+  target : ProgramTarget s
+  spec : ActionBudgetSpec
+
+||| A checked `g.noForeignRoot` rule: its constraint declaration and target (single program or principal).
+public export
+record CheckedNoForeignRoot (s : CheckedSchema) where
+  constructor MkCheckedNoForeignRoot
+  constraint : Decl (envOf s) KConstraint
+  target : IsolationTarget s
+
+||| Every declared `g.actionBudget` rule of the catalogue, in declaration order.
+export
+checkedActionBudgets : (s : CheckedSchema) -> List (CheckedActionBudget s)
+checkedActionBudgets s = concatMap one s.actionBudgetSlots
+  where
+    one : Fin s.envBase.roster.counts.nConstraints -> List (CheckedActionBudget s)
+    one k = case constraintRole s (slotDecl k) of
+      ActionBudgetOf tgt spec => [MkCheckedActionBudget (slotDecl k) tgt spec]
+      _ => []
+
+||| Every declared `g.noForeignRoot` rule of the catalogue, in declaration order.
+export
+checkedNoForeignRoots : (s : CheckedSchema) -> List (CheckedNoForeignRoot s)
+checkedNoForeignRoots s = concatMap one s.noForeignRootSlots
+  where
+    one : Fin s.envBase.roster.counts.nConstraints -> List (CheckedNoForeignRoot s)
+    one k = case constraintRole s (slotDecl k) of
+      NoForeignRootOf tgt => [MkCheckedNoForeignRoot (slotDecl k) tgt]
+      _ => []
 
 ||| A declared erasable link: its constraint, erasable lock group, base relation, and matching secondary-key columns.
 public export
@@ -1825,6 +1916,8 @@ allInclusions s = concatMap one (toList (zip (allFinsLinear s.envBase.roster.cou
       RFold _ _ _ _ _ _ _ _ _ _ => []
       RErasableLink _ _ _ => []
       REraseGuard _ _ _ _ _ _ => []
+      RActionBudget _ _ => []
+      RNoForeignRoot _ => []
       -- a hierarchy's two set-wise laws, each over its one relation
       RHierarchy r _ _ _ _ _ _ pl gl => [(r, r, inclusionOf s k (RSetWise r r pl)), (r, r, inclusionOf s k (RSetWise r r gl))]
 
@@ -1958,6 +2051,8 @@ uniqueIndexesOf s r =
       FoldOf _ => []
       ErasableLinkOf _ _ _ => []
       EraseGuardOf _ _ _ _ _ _ => []
+      ActionBudgetOf _ _ => []
+      NoForeignRootOf _ => []
 
 ||| Where an accumulated column stands: an owner's (a sequence's count or a fold's end), which an insert of the owner
 ||| writes as its monoid's identity, the value over no member; or a member's running value (a fold's before or after),
@@ -4345,6 +4440,15 @@ record HierarchyAt where
 -- A partial key term as `Decided` carries it before relation slots exist.
 data KeyTermDesc = KeyDescCol String | KeyDescSumField String Name Name
 
+data DecidedProgramTarget : Type where
+  DTargetQuery : QualName -> DecidedProgramTarget
+  DTargetSnapshot : QualName -> DecidedProgramTarget
+  DTargetUpdate : QualName -> DecidedProgramTarget
+
+data DecidedIsolationTarget : Type where
+  DIsolateProgram : DecidedProgramTarget -> DecidedIsolationTarget
+  DIsolatePrincipal : QualName -> DecidedIsolationTarget
+
 -- What a constraint's check decided, by name, before the relations' slots exist: a declared key of a relation (its
 -- columns in its order), or a native inclusion dependency (its child and parent, its pairs by name, and whether a
 -- UNIQUE on exactly its target can be built: at most pgIndexMaxKeys columns whose btree entry fits). Every other
@@ -4393,6 +4497,10 @@ data Decided : (0 r : Roster) -> Type where
   DEraseGuard : (group : QualName) -> (blocker : QualName) -> (columns : NonEmpty Name) -> (constraint : QualName)
              -> (selection : Maybe (JsonPath, NonEmpty ExprDesc))
              -> (keyHeading : Heading r) -> (0 authored : AllAuthored (attributes keyHeading)) -> (Decided r)
+  ||| A declared action budget law over a program (`Query`, `Snapshot`, or `UpdateProgram`).
+  DActionBudget : DecidedProgramTarget -> ActionBudgetSpec -> (Decided r)
+  ||| A declared root isolation law over a program or principal.
+  DNoForeignRoot : DecidedIsolationTarget -> (Decided r)
 
 -- A list of at least two as its first ones and its last, or a list of one.
 data LastSplit a = SplitAt (NonEmpty a) a | NoSplit
@@ -4973,6 +5081,27 @@ checkConstraint kl isErasable sc lGroups allCons keys declared layers refs keyed
                           andThen (outcomes (map (\(j, a) => mapOutcome (\t => (a.name, t.ty)) (typeOf sc (g.lPath ++ [AtKey "key", AtIndex j, AtKey "type"]) a.type)) (indexed gkey))) (\ktys =>
                           andThen (headingFrom c ktys) (\(MkAuthoredHeading kh kauth) =>
                             Done (DEraseGuard gq rq cols c sel kh kauth)))
+    RuleActionBudget prog mt mi mh mg mu mm ms ls =>
+      let spec = MkActionBudgetSpec mt.value mi.value mh.value mg mu.value mm.value ms.value ls in
+      case lookupKind DeclQuery prog.text sc.declared of
+        Found d => Done (DActionBudget (DTargetQuery (declaredQual d)) spec)
+        Missing => case lookupKind DeclSnapshot prog.text sc.declared of
+          Found d => Done (DActionBudget (DTargetSnapshot (declaredQual d)) spec)
+          Missing => case lookupKind DeclUpdateProgram prog.text sc.declared of
+            Found d => Done (DActionBudget (DTargetUpdate (declaredQual d)) spec)
+            Missing => refuse [refuseAt (rp ++ [AtKey "program"]) (UnknownDeclaration DeclQuery prog.text NoNearest)]
+    RuleNoForeignRoot (ForeignRootProgram prog) =>
+      case lookupKind DeclQuery prog.text sc.declared of
+        Found d => Done (DNoForeignRoot (DIsolateProgram (DTargetQuery (declaredQual d))))
+        Missing => case lookupKind DeclSnapshot prog.text sc.declared of
+          Found d => Done (DNoForeignRoot (DIsolateProgram (DTargetSnapshot (declaredQual d))))
+          Missing => case lookupKind DeclUpdateProgram prog.text sc.declared of
+            Found d => Done (DNoForeignRoot (DIsolateProgram (DTargetUpdate (declaredQual d))))
+            Missing => refuse [refuseAt (rp ++ [AtKey "target", AtKey "program"]) (UnknownDeclaration DeclQuery prog.text NoNearest)]
+    RuleNoForeignRoot (ForeignRootPrincipal prin) =>
+      case lookupKind DeclPrincipal prin.text sc.declared of
+        Found d => Done (DNoForeignRoot (DIsolatePrincipal (declaredQual d)))
+        Missing => refuse [refuseAt (rp ++ [AtKey "target", AtKey "principal"]) (UnknownDeclaration DeclPrincipal prin.text NoNearest)]
 
 -- The relations a constraint's rule names, each at its node under the rule.
 -- The relations a constraint's rule names on its sides, each at its node under the rule (a denial's body is refused
@@ -4990,6 +5119,8 @@ ruleRelations (RuleFold _ _ s e) = [([AtKey "step", AtKey "relation"], s.relatio
 ruleRelations (RuleCounted m _) = [([AtKey "member", AtKey "relation"], m.relation)]
 ruleRelations (RuleErasableLink _ r _) = [([AtKey "relation"], r)]
 ruleRelations (RuleEraseGuard _ b) = [([AtKey "blocker", AtKey "relation"], b.relation)]
+ruleRelations (RuleActionBudget _ _ _ _ _ _ _ _ _) = []
+ruleRelations (RuleNoForeignRoot _) = []
 
 -- One side of a constraint naming an imported relation, refused there.
 importSide : List (Nat, SchemaDesc) -> JsonPath -> (JsonPath, Name) -> List Refusal
@@ -5218,6 +5349,8 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DHierarchy _ => []
       DErasableLink _ _ _ => []
       DEraseGuard _ _ _ _ _ _ _ => []
+      DActionBudget _ _ => []
+      DNoForeignRoot _ => []
       -- a sequence's member group onto its owner's primary key: a native inclusion onto a key
       DSequence sq =>
         [andThen (relationSlot h ds sq.member) (\ci => andThen (relationSlot h ds sq.owner) (\pi =>
@@ -5389,6 +5522,27 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
                let faults = MkTermFaults (\a => UnknownAttribute (OfDecl (relQ ri)) a NoNearest) (TupleNotRowLocal c) in
                mapOutcome Just (typeRowPredicate res faults (relQ ri) (index ri rels).heading
                                   (MkDeclPath DeclConstraint c) (ConjunctArray at ws))))))
+      DActionBudget tgt spec =>
+        mapOutcome (\rt => MkConstraintEntry (RActionBudget rt spec) x.disclosure) (programTargetSlot tgt)
+      DNoForeignRoot tgt =>
+        mapOutcome (\rt => MkConstraintEntry (RNoForeignRoot rt) x.disclosure) (isolationTargetSlot tgt)
+    where
+      programTargetSlot : DecidedProgramTarget -> Outcome (RawProgramTarget h.roster.counts)
+      programTargetSlot (DTargetQuery q) = case lookupKind DeclQuery q.name.userNameText ds of
+        Found d => mapOutcome RTargetQuery (finOf h.roster.counts.nQueries d.dSlot)
+        Missing => ice (Missed (LookupDecl (MkDeclPath DeclQuery q)))
+      programTargetSlot (DTargetSnapshot sn) = case lookupKind DeclSnapshot sn.name.userNameText ds of
+        Found d => mapOutcome RTargetSnapshot (finOf h.roster.counts.nSnapshots d.dSlot)
+        Missing => ice (Missed (LookupDecl (MkDeclPath DeclSnapshot sn)))
+      programTargetSlot (DTargetUpdate u) = case lookupKind DeclUpdateProgram u.name.userNameText ds of
+        Found d => mapOutcome RTargetUpdate (finOf h.roster.counts.nUpdates d.dSlot)
+        Missing => ice (Missed (LookupDecl (MkDeclPath DeclUpdateProgram u)))
+
+      isolationTargetSlot : DecidedIsolationTarget -> Outcome (RawIsolationTarget h.roster.counts)
+      isolationTargetSlot (DIsolateProgram pt) = mapOutcome RIsolateProgram (programTargetSlot pt)
+      isolationTargetSlot (DIsolatePrincipal pr) = case lookupKind DeclPrincipal pr.name.userNameText ds of
+        Found d => mapOutcome RIsolatePrincipal (finOf h.roster.counts.nPrincipals d.dSlot)
+        Missing => ice (Missed (LookupDecl (MkDeclPath DeclPrincipal pr)))
 --------------------------------------------------------------------------------
 -- The other tables
 --------------------------------------------------------------------------------
@@ -5843,6 +5997,8 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
                     , List (Fin h.roster.counts.nConstraints)
                     , List (Fin h.roster.counts.nConstraints)
                     , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
                     , TotalMap Nat ()
                     , TotalMap Nat (List (Fin h.roster.counts.nConstraints))
                     , TotalMap Nat (List (Fin h.roster.counts.nConstraints)) )
@@ -5856,34 +6012,38 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
                     , List (Fin h.roster.counts.nConstraints)
                     , List (Fin h.roster.counts.nConstraints)
                     , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
                     , TotalMap Nat ()
                     , TotalMap Nat (List (Fin h.roster.counts.nConstraints))
                     , TotalMap Nat (List (Fin h.roster.counts.nConstraints)) )
-            stepC (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin) (k, ce) = case ce.role of
-              RPartialKey r _ _ => (addTo (finToNat r) k pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
-              RTuple r _ _ => (pu, addTo (finToNat r) k tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
-              RSequence m o _ _ _ _ _ => (pu, tu, k :: sq, fl, hr, ir, pr, el, eg, fw, addTo (finToNat m) k iout, addTo (finToNat o) k iin)
-              RFold _ _ _ _ _ _ _ _ _ _ => (pu, tu, sq, k :: fl, hr, ir, pr, el, eg, fw, iout, iin)
+            stepC (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin) (k, ce) = case ce.role of
+              RPartialKey r _ _ => (addTo (finToNat r) k pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin)
+              RTuple r _ _ => (pu, addTo (finToNat r) k tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin)
+              RSequence m o _ _ _ _ _ => (pu, tu, k :: sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, addTo (finToNat m) k iout, addTo (finToNat o) k iin)
+              RFold _ _ _ _ _ _ _ _ _ _ => (pu, tu, sq, k :: fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin)
               RHierarchy r _ _ _ _ _ _ _ _ =>
-                (addTo (finToNat r) k pu, addTo (finToNat r) k tu, sq, fl, k :: hr, ir, pr, el, eg, fw, addTo (finToNat r) k iout, addTo (finToNat r) k iin)
-              RImportReference _ _ _ => (pu, tu, sq, fl, hr, k :: ir, pr, el, eg, fw, iout, iin)
-              RPeriodReference _ _ _ _ => (pu, tu, sq, fl, hr, ir, k :: pr, el, eg, fw, iout, iin)
-              RErasableLink _ _ _ => (pu, tu, sq, fl, hr, ir, pr, k :: el, eg, fw, iout, iin)
-              REraseGuard _ _ _ _ _ _ => (pu, tu, sq, fl, hr, ir, pr, el, k :: eg, fw, iout, iin)
-              RFirstWriter r => (pu, tu, sq, fl, hr, ir, pr, el, eg, insertMap (finToNat r) () fw, iout, iin)
-              RInclusion (RNative c p _ _ _) => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, addTo (finToNat c) k iout, addTo (finToNat p) k iin)
-              RInclusion (RSetWise c p _) => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, addTo (finToNat c) k iout, addTo (finToNat p) k iin)
-              RKey _ _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
-              ROverlapKey _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
-              RAccumulatedTuple _ _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
-              RDenseSequence _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
-              RProvedTuple _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
-              RProbedTuple _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
-              RProvedDenial => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin)
-              RDenial _ _ _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin) in
-        case foldl stepC (emptyMap, emptyMap, [], [], [], [], [], [], [], emptyMap, emptyMap, emptyMap)
+                (addTo (finToNat r) k pu, addTo (finToNat r) k tu, sq, fl, k :: hr, ir, pr, el, eg, ab, nfr, fw, addTo (finToNat r) k iout, addTo (finToNat r) k iin)
+              RImportReference _ _ _ => (pu, tu, sq, fl, hr, k :: ir, pr, el, eg, ab, nfr, fw, iout, iin)
+              RPeriodReference _ _ _ _ => (pu, tu, sq, fl, hr, ir, k :: pr, el, eg, ab, nfr, fw, iout, iin)
+              RErasableLink _ _ _ => (pu, tu, sq, fl, hr, ir, pr, k :: el, eg, ab, nfr, fw, iout, iin)
+              REraseGuard _ _ _ _ _ _ => (pu, tu, sq, fl, hr, ir, pr, el, k :: eg, ab, nfr, fw, iout, iin)
+              RActionBudget _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, k :: ab, nfr, fw, iout, iin)
+              RNoForeignRoot _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, k :: nfr, fw, iout, iin)
+              RFirstWriter r => (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, insertMap (finToNat r) () fw, iout, iin)
+              RInclusion (RNative c p _ _ _) => (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, addTo (finToNat c) k iout, addTo (finToNat p) k iin)
+              RInclusion (RSetWise c p _) => (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, addTo (finToNat c) k iout, addTo (finToNat p) k iin)
+              RKey _ _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin)
+              ROverlapKey _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin)
+              RAccumulatedTuple _ _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin)
+              RDenseSequence _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin)
+              RProvedTuple _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin)
+              RProbedTuple _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin)
+              RProvedDenial => (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin)
+              RDenial _ _ _ _ => (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin) in
+        case foldl stepC (emptyMap, emptyMap, [], [], [], [], [], [], [], [], [], emptyMap, emptyMap, emptyMap)
                (toList (zip (allFinsLinear h.roster.counts.nConstraints) cs)) of
-          (pu, tu, sq, fl, hr, ir, pr, el, eg, fw, iout, iin) =>
+          (pu, tu, sq, fl, hr, ir, pr, el, eg, ab, nfr, fw, iout, iin) =>
             let build : (sigs : Vect h.roster.counts.nRelations (RelSig h.roster)) -> (0 _ : sigs = map (relSigOf {h}) rels) -> CheckedSchema
                 build sigs sigEq =
                   MkCheckedSchema h facts checks sumFacts rels sigs sigEq us cs gs ps ls qs ws pv pins exported res refs
@@ -5892,7 +6052,7 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
                     (fastTable ps) (fastTable ls) (fastTable qs) (fastTable ws) (fastTable pv)
                     (fastTable pins.refinementPins) (fastTable pins.enumerationPins) (fastTable pins.sumPins)
                     emptyRelsOf (mapValues reverse pu) (mapValues reverse tu) (reverse sq) (reverse fl) (reverse hr)
-                    (reverse ir) (reverse pr) (reverse el) (reverse eg) fw (mapValues reverse iout) (mapValues reverse iin) pg in
+                    (reverse ir) (reverse pr) (reverse el) (reverse eg) (reverse ab) (reverse nfr) fw (mapValues reverse iout) (mapValues reverse iin) pg in
             Done (build (map relSigOf rels) Refl))))))))
 
 -- The admission token's nodes.

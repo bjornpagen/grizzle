@@ -7,6 +7,7 @@ analysis run grizzle-analysis-catalogue-test CatalogueOfTest
 analysis run grizzle-delta-change-test DeltaChangeTest
 analysis run grizzle-index-test IndexTest
 analysis run grizzle-prover-test ProverTest
+compile run grizzle-compile-budget-isolation-test PipelineBudgetIsolationTest
 compile run grizzle-compile-den-test PipelineDenTest
 compile run grizzle-compile-decoupled-test DecoupledPublishTest
 compile run grizzle-compile-erasable-bridge-guard-test PipelineErasableBridgeGuardTest

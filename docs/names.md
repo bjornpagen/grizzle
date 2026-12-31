@@ -88,6 +88,8 @@ A first cell of `—` retires nothing: the term Next names the concept by in cod
 | — | **lock group** (the rows under one key prefix, taken as one) | lock group, its **lock key** an advisory lock id | Gray et al. 1976 (lock granularity) |
 | — | **erasable link** (`g.erasableLink`) | secondary-key delete inside the erase function | — (plain) |
 | — | **erase guard** (`g.eraseGuard`) | pre-delete guard check inside the erase function | — (plain) |
+| — | **action budget** (`g.actionBudget`) | static trip, index-seek, heap-fetch, growth, pass, materialization, statement and lock-scope bound on a planned program | — (plain) |
+| — | **root isolation constraint** (`g.noForeignRoot`) | compile-time proof that a program or principal reaches no imported relation directly or transitively | — (plain) |
 | borrow; borrows; `&mut`; `&` | — (the semantic guarantee is robustness, below) | **advisory lock** / **lock set** / exclusive / shared (`pg_advisory_xact_lock`, `..._shared`) | PostgreSQL docs §13.3.5 |
 | borrow checker | **robustness proof against READ COMMITTED** (`RobustRC`: no dangerous cycle in the summary graph) | **lock plan** and its **lock order** (`LockOrder`) | Vandevoort et al. PVLDB 2021; Fekete et al. 2005 |
 | role; contexts; writable entries | **policy** (an authorization view per relation and operation) over **claims** | group role, login role, claim parameters | Rizvi et al. SIGMOD 2004 |

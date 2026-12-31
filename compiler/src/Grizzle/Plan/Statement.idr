@@ -158,6 +158,40 @@ record Violation where
   name : SqlIdent
   owner : QualName
 
+||| Static cost metrics of one planned statement, aggregated from its chosen `PlanEntry` and any DML/probe seeks.
+public export
+record StmtCost where
+  constructor MkStmtCost
+  indexSeeks : Nat
+  heapFetches : Nat
+  growth : Growth
+  unboundedPasses : Nat
+  materializations : Nat
+
+export
+zeroStmtCost : StmtCost
+zeroStmtCost = MkStmtCost 0 0 OConst 0 0
+
+export
+addStmtCost : StmtCost -> StmtCost -> StmtCost
+addStmtCost a b =
+  MkStmtCost
+    (a.indexSeeks + b.indexSeeks)
+    (a.heapFetches + b.heapFetches)
+    (maxGrowth a.growth b.growth)
+    (a.unboundedPasses + b.unboundedPasses)
+    (a.materializations + b.materializations)
+
+export
+maxStmtCost : StmtCost -> StmtCost -> StmtCost
+maxStmtCost a b =
+  MkStmtCost
+    (max a.indexSeeks b.indexSeeks)
+    (max a.heapFetches b.heapFetches)
+    (maxGrowth a.growth b.growth)
+    (max a.unboundedPasses b.unboundedPasses)
+    (max a.materializations b.materializations)
+
 ||| One statement's text and facts: its SQL and plan advice, the facts of each occurrence it touches, and the lock
 ||| groups whose key its terms bind. The parameters it binds are its write's, one list for every statement of the write
 ||| (Plan.Catalogue's PlannedWrite), never a statement's own: `ar` is their count, so its SQL states no other.
@@ -171,6 +205,7 @@ record Stmt {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) (ar : Nat)
   0 advised : PlanAdvised sql advice
   occurrences : List ((Occurrence {r}) plan)
   binds : List GroupBinding
+  cost : StmtCost
 
 ||| A native constraint's probe, its condition a type index: the violation it names (its spelled constraint) and one
 ||| SELECT whose select list is the caller's submitted projection that violates it, labelled as a commit probe's.

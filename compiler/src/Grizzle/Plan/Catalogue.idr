@@ -100,6 +100,7 @@ import Grizzle.Scalar.Registry
 import Grizzle.Sql.Rank
 import Grizzle.Sql.RankName
 import Grizzle.Plan.Positioned
+import Grizzle.Plan.Budget
 
 %default total
 
@@ -323,6 +324,7 @@ record PlannedReadBack {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s)
   ||| Each relation occurrence of the chosen plan.
   occurrences : List ((Occurrence {r}) plan)
   children : List (PlannedChild {r} plan)
+  cost : StmtCost
 
 ||| A write planned: the program (its reference, its IR), its position in the installation's catalogue (the index its lock
 ||| statement is proved for), the proofs of every principal serving it, the parameters every statement of it binds (one
@@ -484,8 +486,8 @@ rewriteWriteMaintainCalls f w =
   MkPlannedWrite w.ref w.ir w.ix w.proved w.params w.decision w.eraseGuards w.splitReads (map one w.statements) w.probes w.readBacks w.preState w.arms
   where
     one : PlannedStmt {r} p ar -> PlannedStmt {r} p ar
-    one (MaintainCall q (MkStmt sql adv advised occs binds)) =
-      MaintainCall q (MkStmt (mapInstalledFn f sql) adv (renameInstalledFnAdvised f advised) occs binds)
+    one (MaintainCall q (MkStmt sql adv advised occs binds cost)) =
+      MaintainCall q (MkStmt (mapInstalledFn f sql) adv (renameInstalledFnAdvised f advised) occs binds cost)
     one st = st
 
 ||| A maintenance function's first statement: one exclusive transaction-scoped advisory lock per reached key, taken in
@@ -8976,7 +8978,7 @@ planProbeStmtMemo pinPolicy memo names sp imports sz w params shape p seeks =
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (projected w.at statement shape pr.entry) $ \pj =>
   andThen (checkJudgePin pinPolicy w pr.entry) $ \() =>
-  Done (MkStmt (BodySelect pj.statement) pj.advice pj.advised occs [], m1)
+  Done (MkStmt (BodySelect pj.statement) pj.advice pj.advised occs [] (entryCost pr.entry), m1)
 
 planProbeStmtWithScans : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> ProbePinPolicy -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
                       -> DeclaredScans -> SelectShape (length params) -> (p : (ProbeTerm {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.query.demands -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
@@ -8988,7 +8990,7 @@ planProbeStmtWithScans pinPolicy names sp imports sz w params scans shape p seek
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (projected w.at statement shape pr.entry) $ \pj =>
   andThen (checkJudgePin pinPolicy w pr.entry) $ \() =>
-  Done (MkStmt (BodySelect pj.statement) pj.advice pj.advised occs [])
+  Done (MkStmt (BodySelect pj.statement) pj.advice pj.advised occs [] (entryCost pr.entry))
 
 -- Plan a conflict probe that may prove unsatisfiable (`RegionUnclosed`, e.g. a write assigning a constant value
 -- outside a partial unique index's predicate): `Nothing` elides the unreachable probe cleanly.
@@ -9005,7 +9007,7 @@ planOptionalProbeStmtWithScans pinPolicy names sp imports sz w params scans shap
       andThen (occurrencesOf ixp pr.entry) $ \occs =>
       andThen (projected w.at statement shape pr.entry) $ \pj =>
       andThen (checkJudgePin pinPolicy w pr.entry) $ \() =>
-      Done (Just (MkStmt (BodySelect pj.statement) pj.advice pj.advised occs []))
+      Done (Just (MkStmt (BodySelect pj.statement) pj.advice pj.advised occs [] (entryCost pr.entry)))
 
 planProbeStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> ProbePinPolicy -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
              -> SelectShape (length params) -> (p : (ProbeTerm {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.query.demands -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
@@ -9121,23 +9123,26 @@ planAppend names sp imports sz w params change direction (Appends fa groups fres
       andThen (occurrencesOf ixp fp.entry) $ \fOccs =>
       andThen (sp.constraintIdent (ConstraintDecl fa.sequence)) $ \seqName =>
       let violation = MkViolation (ViolatesConstraint (ConstraintDecl fa.sequence)) seqName fa.member in
-      andThen (projected (projectDml sp.watched statement (DmlLockOwners owner ix ixName member group) gp) gOccs) $ \lock =>
+      let lockShape = DmlLockOwners owner ix ixName member group in
+      andThen (projected (projectDml sp.watched statement lockShape gp) gOccs (addStmtCost (entryCost gp.entry) (dmlExtraCost lockShape))) $ \lock =>
       andThen (case fa.positions of
                  CheckPositions p =>
+                   let chkShape = DmlAppendCheck owner (MkOccId fp.nextFree) ix ixName member group (col p) count in
                    mapOutcome (\st => [AppendCheck change violation st])
-                     (projected (projectDml sp.watched statement (DmlAppendCheck owner (MkOccId fp.nextFree) ix ixName member group (col p) count) fp) fOccs)
+                     (projected (projectDml sp.watched statement chkShape fp) fOccs (addStmtCost (entryCost fp.entry) (dmlExtraCost chkShape)))
                  UnpositionedMembers => Done []) $ \checks =>
       andThen (let rg = advanceAlias fp in
                andThen (endOf rg (head fa.ends)) (\e0 => mapOutcome (e0 :::) (gatherAll (endOf rg) (tail fa.ends)))) $ \advEnds =>
-      andThen (projected (projectDml sp.watched statement (DmlAdvance owner ix ixName member group advEnds direction) fp) fOccs) $ \advance =>
+      let advShape = DmlAdvance owner ix ixName member group advEnds direction in
+      andThen (projected (projectDml sp.watched statement advShape fp) fOccs (addStmtCost (entryCost fp.entry) (dmlExtraCost advShape))) $ \advance =>
       mapOutcome (\(more, finalSeeks) => (AppendRun change lock :: checks ++ (AppendRun change advance :: more), finalSeeks))
         (planAppend names sp imports sz w params change direction remaining {ws = ws} rest)
   where
-    projected : DmlProjection (length params) -> List ((Occurrence {r = rosterOf (envOf cs)}) ixp) -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
-    projected (DmlProjected s a adv) occs = Done (MkStmt s a adv occs [])
-    projected (DmlFailed (TermRefused rs)) _ = Refused rs
-    projected (DmlFailed (TermInternal ice)) _ = Internal ice
-    projected (DmlFailed _) _ = Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
+    projected : DmlProjection (length params) -> List ((Occurrence {r = rosterOf (envOf cs)}) ixp) -> StmtCost -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
+    projected (DmlProjected s a adv) occs cost = Done (MkStmt s a adv occs [] cost)
+    projected (DmlFailed (TermRefused rs)) _ _ = Refused rs
+    projected (DmlFailed (TermInternal ice)) _ _ = Internal ice
+    projected (DmlFailed _) _ _ = Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     endOf : SqlIdent -> EndSpell cs -> Outcome (OwnerEnd (length params))
     endOf rg e =
       andThen (case e.filter of
@@ -9177,8 +9182,9 @@ planGrowth names sp imports sz w params change (Grows hg members) ss =
     Found (ix ** member) =>
       andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path noScans members.query.demands mSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult imports [] 0 [] KeepDeclaredRows (PinSeeding topPinEnv)) (planTerm members.query))) $ \mp =>
       andThen (occurrencesOf ixp mp.entry) $ \occs =>
-      case projectDml sp.watched statement (DmlGrow owner ix (nameAt names ix member) member group (col hg.position) (col hg.count)) mp of
-        DmlProjected s a adv => Done ([AppendRun change (MkStmt s a adv occs [])], rest)
+      let growShape = DmlGrow owner ix (nameAt names ix member) member group (col hg.position) (col hg.count) in
+      case projectDml sp.watched statement growShape mp of
+        DmlProjected s a adv => Done ([AppendRun change (MkStmt s a adv occs [] (addStmtCost (entryCost mp.entry) (dmlExtraCost growShape)))], rest)
         DmlFailed (TermRefused rs) => Refused rs
         DmlFailed (TermInternal ice) => Internal ice
         DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
@@ -9259,7 +9265,7 @@ planInsert names sp imports probeImports lawImports sz w params ir ss =
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice adv =>
       Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks returned)
-                         (MkStmt stmt advice adv occs ir.fact.binds) checks] ++ grows ++ uniques, afterUniques)
+                         (MkStmt stmt advice adv occs ir.fact.binds (entryCost pr.entry)) checks] ++ grows ++ uniques, afterUniques)
   where
     -- the columns of the target the write binds AddedColumn parameters of, in their order
     addedOf : List (StmtParam (rosterOf (envOf cs))) -> List (Attribute (rosterOf (envOf cs)))
@@ -9388,9 +9394,9 @@ planKeyed names sp imports sz w params kr ss =
             DeleteRows => DeleteByKey arity refusals
             DeleteUnderRows => DeleteByKey arity refusals
             DeleteUnderIndexRows _ => DeleteByKey arity refusals in
-      case projectDml sp.watched statement (DmlKeyed (catTable sp.catalogue kr.target) ix (nameAt names ix member)
-                                          member (map col kr.key) change) pr of
-        DmlProjected stmt advice adv => Done (removes ++ [ChangeStmt kr.change access (MkStmt stmt advice adv (extraOccs ++ occs) kr.fact.binds) []], rest)
+      let keyedShape = DmlKeyed (catTable sp.catalogue kr.target) ix (nameAt names ix member) member (map col kr.key) change in
+      case projectDml sp.watched statement keyedShape pr of
+        DmlProjected stmt advice adv => Done (removes ++ [ChangeStmt kr.change access (MkStmt stmt advice adv (extraOccs ++ occs) kr.fact.binds (addStmtCost (entryCost pr.entry) (dmlExtraCost keyedShape))) []], rest)
         DmlFailed (TermRefused rs) => Refused rs
         DmlFailed (TermInternal ice) => Internal ice
         DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
@@ -9462,10 +9468,11 @@ lockingStmt memo names sp imports sz w params p mine parent lockPairs parentProj
   let occ = MkOccId pr.nextFree in
   andThen (sideFilterSql sp.catalogue (aliasIdent occ) (heading (envOf cs) parent) parentRows) $ \parentFilter =>
   andThen (answers occ) $ \(ans, answerOccs) =>
-  case projectDml sp.watched statement (DmlLockingProbe table occ (seekIndex psk) pname (seekMember psk) lockIdents projIdents parentFilter parentKey (rowShareOf share) ans) pr of
+  let probeShape = DmlLockingProbe table occ (seekIndex psk) pname (seekMember psk) lockIdents projIdents parentFilter parentKey (rowShareOf share) ans in
+  case projectDml sp.watched statement probeShape pr of
     DmlProjected st advice adv =>
       andThen (checkJudgePin (CheckLawPin p.inclusion) w pr.entry) $ \() =>
-      Done (MkStmt st advice adv (occs ++ MkOccurrence occ (OwnRelation parentName table) (IndexSeek (seekIndex psk) (seekMember psk) pname (seekShapeOf psk)) (lockModeOf share) [] :: answerOccs) [], m1)
+      Done (MkStmt st advice adv (occs ++ MkOccurrence occ (OwnRelation parentName table) (IndexSeek (seekIndex psk) (seekMember psk) pname (seekShapeOf psk)) (lockModeOf share) [] :: answerOccs) [] (addStmtCost (entryCost pr.entry) (dmlExtraCost probeShape)), m1)
     DmlFailed (TermRefused rs) => Refused rs
     DmlFailed (TermInternal ice) => Internal ice
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
@@ -9611,7 +9618,7 @@ planReadBackMemo memo names sp imports w params rb seeks =
   andThen (planned w.at (planRelMemo memo inputs rb.term)) $ \(pr, m1) =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (projected w.at statement AsPlanned pr.entry) $ \p =>
-  mapOutcome (\(ks, m2) => (MkPlannedReadBack rb.name rb.head p.statement p.advice p.advised occs ks, m2))
+  mapOutcome (\(ks, m2) => (MkPlannedReadBack rb.name rb.head p.statement p.advice p.advised occs ks (entryCost pr.entry), m2))
     (planChildrenMemo m1 names sp WriterClaims w.path noScans w.at rb.sizes imports params rb.children theirs)
 
 planReadBacks : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> PlanMemo -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> (WriteIR (rosterOf (envOf cs)))
@@ -9646,7 +9653,7 @@ dmlStmt : {0 cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 ar : Nat} -> {0 h
        -> List (Occurrence {r = rosterOf (envOf cs)} ixp) -> PlannedRel {r = rosterOf (envOf cs)} ixp h -> DmlShape ixp ar
        -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp ar)
 dmlStmt path watched statement occs planned shape = case projectDml watched statement shape planned of
-  DmlProjected stmt advice adv => Done (MkStmt stmt advice adv occs [])
+  DmlProjected stmt advice adv => Done (MkStmt stmt advice adv occs [] (addStmtCost (entryCost planned.entry) (dmlExtraCost shape)))
   DmlFailed (TermRefused rs) => Refused rs
   DmlFailed (TermInternal ice) => Internal ice
   DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl path)))
@@ -10287,8 +10294,8 @@ liftOccurrences remap = traverseLookup (liftOccurrence remap)
 
 liftStmt : {0 cs : CheckedSchema} -> {0 ixp, pruned : IndexPlan cs} -> IndexRemap cs ixp pruned
         -> Stmt {r} ixp ar -> Lookup (Stmt {r} pruned ar)
-liftStmt remap (MkStmt sql adv advised occs binds) =
-  mapLookup (\occs' => MkStmt sql adv advised occs' binds) (liftOccurrences remap occs)
+liftStmt remap (MkStmt sql adv advised occs binds cost) =
+  mapLookup (\occs' => MkStmt sql adv advised occs' binds cost) (liftOccurrences remap occs)
 
 liftNativeProbe : {0 cs : CheckedSchema} -> {0 ixp, pruned : IndexPlan cs} -> IndexRemap cs ixp pruned
                -> NativeProbe {r} cond ixp ar -> Lookup (NativeProbe {r} cond pruned ar)
@@ -10376,10 +10383,10 @@ mutual
 liftPlannedReadBack : {0 cs : CheckedSchema} -> {0 ixp, pruned : IndexPlan cs}
                    -> IndexRemap cs ixp pruned -> SeekLifter ixp pruned
                    -> PlannedReadBack {r} ixp ar -> Lookup (PlannedReadBack {r} pruned ar)
-liftPlannedReadBack remap lifter (MkPlannedReadBack nm hd st adv advised occs kids) =
+liftPlannedReadBack remap lifter (MkPlannedReadBack nm hd st adv advised occs kids cost) =
   case liftOccurrences remap occs of
     Missing => Missing
-    Found occs' => mapLookup (MkPlannedReadBack nm hd st adv advised occs') (liftPlannedChildren remap lifter kids)
+    Found occs' => mapLookup (\ks => MkPlannedReadBack nm hd st adv advised occs' ks cost) (liftPlannedChildren remap lifter kids)
 
 liftAfterAnchor : {0 cs : CheckedSchema} -> {0 ixp, pruned : IndexPlan cs}
                -> IndexRemap cs ixp pruned -> SeekLifter ixp pruned
@@ -11039,6 +11046,163 @@ statementsOnPruned sp indexName iv privs sz cat rp rds rels pubs fls keyeds mrs 
 ||| The DDL creates exactly the plan the statements are planned against, and each of its planned indexes is one some
 ||| statement seeks (everyIndexSought): a plan left with one no statement chose is cut to the sought ones and the
 ||| statements planned against it again.
+-- ---------------------------------------------------------------------------------------------------------------
+-- Action budget (GZ0311) and foreign-root isolation (GZ1112) summary extraction (top-level so Idris2 never lifts
+-- `planCatalogueWith`'s local scope into these helpers).
+
+occOwnOne : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> Occurrence {r = rosterOf (envOf s)} p -> List QualName
+occOwnOne o = case o.owner of
+  OwnRelation q _ => [q]
+  _ => []
+
+occOwnRels : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> List (Occurrence {r = rosterOf (envOf s)} p) -> List QualName
+occOwnRels = concatMap occOwnOne
+
+occImpOne : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> Occurrence {r = rosterOf (envOf s)} p -> List QualName
+occImpOne o = case o.owner of
+  Imported q _ => [q]
+  _ => []
+
+occImpRels : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> List (Occurrence {r = rosterOf (envOf s)} p) -> List QualName
+occImpRels = concatMap occImpOne
+
+occAllOne : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> Occurrence {r = rosterOf (envOf s)} p -> List QualName
+occAllOne o = case o.owner of
+  OwnRelation q _ => [q]
+  Imported q _ => [q]
+  StatementRows => []
+
+occAllRels : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> List (Occurrence {r = rosterOf (envOf s)} p) -> List QualName
+occAllRels = concatMap occAllOne
+
+stmtSummaryOf : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> BudgetPart -> Stmt {r = rosterOf (envOf s)} p ar -> BudgetStmtSummary
+stmtSummaryOf part st = MkBudgetStmtSummary part st.cost (occOwnRels st.occurrences) (occImpRels st.occurrences)
+
+violatedQual : Violated -> QualName
+violatedQual (ViolatesConstraint (ConstraintDecl q)) = q
+violatedQual (ViolatesConstraint (PrimaryKeyOf q)) = q
+violatedQual (ViolatesUnique (ConstraintDecl q)) = q
+violatedQual (ViolatesUnique (PrimaryKeyOf q)) = q
+violatedQual (ViolatesGuard q) = q
+violatedQual (ViolatesComputed q _) = q
+
+mutual
+  childDepth : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedChild {r = rosterOf (envOf s)} p -> Nat
+  childDepth (MkPlannedChild _ _ _ _ _ _ _ _ _ kids) = S (childrenDepth kids)
+
+  childrenDepth : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> List (PlannedChild {r = rosterOf (envOf s)} p) -> Nat
+  childrenDepth [] = 0
+  childrenDepth (c :: cs') = max (childDepth c) (childrenDepth cs')
+
+  childSummaries : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedChild {r = rosterOf (envOf s)} p -> List BudgetStmtSummary
+  childSummaries (MkPlannedChild _ _ _ _ _ _ occs _ chosen kids) =
+    MkBudgetStmtSummary PartNestedChild (entryCost chosen) (occOwnRels occs) (occImpRels occs) :: childrenSummaries kids
+
+  childrenSummaries : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> List (PlannedChild {r = rosterOf (envOf s)} p) -> List BudgetStmtSummary
+  childrenSummaries [] = []
+  childrenSummaries (c :: cs') = childSummaries c ++ childrenSummaries cs'
+
+readSummaryOf : {0 s : CheckedSchema} -> {0 v : PolicyViews (rosterOf (envOf s))} -> {0 p : IndexPlan s}
+             -> PlannedRead {r = rosterOf (envOf s)} v p -> PlannedReadSummary
+readSummaryOf rd =
+  let rootPart = if rd.ref.path.declKind == DeclSnapshot then PartSnapshotBody else PartReadQuery
+      kids = childrenSummaries rd.children
+      rootCost = case rd.page of
+                   PositionedPage _ _ => addStmtCost (entryCost rd.chosen) (MkStmtCost 1 1 OLogSeek 0 0)
+                   _ => entryCost rd.chosen
+      firstRoot = MkBudgetStmtSummary rootPart rootCost (occOwnRels rd.occurrences) (occImpRels rd.occurrences)
+      after : List BudgetStmtSummary
+      after = case rd.page of
+                NoPage => []
+                KeysetPage a _ => MkBudgetStmtSummary rootPart (entryCost a.chosen) (occOwnRels a.occurrences) (occImpRels a.occurrences) :: kids
+                PositionedPage _ _ => [] in
+  MkPlannedReadSummary rd.ref.path rd.ir.readAt (childrenDepth rd.children) (firstRoot :: kids) after
+
+readBackSummariesOf : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> BudgetPart -> PlannedReadBack {r = rosterOf (envOf s)} p ar -> List BudgetStmtSummary
+readBackSummariesOf part rb =
+  MkBudgetStmtSummary part rb.cost (occOwnRels rb.occurrences) (occImpRels rb.occurrences) :: childrenSummaries rb.children
+
+plannedStmtSummaries : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedStmt {r = rosterOf (envOf s)} p ar -> List BudgetStmtSummary
+plannedStmtSummaries (GuardBeforeEffects _ st) = [stmtSummaryOf PartWriteGuard st]
+plannedStmtSummaries (ChangeStmt _ acc st checks) =
+  let ncCost = foldl (\a, _ => addStmtCost a (MkStmtCost 1 1 OLogSeek 0 0)) zeroStmtCost checks
+      ncOwn = concatMap (\nc => occOwnOne nc.parent) checks
+      ncImp = concatMap (\nc => occImpOne nc.parent) checks
+      mainStmt = MkBudgetStmtSummary PartWriteChange (addStmtCost st.cost ncCost) (occOwnRels st.occurrences ++ ncOwn) (occImpRels st.occurrences ++ ncImp)
+      preChecks : List BudgetStmtSummary
+      preChecks = case acc of
+        InsertRows _ _ _ ics _ => map (\ic => stmtSummaryOf PartWriteGuard ic.probe) ics
+        _ => []
+      conflictChecks : List BudgetStmtSummary
+      conflictChecks = case acc of
+        InsertRows _ _ (ReplayIdentical pr) _ _ => [stmtSummaryOf PartConflictProbe pr.probe]
+        InsertRows _ _ (ReplaceByKey _ pr _) _ _ => [stmtSummaryOf PartConflictProbe pr.probe]
+        _ => [] in
+  preChecks ++ (mainStmt :: conflictChecks)
+plannedStmtSummaries (AppendRun _ st) = [stmtSummaryOf PartWriteChange st]
+plannedStmtSummaries (AppendCheck _ _ st) = [stmtSummaryOf PartCommitProbe st]
+plannedStmtSummaries (MaintainCall q st) =
+  let s0 = stmtSummaryOf PartMaintenance st
+      s1 = if isNil s0.relations then { relations := [q] } s0 else s0 in
+  [s1]
+plannedStmtSummaries (UniqueCheck _ pr) = [stmtSummaryOf PartConflictProbe pr.probe]
+plannedStmtSummaries (ExclusionCheck _ _ st) = [stmtSummaryOf PartConflictProbe st]
+
+wholeLockOf : LockTake -> List QualName
+wholeLockOf lt = case lt.target of
+  RelationTake r => [r.relName]
+  GroupTake _ _ => []
+
+maintRelOf : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedStmt {r = rosterOf (envOf s)} p ar -> List QualName
+maintRelOf (MaintainCall q _) = [q]
+maintRelOf _ = []
+
+nativeCheckImport : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> NativeCheck {r = rosterOf (envOf s)} p ar -> List (QualName, QualName)
+nativeCheckImport nc = case nc.parent.owner of
+  Imported q _ => [(violatedQual nc.violation.ref, q)]
+  _ => []
+
+stmtFkImports : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedStmt {r = rosterOf (envOf s)} p ar -> List (QualName, QualName)
+stmtFkImports (ChangeStmt _ _ _ checks) = concatMap nativeCheckImport checks
+stmtFkImports _ = []
+
+writeSummaryOf : {0 s : CheckedSchema} -> {0 v : PolicyViews (rosterOf (envOf s))} -> {0 p : IndexPlan s} -> {0 cat' : AC.Catalogue} -> (rp' : RobustPlan cat')
+              -> PlannedWrite {r = rosterOf (envOf s)} v p cat' rp' -> PlannedWriteSummary
+writeSummaryOf rp' w =
+  let wholeLocks = concatMap wholeLockOf (lockTakes rp' w.ix)
+      relParamCount = length (filter (\pm => case pm of { RowsParam _ _ => True; ScalarParam _ _ => False }) w.ir.params)
+      decStmts : List BudgetStmtSummary
+      decStmts = case w.decision of { Direct => []; Require _ _ _ st => [stmtSummaryOf PartWriteGuard st] }
+      egStmts = map (\eg => stmtSummaryOf PartEraseGuard eg.probe) w.eraseGuards
+      spStmts = map (\sr => stmtSummaryOf PartSplitRead sr.stmt) w.splitReads
+      bodyStmts = concatMap plannedStmtSummaries w.statements
+      probeStmts = map (\pr => stmtSummaryOf PartCommitProbe pr.probe) w.probes
+      rbStmts = concatMap (readBackSummariesOf PartReadBack) w.readBacks
+      preStmts = concatMap (readBackSummariesOf PartOutcomeArm) w.preState
+      armStmts = concatMap (readBackSummariesOf PartOutcomeArm) w.arms
+      maintRels = concatMap maintRelOf w.statements
+      fkImps = concatMap stmtFkImports w.statements
+      lawImps = map (\pr => (violatedQual pr.violation.ref, occAllRels pr.probe.occurrences)) w.probes
+      guardImps = (case w.decision of { Direct => []; Require _ _ _ st => occAllRels st.occurrences })
+                  ++ concatMap (\eg => occAllRels eg.probe.occurrences) w.eraseGuards in
+  MkPlannedWriteSummary w.ref.path w.ir.mode relParamCount wholeLocks
+    (decStmts ++ egStmts ++ spStmts ++ bodyStmts ++ probeStmts ++ rbStmts ++ preStmts ++ armStmts)
+    maintRels fkImps lawImps guardImps
+
+maintSummaryOf : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedMaintenance {r = rosterOf (envOf s)} p -> PlannedMaintSummary
+maintSummaryOf pm =
+  let kStmts = map (\(_, st) => stmtSummaryOf PartMaintenance st) pm.statements
+      cStmts = map (\(_, st) => stmtSummaryOf PartMaintenance st) pm.cascades in
+  MkPlannedMaintSummary pm.relation (kStmts ++ cStmts) (map fst pm.cascades)
+
+verifyCatalogueLaws : (ls : LogicalSet) -> {0 ap : AccessProofs (SetRoster ls)}
+                   -> PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap -> Outcome ()
+verifyCatalogueLaws ls pc =
+  let rs = map readSummaryOf pc.reads
+      ws = map (writeSummaryOf pc.robust) pc.writes
+      ms = map maintSummaryOf pc.maintenance in
+  checkCatalogueLaws ls rs ws ms
+
 export
 planCatalogueWith : IndexHistory -> (ls : LogicalSet) -> (ap : AccessProofs (SetRoster ls)) -> Spelling (SetRoster ls)
                  -> (indexName : Index (schemaOf ls) -> Outcome QualIdent) -> ImportViews -> (laws : List (SeekDemand (schemaOf ls)))
@@ -11086,12 +11250,13 @@ planCatalogueWith idxHist ls ap sp indexName iv laws =
   -- seeks the index it did, and only accesses no statement chose are gone), which the check of the second round holds.
       used1 = usedBy allDs first in
   case unusedIndexes ixp used1 of
-    [] => Done first
+    [] => mapOutcome (const first) (verifyCatalogueLaws ls (fst first))
     (_ :: _) =>
       let pruned = prunedPlan ixp used1 in
       andThen (statementsOnPruned sp indexName iv privs sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks r1 pruned
                  (reseek pruned (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws)))))))))) $ \second =>
-      mapOutcome (const second) (everyIndexSought (schemaOf ls) pruned (usedBy allDs second))
+      andThen (everyIndexSought (schemaOf ls) pruned (usedBy allDs second)) $ \_ =>
+      mapOutcome (const second) (verifyCatalogueLaws ls (fst second))
   where
     -- Deduplicate an index list in O(|used| log R) by bucketing on relation name, avoiding O(|plan| * |used|) linear
     -- scans inside `unusedIndexes`, `prunedPlan`, `everyIndexSought`, and `expandGinCompanions`.

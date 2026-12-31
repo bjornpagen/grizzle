@@ -1075,7 +1075,7 @@ selectLabelsOf path (MkSelectStmt _ body _ _ _) =
     label _ = ice (Unproduced ShapeNotProjecting (SubjectDecl path))
 
 probeKeys : {0 ar : Nat} -> Grizzle.Plan.Statement.Stmt {r} p ar -> Outcome (ProbeOf ar)
-probeKeys (MkStmt body@(BodySelect q) adv by _ _) =
+probeKeys (MkStmt body@(BodySelect q) adv by _ _ _) =
   mapOutcome (\(_, ks) => MkProbeOf q ks adv by) (probeBodyKeys body)
 probeKeys _ = ice (Unproduced ShapeNotOneBlock WholeInstallation)
 
@@ -1754,7 +1754,7 @@ fillsOf ps rs =
     one (n, r) =
       let cols = mapMaybe (\(k, m, a) => if m == n then Just (k, a) else Nothing) filled in
       case (cols, r.stmt) of
-        ((c :: cs), MkStmt (BodySelect q) adv by _ _) =>
+        ((c :: cs), MkStmt (BodySelect q) adv by _ _ _) =>
           if map snd (c :: cs) /= r.heading.attributes then ice (LengthsDiffer PairSplitReads WholeInstallation)
           else case decEq (isPlainRead q) True of
             Yes plain => Done (MkSplitFill q (byPlan adv by) plain (map fst (c ::: cs)), (n, map (\(k, a) => (a, paramIdent k)) (c ::: cs)))
@@ -2292,6 +2292,8 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
       FoldOf _ => []
       ErasableLinkOf _ _ _ => []
       EraseGuardOf _ _ _ _ _ _ => [SqlCheckViolation]
+      ActionBudgetOf _ _ => []
+      NoForeignRootOf _ => []
 
     expectedArmOf : {0 wr : Writer} -> ExpectedConflict (rosterOf (envOf cs)) wr -> Outcome (QualName, List ExpectedArmSpec)
     expectedArmOf e =

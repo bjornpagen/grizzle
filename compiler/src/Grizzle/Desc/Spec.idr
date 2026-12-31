@@ -399,6 +399,52 @@ monoidWords =
        MonoidMax => Refl
     )
 
+||| MaxGrowthDesc's words.
+public export
+maxGrowthWords : Words MaxGrowthDesc
+maxGrowthWords =
+  MkWords
+    (descTs "MaxGrowth"
+      [ "The asymptotic growth class ceiling declared by an action budget (`g.actionBudget`):"
+      , "`const`, `log`, `outputSeek`, `linear`, `logLinear`, or `superLinear`." ])
+    (descTsName "maxGrowths")
+    [BudgetConst, BudgetLog, BudgetOutputSeek, BudgetLinear, BudgetLogLinear, BudgetSuperLinear]
+    (\x => case x of
+       BudgetConst => "const"
+       BudgetLog => "log"
+       BudgetOutputSeek => "outputSeek"
+       BudgetLinear => "linear"
+       BudgetLogLinear => "logLinear"
+       BudgetSuperLinear => "superLinear"
+    )
+    (\x => case x of
+       BudgetConst => Refl
+       BudgetLog => Refl
+       BudgetOutputSeek => Refl
+       BudgetLinear => Refl
+       BudgetLogLinear => Refl
+       BudgetSuperLinear => Refl
+    )
+
+||| LockScopeDesc's words.
+public export
+lockScopeWords : Words LockScopeDesc
+lockScopeWords =
+  MkWords
+    (descTs "LockScope"
+      [ "The advisory lock scope ceiling declared by an action budget (`g.actionBudget`):"
+      , "`keyedOnly` forbids any whole-table `RelationLock` in `RobustPlan`; `allowWholeRelation` permits one." ])
+    (descTsName "lockScopes")
+    [LockKeyedOnly, LockAllowWholeRelation]
+    (\x => case x of
+       LockKeyedOnly => "keyedOnly"
+       LockAllowWholeRelation => "allowWholeRelation"
+    )
+    (\x => case x of
+       LockKeyedOnly => Refl
+       LockAllowWholeRelation => Refl
+    )
+
 ||| FirstInsert's words.
 public export
 firstInsertWords : Words FirstInsert
@@ -710,6 +756,10 @@ intS = SLeaf LSafeInt
 public export
 positiveS : {v : Stratum} -> Spec v PositiveInt
 positiveS = SLeaf LPositive
+
+public export
+safeNatS : {v : Stratum} -> Spec v SafeNat
+safeNatS = SLeaf LSafeNat
 
 public export
 word : {v : Stratum} -> {a : Type} -> Words a -> Spec v a
@@ -1859,6 +1909,12 @@ slotsTs = descTs "Slots"
   [ "A sequence's or hierarchy's owner: the owner relation, and its attribute holding the members' count." ]
 
 public export
+foreignRootTargetTs : DescTsDecl
+foreignRootTargetTs = descTs "ForeignRootTarget"
+  [ "What a root isolation constraint (`g.noForeignRoot`) targets: a single named program (`Query`, `Snapshot`, or"
+  , "`UpdateProgram`) or a declared `Principal` (checking every program served by that principal)." ]
+
+public export
 constraintTs : DescTsDecl
 constraintTs = descTs "Constraint"
   [ "An integrity constraint: its name, whether a write refused by it may disclose that a tuple the caller cannot read"
@@ -2690,11 +2746,36 @@ slotsObj = recordObj slotsTs (member "count" nameS $ member "owner" nameS none)
   (\[c, o] => MkSlots o c) (\(MkSlots o c) => [c, o]) (\[_, _] => Refl) (\(MkSlots _ _) => Refl) Refl
 
 public export
+foreignRootTargetArms : Arms Outer ForeignRootTargetDesc [[Name], [Name]]
+foreignRootTargetArms =
+  ACons (arm "program" (kind $ member "program" nameS none) (\[p] => ForeignRootProgram p))
+  $ ALast (arm "principal" (kind $ member "principal" nameS none) (\[p] => ForeignRootPrincipal p))
+
+public export
+foreignRootTargetFrom : ForeignRootTargetDesc -> Choice [[Name], [Name]]
+foreignRootTargetFrom (ForeignRootProgram p) = Here [p]
+foreignRootTargetFrom (ForeignRootPrincipal p) = There (Here [p])
+
+0 foreignRootTargetInj : (c : Choice [[Name], [Name]]) -> foreignRootTargetFrom (injectArms foreignRootTargetArms c) = c
+foreignRootTargetInj (Here [_]) = Refl
+foreignRootTargetInj (There (Here [_])) = Refl
+
+0 foreignRootTargetCovers : (x : ForeignRootTargetDesc) -> injectArms foreignRootTargetArms (foreignRootTargetFrom x) = x
+foreignRootTargetCovers (ForeignRootProgram _) = Refl
+foreignRootTargetCovers (ForeignRootPrincipal _) = Refl
+
+public export
+foreignRootTargetObj : Obj ForeignRootTargetDesc
+foreignRootTargetObj = sumObj foreignRootTargetTs foreignRootTargetArms foreignRootTargetFrom foreignRootTargetInj foreignRootTargetCovers Refl
+
+public export
 ConstraintRuleArms : List (List Type)
 ConstraintRuleArms =
   [ [SideDesc], [SideDesc, SideDesc], [ExprDesc, Name], [RelationExprDesc], [Name], [Name, Name, SequenceWritingDesc]
   , [SideDesc, SlotsDesc, SequenceWritingDesc], [SideDesc, NonEmpty Name, SlotsDesc, SequenceWritingDesc]
-  , [SideDesc, Name, MonoidDesc, SideDesc], [SideDesc, SlotsDesc], [NonEmpty Name, Name, Name], [SideDesc, Name] ]
+  , [SideDesc, Name, MonoidDesc, SideDesc], [SideDesc, SlotsDesc], [NonEmpty Name, Name, Name], [SideDesc, Name]
+  , [LockScopeDesc, MaxGrowthDesc, SafeNat, SafeNat, SafeNat, SafeNat, SafeNat, SafeNat, Name]
+  , [ForeignRootTargetDesc] ]
 
 public export
 constraintRuleArms : Arms Outer ConstraintRuleDesc ConstraintRuleArms
@@ -2717,7 +2798,14 @@ constraintRuleArms =
   $ ACons (arm "counted" (kind $ member "member" (obj sideObj) $ member "slots" (obj slotsObj) none) (\[m, s] => RuleCounted m s))
   $ ACons (arm "erasableLink" (member "columns" (seq1 nameS) $ kind $ member "lockGroup" nameS $ member "relation" nameS none)
             (\[c, g, r] => RuleErasableLink g r c))
-  $ ALast (arm "eraseGuard" (member "blocker" (obj sideObj) $ kind $ member "lockGroup" nameS none) (\[b, g] => RuleEraseGuard g b))
+  $ ACons (arm "eraseGuard" (member "blocker" (obj sideObj) $ kind $ member "lockGroup" nameS none) (\[b, g] => RuleEraseGuard g b))
+  $ ACons (arm "actionBudget"
+            (kind $ member "lockScope" (word lockScopeWords) $ member "maxGrowth" (word maxGrowthWords)
+             $ member "maxHeapFetches" safeNatS $ member "maxIndexSeeks" safeNatS $ member "maxMaterializations" safeNatS
+             $ member "maxStatements" safeNatS $ member "maxTrips" safeNatS $ member "maxUnboundedPasses" safeNatS
+             $ member "program" nameS none)
+            (\[ls, mg, mh, mi, mm, ms, mt, mu, p] => RuleActionBudget p mt mi mh mg mu mm ms ls))
+  $ ALast (arm "noForeignRoot" (kind $ member "target" (obj foreignRootTargetObj) none) (\[t] => RuleNoForeignRoot t))
 
 public export
 constraintRuleFrom : ConstraintRuleDesc -> Choice ConstraintRuleArms
@@ -2733,6 +2821,10 @@ constraintRuleFrom (RuleFold f m s e) = There (There (There (There (There (There
 constraintRuleFrom (RuleCounted m s) = There (There (There (There (There (There (There (There (There (Here [m, s])))))))))
 constraintRuleFrom (RuleErasableLink g r c) = There (There (There (There (There (There (There (There (There (There (Here [c, g, r]))))))))))
 constraintRuleFrom (RuleEraseGuard g b) = There (There (There (There (There (There (There (There (There (There (There (Here [b, g])))))))))))
+constraintRuleFrom (RuleActionBudget p mt mi mh mg mu mm ms ls) =
+  There (There (There (There (There (There (There (There (There (There (There (There (Here [ls, mg, mh, mi, mm, ms, mt, mu, p]))))))))))))
+constraintRuleFrom (RuleNoForeignRoot t) =
+  There (There (There (There (There (There (There (There (There (There (There (There (There (Here [t])))))))))))))
 
 0 constraintRuleInj : (c : Choice ConstraintRuleArms) -> constraintRuleFrom (injectArms constraintRuleArms c) = c
 constraintRuleInj (Here [_]) = Refl
@@ -2747,6 +2839,8 @@ constraintRuleInj (There (There (There (There (There (There (There (There (Here 
 constraintRuleInj (There (There (There (There (There (There (There (There (There (Here [_, _])))))))))) = Refl
 constraintRuleInj (There (There (There (There (There (There (There (There (There (There (Here [_, _, _]))))))))))) = Refl
 constraintRuleInj (There (There (There (There (There (There (There (There (There (There (There (Here [_, _])))))))))))) = Refl
+constraintRuleInj (There (There (There (There (There (There (There (There (There (There (There (There (Here [_, _, _, _, _, _, _, _, _]))))))))))))) = Refl
+constraintRuleInj (There (There (There (There (There (There (There (There (There (There (There (There (There (Here [_])))))))))))))) = Refl
 
 0 constraintRuleCovers : (x : ConstraintRuleDesc) -> injectArms constraintRuleArms (constraintRuleFrom x) = x
 constraintRuleCovers (RuleKey _) = Refl
@@ -2761,6 +2855,8 @@ constraintRuleCovers (RuleFold _ _ _ _) = Refl
 constraintRuleCovers (RuleCounted _ _) = Refl
 constraintRuleCovers (RuleErasableLink _ _ _) = Refl
 constraintRuleCovers (RuleEraseGuard _ _) = Refl
+constraintRuleCovers (RuleActionBudget _ _ _ _ _ _ _ _ _) = Refl
+constraintRuleCovers (RuleNoForeignRoot _) = Refl
 
 public export
 constraintObj : Obj ConstraintDesc

@@ -25,7 +25,9 @@ import {
 	expectedStatuses,
 	firstInserts,
 	languages,
+	lockScopes,
 	matchFlags,
+	maxGrowths,
 	methods,
 	monoids,
 	pageForms,
@@ -107,6 +109,11 @@ const sequenceWritingShape: Shape = sum({
 
 const slotsShape: Shape = rec({ count: str, owner: str })
 
+const foreignRootTargetShape: Shape = sum({
+	program: { program: str },
+	principal: { principal: str }
+})
+
 const constraintRuleShape: Shape = sum({
 	key: { side: sideShape },
 	inclusion: { from: sideShape, to: sideShape },
@@ -119,7 +126,9 @@ const constraintRuleShape: Shape = sum({
 	fold: { end: sideShape, family: str, monoid: oneOf(monoids), step: sideShape },
 	counted: { member: sideShape, slots: slotsShape },
 	erasableLink: { columns: seq1(str), lockGroup: str, relation: str },
-	eraseGuard: { blocker: sideShape, lockGroup: str }
+	eraseGuard: { blocker: sideShape, lockGroup: str },
+	actionBudget: { lockScope: oneOf(lockScopes), maxGrowth: oneOf(maxGrowths), maxHeapFetches: int, maxIndexSeeks: int, maxMaterializations: int, maxStatements: int, maxTrips: int, maxUnboundedPasses: int, program: str },
+	noForeignRoot: { target: foreignRootTargetShape }
 })
 
 const constraintShape: Shape = rec({ disclosure: oneOf(disclosures), name: str, rule: constraintRuleShape })

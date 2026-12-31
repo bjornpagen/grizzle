@@ -5784,6 +5784,8 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
                                                              Missing => False) (declarations (envOf c) KLockGroup) of
           Found eg => if (case decEqDecl g eg of { Yes _ => True; No _ => False }) then Right (map fst (indexed cs)) else Right []
           Missing => Right []
+        ActionBudgetOf _ _ => Left NoConflict
+        NoForeignRootOf _ => Left NoConflict
 
     -- The program's expected constraints, each at its node `expected[j]`: its constraint resolved, the changes that
     -- can meet it (at least one), its arm and HTTP status; a constraint named twice, one proved never to raise, and an
@@ -5941,6 +5943,8 @@ record AdmittedQuery (s : CheckedSchema) where
   ||| The claims declarations its gates read (Check.Claims.programClaimsRead), each once: what each binding's
   ||| ClaimsCovered proves its principal holds.
   claimsRead : List (Decl (envOf s) KClaims)
+  ||| The relations authored directly (or via bound queries) in this query before derived-relation unfolding.
+  authoredReads : List (Decl (envOf s) KRelation)
 
 ||| An admitted update program of s: its declaration and its write program with its parameters' wire facts, built by
 ||| the one walk. Minted only by admitPrograms.
@@ -5954,6 +5958,10 @@ record AdmittedWrite (s : CheckedSchema) where
   ||| The claims declarations its gates read (Check.Claims.programClaimsRead), each once: what each binding's
   ||| ClaimsCovered proves its principal holds.
   claimsRead : List (Decl (envOf s) KClaims)
+  ||| The relations authored in this write's lets, changes, read-backs and outcome arms before derived unfolding.
+  authoredBodyReads : List (Decl (envOf s) KRelation)
+  ||| The relations authored in this write's guards (`u.guard`, `t.guard`, branch `.where` guards) before derived unfolding.
+  authoredGuardReads : List (Decl (envOf s) KRelation)
 
 export
 queryDecl : AdmittedQuery s -> Decl (envOf s) KQuery
@@ -5968,6 +5976,8 @@ record AdmittedSnapshot (s : CheckedSchema) where
   decl : Decl (envOf s) KSnapshot
   bodies : NonEmpty (IdentName, BuiltRead (rosterOf (envOf s)))
   claimsRead : List (Decl (envOf s) KClaims)
+  ||| The relations authored directly (or via bound queries) across this snapshot's bodies before derived unfolding.
+  authoredReads : List (Decl (envOf s) KRelation)
 
 export
 snapshotDecl : AdmittedSnapshot s -> Decl (envOf s) KSnapshot
@@ -6039,6 +6049,22 @@ export
 writeClaims : AdmittedWrite s -> List (Decl (envOf s) KClaims)
 writeClaims = (.claimsRead)
 
+export
+queryAuthoredReads : AdmittedQuery s -> List (Decl (envOf s) KRelation)
+queryAuthoredReads = (.authoredReads)
+
+export
+snapshotAuthoredReads : AdmittedSnapshot s -> List (Decl (envOf s) KRelation)
+snapshotAuthoredReads = (.authoredReads)
+
+export
+writeAuthoredBodyReads : AdmittedWrite s -> List (Decl (envOf s) KRelation)
+writeAuthoredBodyReads = (.authoredBodyReads)
+
+export
+writeAuthoredGuardReads : AdmittedWrite s -> List (Decl (envOf s) KRelation)
+writeAuthoredGuardReads = (.authoredGuardReads)
+
 ||| Every query and update program of s, admitted.
 export
 record AdmittedPrograms (s : CheckedSchema) where
@@ -6048,6 +6074,14 @@ record AdmittedPrograms (s : CheckedSchema) where
   snapshots : List (AdmittedSnapshot s)
   ||| Every query some program reads, by its path (queriesRead).
   readByPrograms : List DeclPath
+  ||| Every declared query's authored relation reads (including helper queries inlined into callers).
+  allQueryReads : List (Decl (envOf s) KQuery, List (Decl (envOf s) KRelation))
+
+export
+allQueryAuthoredReads : AdmittedPrograms s -> Decl (envOf s) KQuery -> List (Decl (envOf s) KRelation)
+allQueryAuthoredReads ap d = case findFirst (\(q, _) => case decEqDecl q d of { Yes _ => True; No _ => False }) ap.allQueryReads of
+  Found (_, rs) => rs
+  Missing => []
 
 export
 admittedQueries : AdmittedPrograms s -> List (AdmittedQuery s)
@@ -6169,15 +6203,99 @@ admitPrograms c dens adm sp =
       -- never emitted as a standalone program (Logical.Build.programs)
       standAlone = filter (\d => let p = declPath (envOf c) d in elem p servedQ || not (elem p reachableQ))
                           (declarations (envOf c) KQuery)
-      qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt (q.gates ++ exprClaims q.body ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (exprSources q.body)) (ReadLogical b.program))))) (queryProgram c nt called (declPath (envOf c) d) p q))
+      qs = gatherAll (\d => let (p, q) = queryNode adm d
+                                qRels = resolveSources called nt (exprSources q.body) in
+                            mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt (q.gates ++ exprClaims q.body ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (exprSources q.body)) (ReadLogical b.program)))) qRels) (queryProgram c nt called (declPath (envOf c) d) p q))
                      standAlone
-      ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** f) => MkAdmittedWrite d x f (programClaimsRead c nt (w.gates ++ updateClaims w ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (updateSources w)) (WriteLogical x))))) (writeProgram c nt called order (writerAt dens p) (declPath (envOf c) d) p w))
+      ws = gatherAll (\d => let (p, w) = updateNode adm d
+                                (bodySrcs, guardSrcs) = splitUpdateSources w
+                                wBodyRels = resolveSources called nt bodySrcs
+                                wGuardRels = resolveSources called nt guardSrcs in
+                            mapOutcome (\(x ** f) => MkAdmittedWrite d x f (programClaimsRead c nt (w.gates ++ updateClaims w ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (updateSources w)) (WriteLogical x)))) wBodyRels wGuardRels) (writeProgram c nt called order (writerAt dens p) (declPath (envOf c) d) p w))
                      (declarations (envOf c) KUpdate)
-      ss = gatherAll (\d => let (p, x) = snapshotNode adm d in mapOutcome (\bs => MkAdmittedSnapshot d bs (programClaimsRead c nt (concatMap (\b => exprClaims b.body) (neToList x.bodies) ++ concatMap (\(_, br) => concatMap snd (inheritedGates c nt (concatMap (\b => namedRelations called (S called.remaining) (exprSources b.body)) (neToList x.bodies)) (ReadLogical br.program))) (neToList bs)))) (snapshotProgram c nt called (declPath (envOf c) d) p x))
-                     (declarations (envOf c) KSnapshot) in
+      ss = gatherAll (\d => let (p, x) = snapshotNode adm d
+                                sRels = resolveSources called nt (concatMap (\b => exprSources b.body) (neToList x.bodies)) in
+                            mapOutcome (\bs => MkAdmittedSnapshot d bs (programClaimsRead c nt (concatMap (\b => exprClaims b.body) (neToList x.bodies) ++ concatMap (\(_, br) => concatMap snd (inheritedGates c nt (concatMap (\b => namedRelations called (S called.remaining) (exprSources b.body)) (neToList x.bodies)) (ReadLogical br.program))) (neToList bs))) sRels) (snapshotProgram c nt called (declPath (envOf c) d) p x))
+                     (declarations (envOf c) KSnapshot)
+      allQReads = map (\d => let (_, q) = queryNode adm d in (d, resolveSources called nt (exprSources q.body))) (declarations (envOf c) KQuery) in
   closeWith (refusing (releaseClaimRefusals c nt))
-    (mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn readIn) (both qs (both ws ss)))
+    (mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn readIn allQReads) (both qs (both ws ss)))
   where
+    exprLeafSources : ExprDesc -> List SourceDesc
+    exprLeafSources = leafReads (\e => case e of
+      ExprSemijoin s _ => [s]
+      ExprAntijoin s _ => [s]
+      _ => [])
+
+    -- Resolve every relation referenced by `ss`, walking through bound queries AND their `rows` arguments.
+    resolveSources : ProgramQueries -> NameTable (envOf c) -> List SourceDesc -> List (Decl (envOf c) KRelation)
+    resolveSources qs nt ss =
+      let names = reverse (snd (walk (S qs.remaining) emptyMap [] ss)) in
+      nubBy (\a, b => case decEqDecl a b of { Yes _ => True; No _ => False })
+            (concatMap (\n => case lookupName nt KRelation n of { Found r => [r]; Missing => [] }) names)
+      where
+        walk : Nat -> TotalMap Name () -> List Name -> List SourceDesc -> (TotalMap Name (), List Name)
+        walk _ seen acc [] = (seen, acc)
+        walk Z seen acc _ = (seen, acc)
+        walk (S f) seen acc (SourceRelation n :: rest) = walk (S f) seen (n :: acc) rest
+        walk (S f) seen acc (SourceQuery q _ rs :: rest) =
+          let rowSrcs = concatMap (\ra => exprSources ra.value) rs
+              (seen0, acc0) = walk f seen acc rowSrcs in
+          if memberMap q seen0 then walk (S f) seen0 acc0 rest
+          else case qs.queryNamed q of
+            Found cq =>
+              let (seen1, acc1) = walk f (insertMap q () seen0) acc0 (exprSources cq.desc.body) in
+              walk (S f) seen1 acc1 rest
+            Missing => walk (S f) (insertMap q () seen0) acc0 rest
+        walk (S f) seen acc (_ :: rest) = walk (S f) seen acc rest
+
+    -- Partition an update program's authored sources into `(bodySources, guardSources)` so `g.noForeignRoot`
+    -- classifies `u.guard`, `t.guard`, and branch `.where` guards accurately as `ReachGuard`.
+    splitUpdateSources : UpdateProgramDesc -> (List SourceDesc, List SourceDesc)
+    splitUpdateSources u =
+      let letSrcs = concatMap (\st => concatMap (\l => exprSources l.body) st.lets) (neToList u.strata)
+          rbSrcs = concatMap (\r => exprSources r.body) u.reads
+          outSrcs = concatMap (\a => exprSources a.body) u.outcome
+          branchPairs = concatMap (\st => concatMap (\ch => map splitBranch (neToList ch.branches)) (neToList st.changes)) (neToList u.strata) in
+      (letSrcs ++ concatMap fst branchPairs ++ rbSrcs ++ outSrcs, concatMap snd branchPairs)
+      where
+        atomUsesOf : RuleDesc -> List Nat
+        atomUsesOf r = concatMap (\pr => case pr.head of
+          HeadTerm v => leafReads (\e => case e of { ExprAttribute i _ => [i.value]; _ => [] }) v
+          HeadAggregate _ v => leafReads (\e => case e of { ExprAttribute i _ => [i.value]; _ => [] }) v
+          HeadCount => []
+          HeadCountNatural => []) (neToList r.projection)
+
+        isRowsSource : SourceDesc -> Bool
+        isRowsSource (SourceRelationParam _) = True
+        isRowsSource (SourceLet _) = True
+        isRowsSource _ = False
+
+        splitRule : RuleDesc -> (List SourceDesc, List SourceDesc)
+        splitRule r =
+          if any (\a => isRowsSource a.source) r.atoms then
+            let used = atomUsesOf r
+                atomSplit : List (List SourceDesc, List SourceDesc)
+                atomSplit = map (\(i, MkAtom s bs) =>
+                              let bSrcs = concatMap (\(MkBinding _ v) => exprLeafSources v) bs in
+                              if isRowsSource s || elem i used then (s :: bSrcs, []) else ([], s :: bSrcs)) (indexed r.atoms)
+                selSrcs = concatMap exprLeafSources r.selection
+                projSrcs = concatMap (\pr => case pr.head of
+                             HeadTerm v => exprLeafSources v
+                             HeadAggregate _ v => exprLeafSources v
+                             _ => []) (neToList r.projection) in
+            (concatMap fst atomSplit ++ projSrcs, concatMap snd atomSplit ++ selSrcs)
+          else (ruleTerms (const []) (\x => [x]) r, [])
+
+        splitBranch : BranchDesc -> (List SourceDesc, List SourceDesc)
+        splitBranch b =
+          let gSrcs = concatMap exprLeafSources b.guards in
+          case b.tuples of
+            TuplesExpr (RelRules arms) =>
+              let ps = map splitRule (neToList arms) in
+              (concatMap fst ps, concatMap snd ps ++ gSrcs)
+            TuplesExpr e => (exprSources e, gSrcs)
+            _ => ([], gSrcs)
     servedQueries : List DeclPath
     servedQueries = concatMap (\p => concatMap (\t => case t of { ReadsQuery q => [declPath (envOf c) q]; _ => [] })
                                                (principalReads c p))
