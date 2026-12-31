@@ -11478,13 +11478,14 @@ planCatalogueWith idxHist ls ap sp indexName iv laws =
     -- table probe, Lower.LoadLaws.bindNeeds)
     usedBy : List (SeekDemand (schemaOf ls)) -> (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws) -> List (Index (schemaOf ls))
     usedBy ds (pc ** lawSeeks) = expandGinCompanions (catalogueIndexes pc) ds (dedupIndexes (catalogueSeekIndexes pc ++ seekIndexes lawSeeks))
-    -- each publication of a derived relation, by its name and its relation's: its source view reads the relation's every
-    -- row as the publisher
+    -- each publication of a non-stored derived relation, by its name and its relation's: its source view reads the
+    -- relation's every row as the publisher (a stored derived relation's source view reads its physical StoredTable)
     derivedPublications : List (QualName, QualName)
     derivedPublications =
-      let derived = map relationName (derivedRelations ls) in
+      let derived = map relationName (derivedRelations ls)
+          sp = storagePlanOf ls in
       concatMap (\p => let q = declName (envOf (schemaOf ls)) (publicationRelation (schemaOf ls) p) in
-                         if elem q derived then [(declName (envOf (schemaOf ls)) p, q)] else [])
+                         if elem q derived && not (isStored sp q) then [(declName (envOf (schemaOf ls)) p, q)] else [])
                 (declarations (envOf (schemaOf ls)) KPublication)
     -- The catalogue's writes, whose own target reads the index plan serves.
     writes : List (LogicalProgram (SetRoster ls)) -> List (WriteIR (SetRoster ls))
@@ -11507,14 +11508,15 @@ planPublicationsOnly : (ls : LogicalSet) -> (ap : AccessProofs (SetRoster ls)) -
                     -> (indexName : Index (schemaOf ls) -> Outcome QualIdent)
                     -> Outcome (List (QualName, Advice), List KeyPrefixAdvice)
 planPublicationsOnly ls ap sp indexName =
-  let sz = catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls)) in
+  let storage = storagePlanOf ls
+      sz = catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls)) in
   andThen (dependenciesOf (schemaOf ls)) $ \deps =>
   andThen (inclusionFacts ls) $ \incs =>
   let anyTx = atStatement (MkInstallationFacts sz incs) AnyTransaction
       derivedPubs =
         let derived = map relationName (derivedRelations ls) in
         concatMap (\p => let q = declName (envOf (schemaOf ls)) (publicationRelation (schemaOf ls) p) in
-                           if elem q derived then [(declName (envOf (schemaOf ls)) p, q)] else [])
+                           if elem q derived && not (isStored storage q) then [(declName (envOf (schemaOf ls)) p, q)] else [])
                   (declarations (envOf (schemaOf ls)) KPublication) in
   siftAll (\(p, q) => releaseReady {v = proofViews ap} deps ls anyTx ForPublication (MkPublishedDerived p q) (MkDeclPath DeclPublication p) q) derivedPubs $ \pubs =>
   siftAll (pubKeyReady deps ls anyTx) derivedPubs $ \keyed =>

@@ -228,17 +228,27 @@ isPublishedSourceView o = case (o.kind, o.key) of
   (KView, TypeRelKey q) => isPublishedSchema (catalogText q.schema) && contentIn PublishedSpace q.name
   _ => False
 
-mergeContent : Bool -> List StoredObject -> List StoredObject -> (List NominalChange, List ContentChange, List GraphFault)
-mergeContent _ [] news = ([], map Install news, [])
-mergeContent _ olds [] = ([], map Unreferenced olds, [])
-mergeContent allowMovedSourceViews (o :: olds) (n :: news) =
+filledTableKeys : List StoredObject -> TotalMap ObjKey ()
+filledTableKeys = foldl (\m, o => case o of
+  MkStoredObject k KTable _ _ _ (TableParts _ _ _ _ (TableFilled _)) _ _ _ => insertMap k () m
+  _ => m) emptyMap
+
+mergeContent : Bool -> TotalMap ObjKey () -> List StoredObject -> List StoredObject -> (List NominalChange, List ContentChange, List GraphFault)
+mergeContent _ _ [] news = ([], map Install news, [])
+mergeContent _ _ olds [] = ([], map Unreferenced olds, [])
+mergeContent allowMovedSourceViews filled (o :: olds) (n :: news) =
   case compare o.key n.key of
-    LT => let (vs, cs, fs) = mergeContent allowMovedSourceViews olds (n :: news) in (vs, Unreferenced o :: cs, fs)
-    GT => let (vs, cs, fs) = mergeContent allowMovedSourceViews (o :: olds) news in (vs, Install n :: cs, fs)
-    EQ => let (vs, cs, fs) = mergeContent allowMovedSourceViews olds news in
+    LT => let (vs, cs, fs) = mergeContent allowMovedSourceViews filled olds (n :: news) in (vs, Unreferenced o :: cs, fs)
+    GT => let (vs, cs, fs) = mergeContent allowMovedSourceViews filled (o :: olds) news in (vs, Install n :: cs, fs)
+    EQ => let (vs, cs, fs) = mergeContent allowMovedSourceViews filled olds news in
           if sameObject o n && kindTag o.kind == kindTag n.kind then (vs, cs, fs)
-          else if allowMovedSourceViews && isPublishedSourceView o && isPublishedSourceView n then (Changed o n :: vs, cs, fs)
+          else if isPublishedSourceView o && isPublishedSourceView n
+                  && (allowMovedSourceViews || readsFilled o || readsFilled n)
+            then (Changed o n :: vs, cs, fs)
           else (vs, cs, ContentDiffers o.key :: fs)
+  where
+    readsFilled : StoredObject -> Bool
+    readsFilled x = any (\d => memberMap d filled) x.deps
 
 split : TotalMap ObjKey () -> List StoredObject -> (List StoredObject, List StoredObject)
 split cs [] = ([], [])
@@ -249,9 +259,9 @@ split cs (o :: os) =
     ContentAddressed => (ns, o :: ct)
 
 ||| The diff of the previous snapshot's objects and the next plan's, stored after being renamed back. When
-||| `allowMovedSourceViews` is true (a migration containing schema moves), a `PublishedSchema` source view whose
-||| underlying base table moved schemas keeps its content-addressed name and emits a nominal `Changed` entry so
-||| `ReplaceView` refreshes it in place while preserving consumer imports.
+||| `allowMovedSourceViews` is true (a migration containing schema moves), or when a `PublishedSchema` source view
+||| switches to or from a `TableFilled` stored derived table, that source view keeps its content-addressed name and
+||| emits a nominal `Changed` entry so `ReplaceView` refreshes it in place while preserving consumer imports.
 export
 diffStoredWith : (allowMovedSourceViews : Bool) -> (previous : List StoredObject) -> (nextRenamedBack : List StoredObject) -> GraphDiff
 diffStoredWith allowMovedSourceViews olds news =
@@ -259,13 +269,14 @@ diffStoredWith allowMovedSourceViews olds news =
       newCs = contentKeys news
       sortedOlds = keyed olds
       sortedNews = keyed news
+      filled = filledTableKeys (sortedOlds ++ sortedNews)
       (oldN, oldC) = split oldCs sortedOlds
       (newN, newC) = split newCs sortedNews
       newKeysN = mapFromList (map (\o => (o.key, ())) newN)
       newKeysC = mapFromList (map (\o => (o.key, ())) newC)
       crossed = map (\o => AddressingChanged o.key)
                     (filter (\o => memberMap o.key newKeysC) oldN ++ filter (\o => memberMap o.key newKeysN) oldC)
-      (movedSourceViews, contentCs, contentFaults) = mergeContent allowMovedSourceViews oldC newC in
+      (movedSourceViews, contentCs, contentFaults) = mergeContent allowMovedSourceViews filled oldC newC in
   case twiceIn sortedOlds ++ twiceIn sortedNews ++ crossed ++ contentFaults of
     [] => Diffed (mergeNominal oldN newN ++ movedSourceViews) contentCs
     (f :: fs) => Malformed (MkNonEmpty f fs)

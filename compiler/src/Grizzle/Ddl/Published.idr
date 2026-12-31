@@ -29,7 +29,10 @@ import Grizzle.Sql.PlPgSql
 import Grizzle.Scalar.Sql
 import Grizzle.Logical.Rel
 import Grizzle.Logical.SumCell
+import Grizzle.Logical.Build
+import Grizzle.Analysis.Storage
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Program
 import Grizzle.Check.Codebook
 import Grizzle.Check.Installation
 import Grizzle.Schema.Env
@@ -565,10 +568,11 @@ externalOffersOf root bundleRoots view columns maybeBasePk recipients =
 
 -- One publication's source view at its current definition (named by its content: Check.Published.sourceViewName), in
 -- its publisher's published schema, the publisher role's grants that the view's creation reads through (on its relation's
--- published columns, or a derived relation's underlying read tables), its FOR SELECT RLS policy on each table read, and
--- per-consumer offer roles & grants for every external recipient not in `bundleRoots`.
-sourceOf : RootName -> List RootName -> (s : CheckedSchema) -> List DerivedSource -> Decl (envOf s) KPublication -> Outcome (List (DbObject ev))
-sourceOf root bundleRoots s derived p =
+-- published columns, a stored derived table's columns, or a non-stored derived relation's underlying read tables), its
+-- FOR SELECT RLS policy on each table read, and per-consumer offer roles & grants for every external recipient not in
+-- `bundleRoots`.
+sourceOf : RootName -> List RootName -> (s : CheckedSchema) -> StoragePlan -> List DerivedSource -> Decl (envOf s) KPublication -> Outcome (List (DbObject ev))
+sourceOf root bundleRoots s sp derived p =
   let r = publicationRelation s p
       rel = declName (envOf s) r
       pub = declName (envOf s) p
@@ -577,12 +581,28 @@ sourceOf root bundleRoots s derived p =
       recs = publicationRecipients s p in
   let view = spellIn (PublishedSchema root) (Content SourceContent (sourceViewName root pub (publicationDefinition s p))) in
   case definition s r of
-    DerivedBody _ => case findFirst (\d => d.publication == pub) derived of
-      Found d =>
-        andThen (mapOutcome (\xs => (concatMap Builtin.fst xs, concatMap Builtin.snd xs)) (traverseO (readsOf (envOf s) owner) d.reads)) (\(reach, policies) =>
-          let offers = externalOffersOf root bundleRoots view columns Nothing recs in
-          Done (granted reach ++ policies ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) d.body)] ++ offers))
-      Missing => Internal (MkIce InDdlPublished (Missed (LookupDecl (MkDeclPath DeclPublication pub))))
+    DerivedBody _ =>
+      if isStored sp rel then
+        case relationGates s r of
+          _ :: _ => Refused (neSingleton (MkRefusal (InDescription []) (NotImplemented PublicationOfGated)))
+          [] =>
+            andThen (admittedPgLayer (envOf s) rel) (\layer =>
+            andThen (admitted (NameOf rel)) (\table =>
+            -- Project the stored derived relation's whole heading (matching non-stored derived source views so
+            -- CREATE OR REPLACE VIEW upgrades cleanly in place between inline and stored backing with zero 42P16),
+            -- while offering SELECT only on the published columns (`columns`) and zero REFERENCES grants
+            -- (`closedBasePublished` is always False for derived relations).
+            let allCols = neMap (Grizzle.Check.Catalogue.columnName s) (Grizzle.Check.Catalogue.columns s r)
+                base = spellIn (UserSchema layer) (UserRelation table)
+                reach = reading base allCols owner
+                offers = externalOffersOf root bundleRoots view columns Nothing recs in
+            Done (granted reach ++ [publisherPolicy table base owner, DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting (spell (Alias 0)) base allCols))] ++ offers)))
+      else case findFirst (\d => d.publication == pub) derived of
+        Found d =>
+          andThen (mapOutcome (\xs => (concatMap Builtin.fst xs, concatMap Builtin.snd xs)) (traverseO (readsOf (envOf s) owner) d.reads)) (\(reach, policies) =>
+            let offers = externalOffersOf root bundleRoots view columns Nothing recs in
+            Done (granted reach ++ policies ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) d.body)] ++ offers))
+        Missing => Internal (MkIce InDdlPublished (Missed (LookupDecl (MkDeclPath DeclPublication pub))))
     _ =>
       andThen (admittedPgLayer (envOf s) rel) (\layer =>
       andThen (admitted (NameOf rel)) (\table =>
@@ -670,9 +690,11 @@ publishedObjectsWithExternal : (RootName -> QualName -> Lookup PriorSumLayout) -
                             -> List DerivedSource -> List ImportContract -> List BundleReference
                             -> Outcome (List (DbObject ev))
 publishedObjectsWithExternal priorSumsFor root inst bundleRoots publishers externals derived contracts references =
-  let s = installationSchema inst
+  let ls = installationLogical inst
+      s = schemaOf ls
+      sp = storagePlanOf ls
       mine = filter (\k => contractConsumer k == root) contracts in
-  andThen (traverseO (sourceOf root bundleRoots s derived) (declarations (envOf s) KPublication)) (\sources =>
+  andThen (traverseO (sourceOf root bundleRoots s sp derived) (declarations (envOf s) KPublication)) (\sources =>
   andThen (traverseO (referenceOf s publishers) (filter (\b => referenceConsumer b == root) references)) (\keys =>
   andThen (traverseO (bindingsOf priorSumsFor root inst publishers externals) mine) (\bound =>
   let publisher = case sources of
