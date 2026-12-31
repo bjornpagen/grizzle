@@ -25,8 +25,10 @@ import Grizzle.Desc.Encode
 import Grizzle.Check.Schema
 import Grizzle.Check.Installation
 import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Storage
 import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Robust
+import Grizzle.Analysis.LockId
 import Grizzle.Logical.SetWiseCheck
 import Grizzle.Logical.Build
 
@@ -360,13 +362,618 @@ isDeclaredStudentLock h = case h.target of
   GroupAt (Declared q) _ => q.name.userNameText == "StudentLockGroup"
   _ => False
 
+-- End-to-end G7 AlphaTest hot-path proof (root causes 1, 2, 3 together through checkInstallation -> decideStorage ->
+-- catalogueOf -> planLocks -> checkPlan):
+--   - `Sitting(studentId, sittingId, pubId, phase, standing)` under `StudentLockGroup`, with cross-group key `SittingPubId(pubId)`
+--   - `PlayerSession(studentId, sittingId, sessionId, lastSeen)` under `StudentLockGroup`, with cross-group key `SessionIdKey(sessionId)`
+--   - `GapAnalysis(studentId, sittingId, status)` under `StudentLockGroup`
+--   - `QuestionClock(studentId, sittingId, pos)` insert-only under `StudentLockGroup`, with FK `ClockSittingFk -> Sitting`
+--   - Stored derived `OwedGapAnalysis(studentId, sittingId, pubId)` joining `GapAnalysis` (`status = 1`) and `Sitting` (`standing != 2`)
+--   - Ordered query `owedList` over `OwedGapAnalysis` so `Analysis.Storage` decides `OwedGapAnalysis` is `Stored`
+--   - 6 writers: `assignSitting`, `claimSession`, `saveAnswer`, `heartbeat`, `enterClock`, `invalidateSitting`
+-- Plus negative control: `OwedWithGlobal` joining `Sitting` with ungrouped `GlobalConfig` MUST stay unbound on `GlobalConfig`!
+
+nG7Root, nG7NegRoot, nPlayerSess, nGapAnalysis, nQClock, nOwedGap, nGlobalCfg, nOwedGlobal : Name
+nG7Root = MkName "G7HotPath" Refl
+nG7NegRoot = MkName "G7Neg" Refl
+nPlayerSess = MkName "PlayerSession" Refl
+nGapAnalysis = MkName "GapAnalysis" Refl
+nQClock = MkName "QuestionClock" Refl
+nOwedGap = MkName "OwedGapAnalysis" Refl
+nGlobalCfg = MkName "GlobalConfig" Refl
+nOwedGlobal = MkName "OwedWithGlobal" Refl
+
+nPubId, nStanding, nSessionId, nLastSeen, nStatus, nCfgId, nFlag : Name
+nPubId = MkName "pubId" Refl
+nStanding = MkName "standing" Refl
+nSessionId = MkName "sessionId" Refl
+nLastSeen = MkName "lastSeen" Refl
+nStatus = MkName "status" Refl
+nCfgId = MkName "cfgId" Refl
+nFlag = MkName "flag" Refl
+
+nSittingPubKey, nSessionIdKey, nClockSitFk : Name
+nSittingPubKey = MkName "SittingPubId" Refl
+nSessionIdKey = MkName "SessionIdKey" Refl
+nClockSitFk = MkName "ClockSittingFk" Refl
+
+nOwedList, nAssignSitting, nClaimSession, nHeartbeat, nEnterClock, nInvalidateSitting, nUpdateGlobal : Name
+nOwedList = MkName "owedList" Refl
+nAssignSitting = MkName "assignSitting" Refl
+nClaimSession = MkName "claimSession" Refl
+nHeartbeat = MkName "heartbeat" Refl
+nEnterClock = MkName "enterClock" Refl
+nInvalidateSitting = MkName "invalidateSitting" Refl
+nUpdateGlobal = MkName "updateGlobal" Refl
+
+nGlobalGroup : Name
+nGlobalGroup = MkName "GlobalLockGroup" Refl
+
+-- Additional names for multi-param batch denial, ModeLoad secondary-unique, and multi-param stored derived maintenance tests:
+nG7BatchRoot, nActiveClock, nExportLedger, nExportSett, nUnsettledExp, nFailedExp : Name
+nG7BatchRoot = MkName "G7Batch" Refl
+nActiveClock = MkName "ActiveClock" Refl
+nExportLedger = MkName "ExportLedger" Refl
+nExportSett = MkName "ExportSettlement" Refl
+nUnsettledExp = MkName "UnsettledExport" Refl
+nFailedExp = MkName "FailedExport" Refl
+
+nEventId, nOutcome, nOpenState, nActiveParam, nClocksParam, nEventsParam, nSettsParam : Name
+nEventId = MkName "eventId" Refl
+nOutcome = MkName "outcome" Refl
+nOpenState = MkName "openState" Refl
+nActiveParam = MkName "active" Refl
+nClocksParam = MkName "clocks" Refl
+nEventsParam = MkName "events" Refl
+nSettsParam = MkName "settlements" Refl
+
+nActiveMustBeOpen, nUnsettledList, nFailedList : Name
+nActiveMustBeOpen = MkName "ActiveClockMustBeOpen" Refl
+nUnsettledList = MkName "unsettledList" Refl
+nFailedList = MkName "failedList" Refl
+
+nLoadClocksCall, nLoadClocksLoad, nLoadPlayerSess, nLoadExportsBatch, nEnqueueExport : Name
+nLoadClocksCall = MkName "loadClocksCall" Refl
+nLoadClocksLoad = MkName "loadClocksLoad" Refl
+nLoadPlayerSess = MkName "loadPlayerSessions" Refl
+nLoadExportsBatch = MkName "loadExportsBatch" Refl
+nEnqueueExport = MkName "enqueueExport" Refl
+
+-- End-to-end test covering all 4 remaining G7 culprits from AlphaTest:
+--   1. Multi-param CallMode batch denial check (`loadClocksCall` with `active` & `clocks` params + `ActiveClockMustBeOpen`)
+--   2. Multi-param LoadMode batch denial check (`loadClocksLoad` with `active` & `clocks` params)
+--   3. LoadMode with cross-group secondary unique (`loadPlayerSessions` on `PlayerSession` with `SessionIdKey(sessionId)`):
+--      MUST NOT poison `saveAnswer`/`heartbeat` (`KeyUpd NonKeyColumns` on `lastSeen`) with `RelationLock PlayerSession`!
+--   4. Multi-param LoadMode stored derived maintenance (`loadExportsBatch` with `events` & `settlements` params maintaining
+--      both antijoin `UnsettledExport = ExportLedger ▷ ExportSettlement` and join `FailedExport = ExportLedger ⋈ ExportSettlement`)
+--      beside `enqueueExport` (`CallMode`, `studentId` param) -> ZERO whole-table RelationLocks on all 4 export tables!
+alphaTestBatchAndLoadDesc : SemanticDesc
+alphaTestBatchAndLoadDesc = oneLayer (MkSchema
+  nG7BatchRoot noNames [] [] []
+  [ MkRelation nPlayerSess (DefinitionBase (MkNonEmpty nStudentId [nSittingId]) (WriteMutable nStudentGroup)
+      (MkNonEmpty (MkBaseAttribute nStudentId int8Ty WritingCaller)
+        [ MkBaseAttribute nSittingId int8Ty WritingCaller
+        , MkBaseAttribute nSessionId int8Ty WritingCaller
+        , MkBaseAttribute nLastSeen int8Ty WritingCaller ]))
+  , MkRelation nQClock (DefinitionBase (MkNonEmpty nStudentId [nSittingId, nPos]) (WriteMutable nStudentGroup)
+      (MkNonEmpty (MkBaseAttribute nStudentId int8Ty WritingCaller)
+        [ MkBaseAttribute nSittingId int8Ty WritingCaller
+        , MkBaseAttribute nPos int8Ty WritingCaller
+        , MkBaseAttribute nOpenState int8Ty WritingCaller ]))
+  , MkRelation nActiveClock (DefinitionBase (MkNonEmpty nStudentId [nSittingId, nPos]) (WriteMutable nStudentGroup)
+      (MkNonEmpty (MkBaseAttribute nStudentId int8Ty WritingCaller)
+        [ MkBaseAttribute nSittingId int8Ty WritingCaller
+        , MkBaseAttribute nPos int8Ty WritingCaller ]))
+  , MkRelation nExportLedger (DefinitionBase (MkNonEmpty nStudentId [nEventId]) (WriteInsertOnly (ClockUnderGroup nStudentGroup))
+      (MkNonEmpty (MkBaseAttribute nStudentId int8Ty WritingCaller)
+        [ MkBaseAttribute nEventId int8Ty WritingCaller ]))
+  , MkRelation nExportSett (DefinitionBase (MkNonEmpty nStudentId [nEventId]) (WriteInsertOnly (ClockUnderGroup nStudentGroup))
+      (MkNonEmpty (MkBaseAttribute nStudentId int8Ty WritingCaller)
+        [ MkBaseAttribute nEventId int8Ty WritingCaller
+        , MkBaseAttribute nOutcome int8Ty WritingCaller ]))
+  , MkRelation nUnsettledExp (DefinitionDerived
+      (DerivedKeyDeclared (MkNonEmpty nStudentId [nEventId]))
+      (MkNonEmpty (MkAttribute nStudentId int8Ty) [MkAttribute nEventId int8Ty])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nExportLedger) [] ]
+          [ ExprAntijoin (SourceRelation nExportSett)
+              [ MkBinding nStudentId (ExprAttribute a0 nStudentId)
+              , MkBinding nEventId (ExprAttribute a0 nEventId) ] ]
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute a0 nStudentId)))
+            [ MkProjected nEventId (HeadTerm (ExprAttribute a0 nEventId)) ])) []))
+      [])
+  , MkRelation nFailedExp (DefinitionDerived
+      (DerivedKeyDeclared (MkNonEmpty nStudentId [nEventId]))
+      (MkNonEmpty (MkAttribute nStudentId int8Ty) [MkAttribute nEventId int8Ty])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nExportLedger) []
+          , MkAtom (SourceRelation nExportSett)
+              [ MkBinding nStudentId (ExprAttribute a0 nStudentId)
+              , MkBinding nEventId (ExprAttribute a0 nEventId) ] ]
+          [ ExprCompare CompareEq (ExprAttribute a1 nOutcome) (ExprLiteral (ValueTyped int8Ty "2")) ]
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute a0 nStudentId)))
+            [ MkProjected nEventId (HeadTerm (ExprAttribute a0 nEventId)) ])) []))
+      []) ]
+  [ MkConstraint nSessionIdKey Disclosed (RuleKey (MkSide nPlayerSess (MkNonEmpty (TermAttribute nSessionId) []) []))
+  , MkConstraint nActiveMustBeOpen Disclosed
+      (RuleDenial (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nActiveClock) []
+          , MkAtom (SourceRelation nQClock)
+              [ MkBinding nStudentId (ExprAttribute a0 nStudentId)
+              , MkBinding nSittingId (ExprAttribute a0 nSittingId)
+              , MkBinding nPos (ExprAttribute a0 nPos) ] ]
+          [ ExprCompare CompareNe (ExprAttribute a1 nOpenState) (ExprLiteral (ValueTyped int8Ty "1")) ]
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute a0 nStudentId))) [])) []))) ]
+  [studentGroupDesc] [] [studentClaimsDesc]
+  [ MkPolicy nStudentRole nPlayerSess PolicyAll
+  , MkPolicy nStudentRole nQClock PolicyAll
+  , MkPolicy nStudentRole nActiveClock PolicyAll
+  , MkPolicy nStudentRole nExportLedger PolicyAll
+  , MkPolicy nStudentRole nExportSett PolicyAll
+  , MkPolicy nStudentRole nUnsettledExp PolicyAll
+  , MkPolicy nStudentRole nFailedExp PolicyAll ]
+  [ MkQuery nUnsettledList Many []
+      (RelOrder
+        (RelRules (MkNonEmpty
+          (MkRule [ MkAtom (SourceRelation nUnsettledExp) [] ] []
+            (MkNonEmpty (MkProjected nEventId (HeadTerm (ExprAttribute a0 nEventId)))
+              [ MkProjected nStudentId (HeadTerm (ExprAttribute a0 nStudentId)) ])) []))
+        (MkNonEmpty (MkOrdering nEventId Ascending) [MkOrdering nStudentId Ascending]))
+      [] [nUnsettledExp] PremiseNone
+  , MkQuery nFailedList Many []
+      (RelOrder
+        (RelRules (MkNonEmpty
+          (MkRule [ MkAtom (SourceRelation nFailedExp) [] ] []
+            (MkNonEmpty (MkProjected nEventId (HeadTerm (ExprAttribute a0 nEventId)))
+              [ MkProjected nStudentId (HeadTerm (ExprAttribute a0 nStudentId)) ])) []))
+        (MkNonEmpty (MkOrdering nEventId Ascending) [MkOrdering nStudentId Ascending]))
+      [] [nFailedExp] PremiseNone ]
+  []
+  [ oneStratumProgram nHeartbeat ModeCall
+      [ MkParam nSittingId (ParamScalar int8Ty)
+      , MkParam nPos (ParamScalar int8Ty)
+      , MkParam nLastSeen (ParamScalar int8Ty)
+      , MkParam nOpenState (ParamScalar int8Ty) ]
+      (MkNonEmpty
+        (oneBranch ChangeUpdate nPlayerSess (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceRelation nPlayerSess) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId)] ]
+            []
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+              [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+              , MkProjected nLastSeen (HeadTerm (ExprParam nLastSeen)) ])) []))) [])
+        [ oneBranch ChangeUpdate nQClock (TuplesExpr (RelRules (MkNonEmpty
+            (MkRule
+              [ MkAtom (SourceRelation nQClock) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId), MkBinding nPos (ExprParam nPos)] ]
+              []
+              (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+                [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+                , MkProjected nPos (HeadTerm (ExprParam nPos))
+                , MkProjected nOpenState (HeadTerm (ExprParam nOpenState)) ])) []))) [] ])
+      [] [] []
+  , oneStratumProgram nLoadClocksCall ModeCall
+      [ MkParam nActiveParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId int8Ty) [MkAttribute nSittingId int8Ty, MkAttribute nPos int8Ty]))
+      , MkParam nClocksParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId int8Ty) [MkAttribute nSittingId int8Ty, MkAttribute nPos int8Ty, MkAttribute nOpenState int8Ty])) ]
+      (MkNonEmpty
+        (oneBranch ChangeInsert nActiveClock (TuplesParam nActiveParam) [])
+        [ oneBranch ChangeInsert nQClock (TuplesParam nClocksParam) [] ])
+      [] [] []
+  , oneStratumProgram nLoadClocksLoad ModeLoad
+      [ MkParam nActiveParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId int8Ty) [MkAttribute nSittingId int8Ty, MkAttribute nPos int8Ty]))
+      , MkParam nClocksParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId int8Ty) [MkAttribute nSittingId int8Ty, MkAttribute nPos int8Ty, MkAttribute nOpenState int8Ty])) ]
+      (MkNonEmpty
+        (oneBranch ChangeInsert nActiveClock (TuplesParam nActiveParam) [])
+        [ oneBranch ChangeInsert nQClock (TuplesParam nClocksParam) [] ])
+      [] [] []
+  , oneStratumProgram nLoadPlayerSess ModeLoad
+      [ MkParam nRowsParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId int8Ty) [MkAttribute nSittingId int8Ty, MkAttribute nSessionId int8Ty, MkAttribute nLastSeen int8Ty])) ]
+      (MkNonEmpty (oneBranch ChangeInsert nPlayerSess (TuplesParam nRowsParam) []) [])
+      [] [] []
+  , oneStratumProgram nLoadExportsBatch ModeLoad
+      [ MkParam nEventsParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId int8Ty) [MkAttribute nEventId int8Ty]))
+      , MkParam nSettsParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId int8Ty) [MkAttribute nEventId int8Ty, MkAttribute nOutcome int8Ty])) ]
+      (MkNonEmpty
+        (oneBranch ChangeInsert nExportLedger (TuplesParam nEventsParam) [])
+        [ oneBranch ChangeInsert nExportSett (TuplesParam nSettsParam) [] ])
+      [] [] []
+  , oneStratumProgram nEnqueueExport ModeCall
+      [ MkParam nEventId (ParamScalar int8Ty) ]
+      (MkNonEmpty
+        (oneBranch ChangeInsert nExportLedger (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule [] []
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+              [ MkProjected nEventId (HeadTerm (ExprParam nEventId)) ])) []))) []) [])
+      [] [] [] ]
+  [ MkPrincipal nStudentRole [nStudentSess] [nUnsettledList, nFailedList]
+      [nHeartbeat, nLoadClocksCall, nLoadClocksLoad, nLoadPlayerSess, nLoadExportsBatch, nEnqueueExport] [] [] [] [] [] ]
+  [ MkLoginRole nAppLogin (MkNonEmpty nStudentRole []) pos4 pos1000 ]
+  [] [] [] [] [])
+
+globalGroupDesc : LockGroupDesc
+globalGroupDesc = MkLockGroup nGlobalGroup (MkNonEmpty (MkAttribute nCfgId int8Ty) []) FirstInsertAny LockingKeyed RetentionKept
+
+alphaTestHotPathDesc : SemanticDesc
+alphaTestHotPathDesc = oneLayer (MkSchema
+  nG7Root noNames [] [] []
+  [ MkRelation nSitting (DefinitionBase (MkNonEmpty nStudentId [nSittingId]) (WriteMutable nStudentGroup)
+      (MkNonEmpty (MkBaseAttribute nStudentId int8Ty WritingCaller)
+        [ MkBaseAttribute nSittingId int8Ty WritingCaller
+        , MkBaseAttribute nPubId int8Ty WritingCaller
+        , MkBaseAttribute nPhase int8Ty WritingCaller
+        , MkBaseAttribute nStanding int8Ty WritingCaller ]))
+  , MkRelation nPlayerSess (DefinitionBase (MkNonEmpty nStudentId [nSittingId]) (WriteMutable nStudentGroup)
+      (MkNonEmpty (MkBaseAttribute nStudentId int8Ty WritingCaller)
+        [ MkBaseAttribute nSittingId int8Ty WritingCaller
+        , MkBaseAttribute nSessionId int8Ty WritingCaller
+        , MkBaseAttribute nLastSeen int8Ty WritingCaller ]))
+  , MkRelation nGapAnalysis (DefinitionBase (MkNonEmpty nStudentId [nSittingId]) (WriteMutable nStudentGroup)
+      (MkNonEmpty (MkBaseAttribute nStudentId int8Ty WritingCaller)
+        [ MkBaseAttribute nSittingId int8Ty WritingCaller
+        , MkBaseAttribute nStatus int8Ty WritingCaller ]))
+  , MkRelation nQClock (DefinitionBase (MkNonEmpty nStudentId [nSittingId, nPos]) (WriteInsertOnly (ClockUnderGroup nStudentGroup))
+      (MkNonEmpty (MkBaseAttribute nStudentId int8Ty WritingCaller)
+        [ MkBaseAttribute nSittingId int8Ty WritingCaller
+        , MkBaseAttribute nPos int8Ty WritingCaller ]))
+  , MkRelation nOwedGap (DefinitionDerived
+      (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId]))
+      (MkNonEmpty (MkAttribute nStudentId int8Ty) [MkAttribute nSittingId int8Ty, MkAttribute nPubId int8Ty])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nGapAnalysis) []
+          , MkAtom (SourceRelation nSitting)
+              [ MkBinding nStudentId (ExprAttribute a0 nStudentId)
+              , MkBinding nSittingId (ExprAttribute a0 nSittingId) ] ]
+          [ ExprCompare CompareEq (ExprAttribute a0 nStatus) (ExprLiteral (ValueTyped int8Ty "1"))
+          , ExprCompare CompareNe (ExprAttribute a1 nStanding) (ExprLiteral (ValueTyped int8Ty "2")) ]
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute a0 nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute a0 nSittingId))
+            , MkProjected nPubId (HeadTerm (ExprAttribute a1 nPubId)) ])) []))
+      []) ]
+  [ MkConstraint nSittingPubKey Disclosed (RuleKey (MkSide nSitting (MkNonEmpty (TermAttribute nPubId) []) []))
+  , MkConstraint nSessionIdKey Disclosed (RuleKey (MkSide nPlayerSess (MkNonEmpty (TermAttribute nSessionId) []) []))
+  , MkConstraint nClockSitFk Hidden
+      (RuleInclusion (MkSide nQClock (MkNonEmpty (TermAttribute nStudentId) [TermAttribute nSittingId]) [])
+                     (MkSide nSitting (MkNonEmpty (TermAttribute nStudentId) [TermAttribute nSittingId]) [])) ]
+  [studentGroupDesc] [] [studentClaimsDesc]
+  [ MkPolicy nStudentRole nSitting PolicyAll
+  , MkPolicy nStudentRole nPlayerSess PolicyAll
+  , MkPolicy nStudentRole nGapAnalysis PolicyAll
+  , MkPolicy nStudentRole nQClock PolicyAll
+  , MkPolicy nStudentRole nOwedGap PolicyAll ]
+  [ MkQuery nOwedList Many []
+      (RelOrder
+        (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceRelation nOwedGap) [] ]
+            []
+            (MkNonEmpty (MkProjected nPubId (HeadTerm (ExprAttribute a0 nPubId)))
+              [ MkProjected nStudentId (HeadTerm (ExprAttribute a0 nStudentId))
+              , MkProjected nSittingId (HeadTerm (ExprAttribute a0 nSittingId)) ])) []))
+        (MkNonEmpty (MkOrdering nPubId Ascending) [MkOrdering nStudentId Ascending, MkOrdering nSittingId Ascending]))
+      [] [nOwedGap] PremiseNone ]
+  []
+  [ oneStratumProgram nAssignSitting ModeCall
+      [ MkParam nSittingId (ParamScalar int8Ty)
+      , MkParam nPubId (ParamScalar int8Ty)
+      , MkParam nPhase (ParamScalar int8Ty)
+      , MkParam nStanding (ParamScalar int8Ty) ]
+      (MkNonEmpty
+        (oneBranch ChangeInsert nSitting (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceRelation nGapAnalysis) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId)] ]
+            []
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+              [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+              , MkProjected nPubId (HeadTerm (ExprParam nPubId))
+              , MkProjected nPhase (HeadTerm (ExprParam nPhase))
+              , MkProjected nStanding (HeadTerm (ExprParam nStanding)) ])) []))) []) [])
+      [] [] []
+  , oneStratumProgram nClaimSession ModeCall
+      [ MkParam nSittingId (ParamScalar int8Ty)
+      , MkParam nPhase (ParamScalar int8Ty)
+      , MkParam nSessionId (ParamScalar int8Ty)
+      , MkParam nLastSeen (ParamScalar int8Ty) ]
+      (MkNonEmpty
+        (oneBranch ChangeUpdate nSitting (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceRelation nSitting) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId)] ]
+            []
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+              [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+              , MkProjected nPhase (HeadTerm (ExprParam nPhase)) ])) []))) [])
+        [ oneBranch ChangePut nPlayerSess (TuplesExpr (RelRules (MkNonEmpty
+            (MkRule
+              [ MkAtom (SourceRelation nSitting) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId)] ]
+              []
+              (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+                [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+                , MkProjected nSessionId (HeadTerm (ExprParam nSessionId))
+                , MkProjected nLastSeen (HeadTerm (ExprParam nLastSeen)) ])) []))) [] ])
+      [] [] []
+  , oneStratumProgram nSaveAnswer ModeCall
+      [ MkParam nSittingId (ParamScalar int8Ty)
+      , MkParam nPos (ParamScalar int8Ty)
+      , MkParam nPhase (ParamScalar int8Ty)
+      , MkParam nLastSeen (ParamScalar int8Ty) ]
+      (MkNonEmpty
+        (oneBranch ChangeUpdate nSitting (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceRelation nSitting) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId)] ]
+            []
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+              [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+              , MkProjected nPhase (HeadTerm (ExprParam nPhase)) ])) []))) [])
+        [ oneBranch ChangeUpdate nPlayerSess (TuplesExpr (RelRules (MkNonEmpty
+            (MkRule
+              [ MkAtom (SourceRelation nPlayerSess) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId)] ]
+              []
+              (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+                [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+                , MkProjected nLastSeen (HeadTerm (ExprParam nLastSeen)) ])) []))) []
+        , oneBranch ChangeInsert nQClock (TuplesExpr (RelRules (MkNonEmpty
+            (MkRule
+              [ MkAtom (SourceRelation nSitting) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId)] ]
+              [ ExprAntijoin (SourceRelation nQClock) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId), MkBinding nPos (ExprParam nPos)] ]
+              (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+                [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+                , MkProjected nPos (HeadTerm (ExprParam nPos)) ])) []))) [] ])
+      [] [] []
+  , oneStratumProgram nHeartbeat ModeCall
+      [ MkParam nSittingId (ParamScalar int8Ty)
+      , MkParam nLastSeen (ParamScalar int8Ty) ]
+      (MkNonEmpty
+        (oneBranch ChangeUpdate nPlayerSess (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceRelation nPlayerSess) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId)] ]
+            []
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+              [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+              , MkProjected nLastSeen (HeadTerm (ExprParam nLastSeen)) ])) []))) []) [])
+      [] [] []
+  , oneStratumProgram nEnterClock ModeCall
+      [ MkParam nSittingId (ParamScalar int8Ty)
+      , MkParam nPos (ParamScalar int8Ty) ]
+      (MkNonEmpty
+        (oneBranch ChangeInsert nQClock (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceRelation nSitting) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId)] ]
+            [ ExprAntijoin (SourceRelation nQClock) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId), MkBinding nPos (ExprParam nPos)] ]
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+              [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+              , MkProjected nPos (HeadTerm (ExprParam nPos)) ])) []))) []) [])
+      [] [] []
+  , oneStratumProgram nInvalidateSitting ModeCall
+      [ MkParam nSittingId (ParamScalar int8Ty)
+      , MkParam nStanding (ParamScalar int8Ty) ]
+      (MkNonEmpty
+        (oneBranch ChangeUpdate nSitting (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceRelation nSitting) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId)] ]
+            []
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+              [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+              , MkProjected nStanding (HeadTerm (ExprParam nStanding)) ])) []))) []) [])
+      [] [] [] ]
+  [ MkPrincipal nStudentRole [nStudentSess] [nOwedList]
+      [nAssignSitting, nClaimSession, nSaveAnswer, nHeartbeat, nEnterClock, nInvalidateSitting] [] [] [] [] [] ]
+  [ MkLoginRole nAppLogin (MkNonEmpty nStudentRole []) pos4 pos1000 ]
+  [] [] [] [] [])
+
+-- Negative control: a stored derived relation joining `Sitting` (in `StudentLockGroup`) with `GlobalConfig` (in a
+-- DIFFERENT lock group `GlobalLockGroup`) updated by `updateGlobal` MUST NOT falsely bind `GlobalConfig` or `OwedWithGlobal`
+-- to `StudentLockGroup` when `updateGlobal` runs!
+storedUngroupedSourceDesc : SemanticDesc
+storedUngroupedSourceDesc = oneLayer (MkSchema
+  nG7NegRoot noNames [] [] []
+  [ MkRelation nSitting (DefinitionBase (MkNonEmpty nStudentId [nSittingId]) (WriteMutable nStudentGroup)
+      (MkNonEmpty (MkBaseAttribute nStudentId int8Ty WritingCaller)
+        [ MkBaseAttribute nSittingId int8Ty WritingCaller
+        , MkBaseAttribute nCfgId int8Ty WritingCaller
+        , MkBaseAttribute nStanding int8Ty WritingCaller ]))
+  , MkRelation nGlobalCfg (DefinitionBase (MkNonEmpty nCfgId []) (WriteMutable nGlobalGroup)
+      (MkNonEmpty (MkBaseAttribute nCfgId int8Ty WritingCaller)
+        [ MkBaseAttribute nFlag int8Ty WritingCaller ]))
+  , MkRelation nOwedGlobal (DefinitionDerived
+      (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId]))
+      (MkNonEmpty (MkAttribute nStudentId int8Ty) [MkAttribute nSittingId int8Ty, MkAttribute nFlag int8Ty])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nSitting) []
+          , MkAtom (SourceRelation nGlobalCfg) [MkBinding nCfgId (ExprAttribute a0 nCfgId)] ]
+          [ ExprCompare CompareEq (ExprAttribute a1 nFlag) (ExprLiteral (ValueTyped int8Ty "1")) ]
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute a0 nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute a0 nSittingId))
+            , MkProjected nFlag (HeadTerm (ExprAttribute a1 nFlag)) ])) []))
+      []) ]
+  []
+  [studentGroupDesc, globalGroupDesc] [] [studentClaimsDesc]
+  [ MkPolicy nStudentRole nSitting PolicyAll
+  , MkPolicy nStudentRole nGlobalCfg PolicyAll
+  , MkPolicy nStudentRole nOwedGlobal PolicyAll ]
+  [ MkQuery nOwedList Many []
+      (RelOrder
+        (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceRelation nOwedGlobal) [] ]
+            []
+            (MkNonEmpty (MkProjected nFlag (HeadTerm (ExprAttribute a0 nFlag)))
+              [ MkProjected nStudentId (HeadTerm (ExprAttribute a0 nStudentId))
+              , MkProjected nSittingId (HeadTerm (ExprAttribute a0 nSittingId)) ])) []))
+        (MkNonEmpty (MkOrdering nFlag Ascending) [MkOrdering nStudentId Ascending, MkOrdering nSittingId Ascending]))
+      [] [nOwedGlobal] PremiseNone ]
+  []
+  [ oneStratumProgram nInvalidateSitting ModeCall
+      [ MkParam nSittingId (ParamScalar int8Ty)
+      , MkParam nStanding (ParamScalar int8Ty)
+      , MkParam nCfgId (ParamScalar int8Ty) ]
+      (MkNonEmpty
+        (oneBranch ChangeUpdate nSitting (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceRelation nSitting) [MkBinding nStudentId ownStudent, MkBinding nSittingId (ExprParam nSittingId)] ]
+            []
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+              [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+              , MkProjected nCfgId (HeadTerm (ExprParam nCfgId))
+              , MkProjected nStanding (HeadTerm (ExprParam nStanding)) ])) []))) []) [])
+      [] [] []
+  , oneStratumProgram nUpdateGlobal ModeCall
+      [ MkParam nCfgId (ParamScalar int8Ty)
+      , MkParam nFlag (ParamScalar int8Ty) ]
+      (MkNonEmpty
+        (oneBranch ChangeUpdate nGlobalCfg (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceRelation nGlobalCfg) [MkBinding nCfgId (ExprParam nCfgId)] ]
+            []
+            (MkNonEmpty (MkProjected nCfgId (HeadTerm (ExprParam nCfgId)))
+              [ MkProjected nFlag (HeadTerm (ExprParam nFlag)) ])) []))) []) [])
+      [] [] [] ]
+  [ MkPrincipal nStudentRole [nStudentSess] [nOwedList] [nInvalidateSitting, nUpdateGlobal] [] [] [] [] [] ]
+  [ MkLoginRole nAppLogin (MkNonEmpty nStudentRole []) pos4 pos1000 ]
+  [] [] [] [] [])
+
 covering
 runKeyedPreservation : (0 pg : Pg19Assumed) -> IO Bool
 runKeyedPreservation pg = do
   ok1 <- checkDesc "NEW-1 keyed lock preservation (all 7 root causes -> 0 RelationLocks, all Declared StudentLockGroup)" keyedLocksDesc verifyAllKeyed
   ok2 <- checkDesc "NEW-1 negative control (cross-group secondary unique -> escalates to RelationLock)" crossGroupUniqueDesc verifyEscalates
-  pure (andB ok1 ok2)
+  ok3 <- checkG7HotPath pg
+  ok4 <- checkG7Neg pg
+  ok5 <- checkG7BatchAndLoad pg
+  pure (andB (andB (andB ok1 ok2) (andB ok3 ok4)) ok5)
   where
+    findProgIdx : Catalogue -> String -> Lookup Nat
+    findProgIdx cat nm = indexWhere (\p => p.path.declName.name.userNameText == nm) cat.programs
+
+    relLocksOf : RobustPlan cat -> Nat -> List String
+    relLocksOf rp idx =
+      concatMap (\(p, h) => if p == idx then case h.target of { RelationLock r => [r.relName.name.userNameText]; GroupAt _ _ => [] } else [])
+                (planLocksHeld rp.plan)
+
+    checkG7HotPath : (0 pg : Pg19Assumed) -> IO Bool
+    checkG7HotPath pg =
+      let label = "G7 AlphaTest hot-path e2e (stored OwedGapAnalysis + column-disjoint skip + secondary-unique split)" in
+      case checkInstallation pg Fresh authorsOnly (unspanned alphaTestHotPathDesc (MkEmitMap [])) of
+        Refused rs => do putStrLn ("FAIL " ++ label ++ ": checkInstallation refused: " ++ joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))); pure False
+        Internal m => do putStrLn ("FAIL " ++ label ++ ": checkInstallation ICE: " ++ renderDoc (iceDoc m)); pure False
+        Done ci =>
+          let ls = installationLogical ci
+              sp = storagePlanOf ls
+              owedQ = MkQualName (MkSchemaName "G7HotPath") (userNameLit "OwedGapAnalysis") in
+          if not (isStored sp owedQ) then do putStrLn ("FAIL " ++ label ++ ": OwedGapAnalysis was not decided Stored"); pure False
+          else case andThen (orderedChecks (schemaOf ls)) (\ks => catalogueOf ls ks) of
+            Refused rs => do putStrLn ("FAIL " ++ label ++ ": catalogueOf refused: " ++ joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))); pure False
+            Internal m => do putStrLn ("FAIL " ++ label ++ ": catalogueOf ICE: " ++ renderDoc (iceDoc m)); pure False
+            Done cat => case planLocks cat of
+              Refused rs => do putStrLn ("FAIL " ++ label ++ ": planLocks refused: " ++ joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))); pure False
+              Internal m => do putStrLn ("FAIL " ++ label ++ ": planLocks ICE: " ++ renderDoc (iceDoc m)); pure False
+              Done rp => case checkPlan cat rp.plan of
+                PlanHolds _ _ =>
+                  case [findProgIdx cat "assignSitting", findProgIdx cat "claimSession", findProgIdx cat "saveAnswer",
+                        findProgIdx cat "heartbeat", findProgIdx cat "enterClock", findProgIdx cat "invalidateSitting"] of
+                    [Found iAssign, Found iClaim, Found iSave, Found iBeat, Found iEnter, Found iInv] =>
+                      let mAssign = hasMaintenanceAccess cat iAssign owedQ
+                          mClaim = hasMaintenanceAccess cat iClaim owedQ
+                          mSave = hasMaintenanceAccess cat iSave owedQ
+                          mBeat = hasMaintenanceAccess cat iBeat owedQ
+                          mEnter = hasMaintenanceAccess cat iEnter owedQ
+                          mInv = hasMaintenanceAccess cat iInv owedQ
+                          rAssign = relLocksOf rp iAssign
+                          rClaim = relLocksOf rp iClaim
+                          rSave = relLocksOf rp iSave
+                          rBeat = relLocksOf rp iBeat
+                          rEnter = relLocksOf rp iEnter
+                          rInv = relLocksOf rp iInv
+                          uncaught = [ p | (p, h) <- planLocksHeld rp.plan, case checkPlan cat (dropLock rp.plan p h) of { PlanHolds _ _ => True; _ => False } ]
+                          errs : List String
+                          errs = (if mAssign then [] else ["assignSitting must maintain OwedGapAnalysis"])
+                              ++ (if mInv then [] else ["invalidateSitting must maintain OwedGapAnalysis"])
+                              ++ (if not mClaim then [] else ["claimSession must skip OwedGapAnalysis (column-disjoint)"])
+                              ++ (if not mSave then [] else ["saveAnswer must skip OwedGapAnalysis (column-disjoint)"])
+                              ++ (if not mBeat then [] else ["heartbeat must skip OwedGapAnalysis"])
+                              ++ (if not mEnter then [] else ["enterClock must skip OwedGapAnalysis"])
+                              ++ (if isNil rSave then [] else ["saveAnswer RelationLocks: " ++ joinBy "," rSave])
+                              ++ (if isNil rBeat then [] else ["heartbeat RelationLocks: " ++ joinBy "," rBeat])
+                              ++ (if isNil rEnter then [] else ["enterClock RelationLocks: " ++ joinBy "," rEnter])
+                              ++ (if isNil rInv then [] else ["invalidateSitting RelationLocks: " ++ joinBy "," rInv])
+                              ++ (if rAssign == ["Sitting"] then [] else ["assignSitting RelationLocks=" ++ joinBy "," rAssign ++ " (want Sitting only)"])
+                              ++ (if rClaim == ["PlayerSession"] then [] else ["claimSession RelationLocks=" ++ joinBy "," rClaim ++ " (want PlayerSession only)"])
+                              ++ (if isNil uncaught then [] else ["dropped lock(s) not caught by checkPlan"]) in
+                      case errs of
+                        [] => do putStrLn ("ok   " ++ label); pure True
+                        _ => do putStrLn ("FAIL " ++ label ++ ": " ++ joinBy "; " errs); pure False
+                    _ => do putStrLn ("FAIL " ++ label ++ ": missing expected program(s) in catalogue"); pure False
+                _ => do putStrLn ("FAIL " ++ label ++ ": checkPlan failed"); pure False
+
+    checkG7Neg : (0 pg : Pg19Assumed) -> IO Bool
+    checkG7Neg pg =
+      let label = "G7 negative control (stored derived joining cross-group GlobalConfig keeps RelationLock on OwedWithGlobal/GlobalConfig)" in
+      case checkInstallation pg Fresh authorsOnly (unspanned storedUngroupedSourceDesc (MkEmitMap [])) of
+        Refused rs => do putStrLn ("FAIL " ++ label ++ ": checkInstallation refused: " ++ joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))); pure False
+        Internal m => do putStrLn ("FAIL " ++ label ++ ": checkInstallation ICE: " ++ renderDoc (iceDoc m)); pure False
+        Done ci =>
+          let ls = installationLogical ci
+              owedQ = MkQualName (MkSchemaName "G7Neg") (userNameLit "OwedWithGlobal") in
+          if not (isStored (storagePlanOf ls) owedQ) then do putStrLn ("FAIL " ++ label ++ ": OwedWithGlobal was not decided Stored"); pure False
+          else case andThen (orderedChecks (schemaOf ls)) (\ks => catalogueOf ls ks) of
+            Refused rs => do putStrLn ("FAIL " ++ label ++ ": catalogueOf refused"); pure False
+            Internal m => do putStrLn ("FAIL " ++ label ++ ": catalogueOf ICE"); pure False
+            Done cat => case planLocks cat of
+              Done rp => case (checkPlan cat rp.plan, findProgIdx cat "updateGlobal") of
+                (PlanHolds _ _, Found iUpd) =>
+                  let rUpd = relLocksOf rp iUpd
+                      ok = andB (hasMaintenanceAccess cat iUpd owedQ) (not (isNil rUpd)) in
+                  if ok then do putStrLn ("ok   " ++ label ++ " (RelationLocks=" ++ joinBy "," rUpd ++ ")"); pure True
+                  else do putStrLn ("FAIL " ++ label ++ ": expected maintenance + RelationLock on updateGlobal, got " ++ joinBy "," rUpd); pure False
+                _ => do putStrLn ("FAIL " ++ label ++ ": checkPlan failed or updateGlobal missing"); pure False
+              _ => do putStrLn ("FAIL " ++ label ++ ": planLocks failed"); pure False
+
+    checkG7BatchAndLoad : (0 pg : Pg19Assumed) -> IO Bool
+    checkG7BatchAndLoad pg =
+      let label = "G7 multi-param batch denials + ModeLoad cross-unique + multi-param stored derived maintenance" in
+      case checkInstallation pg Fresh authorsOnly (unspanned alphaTestBatchAndLoadDesc (MkEmitMap [])) of
+        Refused rs => do putStrLn ("FAIL " ++ label ++ ": checkInstallation refused: " ++ joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))); pure False
+        Internal m => do putStrLn ("FAIL " ++ label ++ ": checkInstallation ICE: " ++ renderDoc (iceDoc m)); pure False
+        Done ci =>
+          let ls = installationLogical ci
+              sp = storagePlanOf ls
+              unsettledQ = MkQualName (MkSchemaName "G7Batch") (userNameLit "UnsettledExport")
+              failedQ = MkQualName (MkSchemaName "G7Batch") (userNameLit "FailedExport") in
+          if not (andB (isStored sp unsettledQ) (isStored sp failedQ))
+            then do putStrLn ("FAIL " ++ label ++ ": UnsettledExport/FailedExport not decided Stored"); pure False
+          else case andThen (orderedChecks (schemaOf ls)) (\ks => catalogueOf ls ks) of
+            Refused rs => do putStrLn ("FAIL " ++ label ++ ": catalogueOf refused: " ++ joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))); pure False
+            Internal m => do putStrLn ("FAIL " ++ label ++ ": catalogueOf ICE: " ++ renderDoc (iceDoc m)); pure False
+            Done cat => case planLocks cat of
+              Refused rs => do putStrLn ("FAIL " ++ label ++ ": planLocks refused: " ++ joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))); pure False
+              Internal m => do putStrLn ("FAIL " ++ label ++ ": planLocks ICE: " ++ renderDoc (iceDoc m)); pure False
+              Done rp => case checkPlan cat rp.plan of
+                PlanHolds _ _ =>
+                  case [findProgIdx cat "heartbeat", findProgIdx cat "loadClocksCall", findProgIdx cat "loadClocksLoad",
+                        findProgIdx cat "loadPlayerSessions", findProgIdx cat "loadExportsBatch", findProgIdx cat "enqueueExport"] of
+                    [Found iBeat, Found iCallClk, Found iLoadClk, Found iLoadPS, Found iLoadExp, Found iEnq] =>
+                      let rBeat = relLocksOf rp iBeat
+                          rCallClk = relLocksOf rp iCallClk
+                          rLoadClk = relLocksOf rp iLoadClk
+                          rLoadPS = relLocksOf rp iLoadPS
+                          rLoadExp = relLocksOf rp iLoadExp
+                          rEnq = relLocksOf rp iEnq
+                          uncaught = [ p | (p, h) <- planLocksHeld rp.plan, case checkPlan cat (dropLock rp.plan p h) of { PlanHolds _ _ => True; _ => False } ]
+                          errs : List String
+                          errs = (if isNil rBeat then [] else ["heartbeat RelationLocks=" ++ joinBy "," rBeat])
+                              ++ (if isNil rCallClk then [] else ["loadClocksCall RelationLocks=" ++ joinBy "," rCallClk])
+                              ++ (if isNil rLoadClk then [] else ["loadClocksLoad RelationLocks=" ++ joinBy "," rLoadClk])
+                              ++ (if rLoadPS == ["PlayerSession"] then [] else ["loadPlayerSessions RelationLocks=" ++ joinBy "," rLoadPS ++ " (want PlayerSession only)"])
+                              ++ (if isNil rLoadExp then [] else ["loadExportsBatch RelationLocks=" ++ joinBy "," rLoadExp])
+                              ++ (if isNil rEnq then [] else ["enqueueExport RelationLocks=" ++ joinBy "," rEnq])
+                              ++ (if isNil uncaught then [] else ["dropped lock(s) not caught by checkPlan"]) in
+                      case errs of
+                        [] => do putStrLn ("ok   " ++ label); pure True
+                        _ => do putStrLn ("FAIL " ++ label ++ ": " ++ joinBy "; " errs); pure False
+                    _ => do putStrLn ("FAIL " ++ label ++ ": missing program(s) in catalogue"); pure False
+                _ => do putStrLn ("FAIL " ++ label ++ ": checkPlan failed"); pure False
     verifyAllKeyed : (cat : Catalogue) -> RobustPlan cat -> Either String String
     verifyAllKeyed cat rp =
       let held = planLocksHeld rp.plan

@@ -870,6 +870,140 @@ expectGuardLocks name cat rels want = case planLocks cat of
   Refused _ => [MkOutcome (name ++ ": planLocks") False "refused"]
   Internal m => [MkOutcome (name ++ ": planLocks") False (renderDoc (iceDoc m))]
 
+-- G7 AlphaTest hot-path regression tests (root causes 1, 2, 3) ----------------------------------------------
+
+||| Exact AlphaTest hot-path catalogue:
+|||   0 assignSitting:     sitting Ins(KeyOrder, WithSecondaryUnique) [student] + SittingPublicAssignmentId probe [NONE]
+|||                        + owedGapAnalysis maintenance [student]
+|||   1 claimSession:      sitting KeyUpd(KeyOrder, NonKeyColumns, phase) [student]
+|||                        + playerSession Ins(KeyOrder, WithSecondaryUnique) & KeyUpd(KeyOrder, KeyColumns) [student]
+|||                        + PlayerSessionIdKey probe [NONE]
+|||   2 saveAnswer:        sitting KeyUpd(KeyOrder, NonKeyColumns, phase) [student]
+|||                        + playerSession KeyUpd(KeyOrder, NonKeyColumns, lastSeen) [student]
+|||                        + sitting KeyLock(KeyOrder, ForKeyShare) [student]
+|||   3 heartbeat:         playerSession KeyUpd(KeyOrder, NonKeyColumns, lastSeen) [student]
+|||   4 enterClock:        sitting KeySel [student] + sitting KeyLock(KeyOrder, ForKeyShare) [student]
+|||   5 invalidateSitting: sitting KeyUpd(KeyOrder, NonKeyColumns, standing) [student]
+|||                        + owedGapAnalysis maintenance (reads sitting, gapAnalysis, owedGapAnalysis; writes owedGapAnalysis) [student]
+||| Expected: ZERO whole-table RelationLocks on saveAnswer (2), heartbeat (3), enterClock (4), invalidateSitting (5);
+||| assignSitting (0) takes relation sitting (not owedGapAnalysis/gapAnalysis); claimSession (1) takes relation playerSession (not sitting).
+alphaTestHotPath : Catalogue
+alphaTestHotPath = MkCatalogue
+  [ writer "assignSitting"
+      (stmt (inGroup "student" "s" (acc "sitting" (Ins KeyOrder WithSecondaryUnique))) [])
+      [ stmt (checkRead "sittingPubId" ViolationRead (acc "sitting" (PredSel (named ["pubId"]) (named ["pubId", "sittingId", "studentId"])))) []
+      , stmt (inGroup "student" "s" (acc "owedGapAnalysis" (PredSel allAttrs allAttrs)))
+             [ inGroup "student" "s" (acc "gapAnalysis" (PredSel (named ["status", "sittingId", "studentId"]) (named ["status", "sittingId", "studentId"])))
+             , inGroup "student" "s" (acc "sitting" (PredSel (named ["pubId", "sittingId", "standing", "studentId"]) (named ["pubId", "sittingId", "standing", "studentId"])))
+             , inGroup "student" "s" (acc "owedGapAnalysis" (KeyDel KeyOrder)) ]
+      , stmt (inGroup "student" "s" (acc "owedGapAnalysis" (PredSel allAttrs allAttrs)))
+             [ inGroup "student" "s" (acc "gapAnalysis" (PredSel (named ["status", "sittingId", "studentId"]) (named ["status", "sittingId", "studentId"])))
+             , inGroup "student" "s" (acc "sitting" (PredSel (named ["pubId", "sittingId", "standing", "studentId"]) (named ["pubId", "sittingId", "standing", "studentId"])))
+             , inGroup "student" "s" (acc "owedGapAnalysis" (KeyUpd KeyOrder NonKeyColumns (named ["sittingId", "studentId"]) (named ["pubId"]))) ]
+      , stmt (inGroup "student" "s" (acc "owedGapAnalysis" (PredSel allAttrs allAttrs)))
+             [ inGroup "student" "s" (acc "gapAnalysis" (PredSel (named ["status", "sittingId", "studentId"]) (named ["status", "sittingId", "studentId"])))
+             , inGroup "student" "s" (acc "sitting" (PredSel (named ["pubId", "sittingId", "standing", "studentId"]) (named ["pubId", "sittingId", "standing", "studentId"])))
+             , inGroup "student" "s" (acc "owedGapAnalysis" (Ins KeyOrder KeySlotOnly)) ] ]
+  , writer "claimSession"
+      (stmt (inGroup "student" "s" (acc "sitting" (KeyUpd KeyOrder NonKeyColumns (named ["sittingId", "studentId"]) (named ["phase"])))) [])
+      [ stmt (inGroup "student" "s" (acc "playerSession" (Ins KeyOrder WithSecondaryUnique)))
+             [ inGroup "student" "s" (acc "playerSession" (KeyUpd KeyOrder KeyColumns (named ["studentId", "targetId"]) (named ["sessionId", "lastSeen"]))) ]
+      , stmt (checkRead "sessionIdKey" ViolationRead (acc "playerSession" (PredSel (named ["sessionId"]) (named ["sessionId", "studentId", "targetId"])))) [] ]
+  , writer "saveAnswer"
+      (stmt (inGroup "student" "s" (acc "playerSession" (KeyUpd KeyOrder NonKeyColumns (named ["studentId", "targetId"]) (named ["lastSeen"])))) [])
+      [ stmt (inGroup "student" "s" (acc "sitting" (KeyUpd KeyOrder NonKeyColumns (named ["sittingId", "studentId"]) (named ["phase"])))) []
+      , stmt (inGroup "student" "s" (checkRead "clockSittingFk" ParentProbe (acc "sitting" (KeyLock KeyOrder ForKeyShare (named ["sittingId", "studentId"]))))) [] ]
+  , writer "heartbeat"
+      (stmt (inGroup "student" "s" (acc "playerSession" (KeyUpd KeyOrder NonKeyColumns (named ["studentId", "targetId"]) (named ["lastSeen"])))) []) []
+  , writer "enterClock"
+      (stmt (inGroup "student" "s" (acc "sitting" (PredSel (named ["sittingId", "studentId", "phase"]) (named ["sittingId", "studentId", "phase"])))) [])
+      [ stmt (inGroup "student" "s" (checkRead "clockSittingFk" ParentProbe (acc "sitting" (KeyLock KeyOrder ForKeyShare (named ["sittingId", "studentId"]))))) [] ]
+  , writer "invalidateSitting"
+      (stmt (inGroup "student" "s" (acc "sitting" (KeyUpd KeyOrder NonKeyColumns (named ["sittingId", "studentId"]) (named ["standing"])))) [])
+      [ stmt (inGroup "student" "s" (acc "owedGapAnalysis" (PredSel allAttrs allAttrs)))
+             [ inGroup "student" "s" (acc "gapAnalysis" (PredSel (named ["status", "sittingId", "studentId"]) (named ["status", "sittingId", "studentId"])))
+             , inGroup "student" "s" (acc "sitting" (PredSel (named ["pubId", "sittingId", "standing", "studentId"]) (named ["pubId", "sittingId", "standing", "studentId"])))
+             , inGroup "student" "s" (acc "owedGapAnalysis" (KeyDel KeyOrder)) ]
+      , stmt (inGroup "student" "s" (acc "owedGapAnalysis" (PredSel allAttrs allAttrs)))
+             [ inGroup "student" "s" (acc "gapAnalysis" (PredSel (named ["status", "sittingId", "studentId"]) (named ["status", "sittingId", "studentId"])))
+             , inGroup "student" "s" (acc "sitting" (PredSel (named ["pubId", "sittingId", "standing", "studentId"]) (named ["pubId", "sittingId", "standing", "studentId"])))
+             , inGroup "student" "s" (acc "owedGapAnalysis" (KeyUpd KeyOrder NonKeyColumns (named ["sittingId", "studentId"]) (named ["pubId"]))) ]
+      , stmt (inGroup "student" "s" (acc "owedGapAnalysis" (PredSel allAttrs allAttrs)))
+             [ inGroup "student" "s" (acc "gapAnalysis" (PredSel (named ["status", "sittingId", "studentId"]) (named ["status", "sittingId", "studentId"])))
+             , inGroup "student" "s" (acc "sitting" (PredSel (named ["pubId", "sittingId", "standing", "studentId"]) (named ["pubId", "sittingId", "standing", "studentId"])))
+             , inGroup "student" "s" (acc "owedGapAnalysis" (Ins KeyOrder KeySlotOnly)) ] ]
+  ]
+  [ MkConstraintFacts (con "sittingPubId") NativeKey
+  , MkConstraintFacts (con "sessionIdKey") NativeKey
+  , MkConstraintFacts (con "clockSittingFk") NativeInclusion ]
+
+||| orderRows cycle preference: a row-order cycle between `aCross` (has a cross-group secondary unique) and `bKeyed`
+||| (group-scoped only) MUST pick `bKeyed` (pure keyed `group student[1]`, ZERO whole-table RelationLock).
+orderRowsPreferKeyed : Catalogue
+orderRowsPreferKeyed = MkCatalogue
+  [ writer "p1"
+      (stmt (inGroup "student" "s" (acc "aCross" (Ins OneRow WithSecondaryUnique))) [])
+      [ stmt (inGroup "student" "s" (acc "bKeyed" (KeyUpd OneRow NonKeyColumns key v))) [] ]
+  , writer "p2"
+      (stmt (inGroup "student" "s" (acc "bKeyed" (KeyUpd OneRow NonKeyColumns key v))) [])
+      [ stmt (inGroup "student" "s" (acc "aCross" (KeyUpd OneRow NonKeyColumns key v))) [] ]
+  ] []
+
+||| Soundness negative control (proved on live PG19): P0 locks ungrouped `globalQ`, then inserts into `sitting`
+||| (WithSecondaryUnique); P1 updates `sitting` (NonKeyColumns, under `student`), then locks `globalQ`.
+||| In PG19, P0's `_bt_check_unique` WAITS on P1's HOT/non-HOT non-key update on `sitting`, while P1 waits on P0 on
+||| `globalQ` — a real 40P01 deadlock if neither `globalQ` nor both sides of `sitting` hold a whole-relation lock!
+secondaryUniqueCrossDeadlock : Catalogue
+secondaryUniqueCrossDeadlock = MkCatalogue
+  [ writer "p0"
+      (stmt (acc "globalQ" (KeyUpd OneRow NonKeyColumns key v)) [])
+      [ stmt (inGroup "student" "s" (acc "sitting" (Ins OneRow WithSecondaryUnique))) [] ]
+  , writer "p1"
+      (stmt (inGroup "student" "s" (acc "sitting" (KeyUpd OneRow NonKeyColumns key v))) [])
+      [ stmt (acc "globalQ" (KeyUpd OneRow NonKeyColumns key v)) [] ]
+  ] []
+
+||| Soundness control: a forged plan giving P0 (RelationLock sitting + GroupAt student) and P1 (GroupAt student only,
+||| without RelationLock globalQ or RelationLock sitting) MUST be refused as RowOrderBroken.
+secondaryUniqueCrossDeadlockForged : List Outcome
+secondaryUniqueCrossDeadlockForged =
+  let grpKey = MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "s" :& KNil)
+      gLock = GroupAt (Declared (grp "student")) grpKey
+      held = insertMap 1 [MkHeld gLock ExclusiveLock]
+               (insertMap 0 [MkHeld (RelationLock (rel "sitting")) ExclusiveLock, MkHeld gLock ExclusiveLock] emptyMap)
+      got = checkPlan secondaryUniqueCrossDeadlock (planOf (MkHoldings held) emptyMap)
+      ok = case got of { RowOrderBroken _ _ => True; _ => False }
+   in [MkOutcome "secondary-unique cross-table deadlock: forged split plan refused as RowOrderBroken" ok (checkName got)]
+
+||| KeyLock (FOR KEY SHARE) vs secondary-unique PredSel probe: two read-only accesses NEVER conflict in MVRC, so
+||| `enterClock` (KeyLock ForKeyShare under `student`) must take ZERO RelationLock on `sitting`.
+keyLockVsSecondaryProbe : Catalogue
+keyLockVsSecondaryProbe = MkCatalogue
+  [ writer "assignSitting"
+      (stmt (inGroup "student" "s" (acc "sitting" (Ins KeyOrder WithSecondaryUnique))) [])
+      [ stmt (checkRead "sittingPubId" ViolationRead (acc "sitting" (PredSel (named ["pubId"]) (named ["pubId", "sittingId", "studentId"])))) [] ]
+  , writer "enterClock"
+      (stmt (inGroup "student" "s" (acc "sitting" (PredSel (named ["sittingId", "studentId", "phase"]) (named ["sittingId", "studentId", "phase"])))) [])
+      [ stmt (inGroup "student" "s" (checkRead "clockSittingFk" ParentProbe (acc "sitting" (KeyLock KeyOrder ForKeyShare (named ["sittingId", "studentId"]))))) [] ]
+  ]
+  [ MkConstraintFacts (con "sittingPubId") NativeKey
+  , MkConstraintFacts (con "clockSittingFk") NativeInclusion ]
+
+expectNoRelLocksFor : String -> Catalogue -> List Nat -> List Outcome
+expectNoRelLocksFor name cat progs = planned cat k name
+  where
+    k : RobustPlan cat -> List Outcome
+    k rp =
+      let got = planLocksHeld rp.plan
+          bad = filter (\(p, h) => andB (elem p progs) (case h.target of { RelationLock _ => True; _ => False })) got
+          check = checkPlan cat rp.plan
+          coarse = checkPlan cat (coarsePlan cat)
+          uncaught = negativeControls cat rp
+       in [ MkOutcome (name ++ ": plan checks") (holdsOk check) (checkName check)
+          , MkOutcome (name ++ ": coarse plan checks") (holdsOk coarse) (checkName coarse)
+          , MkOutcome (name ++ ": zero RelationLocks on hot programs") (isNil bad) (showLocks got)
+          , MkOutcome (name ++ ": every dropped lock caught") (isNil uncaught) (concat (intersperse ", " uncaught)) ]
+
 cases : List Outcome
 cases =
   expectPlan "counter" counter []
@@ -945,6 +1079,27 @@ cases =
        [(0, "relation gate/shared"), (1, "relation gate/exclusive")]
   ++ expectGuardLocks "guardLocks: late lock point preserved takes keyed locks" guardLateKeyedCat [rel "gate"]
        [(0, "group tenant[1]/shared"), (1, "group tenant[1]/exclusive")]
+  ++ expectNoRelLocksFor "G7 AlphaTest hot-path (saveAnswer, heartbeat, enterClock, invalidateSitting)" alphaTestHotPath [2, 3, 4, 5]
+  ++ expectUnlockedRefused "G7 AlphaTest hot-path" alphaTestHotPath
+  ++ planned alphaTestHotPath (\rp =>
+       let got = planLocksHeld rp.plan
+           noBad0 = not (any (\(p, h) => andB (p == 0) (orB (h.target == RelationLock (rel "owedGapAnalysis")) (h.target == RelationLock (rel "gapAnalysis")))) got)
+           noBad1 = not (any (\(p, h) => andB (p == 1) (h.target == RelationLock (rel "sitting"))) got)
+        in [ MkOutcome "G7 AlphaTest hot-path: assignSitting has no RelationLock on owedGapAnalysis/gapAnalysis" noBad0 (showLocks got)
+           , MkOutcome "G7 AlphaTest hot-path: claimSession has no RelationLock on sitting" noBad1 (showLocks got) ])
+       "G7 AlphaTest hot-path extra"
+  ++ expectPlan "G7 orderRows prefers keyed relation in cycle" orderRowsPreferKeyed [(0, "group student[1]"), (1, "group student[1]")]
+  ++ expectUnlockedRefused "G7 orderRows prefers keyed relation in cycle" orderRowsPreferKeyed
+  ++ expectUnlockedRefused "G7 secondary-unique cross-table deadlock" secondaryUniqueCrossDeadlock
+  ++ secondaryUniqueCrossDeadlockForged
+  ++ planned secondaryUniqueCrossDeadlock (\rp =>
+       let check = checkPlan secondaryUniqueCrossDeadlock rp.plan
+           uncaught = negativeControls secondaryUniqueCrossDeadlock rp
+        in [ MkOutcome "G7 secondary-unique cross-table deadlock: plan checks" (holdsOk check) (checkName check)
+           , MkOutcome "G7 secondary-unique cross-table deadlock: every dropped lock caught" (isNil uncaught) (concat (intersperse ", " uncaught)) ])
+       "G7 secondary-unique cross-table deadlock"
+  ++ expectNoRelLocksFor "G7 KeyLock ForKeyShare vs secondary-unique PredSel probe" keyLockVsSecondaryProbe [1]
+  ++ expectUnlockedRefused "G7 KeyLock ForKeyShare vs secondary-unique PredSel probe" keyLockVsSecondaryProbe
 
 -- The planner's budget ----------------------------------------------------------------------------------------
 

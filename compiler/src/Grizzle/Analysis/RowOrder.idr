@@ -125,9 +125,25 @@ inserts : RowMode -> Bool
 inserts InsertKeyRow = True
 inserts _ = False
 
-||| Two row-locking classes of one relation whose modes conflict (a class paired with itself is two calls of its
-||| programs), with the serializers that keep their members from waiting on each other: the relation's lock alone
-||| where a wait is in a secondary unique index.
+||| Whether an access writes a tuple version (`xmin` / non-lock-only `xmax`): pure locking reads (`KeyLock`, `PredLock`)
+||| set `HEAP_XMAX_IS_LOCKED_ONLY`, so PostgreSQL's `HeapTupleSatisfiesDirty` never makes a cross-group secondary unique
+||| (`_bt_check_unique`) or exclusion check wait on them.
+modifiesTuple : AccessOp -> Bool
+modifiesTuple (Ins _ _) = True
+modifiesTuple (KeyUpd _ _ _ _) = True
+modifiesTuple (PredUpd _ _ _ _ _) = True
+modifiesTuple (KeyDel _) = True
+modifiesTuple (PredDel _ _) = True
+modifiesTuple _ = False
+
+||| A directed wait link between two row-locking classes of one relation: a member of `fromClass` (the waiter) can wait
+||| on a lock held by a member of `toClass` (the holder), with the serializers that prevent that wait.
+|||
+||| Cross-group secondary unique/exclusion waits occur when `fromClass` `entersSecondaryUnique` AND `toClass`
+||| `modifiesTuple`, and are serialized only by the whole-relation lock. Every other wait is on a heap tuple, primary
+||| key, or group-scoped unique index: because a declared lock group's lead columns are an immutable prefix of the
+||| primary key, two calls on disjoint group keys touch disjoint tuples and disjoint PK/group-scoped index slots, so the
+||| declared lock group (or its grain or stored key) serializes it even when the holder also enters a secondary unique.
 public export
 record RowLink where
   constructor MkRowLink
@@ -138,15 +154,16 @@ record RowLink where
 rowLinkOf : AccessClass -> AccessClass -> List RowLink
 rowLinkOf c d = case (rowModeOf c.sample.op, rowModeOf d.sample.op) of
   (Found mc, Found md) =>
-    if not (rowConflict mc md) then []
-    else
-      let ss = if orB (entersSecondaryUnique c.sample.op) (entersSecondaryUnique d.sample.op)
-                 then serializerOfLocks c d (RelationLock c.sample.rel) (RelationLock d.sample.rel)
-                 else let needsDeclared = orB (orB (inserts mc) (inserts md))
-                                              (orB (entersGroupScopedUnique c.sample.op) (entersGroupScopedUnique d.sample.op))
-                       in concatMap (\s => let (tc, td) = serializerTargets s in serializerOfLocks c d tc td)
-                            (filter (keyWaitServes needsDeclared) (neToList (serializersOf c.sample d.sample)))
-       in [MkRowLink c.classId d.classId ss]
+    if andB (entersSecondaryUnique c.sample.op) (modifiesTuple d.sample.op)
+      then [MkRowLink c.classId d.classId (serializerOfLocks c d (RelationLock c.sample.rel) (RelationLock d.sample.rel))]
+      else if not (rowConflict mc md) then []
+      else
+        let needsDeclared = orB (orB (inserts mc) (inserts md))
+                                (orB (orB (entersGroupScopedUnique c.sample.op) (entersGroupScopedUnique d.sample.op))
+                                     (orB (entersSecondaryUnique c.sample.op) (entersSecondaryUnique d.sample.op)))
+            ss = concatMap (\s => let (tc, td) = serializerTargets s in serializerOfLocks c d tc td)
+                   (filter (keyWaitServes needsDeclared) (neToList (serializersOf c.sample d.sample)))
+         in [MkRowLink c.classId d.classId ss]
   _ => []
 
 ||| Every program's effects, the row-locking classes by relation, and the row links between them. O(A) members
@@ -182,12 +199,19 @@ export
 lockedRelationCount : RowLockers -> Nat
 lockedRelationCount rl = length (mapToList rl.byRel)
 
-||| The exposed row locks, by (program, statement, index in statement): members of a class with a status some
-||| member of a linked class with its status does not serialize against. O(A log A + L) for L subclass pairs.
-exposedSet : RowLockers -> Holdings -> TotalMap (Nat, Nat, Nat) ()
-exposedSet rl h =
+||| The exposed row-lock roles under held locks, by (program, statement, index in statement):
+||| - `canWait`: accesses that can block waiting on some unserialized conflicting holder;
+||| - `canBlock`: accesses that some unserialized conflicting waiter can block on while held.
+||| O(A log A + L) for L subclass pairs.
+record ExposedSets where
+  constructor MkExposedSets
+  canWait : TotalMap (Nat, Nat, Nat) ()
+  canBlock : TotalMap (Nat, Nat, Nat) ()
+
+exposedSets : RowLockers -> Holdings -> ExposedSets
+exposedSets rl h =
   let subs = foldl (\m, c => insertMap c.classId (subStatuses c) m) emptyMap rl.rowClasses
-   in foldl (markLink subs) emptyMap rl.rowLinks
+   in foldl (markLink subs) (MkExposedSets emptyMap emptyMap) rl.rowLinks
   where
     subStatuses : AccessClass -> List (List TargetMode, List (Nat, Effect))
     subStatuses c = mapToList (foldl (\m, (p, e) => insertWithMap (++) (statusOf h p c) [(p, e)] m) emptyMap c.members)
@@ -195,16 +219,17 @@ exposedSet rl h =
     markAll : List (Nat, Effect) -> TotalMap (Nat, Nat, Nat) () -> TotalMap (Nat, Nat, Nat) ()
     markAll ms m = foldl (\acc, (p, e) => insertMap (p, e.pos, e.sub) () acc) m ms
 
-    markLink : TotalMap Nat (List (List TargetMode, List (Nat, Effect))) -> TotalMap (Nat, Nat, Nat) () -> RowLink
-            -> TotalMap (Nat, Nat, Nat) ()
-    markLink subs m l =
+    markLink : TotalMap Nat (List (List TargetMode, List (Nat, Effect))) -> ExposedSets -> RowLink -> ExposedSets
+    markLink subs st l =
       let froms = entriesAt l.fromClass subs
           tos = entriesAt l.toClass subs
-       in foldl (\acc, (sa, ma) =>
-            if any (\(sb, _) => not (linkSerialized sa sb l.rowSerializers)) tos then markAll ma acc else acc) m froms
-
-exposedOf : TotalMap (Nat, Nat, Nat) () -> EffectSet -> List Effect
-exposedOf set es = filter (\e => memberMap (es.program, e.pos, e.sub) set) es.effects
+          wait' = foldl (\acc, (sa, ma) =>
+                    if any (\(sb, _) => not (linkSerialized sa sb l.rowSerializers)) tos then markAll ma acc else acc)
+                  st.canWait froms
+          block' = foldl (\acc, (sb, mb) =>
+                     if any (\(sa, _) => not (linkSerialized sa sb l.rowSerializers)) froms then markAll mb acc else acc)
+                   st.canBlock tos
+       in MkExposedSets wait' block'
 
 ||| Whether an access locks several rows in an order the ranking cannot rely on: in scan order, or in a secondary
 ||| unique index whose order is not the statement's.
@@ -223,33 +248,54 @@ manyRows e = case rowLockMode e of
   Found (_, _) => True
   Missing => False
 
-||| The order a program takes its exposed row locks in, as edges between their relations: each to the next, both
-||| ways where one statement interleaves the rows of two accesses, and a relation to itself where its rows are
-||| taken in an order the ranking cannot rely on.
-precedenceOf : List Effect -> List (RelRef, RelRef)
-precedenceOf es = loops es ++ chain es
+||| The directed precedence edges one program requires: `(h.rel, w.rel)` for every holder `h` (`canBlock`) that can be
+||| held when a waiter `w` (`canWait`) blocks — either `h` is in an earlier statement, or in the same statement before
+||| `w` (or in either order when either locks many rows), or `h == w` and `unordered h` (self-loop).
+precedenceForProgram : ExposedSets -> EffectSet -> List (RelRef, RelRef)
+precedenceForProgram sets es =
+  let tagged = map (\e => (e, memberMap (es.program, e.pos, e.sub) sets.canWait, memberMap (es.program, e.pos, e.sub) sets.canBlock)) es.effects
+      relevant = filter (\(_, w, b) => orB w b) tagged
+   in walk emptyMap (groupByPos relevant)
   where
-    loops : List Effect -> List (RelRef, RelRef)
-    loops [] = []
-    loops (e :: rest) = if unordered e then (e.access.rel, e.access.rel) :: loops rest else loops rest
+    groupByPos : List (Effect, Bool, Bool) -> List (List (Effect, Bool, Bool))
+    groupByPos [] = []
+    groupByPos (x :: xs) = go (fst x).pos [x] xs
+      where
+        go : Nat -> List (Effect, Bool, Bool) -> List (Effect, Bool, Bool) -> List (List (Effect, Bool, Bool))
+        go _ acc [] = [reverse acc]
+        go p acc (y :: ys) =
+          if (fst y).pos == p
+            then go p (y :: acc) ys
+            else reverse acc :: go (fst y).pos [y] ys
 
-    link : Effect -> Effect -> List (RelRef, RelRef)
-    link a b =
-      if andB (a.pos == b.pos) (orB (manyRows a) (manyRows b))
-        then [(a.access.rel, b.access.rel), (b.access.rel, a.access.rel)]
-        else [(a.access.rel, b.access.rel)]
+    stmtEdges : List RelRef -> List (Effect, Bool, Bool) -> List (RelRef, RelRef)
+    stmtEdges heldPrev grp =
+      let waits = filter (\(_, w, _) => w) grp
+          blocks = filter (\(_, _, b) => b) grp
+          fromPrev = [ (r, w.access.rel) | (w, _, _) <- waits, r <- heldPrev ]
+          within = concatMap (\(w, _, _) =>
+                     concatMap (\(h, _, _) =>
+                       if h.sub == w.sub
+                         then if unordered h then [(h.access.rel, h.access.rel)] else []
+                         else if orB (h.sub < w.sub) (orB (manyRows h) (manyRows w))
+                                then [(h.access.rel, w.access.rel)]
+                                else []) blocks) waits
+       in fromPrev ++ within
 
-    chain : List Effect -> List (RelRef, RelRef)
-    chain (a :: b :: rest) = link a b ++ chain (b :: rest)
-    chain _ = []
+    walk : TotalMap RelRef () -> List (List (Effect, Bool, Bool)) -> List (RelRef, RelRef)
+    walk _ [] = []
+    walk held (grp :: rest) =
+      let edges = stmtEdges (mapKeys held) grp
+          held' = foldl (\m, (e, _, b) => if b then insertMap e.access.rel () m else m) held grp
+       in edges ++ walk held' rest
 
-precedenceFrom : RowLockers -> TotalMap (Nat, Nat, Nat) () -> List (RelRef, RelRef)
-precedenceFrom rl set = concatMap (\es => precedenceOf (exposedOf set es)) rl.programs
+precedenceFrom : RowLockers -> ExposedSets -> List (RelRef, RelRef)
+precedenceFrom rl sets = concatMap (precedenceForProgram sets) rl.programs
 
 ||| The relation order every program's exposed row locks need, under the held locks.
 export
 precedence : RowLockers -> Holdings -> List (RelRef, RelRef)
-precedence rl h = precedenceFrom rl (exposedSet rl h)
+precedence rl h = precedenceFrom rl (exposedSets rl h)
 
 ||| The relations of a cyclic component of the precedence graph, if any.
 export

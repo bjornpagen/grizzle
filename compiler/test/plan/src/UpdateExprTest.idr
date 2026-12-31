@@ -6,7 +6,8 @@
 |||    - `Analysis.Catalogue` records `SplitRead` reads of `Doc` (with `rev`, `score`) and `Frozen` before `KeyUpd`,
 |||      while `unsplitAntiUpdate` emits 0 split reads.
 |||    - `Analysis.Robust` proves `RobustRC` and `DeadlockFree`, moving `casBump` and `batchBump` to lock point 0
-|||      (`BeforeFirstStatement`) with an exclusive `RelationLock` on `Doc` so concurrent writers serialize before reading.
+|||      (`BeforeFirstStatement`) with an exclusive keyed `GroupAt (Declared DocGroup)` lock (zero `RelationLock Doc`,
+|||      preserving lock-group locality through stored derived `ActiveDoc` maintenance).
 |||    - `Plan.Catalogue` verifies `ActiveDoc` is `Stored`, emits PK-ordered `UpdateByKey` (`ORDER BY doc ASC`),
 |||      `MaintainCall` for `ActiveDoc`, and a commit-time probe for `DocOverCap` on all three update shapes.
 ||| 2. Sum-arm `AtomsBuiltin` (`BSumArm`) read-modify-write (`bumpTicket`):
@@ -607,7 +608,8 @@ checkCasAndDelta pg =
                     let lp = pointOf (placementOf (planPoints rp.plan) ix)
                         held = holdingsOf (planHoldings rp.plan) ix in
                     (if lp == 0 then [] else [progNm ++ ": expected lockPoint 0 (BeforeFirstStatement), got " ++ show lp])
-                    ++ (if hasExclusiveRelLock "Doc" held then [] else [progNm ++ ": missing ExclusiveLock on RelationLock Doc"])
+                    ++ (if hasExclusiveGroupLock "DocGroup" held then [] else [progNm ++ ": missing ExclusiveLock on GroupAt (Declared DocGroup)"])
+                    ++ (if not (hasExclusiveRelLock "Doc" held) then [] else [progNm ++ ": unexpectedly escalated to RelationLock Doc"])
                 planErr = case entailConstraints (schemaOf ls) ls of
                   Done cpl => case proveAccess cpl sp ls of
                     Done proofs => case renderNamed (schemaOf ls) of
