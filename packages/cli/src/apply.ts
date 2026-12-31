@@ -2007,6 +2007,26 @@ export type ParsedPreFinalDdl =
 			readonly targetSchema: string
 	  }
 	| {
+			readonly kind: "renameColumn"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly fromColumn: string
+			readonly toColumn: string
+	  }
+	| {
+			readonly kind: "renameConstraint"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly fromConstraint: string
+			readonly toConstraint: string
+	  }
+	| {
+			readonly kind: "renameIndex"
+			readonly indexSchema: string
+			readonly fromIndex: string
+			readonly toIndex: string
+	  }
+	| {
 			readonly kind: "moveDomainToSchema"
 			readonly domainSchema: string
 			readonly domainName: string
@@ -2316,6 +2336,52 @@ const parseRevokeOnTable = (stmt: string): PgQualRead => {
 		return { kind: "none" }
 	}
 	return readPgQualIdent(stmt, onIdx.value + " ON TABLE ".length)
+}
+
+/** Extracts column names from a column-level `REVOKE <priv> (<col>, ...) ON TABLE ...` statement (empty for table-level revokes). */
+const revokeColumnsOfStmt = (stmt: string): ReadonlyArray<string> => {
+	const afterRevoke = matchSqlKeyword(stmt, 0, "REVOKE")
+	if (Option.isNone(afterRevoke)) {
+		return []
+	}
+	const onIdx = Str.indexOf(" ON TABLE ")(stmt)
+	if (Option.isNone(onIdx)) {
+		return []
+	}
+	const head = Str.slice(afterRevoke.value, onIdx.value)(stmt)
+	const openIdx = Str.indexOf("(")(head)
+	if (Option.isNone(openIdx)) {
+		return []
+	}
+	const cols: Array<string> = []
+	let cur = openIdx.value + 1
+	while (cur < head.length) {
+		cur = skipSqlLeading(head, cur)
+		if (head[cur] === ")") {
+			break
+		}
+		const id = readPgIdent(head, cur)
+		if (id.kind === "none") {
+			return []
+		}
+		cols.push(id.name)
+		cur = skipSqlLeading(head, id.next)
+		if (head[cur] === ",") {
+			cur += 1
+		}
+	}
+	return cols
+}
+
+/** Extracts column names referenced by any `REVOKE ... ON TABLE` statement in a SQL file (standalone or inside an acting-for block). */
+const revokeColumnsOfFile = (sql: string): ReadonlyArray<string> => {
+	const cols: Array<string> = []
+	for (const s of splitSqlStatements(sql)) {
+		for (const c of revokeColumnsOfStmt(s)) {
+			cols.push(c)
+		}
+	}
+	return cols
 }
 
 const isSetOrResetRoleStmt = (stmt: string): boolean => {
@@ -3264,6 +3330,27 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 		}
 		return { kind: "other" }
 	}
+	const afterIndexTop = matchSqlKeyword(sql, afterAlter.value, "INDEX")
+	if (Option.isSome(afterIndexTop)) {
+		const idxQual = readPgQualIdent(sql, afterIndexTop.value)
+		if (idxQual.kind === "none") {
+			return { kind: "other" }
+		}
+		const afterRename = matchSqlKeyword(sql, idxQual.next, "RENAME")
+		const afterTo = Option.flatMap(afterRename, (n) => matchSqlKeyword(sql, n, "TO"))
+		const tgt = Option.isSome(afterTo)
+			? readPgIdent(sql, afterTo.value)
+			: ({ kind: "none" } as const)
+		if (tgt.kind !== "none" && isSingleStatementEnd(sql, tgt.next)) {
+			return {
+				kind: "renameIndex",
+				indexSchema: idxQual.schema,
+				fromIndex: idxQual.name,
+				toIndex: tgt.name
+			}
+		}
+		return { kind: "other" }
+	}
 	const afterTable = matchSqlKeyword(sql, afterAlter.value, "TABLE")
 	if (Option.isNone(afterTable)) {
 		return { kind: "other" }
@@ -3298,6 +3385,50 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 	const afterReset = matchSqlKeyword(sql, tblQual.next, "RESET")
 	if (Option.isSome(afterReset) && isResetFillfactorOption(sql, afterReset.value)) {
 		return { kind: "createOrReplace" }
+	}
+	const afterRename = matchSqlKeyword(sql, tblQual.next, "RENAME")
+	if (Option.isSome(afterRename)) {
+		const afterCon = matchSqlKeyword(sql, afterRename.value, "CONSTRAINT")
+		if (Option.isSome(afterCon)) {
+			const fromCon = readPgIdent(sql, afterCon.value)
+			const afterTo =
+				fromCon.kind !== "none" ? matchSqlKeyword(sql, fromCon.next, "TO") : Option.none()
+			const toCon = Option.isSome(afterTo)
+				? readPgIdent(sql, afterTo.value)
+				: ({ kind: "none" } as const)
+			if (
+				fromCon.kind !== "none" &&
+				toCon.kind !== "none" &&
+				isSingleStatementEnd(sql, toCon.next)
+			) {
+				return {
+					kind: "renameConstraint",
+					tableSchema: tblQual.schema,
+					tableName: tblQual.name,
+					fromConstraint: fromCon.name,
+					toConstraint: toCon.name
+				}
+			}
+			return { kind: "other" }
+		}
+		const afterCol = matchSqlKeyword(sql, afterRename.value, "COLUMN")
+		const colCur = Option.isSome(afterCol) ? afterCol.value : afterRename.value
+		const fromCol = readPgIdent(sql, colCur)
+		const afterTo =
+			fromCol.kind !== "none" ? matchSqlKeyword(sql, fromCol.next, "TO") : Option.none()
+		const toCol = Option.isSome(afterTo)
+			? readPgIdent(sql, afterTo.value)
+			: ({ kind: "none" } as const)
+		if (fromCol.kind !== "none" && toCol.kind !== "none" && isSingleStatementEnd(sql, toCol.next)) {
+			return {
+				kind: "renameColumn",
+				tableSchema: tblQual.schema,
+				tableName: tblQual.name,
+				fromColumn: fromCol.name,
+				toColumn: toCol.name
+			}
+		}
+		return { kind: "other" }
 	}
 	const afterEnable = matchSqlKeyword(sql, tblQual.next, "ENABLE")
 	const afterDisable = Option.isNone(afterEnable)
@@ -4038,10 +4169,44 @@ const shouldSkipCreateView = (
 		return true
 	})
 
+const shouldSkipRevokeOnTable = (
+	db: PipelinedConnection,
+	fileAt: string,
+	tableSchema: string,
+	tableName: string,
+	fileSql: string
+): Effect.Effect<boolean, CliError> =>
+	Effect.gen(function* () {
+		const rel = yield* statement(
+			db,
+			`${fileAt}: inspecting relation ${tableSchema}.${tableName}`,
+			relationKindQuery,
+			[tableSchema, tableName]
+		)
+		if (rel.rows.length === 0) {
+			return true
+		}
+		const cols = revokeColumnsOfFile(fileSql)
+		for (const col of cols) {
+			const att = yield* statement(
+				db,
+				`${fileAt}: inspecting column ${tableSchema}.${tableName}.${col}`,
+				tableColumnExistsQuery,
+				[tableSchema, tableName, col]
+			)
+			if (att.rows.length === 0) {
+				return true
+			}
+		}
+		return false
+	})
+
 const shouldSkipPreFinalDdl = (
 	db: PipelinedConnection,
 	fileAt: string,
-	parsed: ParsedPreFinalDdl
+	fileSql: string,
+	parsed: ParsedPreFinalDdl,
+	laterInSegment: ReadonlyArray<ParsedPreFinalDdl>
 ): Effect.Effect<boolean, CliError> => {
 	switch (parsed.kind) {
 		case "other":
@@ -4074,6 +4239,133 @@ const shouldSkipPreFinalDdl = (
 					[parsed.targetSchema, parsed.tableName]
 				)
 				return dst.rows[0]?.[0] === "r"
+			})
+		case "renameColumn":
+			return Effect.gen(function* () {
+				const src = yield* statement(
+					db,
+					`${fileAt}: inspecting source column ${parsed.tableSchema}.${parsed.tableName}.${parsed.fromColumn}`,
+					tableColumnExistsQuery,
+					[parsed.tableSchema, parsed.tableName, parsed.fromColumn]
+				)
+				const dst = yield* statement(
+					db,
+					`${fileAt}: inspecting target column ${parsed.tableSchema}.${parsed.tableName}.${parsed.toColumn}`,
+					tableColumnExistsQuery,
+					[parsed.tableSchema, parsed.tableName, parsed.toColumn]
+				)
+				const hasFrom = src.rows.length > 0
+				const hasTo = dst.rows.length > 0
+				if (hasFrom && !hasTo) {
+					return false
+				}
+				if (!hasFrom && hasTo) {
+					return true
+				}
+				if (hasFrom && hasTo) {
+					const reoccupiedLater = Arr.some(
+						laterInSegment,
+						(other) =>
+							(other.kind === "addColumn" &&
+								other.tableSchema === parsed.tableSchema &&
+								other.tableName === parsed.tableName &&
+								other.columnName === parsed.fromColumn) ||
+							(other.kind === "renameColumn" &&
+								other.tableSchema === parsed.tableSchema &&
+								other.tableName === parsed.tableName &&
+								other.toColumn === parsed.fromColumn)
+					)
+					if (reoccupiedLater) {
+						return true
+					}
+				}
+				return yield* cliError(
+					new Diverged({
+						at: fileAt,
+						detail: `cannot verify column rename ${parsed.tableSchema}.${parsed.tableName}.${parsed.fromColumn} -> ${parsed.toColumn} (fromPresent=${String(hasFrom)}, toPresent=${String(hasTo)})`
+					})
+				)
+			})
+		case "renameConstraint":
+			return Effect.gen(function* () {
+				const src = yield* statement(
+					db,
+					`${fileAt}: inspecting source constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.fromConstraint}`,
+					tableConstraintStateQuery,
+					[parsed.tableSchema, parsed.tableName, parsed.fromConstraint]
+				)
+				const dst = yield* statement(
+					db,
+					`${fileAt}: inspecting target constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.toConstraint}`,
+					tableConstraintStateQuery,
+					[parsed.tableSchema, parsed.tableName, parsed.toConstraint]
+				)
+				const hasFrom = src.rows.length > 0
+				const hasTo = dst.rows.length > 0
+				if (hasFrom && !hasTo) {
+					return false
+				}
+				if (!hasFrom && hasTo) {
+					return true
+				}
+				if (hasFrom && hasTo) {
+					const reoccupiedLater = Arr.some(
+						laterInSegment,
+						(other) =>
+							(other.kind === "renameConstraint" &&
+								other.tableSchema === parsed.tableSchema &&
+								other.tableName === parsed.tableName &&
+								other.toConstraint === parsed.fromConstraint) ||
+							(other.kind === "addColumn" &&
+								other.tableSchema === parsed.tableSchema &&
+								other.tableName === parsed.tableName &&
+								`${other.columnName}__not_null` === parsed.fromConstraint) ||
+							((other.kind === "addCheckNotValid" ||
+								other.kind === "addNotNullNotValid" ||
+								other.kind === "addUniqueUsingIndex") &&
+								other.tableSchema === parsed.tableSchema &&
+								other.tableName === parsed.tableName &&
+								other.constraintName === parsed.fromConstraint)
+					)
+					if (reoccupiedLater) {
+						return true
+					}
+				}
+				return yield* cliError(
+					new Diverged({
+						at: fileAt,
+						detail: `cannot verify constraint rename ${parsed.tableSchema}.${parsed.tableName}.${parsed.fromConstraint} -> ${parsed.toConstraint} (fromPresent=${String(hasFrom)}, toPresent=${String(hasTo)})`
+					})
+				)
+			})
+		case "renameIndex":
+			return Effect.gen(function* () {
+				const src = yield* statement(
+					db,
+					`${fileAt}: inspecting source index ${parsed.indexSchema}.${parsed.fromIndex}`,
+					relationKindQuery,
+					[parsed.indexSchema, parsed.fromIndex]
+				)
+				const dst = yield* statement(
+					db,
+					`${fileAt}: inspecting target index ${parsed.indexSchema}.${parsed.toIndex}`,
+					relationKindQuery,
+					[parsed.indexSchema, parsed.toIndex]
+				)
+				const hasFrom = src.rows[0]?.[0] === "i"
+				const hasTo = dst.rows[0]?.[0] === "i"
+				if (hasFrom && !hasTo) {
+					return false
+				}
+				if (!hasFrom && hasTo) {
+					return true
+				}
+				return yield* cliError(
+					new Diverged({
+						at: fileAt,
+						detail: `cannot verify index rename ${parsed.indexSchema}.${parsed.fromIndex} -> ${parsed.toIndex} (fromPresent=${String(hasFrom)}, toPresent=${String(hasTo)})`
+					})
+				)
 			})
 		case "moveDomainToSchema":
 			return Effect.gen(function* () {
@@ -4126,15 +4418,7 @@ const shouldSkipPreFinalDdl = (
 						(res) => res.rows.length === 0
 					)
 		case "revokeOnTable":
-			return Effect.map(
-				statement(
-					db,
-					`${fileAt}: inspecting relation ${parsed.tableSchema}.${parsed.tableName}`,
-					relationKindQuery,
-					[parsed.tableSchema, parsed.tableName]
-				),
-				(res) => res.rows.length === 0
-			)
+			return shouldSkipRevokeOnTable(db, fileAt, parsed.tableSchema, parsed.tableName, fileSql)
 		case "createFunction":
 			return Effect.map(
 				statement(
@@ -4339,14 +4623,12 @@ const shouldSkipPreFinalDdl = (
 						(res) => res.rows.length === 0
 					)
 				case "revokeOnTable":
-					return Effect.map(
-						statement(
-							db,
-							`${fileAt}: inspecting relation ${parsed.check.tableSchema}.${parsed.check.tableName}`,
-							relationKindQuery,
-							[parsed.check.tableSchema, parsed.check.tableName]
-						),
-						(res) => res.rows.length === 0
+					return shouldSkipRevokeOnTable(
+						db,
+						fileAt,
+						parsed.check.tableSchema,
+						parsed.check.tableName,
+						fileSql
 					)
 			}
 		case "addForeignKeyValid":
@@ -4385,15 +4667,37 @@ const shouldSkipPreFinalDdl = (
 				(res) => res.rows.length === 1 && res.rows[0]?.[0] === "u"
 			)
 		case "dropTableConstraint":
-			return Effect.map(
-				statement(
+			return Effect.gen(function* () {
+				const res = yield* statement(
 					db,
 					`${fileAt}: inspecting constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.constraintName}`,
 					tableConstraintStateQuery,
 					[parsed.tableSchema, parsed.tableName, parsed.constraintName]
-				),
-				(res) => res.rows.length === 0
-			)
+				)
+				if (res.rows.length === 0) {
+					return true
+				}
+				const reoccupier = Arr.findFirst(
+					laterInSegment,
+					(other): other is Extract<ParsedPreFinalDdl, { readonly kind: "renameConstraint" }> =>
+						other.kind === "renameConstraint" &&
+						other.tableSchema === parsed.tableSchema &&
+						other.tableName === parsed.tableName &&
+						other.toConstraint === parsed.constraintName
+				)
+				if (Option.isSome(reoccupier)) {
+					const src = yield* statement(
+						db,
+						`${fileAt}: inspecting reoccupying source constraint ${parsed.tableSchema}.${parsed.tableName}.${reoccupier.value.fromConstraint}`,
+						tableConstraintStateQuery,
+						[parsed.tableSchema, parsed.tableName, reoccupier.value.fromConstraint]
+					)
+					if (src.rows.length === 0) {
+						return true
+					}
+				}
+				return false
+			})
 		case "addColumn":
 			return Effect.map(
 				statement(
@@ -4405,15 +4709,37 @@ const shouldSkipPreFinalDdl = (
 				(res) => res.rows.length === 1 && res.rows[0]?.[0] === "t"
 			)
 		case "dropColumn":
-			return Effect.map(
-				statement(
+			return Effect.gen(function* () {
+				const res = yield* statement(
 					db,
 					`${fileAt}: inspecting column ${parsed.tableSchema}.${parsed.tableName}.${parsed.columnName}`,
 					tableColumnExistsQuery,
 					[parsed.tableSchema, parsed.tableName, parsed.columnName]
-				),
-				(res) => res.rows.length === 0
-			)
+				)
+				if (res.rows.length === 0) {
+					return true
+				}
+				const reoccupier = Arr.findFirst(
+					laterInSegment,
+					(other): other is Extract<ParsedPreFinalDdl, { readonly kind: "renameColumn" }> =>
+						other.kind === "renameColumn" &&
+						other.tableSchema === parsed.tableSchema &&
+						other.tableName === parsed.tableName &&
+						other.toColumn === parsed.columnName
+				)
+				if (Option.isSome(reoccupier)) {
+					const src = yield* statement(
+						db,
+						`${fileAt}: inspecting reoccupying source column ${parsed.tableSchema}.${parsed.tableName}.${reoccupier.value.fromColumn}`,
+						tableColumnExistsQuery,
+						[parsed.tableSchema, parsed.tableName, reoccupier.value.fromColumn]
+					)
+					if (src.rows.length === 0) {
+						return true
+					}
+				}
+				return false
+			})
 		case "addDomainCheckNotValid":
 			return Effect.map(
 				statement(
@@ -4463,6 +4789,7 @@ const mustRunWhen =
 
 const preFinalCatalogProbeOf = (
 	fileAt: string,
+	fileSql: string,
 	parsedFk: ParsedAddFkNotValid,
 	parsed: ParsedPreFinalDdl
 ): PreFinalCatalogProbe => {
@@ -4502,6 +4829,30 @@ const preFinalCatalogProbeOf = (
 				values: [parsed.tableSchema, parsed.tableName],
 				verdict: mustRunWhen((rows) => rows.length > 0)
 			}
+		case "renameColumn":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting source column ${parsed.tableSchema}.${parsed.tableName}.${parsed.fromColumn}`,
+				text: tableColumnExistsQuery,
+				values: [parsed.tableSchema, parsed.tableName, parsed.fromColumn],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+		case "renameConstraint":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting source constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.fromConstraint}`,
+				text: tableConstraintStateQuery,
+				values: [parsed.tableSchema, parsed.tableName, parsed.fromConstraint],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+		case "renameIndex":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting source index ${parsed.indexSchema}.${parsed.fromIndex}`,
+				text: relationKindQuery,
+				values: [parsed.indexSchema, parsed.fromIndex],
+				verdict: mustRunWhen((rows) => rows[0]?.[0] === "i")
+			}
 		case "moveDomainToSchema":
 			return {
 				kind: "check",
@@ -4528,14 +4879,25 @@ const preFinalCatalogProbeOf = (
 						values: [parsed.tableSchema, parsed.tableName],
 						verdict: mustRunWhen((rows) => rows.length > 0)
 					}
-		case "revokeOnTable":
-			return {
-				kind: "check",
-				what: `${fileAt}: inspecting relation ${parsed.tableSchema}.${parsed.tableName}`,
-				text: relationKindQuery,
-				values: [parsed.tableSchema, parsed.tableName],
-				verdict: mustRunWhen((rows) => rows.length > 0)
-			}
+		case "revokeOnTable": {
+			const cols = revokeColumnsOfFile(fileSql)
+			const firstCol = cols[0]
+			return firstCol !== undefined && cols.length === 1
+				? {
+						kind: "check",
+						what: `${fileAt}: inspecting column ${parsed.tableSchema}.${parsed.tableName}.${firstCol}`,
+						text: tableColumnExistsQuery,
+						values: [parsed.tableSchema, parsed.tableName, firstCol],
+						verdict: mustRunWhen((rows) => rows.length > 0)
+					}
+				: {
+						kind: "check",
+						what: `${fileAt}: inspecting relation ${parsed.tableSchema}.${parsed.tableName}`,
+						text: relationKindQuery,
+						values: [parsed.tableSchema, parsed.tableName],
+						verdict: mustRunWhen((rows) => rows.length > 0)
+					}
+		}
 		case "createFunction":
 			return {
 				kind: "check",
@@ -4694,14 +5056,25 @@ const preFinalCatalogProbeOf = (
 						values: [parsed.check.viewSchema, parsed.check.viewName],
 						verdict: mustRunWhen((rows) => rows.length > 0)
 					}
-				case "revokeOnTable":
-					return {
-						kind: "check",
-						what: `${fileAt}: inspecting relation ${parsed.check.tableSchema}.${parsed.check.tableName}`,
-						text: relationKindQuery,
-						values: [parsed.check.tableSchema, parsed.check.tableName],
-						verdict: mustRunWhen((rows) => rows.length > 0)
-					}
+				case "revokeOnTable": {
+					const cols = revokeColumnsOfFile(fileSql)
+					const firstCol = cols[0]
+					return firstCol !== undefined && cols.length === 1
+						? {
+								kind: "check",
+								what: `${fileAt}: inspecting column ${parsed.check.tableSchema}.${parsed.check.tableName}.${firstCol}`,
+								text: tableColumnExistsQuery,
+								values: [parsed.check.tableSchema, parsed.check.tableName, firstCol],
+								verdict: mustRunWhen((rows) => rows.length > 0)
+							}
+						: {
+								kind: "check",
+								what: `${fileAt}: inspecting relation ${parsed.check.tableSchema}.${parsed.check.tableName}`,
+								text: relationKindQuery,
+								values: [parsed.check.tableSchema, parsed.check.tableName],
+								verdict: mustRunWhen((rows) => rows.length > 0)
+							}
+				}
 			}
 		case "addForeignKeyValid":
 			return {
@@ -5082,7 +5455,7 @@ export const planPreFinalTxSegment = (
 		const parsedFk = parseAddForeignKeyNotValid(x.text)
 		const parsed: ParsedPreFinalDdl =
 			parsedFk.kind === "addForeignKeyNotValid" ? { kind: "other" } : parsePreFinalDdl(x.text)
-		const probe = preFinalCatalogProbeOf(`${at}/${x.file}`, parsedFk, parsed)
+		const probe = preFinalCatalogProbeOf(`${at}/${x.file}`, x.text, parsedFk, parsed)
 		if (probe.kind === "check") {
 			if (sawAlwaysRun) {
 				return { kind: "perFile" }
@@ -5122,6 +5495,9 @@ export const planPreFinalTxSegment = (
 			case "moveTableToSchema":
 			case "moveDomainToSchema":
 			case "moveTypeToSchema":
+			case "renameColumn":
+			case "renameConstraint":
+			case "renameIndex":
 				return { kind: "perFile" }
 			case "alterTableRls": {
 				if (parsed.enabled) {
@@ -5140,6 +5516,9 @@ export const planPreFinalTxSegment = (
 				break
 			}
 			case "revokeOnTable": {
+				if (revokeColumnsOfFile(x.text).length > 1) {
+					return { kind: "perFile" }
+				}
 				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
 				if (
 					relations.has(tbl) ||
@@ -5458,6 +5837,9 @@ export const planPreFinalTxSegment = (
 						sawAlwaysRun = true
 						break
 					case "revokeOnTable": {
+						if (revokeColumnsOfFile(x.text).length > 1) {
+							return { kind: "perFile" }
+						}
 						const tbl = qualKey(parsed.check.tableSchema, parsed.check.tableName)
 						if (
 							relations.has(tbl) ||
@@ -5499,9 +5881,18 @@ const runPreFinalTxSegmentPerFile = (
 				"bounding migration lock wait",
 				`SET LOCAL lock_timeout = '${String(remainingMillis)}ms'`
 			)
+			const parsedSegment: ReadonlyArray<ParsedPreFinalDdl> = Arr.map(files, (f) =>
+				parseAddForeignKeyNotValid(f.text).kind === "addForeignKeyNotValid"
+					? ({ kind: "other" } as const)
+					: parsePreFinalDdl(f.text)
+			)
 			const outcome = yield* Effect.result(
 				Effect.gen(function* () {
-					for (const x of files) {
+					for (let idx = 0; idx < files.length; idx += 1) {
+						const x = files[idx]
+						if (x === undefined) {
+							continue
+						}
 						const parsedFk = parseAddForeignKeyNotValid(x.text)
 						if (parsedFk.kind === "addForeignKeyNotValid") {
 							const state = yield* checkExistingForeignKey(db, `${at}/${x.file}`, parsedFk)
@@ -5509,8 +5900,9 @@ const runPreFinalTxSegmentPerFile = (
 								continue
 							}
 						} else {
-							const parsedDdl = parsePreFinalDdl(x.text)
-							if (yield* shouldSkipPreFinalDdl(db, `${at}/${x.file}`, parsedDdl)) {
+							const parsedDdl = parsedSegment[idx] ?? parsePreFinalDdl(x.text)
+							const later = Arr.drop(parsedSegment, idx + 1)
+							if (yield* shouldSkipPreFinalDdl(db, `${at}/${x.file}`, x.text, parsedDdl, later)) {
 								continue
 							}
 						}

@@ -259,6 +259,11 @@ export
 alterTableRenameConstraintSql : QualIdent -> SqlIdent -> SqlIdent -> Sql
 alterTableRenameConstraintSql t old new = kws [KAlter, KTable] <~> qual t <~> kws [KRename, KConstraint] <~> ident old <~> kw KTo <~> ident new
 
+||| `ALTER INDEX <idx> RENAME TO <new>`.
+export
+alterIndexRenameSql : QualIdent -> SqlIdent -> Sql
+alterIndexRenameSql idx new = kws [KAlter, KIndex] <~> qual idx <~> kws [KRename, KTo] <~> ident new
+
 compositeField : CompositeField -> Sql
 compositeField f = ident f.name <~> sqlType f.type
 

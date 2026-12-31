@@ -1070,6 +1070,8 @@ besideDoc (BesideRowCycle rs) =
   "together they take row locks of " <+> joinDocs ", " (map (Quote . QName) (neToList rs)) <+> " in a cycle, so they can deadlock"
 besideDoc (BesideSchemaMoved f t) =
   "objects move from PostgreSQL schema " <+> Quote (QName f) <+> " to " <+> Quote (QName t) <+> ", retiring committed SQL referencing " <+> Quote (QName f)
+besideDoc (BesideColumnRenamed r f t) =
+  "column " <+> Quote (QName (r ++ "." ++ f)) <+> " is renamed to " <+> Quote (QName t) <+> ", retiring committed SQL referencing " <+> Quote (QName (r ++ "." ++ f))
 
 ||| An actual worst-case growth class, as `GZ0311` names it.
 actualGrowthDoc : ActualGrowth -> Doc
@@ -1588,6 +1590,7 @@ refusalDoc (ReshapeNotAuthorized (RelTarget r)) =
   qual r <+> " changes in a way that cannot run online over populated rows (column type, primary key, generated expression, or domain dependency); pass --reshape "
     <+> target (RelTarget r) <+> " if the table is empty (guarded at runtime)"
 refusalDoc (ReshapeUnused r) = "--reshape " <+> target r <+> " names no table this migration reshapes; drop the flag"
+refusalDoc (RenameUnused f t) = "--rename " <+> anyTarget f <+> "=" <+> anyTarget t <+> " names no column this migration renames; drop the flag"
 refusalDoc (RetireUndeclared n cs) =
   "this generation's write functions cannot serve beside the committed ones: "
     <+> joinDocs "; " (map besideDoc (neToList cs))

@@ -681,6 +681,9 @@ const preFinalCases = [
 	"dropTableConstraint",
 	"addColumn",
 	"dropColumn",
+	"renameColumn",
+	"renameConstraint",
+	"renameIndex",
 	"dropDomainConstraint",
 	"addDomainCheckNotValid",
 	"addDomainCheckValidated",
@@ -759,6 +762,46 @@ export const parsePreFinalDdlRecognizesOnlinePreFinalStatements = property.exhau
 					tableName: "Item",
 					columnName: "obsolete"
 				})
+				return
+			}
+			if (kind === "renameColumn") {
+				assert.deepEqual(
+					parsePreFinalDdl('ALTER TABLE "TblAlt"."Item" RENAME COLUMN "name" TO "title";'),
+					{
+						kind: "renameColumn",
+						tableSchema: "TblAlt",
+						tableName: "Item",
+						fromColumn: "name",
+						toColumn: "title"
+					}
+				)
+				return
+			}
+			if (kind === "renameConstraint") {
+				assert.deepEqual(
+					parsePreFinalDdl(
+						'ALTER TABLE "TblAlt"."Item" RENAME CONSTRAINT "name__not_null" TO "title__not_null";'
+					),
+					{
+						kind: "renameConstraint",
+						tableSchema: "TblAlt",
+						tableName: "Item",
+						fromConstraint: "name__not_null",
+						toConstraint: "title__not_null"
+					}
+				)
+				return
+			}
+			if (kind === "renameIndex") {
+				assert.deepEqual(
+					parsePreFinalDdl('ALTER INDEX "TblAlt"."Item__name__idx" RENAME TO "Item__title__idx";'),
+					{
+						kind: "renameIndex",
+						indexSchema: "TblAlt",
+						fromIndex: "Item__name__idx",
+						toIndex: "Item__title__idx"
+					}
+				)
 				return
 			}
 			if (kind === "dropDomainConstraint") {

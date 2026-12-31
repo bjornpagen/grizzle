@@ -160,6 +160,12 @@ data DdlChange : (0 ev : Evidence) -> Type where
   ||| installed keys (by name) and the attribute's privileges agree.
   RenameColumn             : (table : QualIdent) -> (from, to : SqlIdent) -> (revoked : ColumnGrants table from)
                           -> (granted : ColumnGrants table to) -> DdlChange ev
+  ||| A table constraint renamed in place (`ALTER TABLE <t> RENAME CONSTRAINT <from> TO <to>`), catalog-only
+  ||| (`AccessExclusiveLock`, zero scan, preserving `convalidated` and any backing index).
+  RenameConstraint         : (table : QualIdent) -> (from, to : SqlIdent) -> DdlChange ev
+  ||| An index renamed in place (`ALTER INDEX <idx> RENAME TO <to>`), catalog-only (`ShareUpdateExclusiveLock` on
+  ||| the index alone, zero table lock, zero rebuild).
+  RenameIndex              : (index : QualIdent) -> (to : SqlIdent) -> DdlChange ev
   MoveToSchema                : (table : QualIdent) -> (schema : SqlIdent) -> DdlChange ev
   ||| Zero-copy catalog-only domain move (`ALTER DOMAIN <d> SET SCHEMA <s>`).
   MoveDomainToSchema          : (domain : QualIdent) -> (schema : SqlIdent) -> DdlChange ev
@@ -320,6 +326,8 @@ printChange (DropColumn t c g _)        = appendLast (revokesOf g) (alterTable t
 printChange (RenameTable t to)          = one (alterTable t (kws [KRename, KTo] <~> ident to))
 printChange (RenameColumn t from to r g) =
   appendRest (appendLast (revokesOf r) (alterTable t (kws [KRename, KColumn] <~> ident from <~> kw KTo <~> ident to))) (grantsOf g)
+printChange (RenameConstraint t from to) = one (alterTableRenameConstraintSql t from to)
+printChange (RenameIndex idx to)         = one (alterIndexRenameSql idx to)
 printChange (MoveToSchema t s)          = one (alterTable t (kws [KSet, KSchema] <~> ident s))
 printChange (MoveDomainToSchema d s)    = one (kws [KAlter, KDomain] <~> qual d <~> kws [KSet, KSchema] <~> ident s)
 printChange (MoveTypeToSchema t s)      = one (kws [KAlter, KType] <~> qual t <~> kws [KSet, KSchema] <~> ident s)

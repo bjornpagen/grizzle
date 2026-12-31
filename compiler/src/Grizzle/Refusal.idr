@@ -744,6 +744,7 @@ data BesideConflict : Type where
   BesideNotRobust : (relation : String) -> BesideConflict
   BesideRowCycle : (relations : NonEmpty String) -> BesideConflict
   BesideSchemaMoved : (from : String) -> (to : String) -> BesideConflict
+  BesideColumnRenamed : (relation : String) -> (from : String) -> (to : String) -> BesideConflict
 
 ||| Why a declared retirePredecessor retires nothing: the installation has no committed generation, the draft serves the
 ||| committed contract again (the data-only arm retires the predecessor by its own rule), or the two generations' write
@@ -1790,6 +1791,8 @@ data RefusalKind : Type where
   ReshapeNotAuthorized : MigrationTarget ClassRelation -> RefusalKind
   ||| A `--reshape` the plan never used.
   ReshapeUnused : MigrationTarget ClassRelation -> RefusalKind
+  ||| A `--rename` the plan never used.
+  RenameUnused : (from : AnyTarget) -> (to : AnyTarget) -> RefusalKind
   ||| A rename between names of different classes (a relation to an attribute, or back).
   RenameAcrossClasses : {c1, c2 : TargetClass} -> (from : MigrationTarget c1) -> (to : MigrationTarget c2)
                      -> (0 differ : Not (c1 = c2)) -> RefusalKind
@@ -2001,6 +2004,7 @@ data RefusalTag : Type where
   TagFillTypeMismatch : RefusalTag
   TagReshapeNotAuthorized : RefusalTag
   TagReshapeUnused : RefusalTag
+  TagRenameUnused : RefusalTag
   TagRenameAcrossClasses : RefusalTag
   TagRenameAcrossRelations : RefusalTag
   TagSchemaModuleShared : RefusalTag
@@ -2167,6 +2171,7 @@ tagCode TagFillTypeMismatch = MkBelow32 1005 Refl
 tagCode TagRenameAcrossClasses = MkBelow32 1006 Refl
 tagCode TagReshapeNotAuthorized = MkBelow32 1007 Refl
 tagCode TagReshapeUnused = MkBelow32 1022 Refl
+tagCode TagRenameUnused = MkBelow32 1023 Refl
 tagCode TagRenameAcrossRelations = MkBelow32 1014 Refl
 tagCode TagSchemaModuleShared = MkBelow32 1015 Refl
 tagCode TagRetireUndeclared = MkBelow32 1016 Refl
@@ -2352,6 +2357,7 @@ codeOwner 1019 = OwnedBy TagStepUnserved
 codeOwner 1020 = OwnedBy TagStepArity
 codeOwner 1021 = OwnedBy TagStepEmpty
 codeOwner 1022 = OwnedBy TagReshapeUnused
+codeOwner 1023 = OwnedBy TagRenameUnused
 codeOwner 1201 = OwnedBy TagCrossSourceUndeclared
 codeOwner 1202 = OwnedBy TagCrossRenameUnheld
 codeOwner 1203 = OwnedBy TagCrossSourceTwice
@@ -2503,6 +2509,7 @@ codesDistinct TagFillTypeMismatch = Refl
 codesDistinct TagRenameAcrossClasses = Refl
 codesDistinct TagReshapeNotAuthorized = Refl
 codesDistinct TagReshapeUnused = Refl
+codesDistinct TagRenameUnused = Refl
 codesDistinct TagRenameAcrossRelations = Refl
 codesDistinct TagSchemaModuleShared = Refl
 codesDistinct TagRetireUndeclared = Refl
@@ -2672,6 +2679,7 @@ outsideCliBand TagFillTypeMismatch = Refl
 outsideCliBand TagRenameAcrossClasses = Refl
 outsideCliBand TagReshapeNotAuthorized = Refl
 outsideCliBand TagReshapeUnused = Refl
+outsideCliBand TagRenameUnused = Refl
 outsideCliBand TagRenameAcrossRelations = Refl
 outsideCliBand TagSchemaModuleShared = Refl
 outsideCliBand TagRetireUndeclared = Refl
@@ -2838,6 +2846,7 @@ refusalTag (FillUnused _) = TagFillUnused
 refusalTag (FillTypeMismatch _ _) = TagFillTypeMismatch
 refusalTag (ReshapeNotAuthorized _) = TagReshapeNotAuthorized
 refusalTag (ReshapeUnused _) = TagReshapeUnused
+refusalTag (RenameUnused _ _) = TagRenameUnused
 refusalTag (RenameAcrossClasses _ _ _) = TagRenameAcrossClasses
 refusalTag (RenameAcrossRelations _ _ _ _ _) = TagRenameAcrossRelations
 refusalTag (SchemaModuleShared _ _ _) = TagSchemaModuleShared

@@ -190,6 +190,9 @@ conflictJson c@(BesideRowCycle rs) =
 conflictJson c@(BesideSchemaMoved f t) =
   JObject [ ("from", JString f), ("kind", JString "schemaMoved")
           , ("message", JString (renderDoc (besideDoc c))), ("to", JString t) ]
+conflictJson c@(BesideColumnRenamed r f t) =
+  JObject [ ("from", JString f), ("kind", JString "columnRenamed")
+          , ("message", JString (renderDoc (besideDoc c))), ("relation", JString r), ("to", JString t) ]
 
 verdictJson : GenerationVerdict -> Json
 verdictJson VerdictFirst = JObject [("kind", JString "first")]

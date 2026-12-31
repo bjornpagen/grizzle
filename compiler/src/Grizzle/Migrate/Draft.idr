@@ -51,6 +51,7 @@ import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Print
 import Grizzle.Ddl.Drop
+import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Alter
 import Grizzle.Ddl.Law
@@ -97,16 +98,14 @@ data Committed : Type where
   CommittedPlan : (named : List ObjKey) -> (readByOthers : List ObjKey)
                -> (earlierRecorded : TotalMap Digest RecordedGeneration) -> Committed
 
-||| A co-bundled publisher's table `SET SCHEMA` relocation (`oldQual` -> `newSchema`), propagated into
-||| co-bundled consumers so cross-installation `KForeignKey` objects whose target table PostgreSQL updates
-||| automatically by OID diff unchanged (zero DDL on the consumer, zero `GZ0090`, zero `BesideSchemaMoved`).
+||| A co-bundled publisher's table `SET SCHEMA` relocation (`oldQual` -> `newSchema`) or in-place column rename
+||| (`tableKey`, `fromCol` -> `toCol`), propagated into co-bundled consumers so cross-installation `KForeignKey`
+||| objects whose target table or referenced column PostgreSQL updates automatically by OID/`attnum` diff unchanged
+||| (zero DDL on the consumer, zero `GZ0090`, zero `BesideSchemaMoved`).
 public export
-record ForeignTableMove where
-  constructor MkForeignTableMove
-  oldQual   : QualIdent
-  newSchema : SqlIdent
-  oldKey    : ObjKey
-  newKey    : ObjKey
+data ForeignTableMove : Type where
+  MkForeignTableMove    : (oldQual : QualIdent) -> (newSchema : SqlIdent) -> (oldKey : ObjKey) -> (newKey : ObjKey) -> ForeignTableMove
+  MkForeignColumnRename : (tableKey : ObjKey) -> (fromCol : String) -> (toCol : String) -> ForeignTableMove
 
 public export
 record Target (0 ev : Evidence) where
@@ -323,6 +322,131 @@ replaceSqlAll substMap s =
           go f n (skipSingleQuotedEnd True s n (i + 2)) runStart acc
         else go f n (i + 1) runStart acc
 
+-- Find the first index >= `start` in `s` where `needle` occurs as an exact substring, skipping single-quoted literals.
+findSubstrFrom : String -> String -> Int -> Maybe Int
+findSubstrFrom needle s start =
+  let ns = prim__strLength s
+      nn = prim__strLength needle in
+  if nn == 0 then Just start
+  else if start < 0 || start + nn > ns then Nothing
+  else go (cast {to = Nat} (ns - start)) ns nn start
+  where
+    matchesAt : Int -> Int -> Bool
+    matchesAt nn pos = goM (cast {to = Nat} nn) nn 0
+      where
+        goM : Nat -> Int -> Int -> Bool
+        goM Z _ _ = True
+        goM (S f) m k = if k >= m then True else if strCharAt needle k == strCharAt s (pos + k) then goM f m (k + 1) else False
+
+    go : Nat -> Int -> Int -> Int -> Maybe Int
+    go Z _ _ _ = Nothing
+    go (S f) ns nn i =
+      if i + nn > ns then Nothing
+      else if matchesAt nn i then Just i
+      else let c = strCharAt s i in
+        if c == '\'' then go f ns nn (skipSingleQuotedEnd False s ns (i + 1))
+        else if (c == 'E' || c == 'e') && i + 1 < ns && strCharAt s (i + 1) == '\''
+                && (i == 0 || not (isSqlWordChar (strCharAt s (i - 1))))
+          then go f ns nn (skipSingleQuotedEnd True s ns (i + 2))
+        else go f ns nn (i + 1)
+
+-- Replace unqualified double-quoted SQL column identifiers `"oldCol"` -> `"newCol"` in `s` using `colMap`,
+-- skipping single-quoted literals (`'...'` and `E'...'`), dot-adjacent identifiers (schema/table/field qualifiers),
+-- and identifiers immediately followed by `(`. Returns `s` untouched with zero allocation when nothing matches.
+replaceQuotedColIdents : TotalMap String String -> String -> String
+replaceQuotedColIdents colMap s =
+  if mapSize colMap == 0 then s
+  else
+    let n = prim__strLength s in
+    if n == 0 then s
+    else go (cast {to = Nat} n) n 0 0 []
+  where
+    finish : Int -> Int -> List String -> String
+    finish n runStart acc =
+      if runStart == 0 then s
+      else fastConcat (reverse (if runStart < n then prim__strSubstr runStart (n - runStart) s :: acc else acc))
+
+    go : Nat -> Int -> Int -> Int -> List String -> String
+    go Z n _ runStart acc = finish n runStart acc
+    go (S f) n i runStart acc =
+      if i >= n then finish n runStart acc
+      else let c = strCharAt s i in
+        if c == '"' then
+          case scanQuotedIdentEnd s n i of
+            Missing => finish n runStart acc
+            Found end1 =>
+              let prevDot = i > 0 && strCharAt s (i - 1) == '.'
+                  nextDot = end1 < n && strCharAt s end1 == '.'
+                  nextCall = end1 < n && strCharAt s end1 == '(' in
+              if prevDot || nextDot || nextCall then go f n end1 runStart acc
+              else
+                let inner = prim__strSubstr (i + 1) (end1 - i - 2) s in
+                case lookupMap inner colMap of
+                  Missing => go f n end1 runStart acc
+                  Found repl =>
+                    let acc1 = if i > runStart then prim__strSubstr runStart (i - runStart) s :: acc else acc in
+                    go f n end1 end1 (quoteIdentSql repl :: acc1)
+        else if c == '\'' then
+          go f n (skipSingleQuotedEnd False s n (i + 1)) runStart acc
+        else if (c == 'E' || c == 'e') && i + 1 < n && strCharAt s (i + 1) == '\''
+                && (i == 0 || not (isSqlWordChar (strCharAt s (i - 1)))) then
+          go f n (skipSingleQuotedEnd True s n (i + 2)) runStart acc
+        else go f n (i + 1) runStart acc
+
+-- Replace unqualified column identifiers in the slice of `s` starting immediately after the first occurrence of `marker`.
+rewriteAfterMarker : String -> TotalMap String String -> String -> String
+rewriteAfterMarker marker colMap s =
+  if mapSize colMap == 0 then s
+  else case findSubstrFrom marker s 0 of
+    Nothing => s
+    Just pos =>
+      let splitAt = pos + prim__strLength marker
+          head = prim__strSubstr 0 splitAt s
+          tail = prim__strSubstr splitAt (prim__strLength s - splitAt) s
+          tail' = replaceQuotedColIdents colMap tail in
+      if tail' == tail then s else head ++ tail'
+
+-- Rewrite the child column list (`FOREIGN KEY (...)`) with `childMap` and the parent column list
+-- (`REFERENCES <parent> (...)`) with `parentMap` in a canonical `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY` statement.
+rewriteFkStmt : TotalMap String String -> TotalMap String String -> String -> String
+rewriteFkStmt childMap parentMap s =
+  if mapSize childMap == 0 && mapSize parentMap == 0 then s
+  else
+    let fkMark = " FOREIGN KEY ("
+        refMark = ") REFERENCES " in
+    case findSubstrFrom fkMark s 0 of
+      Nothing => s
+      Just pFk =>
+        let childStart = pFk + prim__strLength fkMark in
+        case findSubstrFrom refMark s childStart of
+          Nothing => s
+          Just pRef =>
+            let childCols = prim__strSubstr childStart (pRef - childStart) s
+                childCols' = replaceQuotedColIdents childMap childCols
+                afterRef = pRef + prim__strLength refMark in
+            case findSubstrFrom "(" s afterRef of
+              Nothing => s
+              Just pOpen =>
+                let parentStart = pOpen + 1 in
+                case findSubstrFrom ")" s parentStart of
+                  Nothing => s
+                  Just pClose =>
+                    let parentCols = prim__strSubstr parentStart (pClose - parentStart) s
+                        parentCols' = replaceQuotedColIdents parentMap parentCols in
+                    if childCols' == childCols && parentCols' == parentCols then s
+                    else prim__strSubstr 0 childStart s
+                           ++ childCols'
+                           ++ prim__strSubstr pRef (parentStart - pRef) s
+                           ++ parentCols'
+                           ++ prim__strSubstr pClose (prim__strLength s - pClose) s
+
+renameCatalogWith : TotalMap String String -> CatalogName -> CatalogName
+renameCatalogWith colMap c = case lookupMap (catalogText c) colMap of
+  Found t => case readCatalogName t of
+    Found cn => cn
+    Missing => c
+  Missing => c
+
 sortDedupKeys : List ObjKey -> List ObjKey
 sortDedupKeys ks = mapKeys (foldl (\m, k => insertMap k () m) emptyMap ks)
 
@@ -366,30 +490,75 @@ detectTableMoves (Installed prevSnap) targetDesc ownObjs =
               concatMap (\r => checkTableMove oldTableKeys newTableKeys oldU newU r.name.text) s.relations
             _ => []
 
+||| Detect every installed user-schema table column of an installation renamed in `renames` (so co-bundled consumers
+||| holding a `KForeignKey` onto that table project their referenced column names unchanged with zero DDL).
+export
+detectForeignColumnRenames : History Snapshot -> List (DbObject ev) -> List RenameEntry -> List ForeignTableMove
+detectForeignColumnRenames Fresh _ _ = []
+detectForeignColumnRenames _ _ [] = []
+detectForeignColumnRenames (Installed prevSnap) ownObjs renames =
+  let oldTbls = foldl (\m, o => case o of
+        MkStoredObject k@(TypeRelKey q) KTable _ _ _ (TableParts _ cols _ _ _) _ _ _ =>
+          insertMap (catalogText q.schema, catalogText q.name) (k, map (catalogText . (.name)) (neToList cols)) m
+        _ => m) (the (TotalMap (String, String) (ObjKey, List String)) emptyMap) (snapshotObjects prevSnap)
+      newTbls = foldl (\m, o => case o of
+        DbTable t =>
+          insertMap (identText t.name.schema, identText t.name.name) (typeRelKey t.name, map (identText . columnName) (neToList t.columns)) m
+        _ => m) (the (TotalMap (String, String) (ObjKey, List String)) emptyMap) ownObjs in
+  concatMap (\e => case e.target of
+    RenameColumnTo rel fromStr toStr =>
+      let pair = (rel.schema.schemaText, rel.name.userNameText) in
+      case (lookupMap pair oldTbls, lookupMap pair newTbls) of
+        (Found (kOld, oldCols), Found (kNew, newCols)) =>
+          if kOld == kNew && elem fromStr oldCols && elem toStr newCols
+            then [MkForeignColumnRename kNew fromStr toStr]
+            else []
+        _ => []
+    RenameRelationTo _ _ => []) renames
+
 ||| Project the post-move image of `olds` after co-bundled publishers execute `foreignMoves`
-||| (`ALTER TABLE ... SET SCHEMA`): updates only `KForeignKey` objects whose `deps` reference a moved
-||| foreign table, rewriting their referenced table `deps` and SQL spellings. Reduces definitionally to
-||| `olds` when `foreignMoves` is empty.
+||| (`ALTER TABLE ... SET SCHEMA` and `ALTER TABLE ... RENAME COLUMN`): updates only `KForeignKey` objects whose
+||| `deps` reference a moved or column-renamed foreign table, rewriting their referenced table `deps`, column pairs,
+||| and SQL spellings. Reduces definitionally to `olds` when `foreignMoves` is empty.
 public export
 applyForeignTableMoves : List ForeignTableMove -> List StoredObject -> List StoredObject
 applyForeignTableMoves [] olds = olds
 applyForeignTableMoves fmoves olds =
-  let keyMap = mapFromList (map (\(MkForeignTableMove _ _ ok nk) => (ok, nk)) fmoves)
-      substMap = buildSubstMap (map (\(MkForeignTableMove (MkQualIdent oldSch oldNm) newS _ _) =>
-        ( quoteIdentSql (identText oldSch)
-        , quoteIdentSql (identText oldNm)
-        , quoteIdentSql (identText newS) ++ "." ++ quoteIdentSql (identText oldNm) )) fmoves) in
-  map (relocateFk keyMap substMap) olds
+  let keyMap = mapFromList (concatMap (\m => case m of
+        MkForeignTableMove _ _ ok nk => [(ok, nk)]
+        MkForeignColumnRename _ _ _ => []) fmoves)
+      substMap = buildSubstMap (concatMap (\m => case m of
+        MkForeignTableMove (MkQualIdent oldSch oldNm) newS _ _ =>
+          [( quoteIdentSql (identText oldSch)
+           , quoteIdentSql (identText oldNm)
+           , quoteIdentSql (identText newS) ++ "." ++ quoteIdentSql (identText oldNm) )]
+        MkForeignColumnRename _ _ _ => []) fmoves)
+      colMaps = foldl (\m, fm => case fm of
+        MkForeignColumnRename tk f t =>
+          insertWithMap (\_, inner => insertMap f t inner) tk (singletonMap f t) m
+        MkForeignTableMove _ _ _ _ => m) (the (TotalMap ObjKey (TotalMap String String)) emptyMap) fmoves in
+  map (relocateFk keyMap substMap colMaps) olds
   where
-    relocateFk : TotalMap ObjKey ObjKey -> SubstMap -> StoredObject -> StoredObject
-    relocateFk keyMap substMap o@(MkStoredObject k KForeignKey deps stmts dropSql parts own naming prf) =
-      if any (\d => memberMap d keyMap) deps then
-        let newDeps = sortDedupKeys (map (\d => case lookupMap d keyMap of { Found k' => k'; Missing => d }) deps)
-            newStmts = neMap (replaceSqlAll substMap) stmts
-            newDrop = replaceSqlAll substMap dropSql in
-        MkStoredObject k KForeignKey newDeps newStmts newDrop parts own naming prf
-      else o
-    relocateFk _ _ o = o
+    relocateFk : TotalMap ObjKey ObjKey -> SubstMap -> TotalMap ObjKey (TotalMap String String) -> StoredObject -> StoredObject
+    relocateFk keyMap substMap colMaps o@(MkStoredObject (ConstraintKey childQ conNm) KForeignKey deps stmts dropSql (ForeignKeyParts ps) own naming _) =
+      let moved = any (\d => memberMap d keyMap) deps
+          newDeps = if moved then sortDedupKeys (map (\d => case lookupMap d keyMap of { Found k' => k'; Missing => d }) deps) else deps
+          stmts1 = if moved then neMap (replaceSqlAll substMap) stmts else stmts
+          drop1 = if moved then replaceSqlAll substMap dropSql else dropSql
+          childKey = TypeRelKey childQ
+          parentKey = case filter (\d => isRelation d && d /= childKey) newDeps of
+                        (p :: _) => p
+                        [] => childKey
+          pMap = case lookupMap parentKey colMaps of
+                   Found cm => cm
+                   Missing => emptyMap in
+      if mapSize pMap == 0 then
+        if moved then MkStoredObject (ConstraintKey childQ conNm) KForeignKey newDeps stmts1 drop1 (ForeignKeyParts ps) own naming Refl else o
+      else
+        let newPs = neMap (\(c, p) => (c, renameCatalogWith pMap p)) ps
+            newStmts = neMap (rewriteFkStmt emptyMap pMap) stmts1 in
+        MkStoredObject (ConstraintKey childQ conNm) KForeignKey newDeps newStmts drop1 (ForeignKeyParts newPs) own naming Refl
+    relocateFk _ _ _ o = o
 
 ||| Detect every installed user-schema domain, composite type, or table whose logical layer moved to a different
 ||| physical PostgreSQL schema between `previous` and `targetDesc`, ordered domains -> composites -> tables.
@@ -482,6 +651,58 @@ schemaMoveConflicts prevSnap targetDesc olds =
     dedupPairs : List (String, String) -> List (String, String) -> List (String, String)
     dedupPairs _ [] = []
     dedupPairs seen (p :: ps) = if elem p seen then dedupPairs seen ps else p :: dedupPairs (p :: seen) ps
+
+||| Column renames in `auth.renames` that rename an installed column of `prevSnap` still referenced by a committed
+||| object in `olds` (column grant, function, write function, view, or index under `AdviceOn`): every such rename
+||| retires the committed generation's SQL referencing the old column name.
+export
+columnRenameConflicts : Snapshot -> List (DbObject ev) -> MigrationAuth -> List StoredObject -> List BesideConflict
+columnRenameConflicts prevSnap targetObjs auth olds = case auth.renames of
+  [] => []
+  renames =>
+    let oldTbls = foldl (\m, o => case o of
+          MkStoredObject k@(TypeRelKey q) KTable _ _ _ (TableParts _ cols _ _ _) _ _ _ =>
+            insertMap (catalogText q.schema, catalogText q.name) (k, q, map (catalogText . (.name)) (neToList cols)) m
+          _ => m) (the (TotalMap (String, String) (ObjKey, QualCatalog, List String)) emptyMap) olds
+        newTbls = foldl (\m, o => case o of
+          DbTable t =>
+            insertMap (identText t.name.schema, identText t.name.name) (map (identText . columnName) (neToList t.columns)) m
+          _ => m) (the (TotalMap (String, String) (List String)) emptyMap) targetObjs
+        adviceOn = case snapshotAdviceMode prevSnap of { AdviceOn => True; AdviceOff => False }
+        sameRel = \a : QualName, b : QualName => a.schema == b.schema && a.name == b.name
+        usesCol = \tk : ObjKey, tqCat : QualCatalog, colStr : String, o : StoredObject =>
+          case o of
+            MkStoredObject (GrantObjKey (ColumnKey _ _ q c)) KGrant _ _ _ _ _ _ _ =>
+              q == tqCat && catalogText c == colStr
+            _ => if any (== tk) o.deps then case o.kind of
+                   KWriteFunction => isInfixOf ("\"" ++ colStr ++ "\"") (concat (neToList o.statements))
+                   KFunction      => isInfixOf ("\"" ++ colStr ++ "\"") (concat (neToList o.statements))
+                   KView          => True
+                   KIndex         => adviceOn && isInfixOf ("\"" ++ colStr ++ "\"") (concat (neToList o.statements))
+                   _              => False
+                 else False
+        raw = concatMap (\e => case e.target of
+          RenameColumnTo rel fromStr toStr =>
+            let pair = (rel.schema.schemaText, rel.name.userNameText) in
+            case (lookupMap pair oldTbls, lookupMap pair newTbls) of
+              (Found (tk, tqCat, oldCols), Found newCols) =>
+                let fromFreed = not (elem fromStr newCols)
+                      || any (\e2 => case e2.target of { RenameColumnTo r2 _ t2 => sameRel r2 rel && t2 == fromStr; _ => False }) renames
+                      || any (\fe => sameRel fe.relation rel && fe.column == fromStr) auth.fills
+                    toFreed = not (elem toStr oldCols)
+                      || any (\e2 => case e2.target of { RenameColumnTo r2 f2 _ => sameRel r2 rel && f2 == toStr; _ => False }) renames
+                      || any (\d => case d.name of { MkTarget (AttrTarget rd cd) => sameRel rd rel && cd == toStr; _ => False }) auth.drops in
+                if elem fromStr oldCols && elem toStr newCols && fromFreed && toFreed
+                     && any (usesCol tk tqCat fromStr) olds
+                  then [(rel.schema.schemaText ++ "." ++ rel.name.userNameText, fromStr, toStr)]
+                  else []
+              _ => []
+          RenameRelationTo _ _ => []) renames in
+    map (\(r, f, t) => BesideColumnRenamed r f t) (dedupTriples [] raw)
+  where
+    dedupTriples : List (String, String, String) -> List (String, String, String) -> List (String, String, String)
+    dedupTriples _ [] = []
+    dedupTriples seen (x :: xs) = if elem x seen then dedupTriples seen xs else x :: dedupTriples (x :: seen) xs
 
 relocatePart : SubstMap -> StoredPart -> StoredPart
 relocatePart substMap (MkStoredPart n d) = MkStoredPart n (replaceSqlAll substMap d)
@@ -1220,15 +1441,18 @@ data Admitted : History Snapshot -> Target ev -> Type where
   RetiresForSchemaMove : (moves : NonEmpty BesideConflict)
                       -> (0 moved : schemaMoveConflicts s goal.expanded (snapshotObjects s) = neToList moves)
                       -> Admitted (Installed s) goal
+  RetiresForColumnRename : (renames : NonEmpty BesideConflict)
+                        -> Admitted (Installed s) goal
 
 ||| An admission as `grizzle plan` answers it (Migrate.Auth.GenerationVerdict): the committed generation is the prior
-||| snapshot's own and the conflicts are the ones checkAcross found (or schema moves), neither stated beside its source.
+||| snapshot's own and the conflicts are the ones checkAcross found (or schema moves / column renames), neither stated beside its source.
 export
 verdictOf : (prior : History Snapshot) -> Admitted prior goal -> GenerationVerdict
 verdictOf Fresh ServesFirst = VerdictFirst
 verdictOf (Installed s) (ServesBeside _ _) = VerdictBeside (snapshotGeneration s).ordinal
 verdictOf (Installed s) (RetiresCommitted cs _) = VerdictRetiring (snapshotGeneration s).ordinal (neMap besideConflict cs)
 verdictOf (Installed s) (RetiresForSchemaMove ms _) = VerdictRetiring (snapshotGeneration s).ordinal ms
+verdictOf (Installed s) (RetiresForColumnRename rs) = VerdictRetiring (snapshotGeneration s).ordinal rs
 
 ||| A migration drafted from a previous snapshot to a target: nothing to write (the next snapshot is the committed
 ||| one), the snapshot alone written (the description or the bound contracts changed and no installed object did, or a
@@ -1355,21 +1579,25 @@ usedByFill usedFills f = any (\(r, c) => sameRelation r f.relation && catalogTex
 usedByReshape : List QualName -> ReshapeEntry -> Bool
 usedByReshape usedReshapes r = any (sameRelation r.relation) usedReshapes
 
--- The authorization's entries the plan never uses, and the renames it does not apply yet.
+-- Whether a column rename entry was matched and consumed by the plan.
+usedByRename : List RenameEntry -> RenameEntry -> Bool
+usedByRename used r = any (\u => u.renameAt == r.renameAt) used
+
+-- The authorization's entries the plan never uses, and relation renames not drafted yet.
 authorizationRefusals : MigrationAuth -> List StoredObject -> List (QualName, CatalogName) -> List (QualName, CatalogName)
-                     -> List QualName -> List Refusal
-authorizationRefusals auth dropped usedCols usedFills usedReshapes =
-  map (\r => notYet (InAuthorization r.renameAt) (renaming r.target)) auth.renames
+                     -> List QualName -> List RenameEntry -> List Refusal
+authorizationRefusals auth dropped usedCols usedFills usedReshapes usedRenames =
+  concatMap (\r => case r.target of
+    RenameRelationTo f t => [notYet (InAuthorization r.renameAt) (ApplyingRelationRename f t)]
+    RenameColumnTo rel f t =>
+      if usedByRename usedRenames r then []
+      else [MkRefusal (InAuthorization r.renameAt) (RenameUnused (MkTarget (AttrTarget rel f)) (MkTarget (AttrTarget rel t)))]) auth.renames
     ++ map (\d => MkRefusal (InAuthorization d.dropAt) (DropUnused d.name))
            (filter (not . usedByDrop dropped usedCols) auth.drops)
     ++ map (\f => MkRefusal (InAuthorization f.fillAt) (FillUnused (fillTarget f)))
            (filter (not . usedByFill usedFills) auth.fills)
     ++ map (\r => MkRefusal (InAuthorization r.reshapeAt) (ReshapeUnused (reshapeTarget r)))
            (filter (not . usedByReshape usedReshapes) auth.reshapes)
-  where
-    renaming : RenameTarget -> Unimplemented
-    renaming (RenameRelationTo f t) = ApplyingRelationRename f t
-    renaming (RenameColumnTo r f t) = ApplyingColumnRename r f t
 
 -- An object changed under its own key: not drafted yet.
 changedRefusal : StoredObject -> Refusal
@@ -1636,6 +1864,24 @@ parseUserColumnIdent c = case parse ColumnSpace (catalogText c) of
   Found o@(UserColumn _) => Found (spell o)
   _ => Missing
 
+parseNotNullIdent : IdentName -> CatalogName -> Lookup SqlIdent
+parseNotNullIdent tn nn = case parse (TableConstraintSpace tn) (catalogText nn) of
+  Found o@(TableConstraint _ (NotNullOf _)) => Found (spell o)
+  _ => Missing
+
+parseIndexIdent : CatalogName -> Lookup SqlIdent
+parseIndexIdent nm = case parse RelationSpace (catalogText nm) of
+  Found o@(Derived IndexName _) => Found (spell o)
+  Found o@(Derived UniqueName _) => Found (spell o)
+  Found o@(Derived ExclusionName _) => Found (spell o)
+  Found o@(Content IndexContent _) => Found (spell o)
+  _ => Missing
+
+parseIndexQual : QualCatalog -> Lookup QualIdent
+parseIndexQual (MkQualCatalog sch nm) = case (parse SchemaSpace (catalogText sch), parseIndexIdent nm) of
+  (Found s, Found i) => Found (MkQualIdent (spell s) i)
+  _ => Missing
+
 parseDomainCheckIdent : IdentName -> StoredPart -> Lookup SqlIdent
 parseDomainCheckIdent dn part = case parse (TableConstraintSpace dn) (catalogText part.name) of
   Found o@(TableConstraint _ (DomainCheck _)) => Found (spell o)
@@ -1692,6 +1938,203 @@ dedupByKey keyOf xs = reverse (fst (foldl (\(acc, seen), x =>
   let k = keyOf x in
   if memberMap k seen then (acc, seen) else (x :: acc, insertMap k () seen)) ([], emptyMap) xs))
 
+-- One resolved, collision-free, topologically ordered in-place column rename on an installed user table.
+record AppliedColRename where
+  constructor MkAppliedColRename
+  entry        : RenameEntry
+  tableKey     : ObjKey
+  tableQual    : QualIdent
+  tableName    : IdentName
+  relQual      : QualName
+  fromCol      : SqlIdent
+  toCol        : SqlIdent
+  toIdent      : IdentName
+  fromNotNull  : SqlIdent
+  toNotNull    : SqlIdent
+
+record ResolvedColRenames where
+  constructor MkResolvedColRenames
+  byTable     : TotalMap ObjKey (List AppliedColRename)
+  colMaps     : TotalMap ObjKey (TotalMap String String)
+  usedEntries : List RenameEntry
+  refusals    : List Refusal
+
+emptyResolvedColRenames : ResolvedColRenames
+emptyResolvedColRenames = MkResolvedColRenames emptyMap emptyMap [] []
+
+dropsAttrStr : QualName -> String -> DropEntry -> Bool
+dropsAttrStr q col d = case d.name of
+  MkTarget (AttrTarget r a) => sameRelation r q && a == col
+  MkTarget (RelTarget _) => False
+
+-- Resolve every applicable `--rename <schema>.<table>.<from>=<schema>.<table>.<to>` against `olds` (post-schema-move)
+-- and `goalByKey`, verifying non-collision against surviving columns (accounting for chains, `--drop`, and `--fill`)
+-- and topologically ordering chains (`b -> c` before `a -> b`). Cyclic column swaps fail closed with `GZ0090`.
+resolveColumnRenames : MigrationAuth -> List StoredObject -> TotalMap ObjKey (DbObject ev) -> ResolvedColRenames
+resolveColumnRenames auth olds goalByKey =
+  let colEntries = concatMap (\e => case e.target of
+        RenameColumnTo r f t => [(e, r, f, t)]
+        RenameRelationTo _ _ => []) auth.renames in
+  case colEntries of
+    [] => emptyResolvedColRenames
+    _ =>
+      let oldTablesByRel = foldl (\m, o => case o of
+            MkStoredObject k@(TypeRelKey tqCat) KTable _ _ _ (TableParts _ ocols _ _ _) _ _ _ =>
+              case relationOf tqCat of
+                Found rq => insertMap (rq.schema.schemaText, rq.name.userNameText) (k, rq, neToList ocols) m
+                Missing => m
+            _ => m) (the (TotalMap (String, String) (ObjKey, QualName, List StoredColumn)) emptyMap) olds
+          grouped = foldl (\m, item@(_, r, _, _) =>
+            let pair = (r.schema.schemaText, r.name.userNameText) in
+            case lookupMap pair oldTablesByRel of
+              Found (tk, _, _) => insertWithMap (++) tk [item] m
+              Missing => m) (the (TotalMap ObjKey (List (RenameEntry, QualName, String, String))) emptyMap) colEntries in
+      foldl (resolveOne oldTablesByRel) emptyResolvedColRenames (mapToList grouped)
+  where
+    pruneCands : QualName -> TotalMap String StoredColumn -> TotalMap String StoredColumn
+              -> Nat -> List (RenameEntry, QualName, String, String)
+              -> List (RenameEntry, QualName, String, String)
+    pruneCands _ _ _ Z cs = cs
+    pruneCands rq oldMap newMap (S fuel) cs =
+      let keepOne = \(_, _, f, t) =>
+            (not (memberMap t oldMap)
+              || any (\(_, _, f', _) => f' == t) cs
+              || any (dropsAttrStr rq t) auth.drops)
+            && (not (memberMap f newMap)
+              || any (\(_, _, _, t') => t' == f) cs
+              || any (\fe => sameRelation fe.relation rq && fe.column == f) auth.fills)
+          cs' = filter keepOne cs in
+      if length cs' == length cs then cs else pruneCands rq oldMap newMap fuel cs'
+
+    buildApplied : ObjKey -> QualIdent -> IdentName -> QualName
+                -> TotalMap String StoredColumn -> TotalMap String StoredColumn
+                -> (RenameEntry, QualName, String, String) -> Lookup AppliedColRename
+    buildApplied tk tq tn rq oldMap newMap (e, _, f, t) =
+      case (lookupMap f oldMap, lookupMap t newMap, identName t) of
+        (Found oc, Found nc, IsIdentName tIdent) =>
+          case (parseUserColumnIdent oc.name, parseUserColumnIdent nc.name, parseNotNullIdent tn oc.notNull, parseNotNullIdent tn nc.notNull) of
+            (Found fc, Found tc, Found fnn, Found tnn) =>
+              Found (MkAppliedColRename e tk tq tn rq fc tc tIdent fnn tnn)
+            _ => Missing
+        _ => Missing
+
+    resolveOne : TotalMap (String, String) (ObjKey, QualName, List StoredColumn)
+              -> ResolvedColRenames -> (ObjKey, List (RenameEntry, QualName, String, String)) -> ResolvedColRenames
+    resolveOne oldTablesByRel acc (tk, cands) = case lookupMap tk goalByKey of
+      Found (DbTable tbl) => case (identObj tbl.name.name, tk) of
+        (UserRelation tn, TypeRelKey tqCat) => case lookupMap (catalogText tqCat.schema, catalogText tqCat.name) oldTablesByRel of
+          Found (_, rq, ocols) =>
+            let oldMap = mapFromList (map (\oc => (catalogText oc.name, oc)) ocols)
+                newMap = mapFromList (map (\tc => (identText (columnName tc), storedColumn tc)) (neToList tbl.columns))
+                present = filter (\(_, _, f, t) => memberMap f oldMap && memberMap t newMap) cands
+                valid = pruneCands rq oldMap newMap (length present) present in
+            case valid of
+              [] => acc
+              _ =>
+                let byFrom = mapFromList (map (\x@(_, _, f, _) => (f, x)) valid)
+                    nodes = map (\(_, _, f, _) => f) valid
+                    -- Edge `(f2 -> f1)` whenever `t1 == f2` so `f2 -> t2` runs BEFORE `f1 -> t1`.
+                    edges = concatMap (\(_, _, f1, t1) => if memberMap t1 byFrom then [(t1, f1)] else []) valid in
+                case topoSort (graphFromEdges nodes edges) of
+                  Cyclic _ =>
+                    let cycRefs = map (\(e, r, f, t) => notYet (InAuthorization e.renameAt) (ApplyingColumnRename r f t)) valid
+                        used = map (\(e, _, _, _) => e) valid in
+                    { usedEntries $= (++ used), refusals $= (++ cycRefs) } acc
+                  Ordered orderedFroms =>
+                    let orderedCands = concatMap (\f => case lookupMap f byFrom of { Found x => [x]; Missing => [] }) orderedFroms in
+                    case allFound (buildApplied tk tbl.name tn rq oldMap newMap) orderedCands of
+                      Found ars =>
+                        let cm = mapFromList (map (\ar => (identText ar.fromCol, identText ar.toCol)) ars)
+                            used = map (.entry) ars in
+                        { byTable $= insertMap tk ars
+                        , colMaps $= insertMap tk cm
+                        , usedEntries $= (++ used) } acc
+                      Missing => acc
+          Missing => acc
+        _ => acc
+      _ => acc
+
+-- Project `KForeignKey` and `KIndex` objects in `olds` across `colMaps` (every table's applied column renames):
+-- - `KForeignKey`s referencing or owned by a column-renamed table update their `ForeignKeyParts` and `FOREIGN KEY` /
+--   `REFERENCES` column lists (PostgreSQL updates `conkey`/`confkey` automatically by `attnum`);
+-- - `KIndex`es keeping their `IndexKey` (e.g. partial unique indexes) rewrite their `USING ...` column references;
+-- - `KIndex`es whose name changed (e.g. planned B-tree / GIN indexes `T__old__idx` -> `T__new__idx`) match 1-to-1
+--   against newly introduced `KIndex`es on the same table and emit catalog-only `RenameIndex` (`ALTER INDEX ... RENAME
+--   TO ...`, zero rebuild).
+projectFksAndIndexes : TotalMap ObjKey (TotalMap String String) -> List StoredObject -> List StoredObject
+                    -> (List StoredObject, List (DdlChange ev))
+projectFksAndIndexes colMaps olds news =
+  if mapSize colMaps == 0 then (olds, [])
+  else
+    let oldKeys = mapFromList (map (\o => (o.key, ())) olds)
+        newsByKey = mapFromList (map (\o => (o.key, o)) news)
+        -- Newly added indexes grouped by owning table key for 1-to-1 rename matching.
+        newIdxsByTbl = foldl (\m, o => case o of
+          MkStoredObject k@(IndexKey _) KIndex _ (MkNonEmpty _ []) _ _ (OwnedBy _ tblKey) _ _ =>
+            if not (memberMap k oldKeys) && memberMap tblKey colMaps
+              then insertWithMap (++) tblKey [o] m
+              else m
+          _ => m) (the (TotalMap ObjKey (List StoredObject)) emptyMap) news
+        (revOlds, _, revRens) = foldl (stepOne newsByKey newIdxsByTbl) ([], the (TotalMap ObjKey ()) emptyMap, []) olds in
+    (reverse revOlds, reverse revRens)
+  where
+    colMapOf : ObjKey -> TotalMap String String
+    colMapOf k = case lookupMap k colMaps of
+      Found m => m
+      Missing => emptyMap
+
+    indexSignature : String -> Maybe (Bool, String)
+    indexSignature stmt =
+      let (isUniq, okHead) =
+            if startsWithStr "CREATE UNIQUE INDEX " stmt then (True, True)
+            else if startsWithStr "CREATE INDEX " stmt then (False, True)
+            else (False, False) in
+      if not okHead then Nothing
+      else case findSubstrFrom " ON " stmt 0 of
+        Nothing => Nothing
+        Just pos => Just (isUniq, prim__strSubstr pos (prim__strLength stmt - pos) stmt)
+
+    stepOne : TotalMap ObjKey StoredObject -> TotalMap ObjKey (List StoredObject)
+           -> (List StoredObject, TotalMap ObjKey (), List (DdlChange ev)) -> StoredObject
+           -> (List StoredObject, TotalMap ObjKey (), List (DdlChange ev))
+    stepOne _ _ (acc, claimed, rens) o@(MkStoredObject (ConstraintKey childQ conNm) KForeignKey deps stmts dropSql (ForeignKeyParts ps) own naming _) =
+      let childKey = TypeRelKey childQ
+          parentKey = case filter (\d => isRelation d && d /= childKey) deps of
+                        (p :: _) => p
+                        [] => childKey
+          cMap = colMapOf childKey
+          pMap = colMapOf parentKey in
+      if mapSize cMap == 0 && mapSize pMap == 0 then (o :: acc, claimed, rens)
+      else
+        let newPs = neMap (\(c, p) => (renameCatalogWith cMap c, renameCatalogWith pMap p)) ps
+            newStmts = neMap (rewriteFkStmt cMap pMap) stmts in
+        (MkStoredObject (ConstraintKey childQ conNm) KForeignKey deps newStmts dropSql (ForeignKeyParts newPs) own naming Refl :: acc, claimed, rens)
+    stepOne newsByKey newIdxsByTbl (acc, claimed, rens) o@(MkStoredObject (IndexKey idxQ) KIndex deps (MkNonEmpty stmt []) dropSql pts own@(OwnedBy _ tblKey) naming _) =
+      let cMap = colMapOf tblKey in
+      if mapSize cMap == 0 then (o :: acc, claimed, rens)
+      else
+        let projStmt = rewriteAfterMarker " USING " cMap stmt
+            k = IndexKey idxQ in
+        if memberMap k newsByKey then
+          (MkStoredObject (IndexKey idxQ) KIndex deps (MkNonEmpty projStmt []) dropSql pts own naming Refl :: acc, claimed, rens)
+        else case indexSignature projStmt of
+          Nothing => (o :: acc, claimed, rens)
+          Just projSig =>
+            let matches = filter (\cand =>
+                  not (memberMap cand.key claimed)
+                    && cand.deps == deps
+                    && (case cand.statements of
+                          MkNonEmpty cs [] => indexSignature cs == Just projSig
+                          _ => False)) (lookupList tblKey newIdxsByTbl) in
+            case matches of
+              [newIdx@(MkStoredObject nk@(IndexKey newIdxQ) KIndex _ _ _ _ _ _ _)] =>
+                case (parseIndexQual idxQ, parseIndexIdent newIdxQ.name) of
+                  (Found oldQ, Found newNm) =>
+                    (newIdx :: acc, insertMap nk () claimed, RenameIndex oldQ newNm :: rens)
+                  _ => (o :: acc, claimed, rens)
+              _ => (o :: acc, claimed, rens)
+    stepOne _ _ (acc, claimed, rens) o = (o :: acc, claimed, rens)
+
 -- The collected changes and metadata from classifying every `Changed` nominal object in a migration.
 record AlterPlan (0 ev : Evidence) where
   constructor MkAlterPlan
@@ -1703,6 +2146,7 @@ record AlterPlan (0 ev : Evidence) where
   domainPostTablePre : List (DdlChange ev)
   domainValidates  : List (DdlChange ev)
   tablePre         : List (DdlChange ev)
+  indexRenames     : List (DdlChange ev)
   uniqueBuild      : List (DdlChange ev)
   uniqueAttach     : List (DdlChange ev)
   checkValidates   : List (DdlChange ev)
@@ -1719,10 +2163,11 @@ record AlterPlan (0 ev : Evidence) where
   usedAttrDrops    : List (QualName, CatalogName)
   usedFills        : List (QualName, CatalogName)
   usedReshapes     : List QualName
+  usedRenames      : List RenameEntry
   alterRefusals    : List Refusal
 
 emptyAlterPlan : AlterPlan ev
-emptyAlterPlan = MkAlterPlan [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] []
+emptyAlterPlan = MkAlterPlan [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] []
 
 mergeAlterPlan : AlterPlan ev -> AlterPlan ev -> AlterPlan ev
 mergeAlterPlan a b =
@@ -1735,6 +2180,7 @@ mergeAlterPlan a b =
     (a.domainPostTablePre ++ b.domainPostTablePre)
     (a.domainValidates ++ b.domainValidates)
     (a.tablePre ++ b.tablePre)
+    (a.indexRenames ++ b.indexRenames)
     (a.uniqueBuild ++ b.uniqueBuild)
     (a.uniqueAttach ++ b.uniqueAttach)
     (a.checkValidates ++ b.checkValidates)
@@ -1748,6 +2194,7 @@ mergeAlterPlan a b =
     (a.usedAttrDrops ++ b.usedAttrDrops)
     (a.usedFills ++ b.usedFills)
     (a.usedReshapes ++ b.usedReshapes)
+    (a.usedRenames ++ b.usedRenames)
     (a.alterRefusals ++ b.alterRefusals)
 
 -- Precomputed O(N log N) catalog indexes built once in `planAllAlters` so classifying every changed object takes
@@ -2043,14 +2490,14 @@ withDepsAfter _ after [c] = [(c, after)]
 withDepsAfter before after (c :: cs) = (c, before) :: withDepsAfter before after cs
 
 dropColumnOnline : MigrationAuth -> QualName -> QualIdent -> ObjKey -> QualCatalog -> StoredObject -> (after : List ObjKey)
-                -> List StoredObject -> TotalMap (QualCatalog, CatalogName) (List StoredObject)
+                -> (reoccupied : Bool) -> List StoredObject -> TotalMap (QualCatalog, CatalogName) (List StoredObject)
                 -> DropHolders -> StoredColumn
                 -> (List (DdlChange ev), List (QualName, CatalogName), List Refusal)
-dropColumnOnline auth relQual tblName k tqCat old after keptOnTable newColGrants holders oc =
+dropColumnOnline auth relQual tblName k tqCat old after reoccupied keptOnTable newColGrants holders oc =
   let colStr = catalogText oc.name
       hasAuth = any (dropsAttr relQual oc.name) auth.drops
       keptUsers = filter (keptObjectUsesColumn k tqCat oc.name) keptOnTable
-      liveGrants = lookupList (tqCat, oc.name) newColGrants
+      liveGrants = if reoccupied then the (List StoredObject) [] else lookupList (tqCat, oc.name) newColGrants
       keptRef = map (\r => retainedRefusal KTable k (holderIn holders r) r) keptUsers
       grantRef = map (\g => retainedRefusal KTable k (holderIn holders g) g)
                      (filter (\g => not (any (\ku => ku.key == g.key) keptUsers)) liveGrants) in
@@ -2061,6 +2508,140 @@ dropColumnOnline auth relQual tblName k tqCat old after keptOnTable newColGrants
   else case parseUserColumnIdent oc.name of
     Found ci => ([DropColumn tblName ci (grantsOnColumn tblName ci []) after], [(relQual, oc.name)], [])
     Missing => ([], [(relQual, oc.name)], [changedRefusal old])
+
+-- Project a stored column fill across table-local column renames.
+projectColFill : TotalMap String String -> StoredFill -> StoredFill
+projectColFill _ FillSupplied = FillSupplied
+projectColFill colMap (FillGenerated expr) = FillGenerated (replaceQuotedColIdents colMap expr)
+projectColFill _ FillXact = FillXact
+
+-- Project a stored primary key definition across table-local column renames.
+projectPrimaryKey : TotalMap String String -> StoredPart -> StoredPart
+projectPrimaryKey colMap (MkStoredPart n def) = MkStoredPart n (rewriteAfterMarker " PRIMARY KEY (" colMap def)
+
+-- Rewrite a constraint definition whose header name changes to `newIdent` and whose body after `marker` rewrites
+-- unqualified column identifiers via `colMap`.
+rewriteNamedConstraintDef : SqlIdent -> String -> TotalMap String String -> String -> String
+rewriteNamedConstraintDef newIdent marker colMap def =
+  case findSubstrFrom marker def 0 of
+    Nothing => def
+    Just pos =>
+      let bodyStart = pos + prim__strLength marker
+          body = prim__strSubstr bodyStart (prim__strLength def - bodyStart) def in
+      "CONSTRAINT " ++ render (ident newIdent) ++ marker ++ replaceQuotedColIdents colMap body
+
+-- Classify a table's existing stored constraints against `nks` under table-local column renames `tableRenames`,
+-- producing:
+--   - `matchedNew`: constraints in `nks` satisfied unchanged or via catalog-only `RenameConstraint`;
+--   - `colCheckRenames`: per-renamed-column `(fromCol, oldCheckIdent, newCheckIdent)` renames;
+--   - `exclRenames`: `(oldExclIdent, newExclIdent)` renames for overlap/exclusion constraints whose name embeds columns;
+--   - `droppedCons`: old constraints genuinely dropped (with their post-rename projected key definition for FK rebinding).
+record ProjectedCons where
+  constructor MkProjectedCons
+  matchedNew      : List StoredConstraint
+  colCheckRenames : List (CatalogName, SqlIdent, SqlIdent)
+  exclRenames     : List (SqlIdent, SqlIdent)
+  droppedCons     : List (StoredConstraint, StoredPart)
+
+projectTableConstraints : IdentName -> TotalMap String String -> TotalMap CatalogName AppliedColRename
+                       -> List CatalogName -> List StoredConstraint -> List StoredConstraint -> ProjectedCons
+projectTableConstraints tn colMap renamedFromSet droppedColNames oks nks =
+  foldr classifyOne (MkProjectedCons [] [] [] []) oks
+  where
+    projectSurviving : StoredConstraint -> StoredConstraint
+    projectSurviving (MkStoredConstraint CheckConstraint (MkStoredPart n d)) =
+      MkStoredConstraint CheckConstraint (MkStoredPart n (rewriteAfterMarker " CHECK (" colMap d))
+    projectSurviving (MkStoredConstraint (RefinementConstraint c) (MkStoredPart n d)) =
+      MkStoredConstraint (RefinementConstraint c) (MkStoredPart n (rewriteAfterMarker " CHECK (" colMap d))
+    projectSurviving (MkStoredConstraint UniqueConstraint (MkStoredPart n d)) =
+      let d1 = rewriteAfterMarker " UNIQUE (" colMap d
+          d2 = rewriteAfterMarker " EXCLUDE USING gist (" colMap d1 in
+      MkStoredConstraint UniqueConstraint (MkStoredPart n d2)
+
+    classifyOne : StoredConstraint -> ProjectedCons -> ProjectedCons
+    classifyOne oc acc =
+      if constraintTouchesDroppedCol droppedColNames oc
+        then { droppedCons $= ((oc, (projectSurviving oc).part) ::) } acc
+        else case oc of
+          MkStoredConstraint (RefinementConstraint col) part =>
+            case lookupMap col renamedFromSet of
+              Found ar =>
+                case parse (TableConstraintSpace tn) (catalogText part.name) of
+                  Found oldObj@(TableConstraint _ (ColumnCheck _ tag)) =>
+                    let oldId = spell oldObj
+                        newId = columnCheckIdent tn ar.toIdent tag
+                        projDef = rewriteNamedConstraintDef newId " CHECK (" colMap part.definition
+                        projCon = MkStoredConstraint (RefinementConstraint (catalogName ar.toCol)) (MkStoredPart (catalogName newId) projDef) in
+                    if elem projCon nks
+                      then { matchedNew $= (projCon ::)
+                           , colCheckRenames $= ((col, oldId, newId) ::) } acc
+                      else { droppedCons $= ((oc, projCon.part) ::) } acc
+                  _ => { droppedCons $= ((oc, part) ::) } acc
+              Missing =>
+                let projCon = projectSurviving oc in
+                if elem projCon nks
+                  then { matchedNew $= (projCon ::) } acc
+                  else { droppedCons $= ((oc, projCon.part) ::) } acc
+          MkStoredConstraint UniqueConstraint part =>
+            case parse RelationSpace (catalogText part.name) of
+              Found oldObj@(Derived ExclusionName (OnUser tn' cols)) =>
+                if tn' == tn && any (\c => memberMap (identNameText c) colMap) cols then
+                  let oldId = spell oldObj
+                      newCols = map (\c => case lookupMap (identNameText c) colMap of
+                                  Found tStr => case identName tStr of { IsIdentName u => u; _ => c }
+                                  Missing => c) cols
+                      newId = spell (Derived ExclusionName (OnUser tn newCols))
+                      marker = case findSubstrFrom " UNIQUE (" part.definition 0 of
+                                 Just _ => " UNIQUE ("
+                                 Nothing => " EXCLUDE USING gist ("
+                      projDef = rewriteNamedConstraintDef newId marker colMap part.definition
+                      projCon = MkStoredConstraint UniqueConstraint (MkStoredPart (catalogName newId) projDef) in
+                  if elem projCon nks
+                    then { matchedNew $= (projCon ::)
+                         , exclRenames $= ((oldId, newId) ::) } acc
+                    else { droppedCons $= ((oc, projCon.part) ::) } acc
+                else
+                  let projCon = projectSurviving oc in
+                  if elem projCon nks
+                    then { matchedNew $= (projCon ::) } acc
+                    else { droppedCons $= ((oc, projCon.part) ::) } acc
+              _ =>
+                let projCon = projectSurviving oc in
+                if elem projCon nks
+                  then { matchedNew $= (projCon ::) } acc
+                  else { droppedCons $= ((oc, projCon.part) ::) } acc
+          MkStoredConstraint CheckConstraint _ =>
+            let projCon = projectSurviving oc in
+            if elem projCon nks
+              then { matchedNew $= (projCon ::) } acc
+              else { droppedCons $= ((oc, projCon.part) ::) } acc
+
+-- Build the ordered `RenameColumn` + `RenameConstraint` changes for a table's applied column renames.
+renameChangesFor : QualIdent -> List AppliedColRename -> ProjectedCons -> List (DdlChange ev)
+renameChangesFor tblName ars proj =
+  concatMap (\ar =>
+    let fCat = catalogName ar.fromCol
+        ckRens = concatMap (\(c, oldId, newId) => if c == fCat then [RenameConstraint tblName oldId newId] else []) proj.colCheckRenames in
+    RenameColumn tblName ar.fromCol ar.toCol (grantsOnColumn tblName ar.fromCol []) (grantsOnColumn tblName ar.toCol [])
+      :: RenameConstraint tblName ar.fromNotNull ar.toNotNull
+      :: ckRens) ars
+    ++ map (\(oldId, newId) => RenameConstraint tblName oldId newId) proj.exclRenames
+
+-- Check open-window / retained-object dependencies on columns being renamed.
+renameKeptRefusalsOf : MigrationAuth -> QualName -> ObjKey -> QualCatalog -> TotalMap CatalogName AppliedColRename
+                    -> List StoredObject -> TotalMap (QualCatalog, CatalogName) (List StoredObject) -> DropHolders
+                    -> List AppliedColRename -> List Refusal
+renameKeptRefusalsOf auth relQual k tqCat renamedToSet keptOnTable newColGrants holders =
+  concatMap (\ar =>
+    let fCat = catalogName ar.fromCol
+        keptUsers = filter (keptObjectUsesColumn k tqCat fCat) keptOnTable
+        reoccupied = memberMap fCat renamedToSet
+          || any (\fe => sameRelation fe.relation relQual && fe.column == catalogText fCat) auth.fills
+        liveGrants = if reoccupied then the (List StoredObject) [] else lookupList (tqCat, fCat) newColGrants
+        keptRef = map (\r => retainedRefusal KTable k (holderIn holders r) r) keptUsers
+        grantRef = map (\g => retainedRefusal KTable k (holderIn holders g) g)
+                       (filter (\g => not (any (\ku => ku.key == g.key) keptUsers)) liveGrants) in
+    keptRef ++ grantRef)
 
 -- The heap storage clause suffix printed by `Ddl.Print.tableSql` for a table's `PageFill`.
 pageFillSuffix : PageFill -> String
@@ -2078,19 +2659,29 @@ samePageFill stmts pages =
 
 -- Classify one changed KTable across its modes:
 --   ClockHead: internal monotonic clock head whose heap fillfactor alone changed -> SetPageFill;
---   Mode 0: FilledBy derived table whose fillfactor and/or fill query changed -> SetPageFill and/or RefillStored
---           (+ ClearStoredTable if holding a changed domain);
+--   Mode 0: FilledBy derived table whose fillfactor, column names, and/or fill query changed -> SetPageFill,
+--           RenameColumn/RenameConstraint, and/or RefillStored (+ ClearStoredTable if holding a changed domain);
 --   Mode 2: Base Written table explicitly authorized via `--reshape <schema>.<table>` -> ReshapeEmptyTable (+ SetPageFill);
---   Mode 1: Populated base Written table -> online SetPageFill, AddColumn+DropDefault (--fill), DropColumn (--drop),
---           DropConstraint (CHECK/ColumnCheck/UNIQUE), AddNotValid+ValidateConstraint (CHECK/ColumnCheck),
---           CreateIndexOnline+AddUniqueUsingIndex (plain UNIQUE).
-planTableChange : MigrationAuth -> TotalMap ObjKey () -> AlterIndex ev -> StoredObject -> AlterPlan ev
-planTableChange auth changedDomainSet ix
+--   Mode 1: Populated base Written table -> online SetPageFill, RenameColumn+RenameConstraint (--rename),
+--           AddColumn+DropDefault (--fill), DropColumn (--drop), DropConstraint (CHECK/ColumnCheck/UNIQUE),
+--           AddNotValid+ValidateConstraint (CHECK/ColumnCheck), CreateIndexOnline+AddUniqueUsingIndex (plain UNIQUE).
+planTableChange : MigrationAuth -> TotalMap ObjKey () -> TotalMap ObjKey (List AppliedColRename) -> AlterIndex ev
+               -> StoredObject -> AlterPlan ev
+planTableChange auth changedDomainSet colRenamesByTable ix
   old@(MkStoredObject k@(TypeRelKey tqCat) KTable ds ostmts dropSql (TableParts lp ocols opk oks ofill) ow nm _) =
   case lookupMap k ix.goalByKey of
     Found o@(DbTable t) =>
       let fillChange : List (DdlChange ev)
-          fillChange = if samePageFill ostmts t.pages then [] else [SetPageFill t.name t.pages] in
+          fillChange = if samePageFill ostmts t.pages then [] else [SetPageFill t.name t.pages]
+          tableRenames = lookupList k colRenamesByTable
+          usedRenEntries = map (.entry) tableRenames
+          colMap = mapFromList (map (\ar => (identText ar.fromCol, identText ar.toCol)) tableRenames)
+          renamedFromSet = mapFromList (map (\ar => (catalogName ar.fromCol, ar)) tableRenames)
+          renamedToSet = mapFromList (map (\ar => (catalogName ar.toCol, ar)) tableRenames)
+          projectOldCol : StoredColumn -> StoredColumn
+          projectOldCol oc = case lookupMap oc.name renamedFromSet of
+            Found ar => MkStoredColumn (catalogName ar.toCol) oc.type (catalogName ar.toNotNull) (projectColFill colMap oc.fill)
+            Missing => MkStoredColumn oc.name oc.type oc.notNull (projectColFill colMap oc.fill) in
       case (identObj t.name.name, storedOf {ev} o, relationOf tqCat) of
         (ClockHead _, MkStoredObject nk KTable nds _ ndrop (TableParts nlp ncols npk nks nfill) now nnm _, _) =>
           if nk == k && nds == ds && ndrop == dropSql && now == ow && nnm == nm
@@ -2100,32 +2691,47 @@ planTableChange auth changedDomainSet ix
             else { alterRefusals := [changedRefusal old] } emptyAlterPlan
         (UserRelation tn, MkStoredObject nk KTable nds _ ndrop (TableParts nlp ncols npk nks nfill) now nnm _, Found relQual) =>
           if not (nk == k && ndrop == dropSql && now == ow && nnm == nm && nlp == lp)
-            then { alterRefusals := [changedRefusal old] } emptyAlterPlan
+            then { usedRenames := usedRenEntries, alterRefusals := [changedRefusal old] } emptyAlterPlan
           else case (ofill, nfill, t.fill) of
-            -- Mode 0: FilledBy table whose fillfactor and/or fill query changed (even if its source tables / deps changed)
+            -- Mode 0: FilledBy table whose fillfactor, column names, and/or fill query changed
             (TableFilled oldFillSql, TableFilled newFillSql, FilledBy rs sel) =>
-              if neToList ncols == neToList ocols && npk == opk && nks == oks
+              let projCols = map projectOldCol (neToList ocols)
+                  opkProj = projectPrimaryKey colMap opk
+                  projCons = projectTableConstraints tn colMap renamedFromSet [] oks nks
+                  consMatch = null projCons.droppedCons && all (\nc => elem nc projCons.matchedNew) nks
+                  renamePre = renameChangesFor t.name tableRenames projCons
+                  keptOnTable = lookupList k ix.keptByDep
+                  renKeptRefs = renameKeptRefusalsOf auth relQual k tqCat renamedToSet keptOnTable ix.newColGrants ix.holders tableRenames in
+              if not (null renKeptRefs)
+                then { usedRenames := usedRenEntries, alterRefusals := renKeptRefs } emptyAlterPlan
+              else if neToList ncols == projCols && npk == opkProj && consMatch
                 then
                   if oldFillSql == newFillSql && nds == ds
-                    then if not (null fillChange)
-                           then { inPlaceOthers := fillChange } emptyAlterPlan
-                           else { alterRefusals := [changedRefusal old] } emptyAlterPlan
+                    then if not (null fillChange) || not (null renamePre)
+                           then { inPlaceOthers := fillChange, tablePre := renamePre, usedRenames := usedRenEntries } emptyAlterPlan
+                           else { usedRenames := usedRenEntries, alterRefusals := [changedRefusal old] } emptyAlterPlan
                     else
                       let oldDoms = domainsOfDeps ix.allDomSet ix.compDoms ds
                           touchesChangedDom = any (\d => memberMap d changedDomainSet) oldDoms
                           oldSrcKeys = filter (\d => d /= k && memberMap d ix.oldTableKeys) ds
                           existingNewSrcs = filter (\r => typeRelKey r /= k && memberMap (typeRelKey r) ix.oldTableKeys) rs in
                       if not touchesChangedDom
-                        then { inPlaceOthers := fillChange, refills := [RefillStored t rs sel], refillOldDeps := ds } emptyAlterPlan
+                        then { inPlaceOthers := fillChange
+                             , tablePre := renamePre
+                             , refills := [RefillStored t rs sel]
+                             , refillOldDeps := ds
+                             , usedRenames := usedRenEntries } emptyAlterPlan
                         else case allFound (tableQualOf ix.goalByKey) oldSrcKeys of
                           Found oldSrcQuals =>
                             let clearSrcs = dedupByKey typeRelKey (oldSrcQuals ++ existingNewSrcs) in
                             { inPlaceOthers := fillChange
                             , clearStored := [ClearStoredTable t.name clearSrcs]
+                            , tablePre := renamePre
                             , refills := [RefillStored t rs sel]
-                            , refillOldDeps := ds } emptyAlterPlan
-                          Missing => { alterRefusals := [changedRefusal old] } emptyAlterPlan
-                else { alterRefusals := [changedRefusal old] } emptyAlterPlan
+                            , refillOldDeps := ds
+                            , usedRenames := usedRenEntries } emptyAlterPlan
+                          Missing => { usedRenames := usedRenEntries, alterRefusals := [changedRefusal old] } emptyAlterPlan
+                else { usedRenames := usedRenEntries, alterRefusals := [changedRefusal old] } emptyAlterPlan
             -- Modes 1 & 2: Base Written table
             (TableWritten, TableWritten, Written) =>
               let ocolList = neToList ocols
@@ -2133,18 +2739,33 @@ planTableChange auth changedDomainSet ix
                   tcolList = neToList t.columns
                   findOldCol = \cn : CatalogName => findFirst (\c => c.name == cn) ocolList
                   findNewCol = \cn : CatalogName => findFirst (\c => c.name == cn) ncolList
-                  droppedCols = filter (\oc => isMissing (findNewCol oc.name)) ocolList
-                  addedCols = filter (\tc => isMissing (findOldCol (catalogName (columnName tc)))) tcolList
-                  modifiedCols = filter (\tc => case findOldCol (catalogName (columnName tc)) of
-                    Found oc => storedColumn tc /= oc
-                    Missing => False) tcolList
-                  droppedCons = filter (\c => not (elem c nks)) oks
-                  addedCons = filter (\tc => not (elem (storedConstraint tc) oks)) t.constraints
-                  pkChanged = npk /= opk
+                  droppedCols = filter (\oc => isMissing (lookupMap oc.name renamedFromSet)
+                                               && (isMissing (findNewCol oc.name) || memberMap oc.name renamedToSet)) ocolList
+                  addedCols = filter (\tc =>
+                    let cn = catalogName (columnName tc) in
+                    isMissing (lookupMap cn renamedToSet)
+                      && (isMissing (findOldCol cn) || memberMap cn renamedFromSet)) tcolList
+                  modifiedCols = filter (\tc =>
+                    let cn = catalogName (columnName tc) in
+                    case lookupMap cn renamedToSet of
+                      Found ar => case findOldCol (catalogName ar.fromCol) of
+                        Found oc => storedColumn tc /= projectOldCol oc
+                        Missing => True
+                      Missing => case findOldCol cn of
+                        Found oc => isMissing (lookupMap oc.name renamedFromSet) && storedColumn tc /= projectOldCol oc
+                        Missing => False) tcolList
+                  droppedColNames = map (.name) droppedCols
+                  projCons = projectTableConstraints tn colMap renamedFromSet droppedColNames oks nks
+                  droppedConsWithProj = projCons.droppedCons
+                  droppedCons = map fst droppedConsWithProj
+                  addedCons = filter (\tc => not (elem (storedConstraint tc) projCons.matchedNew)) t.constraints
+                  opkProj = projectPrimaryKey colMap opk
+                  pkChanged = npk /= opkProj
                   newCoverSets = keyShapeCols (snd t.primaryKey)
                                    :: concatMap (\c => case c of { UniqueKey _ sh => [keyShapeCols sh]; _ => [] }) t.constraints
-                  droppedUniqueSets = (if pkChanged then [extractKeyCols opk] else [])
-                                        ++ concatMap (\c => case c of { MkStoredConstraint UniqueConstraint p => [extractKeyCols p]; _ => [] }) droppedCons in
+                  droppedUniqueSets : List (List CatalogName)
+                  droppedUniqueSets = (if pkChanged then [extractKeyCols opkProj] else [])
+                                        ++ concatMap (\(oc, projPart) => case oc.kind of { UniqueConstraint => [extractKeyCols projPart]; _ => [] }) droppedConsWithProj in
               if any (reshapesRel relQual) auth.reshapes
                 -- Mode 2: Guarded Empty-Table Reshape (`--reshape <schema>.<table>`)
                 then
@@ -2218,13 +2839,14 @@ planTableChange auth changedDomainSet ix
                       lostWithDrops = (not (null droppedCols) || not (null droppedCheckCons))
                         && all (\d => memberMap d ix.allDomSet || not (isMissing (lookupMap d ix.compDoms))) lostDeps
                       depsReshape = not (null gainedDeps) || not (null lostDeps || lostWithDrops)
-                      needsReshape = pkChanged || not (null modifiedCols) || hasNonSuppliedAdd || hasTemporalUniqueAdd || depsReshape in
+                      needsReshape = pkChanged || not (null modifiedCols) || hasNonSuppliedAdd || hasTemporalUniqueAdd || depsReshape
+                      renamePre = renameChangesFor t.name tableRenames projCons in
                   if needsReshape
-                    then { alterRefusals := [MkRefusal (InDescription []) (ReshapeNotAuthorized (RelTarget relQual))] } emptyAlterPlan
-                    else if null addedCols && null droppedCols && null modifiedCols && null droppedCons && null addedCons
+                    then { usedRenames := usedRenEntries, alterRefusals := [MkRefusal (InDescription []) (ReshapeNotAuthorized (RelTarget relQual))] } emptyAlterPlan
+                    else if null addedCols && null droppedCols && null modifiedCols && null droppedCons && null addedCons && null renamePre
                       then if not (null fillChange)
-                             then { inPlaceOthers := fillChange } emptyAlterPlan
-                             else { alterRefusals := [changedRefusal old] } emptyAlterPlan
+                             then { inPlaceOthers := fillChange, usedRenames := usedRenEntries } emptyAlterPlan
+                             else { usedRenames := usedRenEntries, alterRefusals := [changedRefusal old] } emptyAlterPlan
                     else
                       -- 1. Added supplied columns via --fill
                       let addResults = map (addColumnOnline auth relQual t.name old) addedCols
@@ -2234,14 +2856,14 @@ planTableChange auth changedDomainSet ix
                           -- 2. Dropped columns via --drop (with open-window & grant safety check!)
                           dropSplit = partition (\oc => case oc.fill of { FillGenerated _ => True; _ => False }) droppedCols
                           orderedDroppedCols = fst dropSplit ++ snd dropSplit
-                          droppedColNames = map (.name) orderedDroppedCols
+                          orderedDroppedColNames = map (.name) orderedDroppedCols
                           -- 3. Dropped constraints NOT auto-dropped by DROP COLUMN: ordered with UNIQUE drops first
                           --    and CHECK/ColumnCheck drops last. While any explicit CHECK drop remains after
                           --    `dropColChanges`, `DropColumn` keeps `ds` so no domain/composite dependency held by an
                           --    un-dropped CHECK is accounted released early, and the last `DropConstraint` transitions
                           --    to `nds` (computed from surviving columns and surviving table constraints). Otherwise
                           --    the last `DropColumn` performs that transition.
-                          explicitDropCons = filter (not . constraintTouchesDroppedCol droppedColNames) droppedCons
+                          explicitDropCons = filter (not . constraintTouchesDroppedCol orderedDroppedColNames) droppedCons
                           (explicitDropUniques, explicitDropChecks) = partition (\c => case c.kind of { UniqueConstraint => True; _ => False }) explicitDropCons
                           orderedExplicitDropCons = explicitDropUniques ++ explicitDropChecks
                           hasExplicitCheckDrop = not (null explicitDropChecks)
@@ -2250,11 +2872,16 @@ planTableChange auth changedDomainSet ix
                               then map (\oc => (oc, ds)) orderedDroppedCols
                               else withDepsAfter ds nds orderedDroppedCols
                           keptOnTable = lookupList k ix.keptByDep
-                          dropColResults = map (\(oc, after) => dropColumnOnline auth relQual t.name k tqCat old after keptOnTable ix.newColGrants ix.holders oc)
+                          dropColResults : List (List (DdlChange ev), List (QualName, CatalogName), List Refusal)
+                          dropColResults = map (\(oc, after) =>
+                            let reoccupied = memberMap oc.name renamedToSet
+                                  || any (\fe => sameRelation fe.relation relQual && fe.column == catalogText oc.name) auth.fills in
+                            dropColumnOnline auth relQual t.name k tqCat old after reoccupied keptOnTable ix.newColGrants ix.holders oc)
                                                dropColPlans
                           dropColChanges = concatMap fst dropColResults
                           usedColDrops = concatMap (fst . snd) dropColResults
                           dropColRefusals = concatMap (snd . snd) dropColResults
+                          renKeptRefs = renameKeptRefusalsOf auth relQual k tqCat renamedToSet keptOnTable ix.newColGrants ix.holders tableRenames
                           -- 4. Added constraints: CHECK / ColumnCheck (NOT VALID + VALIDATE) and plain UNIQUE (CONCURRENTLY + USING INDEX)
                           addConSplit = partition (\c => case c of { UniqueKey _ _ => False; _ => True }) addedCons
                           addedChecks = fst addConSplit
@@ -2272,7 +2899,10 @@ planTableChange auth changedDomainSet ix
                               uniqBuilds = map (CreateIndexOnline . fst) uniqPairs
                               uniqAttaches = map (AddUniqueUsingIndex t.name . snd) uniqPairs in
                           { inPlaceOthers := fillChange
-                          , tablePre := addChanges ++ dropColChanges ++ dropConChanges ++ addCheckChanges
+                          -- Order within tablePre: drops (columns, then explicit constraints) -> renames
+                          -- (columns + NOT NULL + ColumnChecks + ExclusionNames) -> adds (columns, then CHECKs)
+                          -- so `--drop T.b --rename T.a=T.b` and `--rename T.a=T.b --fill T.a=...` never collide.
+                          , tablePre := dropColChanges ++ dropConChanges ++ renamePre ++ addChanges ++ addCheckChanges
                           , uniqueBuild := uniqBuilds
                           , uniqueAttach := uniqAttaches
                           , checkValidates := valCheckChanges
@@ -2280,15 +2910,17 @@ planTableChange auth changedDomainSet ix
                           , droppedTableKeys := [(k, droppedUniqueSets, newCoverSets, [])]
                           , usedAttrDrops := usedColDrops
                           , usedFills := usedFills
-                          , alterRefusals := addRefusals ++ dropColRefusals } emptyAlterPlan
-                        _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
-            _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
-        _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+                          , usedRenames := usedRenEntries
+                          , alterRefusals := addRefusals ++ dropColRefusals ++ renKeptRefs } emptyAlterPlan
+                        _ => { usedRenames := usedRenEntries, alterRefusals := [changedRefusal old] } emptyAlterPlan
+            _ => { usedRenames := usedRenEntries, alterRefusals := [changedRefusal old] } emptyAlterPlan
+        _ => { usedRenames := usedRenEntries, alterRefusals := [changedRefusal old] } emptyAlterPlan
     _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
-planTableChange _ _ _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
+planTableChange _ _ _ _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
 
-classifyNonDomain : MigrationAuth -> TotalMap ObjKey () -> AlterIndex ev -> StoredObject -> AlterPlan ev
-classifyNonDomain auth changedDomainSet ix o = case o.kind of
+classifyNonDomain : MigrationAuth -> TotalMap ObjKey () -> TotalMap ObjKey (List AppliedColRename) -> AlterIndex ev
+                 -> StoredObject -> AlterPlan ev
+classifyNonDomain auth changedDomainSet colRenamesByTable ix o = case o.kind of
   KRole => case loginAltered ix.goalByKey o of
     Found c => { inPlaceOthers := [c], protectedOldDeps := o.deps } emptyAlterPlan
     Missing => { alterRefusals := [changedRefusal o] } emptyAlterPlan
@@ -2300,7 +2932,7 @@ classifyNonDomain auth changedDomainSet ix o = case o.kind of
     Missing => { alterRefusals := [changedRefusal o] } emptyAlterPlan
   KView => planViewChange ix o
   KFunction => planFunctionChange ix o
-  KTable => planTableChange auth changedDomainSet ix o
+  KTable => planTableChange auth changedDomainSet colRenamesByTable ix o
   _ => { alterRefusals := [changedRefusal o] } emptyAlterPlan
 
 rebindForeignKey : TotalMap ObjKey StoredObject
@@ -2357,15 +2989,16 @@ reboundForeignKeys : (olds : List StoredObject) -> (goal : List (DbObject ev)) -
 -- `txPreFirst` tells of the alters of everything but the domains, their FKs re-bound, whether TX_PRE is the first
 -- transaction of their plan (a domain change adds no statement before TX_PRE): only there is a narrowed enumeration
 -- CHECK added validated.
-planAllAlters : MigrationAuth -> (txPreFirst : AlterPlan ev -> Bool) -> DropHolders -> List StoredObject -> List StoredObject -> List StoredObject -> List StoredObject
+planAllAlters : MigrationAuth -> TotalMap ObjKey (List AppliedColRename) -> (txPreFirst : AlterPlan ev -> Bool)
+             -> DropHolders -> List StoredObject -> List StoredObject -> List StoredObject -> List StoredObject
              -> List (DbObject ev) -> List StoredObject -> AlterPlan ev
-planAllAlters _ _ _ _ _ _ _ _ [] = emptyAlterPlan
-planAllAlters auth txPreFirst holders olds news keptFromOld dropped goal changed =
+planAllAlters _ _ _ _ _ _ _ _ _ [] = emptyAlterPlan
+planAllAlters auth colRenamesByTable txPreFirst holders olds news keptFromOld dropped goal changed =
   let ix = buildAlterIndex holders olds news keptFromOld goal
       changedDomains = filter (\o => case o.kind of { KDomain => True; _ => False }) changed
       changedDomainSet = mapFromList (map (\o => (o.key, ())) changedDomains)
       nonDomains = filter (\o => case o.kind of { KDomain => False; _ => True }) changed
-      basePlan = foldl (\acc, o => mergeAlterPlan acc (classifyNonDomain auth changedDomainSet ix o)) emptyAlterPlan nonDomains
+      basePlan = foldl (\acc, o => mergeAlterPlan acc (classifyNonDomain auth changedDomainSet colRenamesByTable ix o)) emptyAlterPlan nonDomains
       -- Compute domain holders after TX_PRE only when at least one domain changed (dropped tables not in protectedOldDeps/refillOldDeps removed; tablePre column/constraint drops and reshaped tables updated)
       domainPlan = case changedDomains of
         [] => emptyAlterPlan
@@ -2409,6 +3042,7 @@ isLegacyAltersOnly ap =
     && null ap.domainPre
     && null ap.domainPostTablePre
     && null ap.domainValidates
+    && null ap.indexRenames
     && null ap.uniqueBuild
     && null ap.uniqueAttach
     && null ap.checkValidates
@@ -2417,6 +3051,7 @@ isLegacyAltersOnly ap =
     && null ap.usedAttrDrops
     && null ap.usedFills
     && null ap.usedReshapes
+    && null ap.usedRenames
     && all (\c => case c of { DropConstraint _ _ _ => True; _ => False }) ap.tablePre
 
 -- An object replaced under its key by one of another kind: its drop would leave the key empty while the plan runs.
@@ -3101,6 +3736,7 @@ onlineAlterSegments creating drops creates ap steps =
                      ++ map (createChange creating) preAlterCreates
                      ++ ap.domainPre
                      ++ ap.tablePre
+                     ++ ap.indexRenames
                      ++ ap.tableReshapes
                      ++ ap.domainPostTablePre
       hasDomainPostGuard = any (isUnclearLiveDataGuard []) ap.domainPostTablePre
@@ -3121,10 +3757,10 @@ onlineAlterSegments creating drops creates ap steps =
                      ++ ap.domainPre
                      ++ ap.tableReshapes
                  , map DropStored otherPreDrops
-                 , ap.tablePre ++ ap.domainPostTablePre ]
+                 , ap.tablePre ++ ap.indexRenames ++ ap.domainPostTablePre ]
             else [ map DropStored preAlterDrops
                  , map (createChange creating) preAlterCreates ++ ap.domainPre
-                 , ap.tablePre ++ ap.domainPostTablePre ]
+                 , ap.tablePre ++ ap.indexRenames ++ ap.domainPostTablePre ]
       seg4NoTx = ap.uniqueBuild ++ map CreateIndexOnline onlineCreateIndexes ++ postCreateIndexDrops
       domainValSegs = map (\c => [c]) ap.domainValidates
       seg5PostCat = ap.uniqueAttach
@@ -3152,6 +3788,7 @@ onlineAlterSegments creating drops creates ap steps =
                           && null seg5PostCat
                           && null preAlterDrops
                           && null ap.tablePre
+                          && null ap.indexRenames
                           && null ap.tableReshapes in
   if canStaySingleTx
     then [seg1Clear, seg2DropIdx, seg3PreCat ++ seg6Final]
@@ -3298,13 +3935,14 @@ keepsBesides cs own ifNone = case filter (\c => contractId c /= contractId own) 
 -- committed generation runs alone, retiring it, only when the installation declares exactly that retirement.
 -- A retirement naming another generation than the committed one is refused GZ1017 immediately in O(1), before
 -- `checkAcross`, so a stale entry never pays cross-generation conflict analysis.
-place : (prior : History Snapshot) -> (t : Target ev) -> RetireDeclaration -> (contract : Bool) -> Outcome (Keeps, Admitted prior t)
-place Fresh _ NoRetirement _ = Done (KeepsAlone AloneInitial, ServesFirst)
-place Fresh _ (RetiresPredecessor d) _ = retireRefusal (RetireUnused d NoCommittedGeneration)
-place (Installed s) t retires contract =
+place : (prior : History Snapshot) -> (t : Target ev) -> MigrationAuth -> Outcome (Keeps, Admitted prior t)
+place Fresh _ auth = case auth.retires of
+  NoRetirement => Done (KeepsAlone AloneInitial, ServesFirst)
+  RetiresPredecessor d => retireRefusal (RetireUnused d NoCommittedGeneration)
+place (Installed s) t auth =
   let n = (snapshotGeneration s).ordinal
       same = contractId t.contract == (snapshotGeneration s).contract in
-  case retires of
+  case auth.retires of
     RetiresPredecessor d => if d /= n then retireRefusal (RetireStale d n) else declared n same
     NoRetirement => undeclared n same
   where
@@ -3315,13 +3953,15 @@ place (Installed s) t retires contract =
         case checkEqList (schemaMoveConflicts s t.expanded (snapshotObjects s)) (m :: ms) of
           Just moved => Done (KeepsAlone (AloneBreaking n), RetiresForSchemaMove (MkNonEmpty m ms) moved)
           Nothing => Internal (MkIce InMigrateDraft (Rejected WindowMisplaced WholeInstallation))
-      [] => case across s t of
-        Together _ => retireRefusal (RetireUnused n GenerationsRunTogether)
-        Apart cs ok =>
-          let admitted = RetiresCommitted cs ok in
-          case survivingForBreaking (earlierRecordedOf t.committed) t.locks contract s t.contract of
-            [] => Done (KeepsAlone (AloneBreaking n), admitted)
-            (c :: more) => Done (KeepsBreakingRetained n (c ::: more), admitted)
+      [] => case columnRenameConflicts s t.objects auth (snapshotObjects s) of
+        (c :: cs) => Done (KeepsAlone (AloneBreaking n), RetiresForColumnRename (MkNonEmpty c cs))
+        [] => case across s t of
+          Together _ => retireRefusal (RetireUnused n GenerationsRunTogether)
+          Apart cs ok =>
+            let admitted = RetiresCommitted cs ok in
+            case survivingForBreaking (earlierRecordedOf t.committed) t.locks auth.contract s t.contract of
+              [] => Done (KeepsAlone (AloneBreaking n), admitted)
+              (c :: more) => Done (KeepsBreakingRetained n (c ::: more), admitted)
       where
         checkEqList : (a, b : List BesideConflict) -> Maybe (a = b)
         checkEqList [] [] = Just Refl
@@ -3337,17 +3977,27 @@ place (Installed s) t retires contract =
           case (decEq fx fy, decEq tx ty, checkEqList xs ys) of
             (Yes Refl, Yes Refl, Just Refl) => Just Refl
             _ => Nothing
+        checkEqList (BesideColumnRenamed rx fx tx :: xs) (BesideColumnRenamed ry fy ty :: ys) =
+          case (decEq rx ry, decEq fx fy, decEq tx ty, checkEqList xs ys) of
+            (Yes Refl, Yes Refl, Yes Refl, Just Refl) => Just Refl
+            _ => Nothing
         checkEqList _ _ = Nothing
     undeclared : Nat -> Bool -> Outcome (Keeps, Admitted (Installed s) t)
     undeclared n same with (schemaMoveConflicts s t.expanded (snapshotObjects s)) proof mvEq
       undeclared n same | (m :: ms) = retireRefusal (RetireUndeclared n (MkNonEmpty m ms))
-      undeclared n same | [] = case across s t of
-        Together ok =>
-          let keeps = if contract
-                        then (if same then KeepsAlone AloneSame else KeepsPrevious (snapshotCurrent s))
-                        else keepsBesides (snapshotAccepted s) t.contract AloneSame in
-          Done (keeps, ServesBeside ok mvEq)
-        Apart cs _ => retireRefusal (RetireUndeclared n (neMap besideConflict cs))
+      undeclared n same | [] =
+        let renConflicts = if same && length (snapshotAccepted s) <= 1
+                             then the (List BesideConflict) []
+                             else columnRenameConflicts s t.objects auth (snapshotObjects s) in
+        case renConflicts of
+          (c :: cs) => retireRefusal (RetireUndeclared n (MkNonEmpty c cs))
+          [] => case across s t of
+            Together ok =>
+              let keeps = if auth.contract
+                            then (if same then KeepsAlone AloneSame else KeepsPrevious (snapshotCurrent s))
+                            else keepsBesides (snapshotAccepted s) t.contract AloneSame in
+              Done (keeps, ServesBeside ok mvEq)
+            Apart cs _ => retireRefusal (RetireUndeclared n (neMap besideConflict cs))
 
 draftWithNextBody : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target ev) -> MigrationAuth
                  -> (goalObjs : List (DbObject ev)) -> (keeps : Keeps) -> (0 admitted : Admitted previous target)
@@ -3361,7 +4011,10 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
       news = snapshotObjects next
       moves = detectSchemaMoves previous target.expanded olds0 news
       olds1 = applyForeignTableMoves target.foreignMoves olds0
-      olds = applySchemaMoves moves olds1 in
+      olds2 = applySchemaMoves moves olds1
+      goalByKey0 = mapFromList (map (\o => (objKey o, o)) goalObjs)
+      resolvedRens = resolveColumnRenames auth olds2 goalByKey0
+      (olds, idxRens) = projectFksAndIndexes resolvedRens.colMaps olds2 news in
   case diffStoredWith (not (null moves)) olds news of
     Malformed _ => Internal (MkIce InMigrateDraft (Rejected SnapshotsDoNotDiff WholeInstallation))
     Diffed nominal content =>
@@ -3390,13 +4043,14 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
           txPreFirst = \alters : AlterPlan ev => null moves && (case ordered (.key) (.deps) (dropInputsOf (dedupByKey (.key) alters.rebuiltDrops)) of
             Done dropOrder => txPreIsFirst (reverse dropOrder) alters
             _ => False)
-          ap = planAllAlters auth txPreFirst holders olds news keptFromOld dropped goalObjs changed
+          ap0 = planAllAlters auth resolvedRens.byTable txPreFirst holders olds news keptFromOld dropped goalObjs changed
+          ap = { indexRenames $= (++ idxRens) } ap0
           installs = concatMap (\c => case c of { Install n => [(n.key, ())]; _ => [] }) content
           creating = unionMapWith (\a, _ => a) createdKeys (mapFromList installs)
-          refusals = ap.alterRefusals ++ map replacedRefusal replaced
+          refusals = resolvedRens.refusals ++ ap.alterRefusals ++ map replacedRefusal replaced
                        ++ concatMap (retainedRefusals holders retainedByDep) dropped
                        ++ concatMap (dropRefusals auth.drops) dropped
-                       ++ authorizationRefusals auth dropped ap.usedAttrDrops ap.usedFills ap.usedReshapes in
+                       ++ authorizationRefusals auth dropped ap.usedAttrDrops ap.usedFills ap.usedReshapes (resolvedRens.usedEntries ++ ap.usedRenames) in
       case refusals of
         (r :: rs) => Refused (MkNonEmpty r rs)
         [] =>
@@ -3468,7 +4122,7 @@ draftWithNext pg previous target auth =
   if not (null (conflictingKeys target))
     then Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
     else
-  andThen (place previous target auth.retires auth.contract) (\(keeps, admitted) =>
+  andThen (place previous target auth) (\(keeps, admitted) =>
   let goalObjs = targetObjects target in
   andThen (traverseO (stepCall target.description target.root goalObjs target.catalogue) auth.steps) (\steps =>
     mapOutcome (\(d, next) => MkPlaced admitted d next)

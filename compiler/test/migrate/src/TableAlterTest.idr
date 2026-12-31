@@ -340,6 +340,19 @@ reshapeAuth c s = case parseTarget s of
     MkMigrationAuth [] [] [] [MkReshapeEntry [AtKey "reshapes", AtIndex 0] r] NoRetirement [] c
   _ => noAuthorization
 
+renameColEntry : Nat -> String -> String -> List RenameEntry
+renameColEntry i f t = case (parseTarget f, parseTarget t) of
+  (Found (MkTarget (AttrTarget rf cf)), Found (MkTarget (AttrTarget rt' ct))) =>
+    if rf == rt' then [MkRenameEntry [AtKey "renames", AtIndex i] (RenameColumnTo rf cf ct)] else []
+  _ => []
+
+renameAuth : RetireDeclaration -> List (String, String) -> MigrationAuth
+renameAuth ret pairs =
+  let go : Nat -> List (String, String) -> List RenameEntry
+      go _ [] = []
+      go i ((f, t) :: rest) = renameColEntry i f t ++ go (S i) rest in
+  MkMigrationAuth (go 0 pairs) [] [] [] ret [] False
+
 refusedCode : String -> Outcome a -> Bool
 refusedCode code (Refused rs) = any (\r => codeText (refusalCodeNumber r.kind) == code) (neToList rs)
 refusedCode _ _ = False
@@ -843,6 +856,118 @@ runDomainColumnChecks pg cat rp =
           :: twoHolderPart ++ soloHolderPart in
   basicDomChecks ++ droppedCheckDomChecks ++ checkOnlyDomChecks ++ compositeColChecks ++ comboDropNarrowChecks
 
+runColumnRenameChecks : (0 pg : Pg19Assumed) -> (cat : Catalogue) -> RobustPlan cat -> List (String, Bool)
+runColumnRenameChecks pg cat rp =
+  let slugIdent = ident "slug"
+      slugCol = spell (UserColumn slugIdent)
+      colA = ident "colA"
+      colB = ident "colB"
+      colC = ident "colC"
+      bytesTag = ident "bytes"
+      itemQ = spellIn (UserSchema rt) (UserRelation itemIdent)
+      childQ = spellIn (UserSchema rt) (UserRelation childIdent)
+      idxOldNm = spell (Derived IndexName (OnUser itemIdent [codeIdent]))
+      idxNewNm = spell (Derived IndexName (OnUser itemIdent [slugIdent]))
+      v1Item = DbTable (MkTableObj itemQ Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+          [ colOf itemIdent codeIdent (TyBuiltin TText)
+          , colOf itemIdent colA (TyBuiltin TInt4)
+          , colOf itemIdent colB (TyBuiltin TInt4) ])
+        (pkOf1 itemIdent idIdent)
+        [ uniqOf1 itemIdent (ident "ByCode") codeIdent
+        , ColumnCheck (columnCheckIdent itemIdent codeIdent bytesTag) codeCol FromAttributeType (ByteBoundCheck 64) ]
+        Written FullPages)
+      v1Child = DbTable (MkTableObj childQ Logged
+        (MkNonEmpty (colOf childIdent idIdent (TyBuiltin TInt4)) [colOf childIdent codeIdent (TyBuiltin TText)])
+        (pkOf1 childIdent idIdent) [] Written FullPages)
+      v1Fk = DbForeignKey (MkForeignKeyObj (foreignKeyIdent childIdent (ident "ChildOfItem")) childQ itemQ
+        (PlainRef (MkNonEmpty (codeCol, codeCol) []) Refl NoAction))
+      v1Idx = DbIndex (MkIndexObj idxOldNm itemQ (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn codeCol DefaultOpClass SortAsc) []) [] Refl) AllRows)
+      v1Grant = DbGrant ReadRole (GrantSelect itemQ codeCol workerReadRef)
+      v1Objs = baseEnv ++ [v1Item, v1Child, v1Fk, v1Idx, v1Grant]
+      v2Item = DbTable (MkTableObj itemQ Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+          [ colOf itemIdent slugIdent (TyBuiltin TText)
+          , colOf itemIdent colB (TyBuiltin TInt4)
+          , colOf itemIdent colC (TyBuiltin TInt4) ])
+        (pkOf1 itemIdent idIdent)
+        [ uniqOf1 itemIdent (ident "ByCode") slugIdent
+        , ColumnCheck (columnCheckIdent itemIdent slugIdent bytesTag) slugCol FromAttributeType (ByteBoundCheck 64) ]
+        Written FullPages)
+      v2Child = DbTable (MkTableObj childQ Logged
+        (MkNonEmpty (colOf childIdent idIdent (TyBuiltin TInt4)) [colOf childIdent slugIdent (TyBuiltin TText)])
+        (pkOf1 childIdent idIdent) [] Written FullPages)
+      v2Fk = DbForeignKey (MkForeignKeyObj (foreignKeyIdent childIdent (ident "ChildOfItem")) childQ itemQ
+        (PlainRef (MkNonEmpty (slugCol, slugCol) []) Refl NoAction))
+      v2Idx = DbIndex (MkIndexObj idxNewNm itemQ (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn slugCol DefaultOpClass SortAsc) []) [] Refl) AllRows)
+      v2Grant = DbGrant ReadRole (GrantSelect itemQ slugCol workerReadRef)
+      v2Objs = baseEnv ++ [v2Item, v2Child, v2Fk, v2Idx, v2Grant]
+      swapItem = DbTable (MkTableObj itemQ Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+          [ colOf itemIdent codeIdent (TyBuiltin TText)
+          , colOf itemIdent colB (TyBuiltin TInt4)
+          , colOf itemIdent colA (TyBuiltin TInt4) ])
+        (pkOf1 itemIdent idIdent)
+        [ uniqOf1 itemIdent (ident "ByCode") codeIdent
+        , ColumnCheck (columnCheckIdent itemIdent codeIdent bytesTag) codeCol FromAttributeType (ByteBoundCheck 64) ]
+        Written FullPages)
+      swapObjs = baseEnv ++ [swapItem, v1Child, v1Fk, v1Idx, v1Grant] in
+  case draft pg Fresh (freshTarget cat rp "cr-v1" v1Objs) noAuthorization of
+    Done (Drafted _ _ s1) =>
+      let rUnused = draft pg (Installed s1) (windowTarget cat rp "cr-v1" [] [] v1Objs)
+                      (renameAuth NoRetirement [("TblAlt.Item.code", "TblAlt.Item.missing")])
+          rNoRetire = draft pg (Installed s1) (windowTarget cat rp "cr-v2" [contractOf "cr-v1"] (map (.key) (snapshotObjects s1)) v2Objs)
+                        (renameAuth NoRetirement
+                          [ ("TblAlt.Item.code", "TblAlt.Item.slug")
+                          , ("TblAlt.Item.colA", "TblAlt.Item.colB")
+                          , ("TblAlt.Item.colB", "TblAlt.Item.colC")
+                          , ("TblAlt.Child.code", "TblAlt.Child.slug") ])
+          rOk = draft pg (Installed s1) (windowTarget cat rp "cr-v2" [] [] v2Objs)
+                  (renameAuth (RetiresPredecessor 0)
+                    [ ("TblAlt.Item.code", "TblAlt.Item.slug")
+                    , ("TblAlt.Item.colA", "TblAlt.Item.colB")
+                    , ("TblAlt.Item.colB", "TblAlt.Item.colC")
+                    , ("TblAlt.Child.code", "TblAlt.Child.slug") ])
+          rSwap = draft pg (Installed s1) (windowTarget cat rp "cr-swap" [] [] swapObjs)
+                    (renameAuth NoRetirement
+                      [ ("TblAlt.Item.colA", "TblAlt.Item.colB")
+                      , ("TblAlt.Item.colB", "TblAlt.Item.colA") ])
+          chainOrderOk : String -> Bool
+          chainOrderOk sql =
+            let p1 = isInfixOf "RENAME COLUMN \"colB\" TO \"colC\"" sql
+                p2 = isInfixOf "RENAME COLUMN \"colA\" TO \"colB\"" sql in
+            p1 && p2 && (not (isInfixOf "RENAME COLUMN \"colA\" TO \"colB\";\n" (fst (breakOnStr "RENAME COLUMN \"colB\" TO \"colC\"" sql)))) in
+      [ ("unused --rename refuses GZ1023", refusedCode "GZ1023" rUnused)
+      , ("column rename on granted column without retirement refuses GZ1016", refusedCode "GZ1016" rNoRetire)
+      , ("cyclic column swap refuses GZ0090", refusedCode "GZ0090" rSwap)
+      , ("column rename + chain + ColumnCheck + FK + RenameIndex drafts cleanly, passes Verified & Sequenced",
+          case rOk of
+            Done dr@(Drafted plan _ s2) =>
+              let sql = sqlOf dr
+                  changes = concatMap changesOf (neToList plan)
+                  seqOk = case sequenced {ev = Ev} (snapshotObjects s1) (snapshotObjects s2) changes of
+                    EffectsInOrder _ => True
+                    EffectsOutOfOrder _ => False in
+              seqOk
+                && isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" RENAME COLUMN \"code\" TO \"slug\";" sql
+                && isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" RENAME CONSTRAINT \"code__not_null\" TO \"slug__not_null\";" sql
+                && isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" RENAME CONSTRAINT \"code__bytes__check\" TO \"slug__bytes__check\";" sql
+                && isInfixOf "ALTER TABLE \"TblAlt\".\"Child\" RENAME COLUMN \"code\" TO \"slug\";" sql
+                && isInfixOf "ALTER INDEX \"TblAlt\".\"Item__code__idx\" RENAME TO \"Item__slug__idx\";" sql
+                && not (isInfixOf "DROP CONSTRAINT \"ChildOfItem\"" sql)
+                && not (isInfixOf "CREATE INDEX CONCURRENTLY" sql)
+                && chainOrderOk sql
+            _ => False) ]
+    _ => [("column rename v1 drafts cleanly", False)]
+  where
+    breakOnStr : String -> String -> (String, String)
+    breakOnStr needle hay = go (unpack needle) [] (unpack hay)
+      where
+        go : List Char -> List Char -> List Char -> (String, String)
+        go _ acc [] = (pack (reverse acc), "")
+        go nd acc cs@(x :: xs) =
+          if isPrefixOf nd cs then (pack (reverse acc), pack cs) else go nd (x :: acc) xs
+
 runSuite : (0 pg : Pg19Assumed) -> List (String, Bool)
 runSuite pg =
   case planLocks emptyCat of
@@ -1047,7 +1172,7 @@ runSuite pg =
           , ("--reshape naming a column refuses GZ1012", refusedCode "GZ1012" (decodeAuthorization attrReshape)) ] in
       onlineChecks ++ domainChecks ++ reshapeChecks ++ runRefillSourceChecks pg emptyCat rp ++ authChecks ++ runDomainColumnChecks pg emptyCat rp
         ++ runEnumNarrowHeldLockChecks pg emptyCat rp ++ runEnumNarrowIndexDropChecks pg emptyCat rp
-        ++ runEnumNarrowInCompositeChecks pg emptyCat rp
+        ++ runEnumNarrowInCompositeChecks pg emptyCat rp ++ runColumnRenameChecks pg emptyCat rp
     _ => [("empty catalogue plans locks", False)]
 
 -- Synthetic ~6,000-object reshape scale & O(N log N) budget test.

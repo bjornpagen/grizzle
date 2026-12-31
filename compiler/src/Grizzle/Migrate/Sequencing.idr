@@ -619,6 +619,47 @@ relocateOnSim laws from to oldSch newSch relAtt m inv _ _ (BothFound {own = Free
                               (mapToList m1) (snd inv1) m1 (view m1) Refl inv1 in
           mirrorsRight (cong Proceeds req) (proceedsMirror rinv)))
 
+0 renameAttachedParentSim : {k : Type} -> {auto o : Ord k} -> OrdLaws k Prelude.compare
+                         -> (from, to, p : k) -> (ds : KeySet k) -> (m : FastCatalog k) -> Inv m
+                         -> (r1 : _) -> (r2 : _) -> FindRel Prelude.compare r1 r2
+                         -> Mirrors (renameAttachedParent Sequencing.fastStore from to p ds m r1)
+                                    (renameAttachedParent Sequence.specStore from to p ds (view m) r2)
+renameAttachedParentSim _ _ _ _ _ _ _ _ _ BothMissing = haltsMirror
+renameAttachedParentSim laws from to p ds m inv _ _ (BothFound {own = po} {deps = pd} {cnt = pu} {att = pat} pasc) =
+  let (deq, dasc) = detachSim laws from pat pasc
+      (aeq, aasc) = attachSim laws to (deleteMap from pat) dasc
+      attEq = trans aeq (cong (insertEntry Prelude.const to ()) deq)
+      (peq, pinv) = putSim laws p (MkEntry po pd pu (insertWithMap Prelude.const to () (deleteMap from pat))) m inv aasc
+      c1Eq = trans peq (cong (\a => insertEntry Prelude.const p (MkEntry po pd pu a) (view m)) attEq)
+      (req, rinv) = removeSim laws from (insertWithMap Prelude.const p (MkEntry po pd pu (insertWithMap Prelude.const to () (deleteMap from pat))) m) pinv
+      c2Eq = trans req (cong (deleteEntry from) c1Eq)
+      (qeq, qinv) = putSim laws to (MkEntry (AttachedTo p) ds 0 emptyMap) (deleteMap from (insertWithMap Prelude.const p (MkEntry po pd pu (insertWithMap Prelude.const to () (deleteMap from pat))) m)) rinv emptyAscend
+      finalEq = trans qeq (cong2 (\a, s => insertEntry Prelude.const to (MkEntry (AttachedTo p) ds 0 a) s) (toListEmpty {k} {v = ()}) c2Eq) in
+  mirrorsRight (cong Proceeds finalEq) (proceedsMirror qinv)
+
+0 renameAttachedFreeSim : {k : Type} -> {auto o : Ord k} -> OrdLaws k Prelude.compare
+                       -> (from, to, p : k) -> (ds : KeySet k) -> (m : FastCatalog k) -> Inv m
+                       -> (r1 : _) -> (r2 : _) -> FindRel Prelude.compare r1 r2
+                       -> Mirrors (renameAttachedFree Sequencing.fastStore from to p ds m r1)
+                                  (renameAttachedFree Sequence.specStore from to p ds (view m) r2)
+renameAttachedFreeSim _ _ _ _ _ _ _ _ _ (BothFound _) = haltsMirror
+renameAttachedFreeSim laws from to p ds m inv _ _ BothMissing =
+  renameAttachedParentSim laws from to p ds m inv _ _ (findSim laws p m inv)
+
+0 renameAttachedOnSim : {k : Type} -> {auto o : Ord k} -> OrdLaws k Prelude.compare
+                     -> (from, to : k) -> (m : FastCatalog k) -> Inv m
+                     -> (r1 : _) -> (r2 : _) -> FindRel Prelude.compare r1 r2
+                     -> Mirrors (renameAttachedOn Sequencing.fastStore from to m r1)
+                                (renameAttachedOn Sequence.specStore from to (view m) r2)
+renameAttachedOnSim _ _ _ _ _ _ _ BothMissing = haltsMirror
+renameAttachedOnSim _ _ _ _ _ _ _ (BothFound {own = Freestanding} _) = haltsMirror
+renameAttachedOnSim laws from to m inv _ _ (BothFound {own = AttachedTo p} {deps = ds} {cnt = u} {att = att} _)
+  with (ordEq from to)
+  _ | True = haltsMirror
+  _ | False with (u /= 0 || not (null (map fst (mapToList att))))
+    _ | True = haltsMirror
+    _ | False = renameAttachedFreeSim laws from to p ds m inv _ _ (findSim laws to m inv)
+
 ||| Every effect's map step mirrors the specification's.
 export
 0 stepSim : {k : Type} -> {auto o : Ord k} -> OrdLaws k Prelude.compare -> (e : Effect k) -> (m : FastCatalog k) -> Inv m
@@ -633,6 +674,8 @@ stepSim laws (Redeps x ds) m inv =
 stepSim laws (Requires xs) m inv = requireSim laws xs m inv
 stepSim laws (Relocates from to oldSch newSch relAtt) m inv =
   relocateOnSim laws from to oldSch newSch relAtt m inv _ _ (findSim laws from m inv)
+stepSim laws (RenameAttached from to) m inv =
+  renameAttachedOnSim laws from to m inv _ _ (findSim laws from m inv)
 stepSim laws (Unmodeled _) m inv = haltsMirror
 
 -- The catalog built, mirrored -----------------------------------------------------------------------------------------

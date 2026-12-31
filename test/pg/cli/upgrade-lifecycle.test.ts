@@ -22,9 +22,10 @@
  *      Phase 1 retires `TempNote`'s programs/policies while keeping the table, and Phase 2's authorized `--drop
  *      Shop.TempNote` removes `TempNote` cleanly while preserving all unrelated populated tables & checksums and
  *      runtime reads/writes.
- *    - Gen 4 (Unsupported In-Place Alterations): asserts adding a column to `Product`, dropping a column from `Review`,
- *      and passing `--rename Shop.Product.name=Shop.Product.title` each exit 1 with `GZ0090`, write zero folders, and
- *      leave the DB untouched.
+ *    - Gen 4 (Unauthorized / Unsupported In-Place Alterations): asserts adding a column to `Product` without
+ *      `--fill` refuses `GZ1002`, dropping a column from `Review` without `--drop` refuses `GZ1001`, passing an unused
+ *      `--rename Shop.Product.name=Shop.Product.title` refuses `GZ1023`, and passing a relation rename
+ *      `--rename Shop.Product=Shop.Item` refuses `GZ0090`, each writing zero folders and leaving the DB untouched.
  *    - Gen 5 (Lock Contention `Busy` + Mid-Migration SQL Fault Rollback & Retry): holds `__grizzle__Shop.generation`
  *      lock -> asserts `GZ0916` (`Busy`); injects `SELECT 1 / 0;` after `CREATE TABLE` + populated row `UPDATE` ->
  *      asserts `GZ0922` (`22012`) and atomic rollback leaving schema, generation, and all populated rows byte-identical;
@@ -714,9 +715,15 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 				"GZ1001"
 			)
 			yield* assertRefusedCode(
-				"rename_col",
+				"rename_col_unused",
 				gen3DropTempNote,
 				["--rename", "Shop.Product.name=Shop.Product.title"],
+				"GZ1023"
+			)
+			yield* assertRefusedCode(
+				"rename_rel",
+				gen3DropTempNote,
+				["--rename", "Shop.Product=Shop.Item"],
 				"GZ0090"
 			)
 			assert.deepEqual(yield* generations(), ["5"], "refusals leave DB generation untouched")

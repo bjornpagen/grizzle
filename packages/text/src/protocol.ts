@@ -327,6 +327,13 @@ export type BesideConflict =
 			readonly to: string
 			readonly message: string
 	  }
+	| {
+			readonly kind: "columnRenamed"
+			readonly relation: string
+			readonly from: string
+			readonly to: string
+			readonly message: string
+	  }
 
 /**
  * One installation's verdict: how the generation its drafts advance to stands to its committed one, decided by the
@@ -1395,6 +1402,19 @@ const readConflict = (v: unknown): Read<BesideConflict> => {
 		return typeof from === "string" && typeof to === "string" && typeof message === "string"
 			? read({ kind: "schemaMoved", from, to, message })
 			: malformed("a schemaMoved conflict's members are no strings")
+	}
+	if (v["kind"] === "columnRenamed") {
+		const r = exactly(v, ["from", "kind", "message", "relation", "to"], "a columnRenamed conflict")
+		if (r.kind === "malformed") {
+			return r
+		}
+		const { from, message, relation, to } = r.value
+		return typeof relation === "string" &&
+			typeof from === "string" &&
+			typeof to === "string" &&
+			typeof message === "string"
+			? read({ kind: "columnRenamed", relation, from, to, message })
+			: malformed("a columnRenamed conflict's members are no strings")
 	}
 	const r = exactly(v, ["kind", "message", "relations"], "a rowCycle conflict")
 	if (r.kind === "malformed") {

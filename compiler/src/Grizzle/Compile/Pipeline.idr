@@ -511,14 +511,17 @@ recheck pg s = case expandFlows (snapshotDesc s) `andThen` (\e => checkInstallat
 -- installation's declared retirement, the recorded lock plans of earlier accepted generations, and the target's lock
 -- plan (Migrate.Draft.windowOf / Migrate.Draft.survivingForBreaking). A stale retirement entry never runs
 -- `survivingForBreaking` (`checkAcross`).
-retainingOf : {cat : Catalogue} -> (contract : Bool) -> RetireDeclaration -> SemanticDesc -> TotalMap Digest RecordedGeneration -> RobustPlan cat
+retainingOf : {cat : Catalogue} -> (contract : Bool) -> RetireDeclaration -> SemanticDesc -> List (DbObject ev) -> MigrationAuth
+           -> TotalMap Digest RecordedGeneration -> RobustPlan cat
            -> History Snapshot -> InstallationContract -> List InstallationContract
-retainingOf _ (RetiresPredecessor _) _ _ _ Fresh _ = []
-retainingOf contract (RetiresPredecessor d) targetDesc recorded locks (Installed s) bundle =
-  if d /= (snapshotGeneration s).ordinal || not (null (schemaMoveConflicts s targetDesc (snapshotObjects s)))
+retainingOf _ (RetiresPredecessor _) _ _ _ _ _ Fresh _ = []
+retainingOf contract (RetiresPredecessor d) targetDesc targetObjs auth recorded locks (Installed s) bundle =
+  if d /= (snapshotGeneration s).ordinal
+       || not (null (schemaMoveConflicts s targetDesc (snapshotObjects s)))
+       || not (null (columnRenameConflicts s targetObjs auth (snapshotObjects s)))
     then []
     else survivingForBreaking recorded locks contract s bundle
-retainingOf contract NoRetirement _ _ _ prev bundle = windowOf contract prev bundle
+retainingOf contract NoRetirement _ _ _ _ _ prev bundle = windowOf contract prev bundle
 
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's
@@ -878,8 +881,8 @@ lawsOf root book priorSums contracts c =
 -- publications' and imports' objects, the catalogue and lock plan the lowering gives, the contracts its logins serve,
 -- its description's digest and the project's plan-advice switch. A stale retirement declaration (`d /= committed`) or
 -- a retirement declared on a fresh installation is refused in O(1) before lowering or `checkAcross`.
-preparedOf : (contract : Bool) -> (RootName -> QualName -> Lookup PriorSumLayout) -> CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Prepared)
-preparedOf contract priorSumsFor b ks k@(MkChecked i prev c expandedDesc _ origin) =
+preparedOf : MigrationAuth -> (RootName -> QualName -> Lookup PriorSumLayout) -> CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Prepared)
+preparedOf auth priorSumsFor b ks k@(MkChecked i prev c expandedDesc _ origin) =
   case (prev, i.retires) of
     (Fresh, RetiresPredecessor d) => Refused (MkNonEmpty (MkRefusal (InDescription []) (RetireUnused d NoCommittedGeneration)) [])
     (Installed ch, RetiresPredecessor d) =>
@@ -892,7 +895,7 @@ preparedOf contract priorSumsFor b ks k@(MkChecked i prev c expandedDesc _ origi
     lowerPrepared : Outcome (Publisher, Prepared)
     lowerPrepared =
       let root = schemaRoot (envOf (installationSchema c))
-          idxHist = indexHistoryOf contract prev
+          idxHist = indexHistoryOf auth.contract prev
           priorSums = priorSumsFor root in
       -- every refusal of a node den added (a lowering's, a law check's) stands at its flow, as a check's and generate's do
       fromOrigin origin (andThen (lowerWithHistory idxHist priorSums i.installer i.advice c ks) (\lp =>
@@ -907,8 +910,8 @@ preparedOf contract priorSumsFor b ks k@(MkChecked i prev c expandedDesc _ origi
             let earlier = case (i.retires, prev) of
                   (RetiresPredecessor _, Installed ch) => chainRecorded ch
                   _ => emptyMap
-                retaining = \contract => retainingOf contract i.retires expandedDesc earlier (loweredRobust lp) (snapshotsOf prev) bundle
                 objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing
+                retaining = \contract => retainingOf contract i.retires expandedDesc objects auth earlier (loweredRobust lp) (snapshotsOf prev) bundle
                 pub = publisherOf c lp in
             Done (pub, MkPrepared k root bundle retaining laws (loweredDerivedSources lp) objects crossing pub
                    (\contract, committed, kept, held, fmoves =>
@@ -947,9 +950,9 @@ record Held where
 -- its committed generation serves beside its next (`retaining`), and its source views, when a reader's committed
 -- generation that reads them serves beside that reader's next. A kept view keeps its grants (Migrate.Draft revokes an
 -- authority object the target no longer states), so a committed reader reads through its views until it retires.
-keptOf : (contract : Bool) -> Held -> List Prepared -> Prepared -> List (DbObject Grizzle.Lower.Locks.bundleEvidence)
-keptOf contract h ps p =
-  if schemaMoved p then []
+keptOf : MigrationAuth -> Held -> List Prepared -> Prepared -> List (DbObject Grizzle.Lower.Locks.bundleEvidence)
+keptOf auth h ps p =
+  if schemaMoved p || colRenamed p then []
   else case filter (\(r, _) => r == p.root) h.crossing of
     (_, (_, objs)) :: _ => if retains p || any readsAndRetains ps then objs else []
     [] => []
@@ -958,8 +961,12 @@ keptOf contract h ps p =
     schemaMoved q = case snapshotsOf q.checked.history of
       Installed s => not (null (schemaMoveConflicts s q.checked.expandedDesc (snapshotObjects s)))
       Fresh => False
+    colRenamed : Prepared -> Bool
+    colRenamed q = case snapshotsOf q.checked.history of
+      Installed s => not (null (columnRenameConflicts s q.ownObjects auth (snapshotObjects s)))
+      Fresh => False
     retains : Prepared -> Bool
-    retains q = not (null (q.retaining contract))
+    retains q = not (null (q.retaining auth.contract))
     stillServingCommitted : Prepared -> Bool
     stillServingCommitted q = retains q || (case snapshotsOf q.checked.history of
       Installed s => contractId (snapshotCurrent s) == contractId q.contract
@@ -1375,7 +1382,8 @@ coordinatedOf pg asked auth b ps =
             RenameColumnTo q _ _ => mine q.schema.schemaText) auth.renames
         , retires := p.checked.installation.retires
         , steps := p.checked.installation.steps } auth in
-  let tableMovesByRoot = map (\p => (p.root, detectTableMoves (snapshotsOf p.checked.history) p.checked.expandedDesc p.ownObjects)) all
+  let tableMovesByRoot = map (\p => (p.root, detectTableMoves (snapshotsOf p.checked.history) p.checked.expandedDesc p.ownObjects
+                                              ++ detectForeignColumnRenames (snapshotsOf p.checked.history) p.ownObjects (forRoot p).renames)) all
       foreignMovesFor = \p : Prepared => case snapshotsOf p.checked.history of
         Fresh => []
         Installed _ => concatMap (\(r', ms) => if r' == p.root then [] else ms) tableMovesByRoot in
@@ -1383,7 +1391,7 @@ coordinatedOf pg asked auth b ps =
     Left a => a
     Right held => case traverse (\p =>
       let (comm, heldLaws) = planOf held p.root in
-      map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal auth.contract comm (keptOf auth.contract held all p) heldLaws (foreignMovesFor p)) (forRoot p))
+      map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal auth.contract comm (keptOf auth held all p) heldLaws (foreignMovesFor p)) (forRoot p))
           (successorOf b p)) all of
      Left ice => AnswerIce ice
      Right rqs => case coordinateWithExternal pg extGens extObjs inv held.generations rqs of
@@ -1455,10 +1463,10 @@ crossed pg x = case readSnapshot x.snapshot of
 -- (Asked). The authorization is decided beside the installations: a refusal of either hides none of the other's.
 drafted : (0 pg : Pg19Assumed) -> Asked -> List ExternalCatalog -> NonEmpty Installation -> Authorization -> Answer
 drafted pg asked exts is auth =
-  let contract = case authorized of
-        Right (Right ma) => ma.contract
-        _ => False in
-  case (authorized, throughAll pg exts is (preparedOf contract)) of
+  let ma0 = case authorized of
+        Right (Right ma) => ma
+        _ => noAuthorization in
+  case (authorized, throughAll pg exts is (preparedOf ma0)) of
     (Left ice, _) => AnswerIce ice
     (_, Left ice) => AnswerIce ice
     (Right (Left (MkNonEmpty l ls)), Right (RefusedThrough (MkNonEmpty r rs))) => AnswerRefused (MkNonEmpty l (ls ++ r :: rs))

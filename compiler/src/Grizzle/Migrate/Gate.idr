@@ -144,6 +144,8 @@ opKindOf (DropDefault _ _)              = DropDefault
 opKindOf (DropColumn _ _ _ _)           = DropColumn
 opKindOf (RenameTable _ _)              = RenameTable
 opKindOf (RenameColumn _ _ _ _ _)         = RenameColumn
+opKindOf (RenameConstraint _ _ _)         = RenameConstraint
+opKindOf (RenameIndex _ _)                = RenameIndex
 opKindOf (MoveToSchema _ _)             = SetSchema
 opKindOf (MoveDomainToSchema _ _)       = SetDomainSchema
 opKindOf (MoveTypeToSchema _ _)         = SetTypeSchema
@@ -281,6 +283,8 @@ subjectsOf (DropDefault t _)            = on t
 subjectsOf (DropColumn t _ _ _)         = on t
 subjectsOf (RenameTable t _)            = on t
 subjectsOf (RenameColumn t _ _ _ _)       = on t
+subjectsOf (RenameConstraint t _ _)       = on t
+subjectsOf (RenameIndex _ _)              = []
 subjectsOf (MoveToSchema t _)           = on t
 subjectsOf (MoveDomainToSchema _ _)     = []
 subjectsOf (MoveTypeToSchema _ _)       = []
@@ -599,6 +603,26 @@ relocatedFk from to fk =
               k => k in
   { key := key, own := (if fk.own == old then new else fk.own), target := (if fk.target == old then new else fk.target) } fk
 
+||| A live foreign key after one of its own or referenced table's columns is renamed in place: PostgreSQL updates
+||| `conkey` and `confkey` by `attnum`, so the constraint holds the renamed column name with zero rebuild.
+public export
+renamedColFk : (table : QualIdent) -> (from, to : SqlIdent) -> LiveFk -> LiveFk
+renamedColFk t from to fk =
+  let tk = typeRelKey t
+      f = catalogName from
+      tn = catalogName to
+      ren = \c => if c == f then tn else c
+      ps = neMap (\(c, p) => (if fk.own == tk then ren c else c, if fk.target == tk then ren p else p)) fk.pairs in
+  { pairs := ps } fk
+
+||| A live foreign key after a constraint on its table is renamed: preserves live-FK tracking if its own name changed.
+public export
+renamedConFk : (table : QualIdent) -> (from, to : SqlIdent) -> LiveFk -> LiveFk
+renamedConFk t from to fk =
+  if fk.key == ConstraintKey (catalogQual t) (catalogName from)
+    then { key := ConstraintKey (catalogQual t) (catalogName to) } fk
+    else fk
+
 ||| The plan after a change.
 public export
 advance : Prefix -> DdlChange ev -> Prefix
@@ -634,7 +658,9 @@ advance {ev} p (ReshapeEmptyTable _ t)           =
   { reshaped $= (typeRelKey t.name ::)
   , domainHolders $= updateTableDomains (typeRelKey t.name) (objDeps {ev} (DbTable t)) } p
 advance p (DropColumn t _ _ after)               = { domainHolders $= updateTableDomains (typeRelKey t) after } p
-advance p (RenameColumn t _ _ _ _)               = { reshaped $= (typeRelKey t ::) } p
+advance p (RenameColumn t from to _ _)           = { liveFks $= map (renamedColFk t from to) } p
+advance p (RenameConstraint t from to)           = { liveFks $= map (renamedConFk t from to) } p
+advance p (RenameIndex _ _)                      = p
 advance p (DropConstraint t _ after)             =
   { reshaped $= (typeRelKey t ::)
   , domainHolders $= updateTableDomains (typeRelKey t) after } p
@@ -1023,6 +1049,8 @@ changeTxMode (DropDefault _ _) = ChangeInTx Refl
 changeTxMode (DropColumn _ _ _ _) = ChangeInTx Refl
 changeTxMode (RenameTable _ _) = ChangeInTx Refl
 changeTxMode (RenameColumn _ _ _ _ _) = ChangeInTx Refl
+changeTxMode (RenameConstraint _ _ _) = ChangeInTx Refl
+changeTxMode (RenameIndex _ _) = ChangeInTx Refl
 changeTxMode (MoveToSchema _ _) = ChangeInTx Refl
 changeTxMode (MoveDomainToSchema _ _) = ChangeInTx Refl
 changeTxMode (MoveTypeToSchema _ _) = ChangeInTx Refl

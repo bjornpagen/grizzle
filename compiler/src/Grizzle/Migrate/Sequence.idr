@@ -81,6 +81,9 @@ data Effect : Type -> Type where
   ||| `oldSchema` for `newSchema` in `from`'s dependencies, moves every attached object via `relocateAttached`,
   ||| and updates every standing object's dependencies across all moved keys.
   Relocates : (from : k) -> (to : k) -> (oldSchema : k) -> (newSchema : k) -> (relocateAttached : k -> k) -> Effect k
+  ||| Leaf attached object renamed in place (`ALTER INDEX <from> RENAME TO <to>`): moves `from` (attached to its
+  ||| owner with zero users and nothing attached to it) to absent key `to` under the same owner and dependencies.
+  RenameAttached : (from : k) -> (to : k) -> Effect k
   ||| A change whose effect on the catalog is not modelled yet: never in order.
   Unmodeled : DdlOpKind -> Effect k
 
@@ -389,6 +392,29 @@ relocateOn st from to oldSch newSch relAtt c (Found (MkEntry Freestanding fromDe
       thenStep (checkAbsentAll st targets c1) (\_ =>
       Proceeds (relocateEntries st from to oldSch newSch relAtt fromAtt (st.entries c1) c1)))
 
+public export
+renameAttachedParent : Store k s a -> (from, to, p : k) -> KeySet k -> s -> Lookup (Entry k a) -> Step k s
+renameAttachedParent _ from _ p _ _ Missing = Halts (OwnerAbsent from p)
+renameAttachedParent st from to p ds c (Found (MkEntry po pd pu pat)) =
+  let c1 = st.put p (MkEntry po pd pu (st.attach to (st.detach from pat))) c
+      c2 = st.remove from c1 in
+  Proceeds (st.put to (MkEntry (AttachedTo p) ds 0 st.noneAttached) c2)
+
+public export
+renameAttachedFree : Store k s a -> (from, to, p : k) -> KeySet k -> s -> Lookup (Entry k a) -> Step k s
+renameAttachedFree _ _ to _ _ _ (Found _) = Halts (CreatedPresent to)
+renameAttachedFree st from to p ds c Missing =
+  renameAttachedParent st from to p ds c (st.find p c)
+
+public export
+renameAttachedOn : Ord k => Store k s a -> (from, to : k) -> s -> Lookup (Entry k a) -> Step k s
+renameAttachedOn _ from _ _ Missing = Halts (AlteredAbsent from)
+renameAttachedOn _ from _ _ (Found (MkEntry Freestanding _ _ _)) = Halts (AlteredAbsent from)
+renameAttachedOn st from to c (Found (MkEntry (AttachedTo p) ds u att)) =
+  if ordEq from to then Halts (CreatedPresent to)
+  else if u /= 0 || not (null (st.attachedKeys att)) then Halts (DroppedWhileUsed from)
+  else renameAttachedFree st from to p ds c (st.find to c)
+
 ||| One effect's step.
 public export
 stepWith : Ord k => Store k s a -> Effect k -> s -> Step k s
@@ -397,6 +423,7 @@ stepWith st (Drops x) c = dropOn st x c (st.find x c)
 stepWith st (Redeps x ds) c = redepOn st x (st.canon x ds) c (st.find x c)
 stepWith st (Requires xs) c = requireAll st xs c
 stepWith st (Relocates from to oldSch newSch relAtt) c = relocateOn st from to oldSch newSch relAtt c (st.find from c)
+stepWith st (RenameAttached from to) c = renameAttachedOn st from to c (st.find from c)
 stepWith _ (Unmodeled op) _ = Halts (UnmodeledChange op)
 
 -- A catalog built from its objects ------------------------------------------------------------------------------------
@@ -556,7 +583,14 @@ effectOf c@(DropColumn t _ g after)            = case columnGrantsList g of
   [] => Redeps (typeRelKey t) after
   _  => Unmodeled (opKindOf c)
 effectOf c@(RenameTable _ _)                   = Unmodeled (opKindOf c)
-effectOf c@(RenameColumn _ _ _ _ _)            = Unmodeled (opKindOf c)
+effectOf c@(RenameColumn t _ _ r g)            = case (columnGrantsList r, columnGrantsList g) of
+  ([], []) => Requires [typeRelKey t]
+  _        => Unmodeled (opKindOf c)
+effectOf (RenameConstraint t _ _)              = Requires [typeRelKey t]
+effectOf (RenameIndex idx to)                  =
+  let oldQ = catalogQual idx
+      newQ = MkQualCatalog oldQ.schema (catalogName to) in
+  RenameAttached (IndexKey oldQ) (IndexKey newQ)
 effectOf (MoveToSchema t s) =
   let oldQ = catalogQual t
       newQ = MkQualCatalog (catalogName s) (catalogName t.name) in
