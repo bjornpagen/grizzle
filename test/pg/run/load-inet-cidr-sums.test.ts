@@ -107,7 +107,7 @@ const installSql = (ddl: string): string => {
 	)
 	const contract = `decode('${app.contractId}', 'hex')`
 	return `${roles}
-INSERT INTO "__grizzle__LoadCodecs".installation VALUES (true, 'ready', 'Off');
+INSERT INTO "__grizzle__LoadCodecs".installation VALUES (true, 'Off', ROW('ready', '{}', '{}')::"__grizzle__LoadCodecs".installation_lifecycle, 2);
 INSERT INTO "__grizzle__LoadCodecs".contract VALUES (${contract});
 INSERT INTO "__grizzle__LoadCodecs".accepted_contract VALUES (${contract});
 INSERT INTO "__grizzle__LoadCodecs".contract_member VALUES (${contract}, '${app.name}', ${contract});
@@ -591,9 +591,11 @@ export const inetAndCidrBinaryCopyMatchesCallAndEnforcesBoundaries = property.ex
 		kills: [
 			{
 				file: "packages/run/src/network.ts",
-				original: "if (isCidr && !hasZeroHostBits(parsedAddr.value, bits)) {",
-				replacement: "if (false && isCidr && !hasZeroHostBits(parsedAddr.value, bits)) {",
-				why: "Disabling the CIDR non-zero host bit check lets invalid CIDRs bypass InputRefused."
+				original:
+					"export const parseCidr = (text: string): NetworkRead => parseNetwork(text, true)",
+				replacement:
+					"export const parseCidr = (text: string): NetworkRead => parseNetwork(text, false)",
+				why: "Parsing cidr as inet disables non-zero host bit rejection and sets is_cidr = 0."
 			},
 			{
 				file: "packages/run/src/network.ts",
