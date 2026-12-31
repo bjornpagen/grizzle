@@ -110,6 +110,12 @@ fnSource (MkFunctionObj _ _ _ _ _ _ src _) = src
 export fnCallers : FunctionObj -> List SqlIdent
 fnCallers (MkFunctionObj _ _ _ _ _ _ _ cs) = cs
 
+||| Replace a function object's EXECUTE caller list, preserving its name, signature, result, volatility, security, and
+||| body (used by `Migrate.Draft` to retain live predecessor callers across an open compatibility window).
+export
+withCallers : List SqlIdent -> FunctionObj -> FunctionObj
+withCallers cs (MkFunctionObj n ps r fits v sec src _) = MkFunctionObj n ps r fits v sec src cs
+
 ||| A claims accessor: a STABLE SQL function of no arguments, SECURITY INVOKER with no proconfig (so PostgreSQL
 ||| inlines it into policy quals), its result the claim's NOT NULL domain (a claim some arms carry only: its base type,
 ||| holding no value outside them), callable by its claims side's roles only.

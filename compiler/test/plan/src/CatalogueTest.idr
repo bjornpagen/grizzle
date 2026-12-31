@@ -2088,7 +2088,10 @@ maintainedChecks ws =
     sought s = all (\t => isInfixOf t s) ["\"Shop\".\"Product__pkey\")", "\"Shop\".\"Listed__pkey\")"] && not (isInfixOf "SEQ_SCAN" s)
     function : List String -> Bool
     function [d, u, i] =
-      isPrefixOf "DELETE FROM \"Shop\".\"Listed\"" d && isPrefixOf "UPDATE \"Shop\".\"Listed\"" u && isInfixOf "record_image_ne" u
+      isPrefixOf "WITH q__3 AS MATERIALIZED (" d && isInfixOf "ORDER BY \"sku\") DELETE FROM \"Shop\".\"Listed\" AS g__2 USING q__3 AS q__3" d
+        && not (isInfixOf "OFFSET 0) AS q__3" d)
+        && isPrefixOf "WITH q__3 AS MATERIALIZED (" u && isInfixOf "ORDER BY \"sku\") UPDATE \"Shop\".\"Listed\" AS g__2 SET " u
+        && isInfixOf "FROM q__3 AS q__3" u && isInfixOf "record_image_ne" u && not (isInfixOf "OFFSET 0) AS q__3" u)
         && isPrefixOf "INSERT INTO \"Shop\".\"Listed\"" i && all sought [d, u, i]
     function _ = False
 

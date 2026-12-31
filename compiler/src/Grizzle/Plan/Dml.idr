@@ -88,11 +88,14 @@ data ProbeAnswers : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) 
 ||| The data-changing statement a planned query feeds. An INSERT reads the planned query as the fenced subquery
 ||| `SELECT * FROM (... OFFSET 0) AS q_<source>` (pg_plan_advice has no item for ModifyTable, so its target is not
 ||| planned; PostgreSQL plans a source it cannot pull up, an ordered one among them, as a subplan of its own, so the source
-||| is always one, named from the supply). An UPDATE's or DELETE's source is the planned query as a fenced
-||| subquery `(... OFFSET 0) AS q_<source>`, joined to the target `g_<target>` on the target's key by a plain nested
-||| loop whose inner side is the key index's seek (Analysis.Index's planned seek in the index plan `ip`, at quantity 0),
-||| every node advised; `sets` and `guard` are the lowering's, over the aliases the printer names (a multiplicity
-||| kernel's `__cnt + __w`), checked at that join. An INSERT returns `returning`, the target's columns by their names.
+||| is always one, named from the supply). An UPDATE's or DELETE's source is the planned query as a `MATERIALIZED` CTE
+||| `WITH q_<source> AS MATERIALIZED (<query ORDER BY key>)`, joined to the target `g_<target>` on the target's key by
+||| a plain nested loop whose inner side is the key index's seek (Analysis.Index's planned seek in the index plan `ip`,
+||| at quantity 0), every node advised; materializing the source guarantees PostgreSQL evaluates it once (never an N×N
+||| nested-loop re-execution of `unnest(...)` + anti-joins under stale/cold statistics and `force_generic_plan`), and
+||| sorting by the target key orders row locks deterministically and exposes Merge Join pathkeys. `sets` and `guard` are
+||| the lowering's, over the aliases the printer names (a multiplicity kernel's `__cnt + __w`), checked at that join. An
+||| INSERT returns `returning`, the target's columns by their names.
 ||| A shape that changes a table states no name of its own: its printer takes every one from the statement's supply
 ||| (Names), the appends' last. An INSERT's SELECT takes the shape its caller states
 ||| over its items (`order`: an order over the written columns' terms, Project.SelectShape).
@@ -369,10 +372,17 @@ changed w names write advice = case sinkOf w (writeTable write) of
   Unwatched => (plainWrite write, advice)
   AppendsTo ct => appendChanges names ct write advice
 
+||| Order a materialized DML source query by the target's key columns (when unlimited) so PostgreSQL evaluates it once
+||| in deterministic key order, acquiring row locks in key order and exposing Merge Join pathkeys under stale statistics.
+orderByKey : {0 ar : Nat} -> List1 (SqlIdent, SqlIdent) -> SelectStmt ar -> SelectStmt ar
+orderByKey key (MkSelectStmt cs body _ NoLimit NoOffset) =
+  MkSelectStmt cs body (map (\(_, k) => MkOrderItem (EUnqualCol k) SortAsc) (forget key)) NoLimit NoOffset
+orderByKey _ q = q
+
 ||| A data-changing statement fed by a planned query, and its complete advice: an INSERT reads the query as the fenced
 ||| source `(... OFFSET 0) AS q_<source>`, its advice under that plan name beside the source's own scan; an UPDATE
-||| or DELETE reads it as the fenced source `(... OFFSET 0) AS q_<source>`, its advice under that plan name, beside
-||| the outermost join of the source and the target.
+||| or DELETE lifts the query into `WITH q_<source> AS MATERIALIZED (<query ORDER BY key>)` and joins `q_<source>` to
+||| the target, its advice under that plan name, beside the outermost join of the source and the target.
 export
 projectDml : Watched -> (StatementSpelling r) ar -> DmlShape ip ar -> PlannedRel {r} ip h -> DmlProjection ar
 projectDml w st (DmlInsert target cols conflict returning order) pr =
@@ -418,24 +428,26 @@ projectDml w st (DmlInsert target cols conflict returning order) pr =
         (whereHolds (EFnCall (Catalog FnRecordImageNe) [ERow (map (\c => ECol (aliasIdent occ) c) values), ERow (map EExcluded values)]))
 projectDml w st (DmlUpdate target _ keyIdent _ key sets guard returning) pr =
   let (occ, s1) = takeOcc (namesPast pr)
-      (srcName, rest) = takePlan s1 in
-  case (statementOf st AsPlanned OffsetFence pr.entry, adviceUnder (Subplan (fenceIdent srcName)) pr.entry) of
+      (srcName, rest) = takePlan s1
+      qs = fenceIdent srcName in
+  case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
     (Right q, Right items) =>
-      let (wh, outer) = keyedJoin occ srcName keyIdent key (guard (aliasIdent occ) (fenceIdent srcName))
+      let (wh, outer) = keyedJoin occ srcName keyIdent key (guard (aliasIdent occ) qs)
           (body, advice) = changed w (appendNamesOf rest)
-                             (WriteUpdate [] target (aliasIdent occ) (sets (fenceIdent srcName)) [FromSubquery NonLateral q (fenceIdent srcName)] wh returning)
+                             (WriteUpdate [MkCte qs [] CteMaterialized (BodySelect (orderByKey key q))] target (aliasIdent occ) (sets qs) [FromCte qs qs] wh returning)
                              (MkAdvice (items ++ outer)) in
       DmlProjected body advice FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
 projectDml w st (DmlDelete target _ keyIdent _ key guard returning) pr =
   let (occ, s1) = takeOcc (namesPast pr)
-      (srcName, rest) = takePlan s1 in
-  case (statementOf st AsPlanned OffsetFence pr.entry, adviceUnder (Subplan (fenceIdent srcName)) pr.entry) of
+      (srcName, rest) = takePlan s1
+      qs = fenceIdent srcName in
+  case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
     (Right q, Right items) =>
-      let (wh, outer) = keyedJoin occ srcName keyIdent key (guard (aliasIdent occ) (fenceIdent srcName))
+      let (wh, outer) = keyedJoin occ srcName keyIdent key (guard (aliasIdent occ) qs)
           (body, advice) = changed w (appendNamesOf rest)
-                             (WriteDelete [] target (aliasIdent occ) [FromSubquery NonLateral q (fenceIdent srcName)] wh (map (\(c, l) => (ECol (aliasIdent occ) c, Labelled l)) returning))
+                             (WriteDelete [MkCte qs [] CteMaterialized (BodySelect (orderByKey key q))] target (aliasIdent occ) [FromCte qs qs] wh (map (\(c, l) => (ECol (aliasIdent occ) c, Labelled l)) returning))
                              (MkAdvice (items ++ outer)) in
       DmlProjected body advice FromItsPlan
     (Left why, _) => DmlFailed why
