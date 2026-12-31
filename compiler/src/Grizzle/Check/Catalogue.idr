@@ -500,9 +500,9 @@ record PlaneSlot (e : RelEntry h) (t : (ScalarTy h.roster)) where
   slot : Fin (Arity e.heading)
   0 typed : attributeTy (atSlot (attributes e.heading) slot) = t
 
--- A family's order over its member's entry: a natural position, or none (a counted family).
+-- A family's order over its member's entry: a position column whose base type is natural, or none (a counted family).
 data RawOrdering : RelEntry h -> Type where
-  RPositioned : PlaneSlot e TyNatural -> RawOrdering e
+  RPositioned : (col : Fin (Arity e.heading)) -> RawOrdering e
   RCounted : RawOrdering e
 
 -- A fold's step over its member's entry: one per member (count), a column whose base type is the plane's, or a field
@@ -1725,7 +1725,7 @@ constraintRole s d = case (ftAt s.fastConstraints (slotIn d)).role of
       (tupleAtIndex s r t)
   RSequence m o p c pairs t e =>
     SequenceOf (MkCheckedSequence (slotDecl m) (slotDecl o)
-                  (case p of { RPositioned ps => PositionedAt (colOfIndex s m ps.slot); RCounted => Unpositioned })
+                  (case p of { RPositioned pos => PositionedAt (colOfIndex s m pos); RCounted => Unpositioned })
                   (colOfIndex s o c.slot)
                   (mkResolvedAt s (slotIn d) m o pairs t e))
   RFold f m o mo pl ad st flt pr e =>
@@ -3414,7 +3414,7 @@ checkResolver tn groups sums fns rels =
                     _ => NotConstant q in
               insertMap nm entry m
 
--- A relation's keys as heading positions, primary first: its primary key, then each key its layer declares on it.
+-- A relation's keys as heading positions, primary first: its primary key, then each key the installation declares on it.
 keysAt : (Heading r) -> NonEmpty Name -> List ConstraintDesc -> Name -> Lookup (NonEmpty (NonEmpty Nat))
 keysAt hd primary cs rel =
   case (posOf primary, declared) of
@@ -4163,7 +4163,6 @@ checkRelation h cx (MkLayered layer p r lname) =
     DefinitionBase key mode attrs =>
       let as = neToList attrs
           kp = p ++ [AtKey "definition", AtKey "key"]
-          layerConstraints = filter (\c => c.lLayer == layer) cx.constraints
           typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type) (indexed as)
           keyed = keyCheck (keyLimits cx.typeNames.assumed) (keyTypesOf cx.typeNames) rel kp
                     (neMap (\k => (k.text, case findFirst (\a => a.name.text == k.text) as of
@@ -4189,7 +4188,7 @@ checkRelation h cx (MkLayered layer p r lname) =
              andThen (headingFrom rel (concatMap (\((_, a), t) => case a.writing of
                                                    WritingComputed _ => []
                                                    _ => [(a.name, t.ty)]) pairs)) (\(MkAuthoredHeading st _) =>
-             case keysAt hdg key (map (.lDesc) layerConstraints) r.name of
+             case keysAt hdg key (map (.lDesc) cx.constraints) r.name of
                Missing => orIce (keyed.refusals ++ writings ++ groupRefusals) (Missed (LookupMember MKey (SubjectRelation rel)))
                Found ks =>
                  let cols = colsOf h (Arity hdg) st (attributes hdg) (\at => case findFirst (\((_, a), _) => a.name.text == attrNameText (attributeName at)) pairs of
@@ -4198,8 +4197,8 @@ checkRelation h cx (MkLayered layer p r lname) =
                                   then mapOutcome (\role => (t, role))
                                          (roleAt h cx.resolver rel hdg st ks a.name (attributeTy at)
                                             (p ++ [AtKey "definition", AtKey "attributes", AtIndex j])
-                                            (positionOwners r.name a.name layerConstraints)
-                                            (length (filter (== (r.name.text, a.name.text)) (concatMap (\c => accumulatorsNamed c.lDesc.rule) layerConstraints)))
+                                            (positionOwners r.name a.name cx.constraints)
+                                            (length (filter (== (r.name.text, a.name.text)) (concatMap (\c => accumulatorsNamed c.lDesc.rule) cx.constraints)))
                                             a.writing)
                                   else ice (Unproduced ShapeRefusalLost (SubjectRelation rel))
                               Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))
@@ -4771,7 +4770,7 @@ importReference refs layers rp f t = case relationIn layers t.relation of
 checkConstraint : (0 kl : KeyLimits) -> (isErasable : QualName -> Bool) -> TypeNames r -> List (Layered LockGroupDesc) -> List (Layered ConstraintDesc)
                -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> List (Decided r)
                -> (inferDenial : QualName -> JsonPath -> RelationExprDesc -> Outcome (AuthoredHeading r))
-               -> (sequences : SchemaName -> List (String, Lookup SequenceAt)) -> SchemaName -> UserName -> JsonPath -> ConstraintDesc
+               -> (sequences : List (String, Lookup SequenceAt)) -> SchemaName -> UserName -> JsonPath -> ConstraintDesc
                -> Outcome (Decided r)
 checkConstraint kl isErasable sc lGroups allCons keys declared layers refs keyed inferDenial sequences l cn p k =
   let rp = p ++ [AtKey "rule"]
@@ -4864,7 +4863,7 @@ checkConstraint kl isErasable sc lGroups allCons keys declared layers refs keyed
       Accepted sq => Done (DSequence sq)
       Declined rs => Refused rs
     RuleFold family monoid step end =>
-      case checkFold declared layers (sequences l) (MkQualName l cn) rp family monoid step end of
+      case checkFold declared layers sequences (MkQualName l cn) rp family monoid step end of
         Accepted fd => Done (DFold fd)
         Declined rs => Refused rs
     RuleHierarchy m slots root w => checkHierarchy kl isErasable declared layers refs (MkQualName l cn) p m slots root w
@@ -5019,20 +5018,16 @@ checkConstraints kl isErasable sc lGroups keys declared layers refs inferDenial 
                            RuleKey side => Left (checkKeyConstraint kl keys declared layers refs (lQual c) c.lPath side)
                            _ => Right c) cs
       keyed = concatMap (\x => case x of { Left (Done d) => [d]; _ => [] }) firstPass
-      -- each layer's sequences, by name, each with its verdict: what a fold of the layer names as its family
-      sequences = \l => concatMap (\c => case c.lDesc.rule of
+      -- every sequence and counted family across the installation, by name, each with its verdict: what a fold names as its family
+      sequences = concatMap (\c => case c.lDesc.rule of
                       RuleSequence m slots w =>
-                        if c.lLayer == l
-                          then [(c.lDesc.name.text, case checkSequence typeEq layers (lQual c) (c.lPath ++ [AtKey "rule"]) m slots w of
-                                                     Accepted sq => Found sq
-                                                     Declined _ => Missing)]
-                          else []
+                        [(c.lDesc.name.text, case checkSequence typeEq layers (lQual c) (c.lPath ++ [AtKey "rule"]) m slots w of
+                                               Accepted sq => Found sq
+                                               Declined _ => Missing)]
                       RuleCounted m slots =>
-                        if c.lLayer == l
-                          then [(c.lDesc.name.text, case checkCounted typeEq layers (lQual c) (c.lPath ++ [AtKey "rule"]) m slots of
-                                                     Accepted sq => Found sq
-                                                     Declined _ => Missing)]
-                          else []
+                        [(c.lDesc.name.text, case checkCounted typeEq layers (lQual c) (c.lPath ++ [AtKey "rule"]) m slots of
+                                               Accepted sq => Found sq
+                                               Declined _ => Missing)]
                       _ => []) cs
   in map (\x => case x of
              Left o => o
@@ -5239,15 +5234,20 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
     planeSlot e t a = andThen (slotOf e.heading a) (\j => case decEq (attributeTy (atSlot (attributes e.heading) j)) t of
       Yes prf => Done (MkPlaneSlot j prf)
       No _ => ice (Mistyping (TwoHeadings WholeInstallation)))
-    orderingAt : (e : RelEntry h) -> OrderingAt -> Outcome (RawOrdering e)
-    orderingAt e (PositionAt a) = mapOutcome RPositioned (planeSlot e TyNatural a)
-    orderingAt _ CountedAt = Done RCounted
     stepBaseScalar : Nat -> ScalarTy h.roster -> ScalarTy h.roster
     stepBaseScalar Z ty = ty
     stepBaseScalar (S k) (TyRefinement d) = case res.typeEntry (res.spell.slotName d).name of
       Found (RefinementType _ _ base _ _) => stepBaseScalar k base
       _ => TyRefinement d
     stepBaseScalar _ ty = ty
+    orderingAt : (e : RelEntry h) -> OrderingAt -> Outcome (RawOrdering e)
+    orderingAt e (PositionAt a) =
+      andThen (slotOf e.heading a) (\j =>
+        let base = stepBaseScalar (S h.roster.counts.nRefinements) (attributeTy (atSlot (attributes e.heading) j)) in
+        case decEq base TyNatural of
+          Yes _ => Done (RPositioned j)
+          No _ => ice (Mistyping (TwoHeadings WholeInstallation)))
+    orderingAt _ CountedAt = Done RCounted
     stepAt : (e : RelEntry h) -> (t : (ScalarTy h.roster)) -> StepAt m -> Outcome (RawStep e m t)
     stepAt _ _ StepOne = Done RStepOne
     stepAt e t (StepValue rd a) =

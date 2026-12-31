@@ -2194,18 +2194,33 @@ export const valueStep = <V, P>(value: V, state: P): ValueStep<V, P> => ({
 	running: state
 })
 
-/** What a fold's step states of each member: a count, its running pair alone; a sum or a max, its value (attribute or sum-arm field, or a refinement over the plane) too. */
+/** A plane type `T`, or a refinement chain over `T` (fuel-bounded like Idris `stepPlaneType`). */
+type OverPlane<
+	T extends Ty,
+	Fuel extends ReadonlyArray<unknown> = [0, 0, 0, 0, 0, 0, 0, 0]
+> = Fuel extends readonly [unknown, ...infer Rest]
+	? T | readonly ["refinement", string, OverPlane<T, Rest>]
+	: T
+
+/** The base type of a refinement chain, or the type itself. */
+type UnwrapRefined<
+	T extends Ty,
+	Fuel extends ReadonlyArray<unknown> = [0, 0, 0, 0, 0, 0, 0, 0]
+> = Fuel extends readonly [unknown, ...infer Rest]
+	? T extends readonly ["refinement", string, infer B extends Ty]
+		? UnwrapRefined<B, Rest>
+		: T
+	: T
+
+/** What a fold's step states of each member: a count, its running pair alone; a sum or a max, its value (attribute or sum-arm field, or a refinement directly or transitively over the plane) too. */
 export type StepOf<M extends D.Monoid, HM extends Heading, T extends Ty> = M extends "count"
 	? CountStep<Running<HM, M, readonly ["prim", "natural"]>>
-	: ValueStep<
-			Field<T | Refined<T>, keyof HM & string> | SumFieldTerm<T | Refined<T>>,
-			Running<HM, M, T>
-		>
+	: ValueStep<Field<T, keyof HM & string> | SumFieldTerm<T>, Running<HM, M, UnwrapRefined<T>>>
 
-/** The fold's plane: a count's natural, else its value's type. */
+/** The fold's plane: a count's natural, else its value's unwrapped plane type. */
 type PlaneOf<M extends D.Monoid, T extends Ty> = M extends "count"
 	? readonly ["prim", "natural"]
-	: T
+	: UnwrapRefined<T>
 
 /**
  * `g.fold("lineTotal", g.hidden, lines, g.Monoid.sum, (l) => g.valueStep(l.w, g.running(l.before, l.after)),
@@ -2217,7 +2232,7 @@ export const fold = <
 	HM extends Heading,
 	HO extends Heading,
 	const M extends D.Monoid,
-	T extends Plane
+	T extends OverPlane<Plane>
 >(
 	name: string,
 	disclosure: Disclosure,
@@ -2272,7 +2287,7 @@ export const fold = <
 			const [g0, ...gs] = group(l)
 			return {
 				kind: "fold",
-				family: family.name,
+				family: l.ref(family),
 				monoid,
 				step: {
 					relation: l.ref(family.members),

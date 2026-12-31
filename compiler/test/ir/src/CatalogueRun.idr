@@ -16,6 +16,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Encode
 import Grizzle.Desc.Spec
 import Grizzle.Desc.Wire.Spec
 import Grizzle.Desc.Decode
@@ -640,6 +641,256 @@ itemIdAt = webAt "relations" 0 ++ [AtKey "definition", AtKey "attributes", AtInd
 tagItemAt : JsonPath
 tagItemAt = webAt "relations" 1 ++ [AtKey "definition", AtKey "attributes", AtIndex 0]
 
+--------------------------------------------------------------------------------
+-- G4: folds over refined integers & cross-layer accumulators / families / positions
+--------------------------------------------------------------------------------
+
+nm : (s : String) -> {auto 0 ok : (s /= "") = True} -> Name
+nm s = MkName s ok
+
+intVal : String -> ValueDesc
+intVal s = case checkBool (isIntegerText s) of
+  IsTrue p => ValueInteger (MkIntegerText s p)
+  IsFalse _ => ValueBoolean False
+
+emptyLayer : Name -> NameSet -> SchemaDesc
+emptyLayer n bs = MkSchema n bs [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] []
+
+attrSide : Name -> NonEmpty TermDesc -> SideDesc
+attrSide r ts = MkSide r ts []
+
+checkedLayers : (0 pg : Pg19Assumed) -> NonEmpty SchemaDesc -> Either String (s : CheckedSchema ** Admission s)
+checkedLayers pg ls = case stackLayers ls of
+  Left _ => Left "stackLayers failed"
+  Right d => case (checkSchema pg) (unspanned d (MkEmitMap [])) of
+    Done sa => Right sa
+    Refused rs => Left ("refused: " ++ shownRefusals rs)
+    Internal m => Left ("internal: " ++ (renderDoc (iceDoc m)))
+
+refusedLayers : (0 pg : Pg19Assumed) -> NonEmpty SchemaDesc -> Either String (List (JsonPath, String))
+refusedLayers pg ls = case stackLayers ls of
+  Left _ => Left "stackLayers failed"
+  Right d => case (checkSchema pg) (unspanned d (MkEmitMap [])) of
+    Done _ => Left "admitted"
+    Refused rs => Right (pathsOf rs)
+    Internal m => Left ("internal: " ++ (renderDoc (iceDoc m)))
+
+admittedLayers : (0 pg : Pg19Assumed) -> NonEmpty SchemaDesc -> Bool
+admittedLayers pg ls = case (checkedLayers pg) ls of
+  Right _ => True
+  Left _ => False
+
+-- Shared refinements: checked 1-level over int4/int8/natural/int2, transitive 2-level over int4, and a text refinement.
+g4Refinements : List RefinementDesc
+g4Refinements =
+  [ MkRefinement (nm "NonNegInt4") (TypeScalar ScalarInt4)
+      (CheckPredicate (ExprCompare CompareGe ExprValue (ExprLiteral (intVal "0"))))
+  , MkRefinement (nm "ScoreBps") (TypeRefinement (nm "NonNegInt4"))
+      (CheckPredicate (ExprCompare CompareLe ExprValue (ExprLiteral (intVal "10000"))))
+  , MkRefinement (nm "EpochMicros") (TypeScalar ScalarInt8)
+      (CheckPredicate (ExprCompare CompareGe ExprValue (ExprLiteral (intVal "0"))))
+  , MkRefinement (nm "SmallScore") (TypeScalar ScalarInt2)
+      (CheckPredicate (ExprCompare CompareGe ExprValue (ExprLiteral (intVal "0"))))
+  , MkRefinement (nm "QuestionPos") (TypeScalar ScalarNatural)
+      (CheckPredicate (ExprCompare CompareLe ExprValue (ExprLiteral (intVal "500"))))
+  , MkRefinement (nm "LabelText") (TypeText [] BytesUnbounded) CheckNone ]
+
+g4TagEnum : EnumerationDesc
+g4TagEnum = MkEnumeration (nm "OutcomeTag") (ValuesOrdered [nm "scored", nm "blank"])
+
+g4Sum : SumTypeDesc
+g4Sum = MkSumType (nm "Outcome") (nm "OutcomeTag")
+  (MkNonEmpty
+    (MkSumArm (nm "scored") [MkAttribute (nm "bps") (TypeRefinement (nm "ScoreBps"))] CheckNone)
+    [MkSumArm (nm "blank") [] CheckNone])
+
+-- Owner Bag in base layer Core, member Line + counted family + sum/max folds over transitive checked refinement in Ext.
+crossLayerOwnerAndFold : NonEmpty SchemaDesc
+crossLayerOwnerAndFold =
+  let bag = MkRelation (nm "Bag")
+        (DefinitionBase (MkNonEmpty (nm "id") []) (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") (TypeScalar ScalarInt8) WritingCaller)
+            [ MkBaseAttribute (nm "n") (TypeScalar ScalarNatural) (WritingAccumulated (intVal "0"))
+            , MkBaseAttribute (nm "total") (TypeScalar ScalarInt4) (WritingAccumulated (intVal "0"))
+            , MkBaseAttribute (nm "best") (TypeScalar ScalarInt4) (WritingAccumulated (intVal "-2147483648"))
+            , MkBaseAttribute (nm "armTotal") (TypeScalar ScalarInt4) (WritingAccumulated (intVal "0"))
+            , MkBaseAttribute (nm "micros") (TypeScalar ScalarInt8) (WritingAccumulated (intVal "0"))
+            , MkBaseAttribute (nm "smallBest") (TypeScalar ScalarInt2) (WritingAccumulated (intVal "-32768"))
+            , MkBaseAttribute (nm "posMax") (TypeScalar ScalarNatural) (WritingAccumulated (intVal "0")) ]))
+      line = MkRelation (nm "Line")
+        (DefinitionBase (MkNonEmpty (nm "id") [nm "pos"]) (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") (TypeScalar ScalarInt8) WritingCaller)
+            [ MkBaseAttribute (nm "pos") (TypeRefinement (nm "QuestionPos")) WritingCaller
+            , MkBaseAttribute (nm "score") (TypeRefinement (nm "ScoreBps")) WritingCaller
+            , MkBaseAttribute (nm "dur") (TypeRefinement (nm "EpochMicros")) WritingCaller
+            , MkBaseAttribute (nm "tiny") (TypeRefinement (nm "SmallScore")) WritingCaller
+            , MkBaseAttribute (nm "outcome") (TypeSum (nm "Outcome")) WritingCaller ]))
+      core = { refinements := g4Refinements, enumerations := [g4TagEnum], sums := [g4Sum], relations := [bag] }
+               (emptyLayer (nm "Core") noNames)
+      ext = { relations := [line]
+            , constraints :=
+                [ MkConstraint (nm "bagLines") Hidden
+                    (RuleSequence (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "pos")]))
+                                  (MkSlots (nm "Bag") (nm "n")) SequenceCaller)
+                , MkConstraint (nm "bagScoreSum") Hidden
+                    (RuleFold (nm "bagLines") MonoidSum
+                      (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "score")]))
+                      (attrSide (nm "Bag") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "total")])))
+                , MkConstraint (nm "bagScoreMax") Hidden
+                    (RuleFold (nm "bagLines") MonoidMax
+                      (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "score")]))
+                      (attrSide (nm "Bag") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "best")])))
+                , MkConstraint (nm "bagArmSum") Hidden
+                    (RuleFold (nm "bagLines") MonoidSum
+                      (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermSumField (nm "outcome") (nm "scored") (nm "bps")]))
+                      (attrSide (nm "Bag") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "armTotal")])))
+                , MkConstraint (nm "bagMicrosSum") Hidden
+                    (RuleFold (nm "bagLines") MonoidSum
+                      (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "dur")]))
+                      (attrSide (nm "Bag") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "micros")])))
+                , MkConstraint (nm "bagSmallMax") Hidden
+                    (RuleFold (nm "bagLines") MonoidMax
+                      (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "tiny")]))
+                      (attrSide (nm "Bag") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "smallBest")])))
+                , MkConstraint (nm "bagPosMax") Hidden
+                    (RuleFold (nm "bagLines") MonoidMax
+                      (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "pos")]))
+                      (attrSide (nm "Bag") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "posMax")]))) ] }
+              (emptyLayer (nm "Ext") (nameSet [nm "Core"]))
+  in MkNonEmpty core [ext]
+
+-- Owner, member and counted family in Core; fold over that family updating Core's Bag.total in dependent layer Ext.
+crossLayerFoldOverBaseFamily : NonEmpty SchemaDesc
+crossLayerFoldOverBaseFamily =
+  let bag = MkRelation (nm "Bag")
+        (DefinitionBase (MkNonEmpty (nm "id") []) (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") (TypeScalar ScalarInt8) WritingCaller)
+            [ MkBaseAttribute (nm "n") (TypeScalar ScalarNatural) (WritingAccumulated (intVal "0"))
+            , MkBaseAttribute (nm "total") (TypeScalar ScalarInt4) (WritingAccumulated (intVal "0")) ]))
+      line = MkRelation (nm "Line")
+        (DefinitionBase (MkNonEmpty (nm "id") [nm "slot"]) (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") (TypeScalar ScalarInt8) WritingCaller)
+            [ MkBaseAttribute (nm "slot") (TypeScalar ScalarNatural) WritingCaller
+            , MkBaseAttribute (nm "score") (TypeRefinement (nm "NonNegInt4")) WritingCaller ]))
+      core = { refinements := g4Refinements
+             , relations := [bag, line]
+             , constraints :=
+                 [ MkConstraint (nm "bagLines") Hidden
+                     (RuleCounted (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) []))
+                                  (MkSlots (nm "Bag") (nm "n"))) ] }
+               (emptyLayer (nm "Core") noNames)
+      ext = { constraints :=
+                [ MkConstraint (nm "bagScoreSum") Hidden
+                    (RuleFold (nm "bagLines") MonoidSum
+                      (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "score")]))
+                      (attrSide (nm "Bag") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "total")]))) ] }
+              (emptyLayer (nm "Ext") (nameSet [nm "Core"]))
+  in MkNonEmpty core [ext]
+
+-- Duplicate accumulator ownership across layers (Core's fold1 and Ext's fold2 both claim Core.Bag.total) -> GZ0251.
+crossLayerDoubleOwnedAcc : NonEmpty SchemaDesc
+crossLayerDoubleOwnedAcc =
+  let MkNonEmpty core exts = crossLayerFoldOverBaseFamily
+      fold1 = MkConstraint (nm "bagScoreSumBase") Hidden
+                (RuleFold (nm "bagLines") MonoidSum
+                  (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "score")]))
+                  (attrSide (nm "Bag") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "total")])))
+  in MkNonEmpty ({ constraints $= (fold1 ::) } core) exts
+
+-- Cross-layer position ownership: Bag and Line (with WritingPosition) in Core, sequence owning Line.at in Ext.
+crossLayerPositionOwner : NonEmpty SchemaDesc
+crossLayerPositionOwner =
+  let bag = MkRelation (nm "Bag")
+        (DefinitionBase (MkNonEmpty (nm "id") []) (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") (TypeScalar ScalarInt8) WritingCaller)
+            [ MkBaseAttribute (nm "n") (TypeScalar ScalarNatural) (WritingAccumulated (intVal "0")) ]))
+      line = MkRelation (nm "Line")
+        (DefinitionBase (MkNonEmpty (nm "id") [nm "at"]) (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") (TypeScalar ScalarInt8) WritingCaller)
+            [ MkBaseAttribute (nm "at") (TypeScalar ScalarNatural) WritingPosition ]))
+      core = { relations := [bag, line] } (emptyLayer (nm "Core") noNames)
+      ext = { constraints :=
+                [ MkConstraint (nm "bagLines") Hidden
+                    (RuleSequence (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "at")]))
+                                  (MkSlots (nm "Bag") (nm "n")) (SequencePosition PositionUnordered)) ] }
+              (emptyLayer (nm "Ext") (nameSet [nm "Core"]))
+  in MkNonEmpty core [ext]
+
+-- Cross-layer position ownership ordered by a cross-layer declared key: Bag and Line in Core; key (id, ord) and
+-- sequence owning Line.at ordered by ord in Ext (exercises both keysAt and positionOwners reading cx.constraints).
+crossLayerPositionOrderedByKey : NonEmpty SchemaDesc
+crossLayerPositionOrderedByKey =
+  let bag = MkRelation (nm "Bag")
+        (DefinitionBase (MkNonEmpty (nm "id") []) (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") (TypeScalar ScalarInt8) WritingCaller)
+            [ MkBaseAttribute (nm "n") (TypeScalar ScalarNatural) (WritingAccumulated (intVal "0")) ]))
+      line = MkRelation (nm "Line")
+        (DefinitionBase (MkNonEmpty (nm "id") [nm "at"]) (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") (TypeScalar ScalarInt8) WritingCaller)
+            [ MkBaseAttribute (nm "ord") (TypeScalar ScalarInt8) WritingCaller
+            , MkBaseAttribute (nm "at") (TypeScalar ScalarNatural) WritingPosition ]))
+      core = { relations := [bag, line] } (emptyLayer (nm "Core") noNames)
+      ext = { constraints :=
+                [ MkConstraint (nm "lineByOrd") Hidden
+                    (RuleKey (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "ord")])))
+                , MkConstraint (nm "bagLines") Hidden
+                    (RuleSequence (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "at")]))
+                                  (MkSlots (nm "Bag") (nm "n")) (SequencePosition (PositionBy (nm "ord")))) ] }
+              (emptyLayer (nm "Ext") (nameSet [nm "Core"]))
+  in MkNonEmpty core [ext]
+
+-- Negative controls for sequence position typing: caller-written refined int4 (not natural) and drawn refined natural.
+sequenceBadPositionCase : (posType : TypeDesc) -> (posWriting : WritingDesc) -> (seqWriting : SequenceWritingDesc) -> NonEmpty SchemaDesc
+sequenceBadPositionCase posTy posW seqW =
+  let bag = MkRelation (nm "Bag")
+        (DefinitionBase (MkNonEmpty (nm "id") []) (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") (TypeScalar ScalarInt8) WritingCaller)
+            [ MkBaseAttribute (nm "n") (TypeScalar ScalarNatural) (WritingAccumulated (intVal "0")) ]))
+      line = MkRelation (nm "Line")
+        (DefinitionBase (MkNonEmpty (nm "id") [nm "pos"]) (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") (TypeScalar ScalarInt8) WritingCaller)
+            [ MkBaseAttribute (nm "pos") posTy posW ]))
+      core = { refinements := g4Refinements
+             , relations := [bag, line]
+             , constraints :=
+                 [ MkConstraint (nm "bagLines") Hidden
+                     (RuleSequence (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "pos")]))
+                                   (MkSlots (nm "Bag") (nm "n")) seqW) ] }
+               (emptyLayer (nm "Core") noNames)
+  in MkNonEmpty core []
+
+-- Negative controls: refined text step -> GZ0252 (FoldCarrier); refined int8 step into int4 end -> GZ0252 (FoldPlaneType).
+refinedStepBadCase : (stepType : TypeDesc) -> (endType : TypeDesc) -> NonEmpty SchemaDesc
+refinedStepBadCase stepTy endTy =
+  let bag = MkRelation (nm "Bag")
+        (DefinitionBase (MkNonEmpty (nm "id") []) (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") (TypeScalar ScalarInt8) WritingCaller)
+            [ MkBaseAttribute (nm "n") (TypeScalar ScalarNatural) (WritingAccumulated (intVal "0"))
+            , MkBaseAttribute (nm "total") endTy (WritingAccumulated (intVal "0")) ]))
+      line = MkRelation (nm "Line")
+        (DefinitionBase (MkNonEmpty (nm "id") [nm "slot"]) (WriteInsertOnly ClockOwnRows)
+          (MkNonEmpty (MkBaseAttribute (nm "id") (TypeScalar ScalarInt8) WritingCaller)
+            [ MkBaseAttribute (nm "slot") (TypeScalar ScalarNatural) WritingCaller
+            , MkBaseAttribute (nm "v") stepTy WritingCaller ]))
+      core = { refinements := g4Refinements
+             , relations := [bag, line]
+             , constraints :=
+                 [ MkConstraint (nm "bagLines") Hidden
+                     (RuleCounted (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) []))
+                                  (MkSlots (nm "Bag") (nm "n")))
+                 , MkConstraint (nm "bagSum") Hidden
+                     (RuleFold (nm "bagLines") MonoidSum
+                       (attrSide (nm "Line") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "v")]))
+                       (attrSide (nm "Bag") (MkNonEmpty (TermAttribute (nm "id")) [TermAttribute (nm "total")]))) ] }
+               (emptyLayer (nm "Core") noNames)
+  in MkNonEmpty core []
+
+-- Check all refusal codes on a multi-layer description.
+refusedLayersAt : (0 pg : Pg19Assumed) -> NonEmpty SchemaDesc -> JsonPath -> String -> Bool
+refusedLayersAt pg ls p code = case (refusedLayers pg) ls of
+  Right rs => any (\(q, c) => andB (q == p) (c == code)) rs
+  Left _ => False
+
 covering
 main : IO ()
 main = do
@@ -837,6 +1088,30 @@ main = do
             (admitted pg) learning)
         , ("control: a kept group holding the same key refuses nothing of erasure",
             not ((refusedWith pg) (withItems "any" "{\"kind\":\"kept\"}" text) itemIdAt "GZ0408")) ]
-      results = fixture ++ edits ++ erasure
+      g4Cases =
+        [ ("a dependent layer's sequence over a refined natural and sum/max folds over 1- and 2-level refined integers and sum-arm fields updating a base layer's owner accumulators are admitted",
+            (admittedLayers pg) crossLayerOwnerAndFold)
+        , ("a dependent layer's fold over a base layer's counted family updating a base layer's owner accumulator is admitted",
+            (admittedLayers pg) crossLayerFoldOverBaseFamily)
+        , ("an accumulator owned by both a base layer's fold and a dependent layer's fold is refused GZ0251 at its writing",
+            (refusedLayersAt pg) crossLayerDoubleOwnedAcc
+              [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 0, AtKey "definition", AtKey "attributes", AtIndex 2, AtKey "writing"] "GZ0251")
+        , ("a dependent layer's sequence owning a base layer's position attribute and owner count is admitted",
+            (admittedLayers pg) crossLayerPositionOwner)
+        , ("a dependent layer's sequence owning a base layer's position attribute ordered by a dependent layer's key is admitted",
+            (admittedLayers pg) crossLayerPositionOrderedByKey)
+        , ("control: a caller-written sequence position over a refined int4 (not natural) is refused GZ0252 at its rule",
+            (refusedLayersAt pg) (sequenceBadPositionCase (TypeRefinement (nm "NonNegInt4")) WritingCaller SequenceCaller)
+              [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule"] "GZ0252")
+        , ("control: a drawn sequence position over a refined natural is refused GZ0252 at its rule",
+            (refusedLayersAt pg) (sequenceBadPositionCase (TypeRefinement (nm "QuestionPos")) WritingPosition (SequencePosition PositionUnordered))
+              [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "rule"] "GZ0252")
+        , ("control: a fold over a refined text attribute is refused GZ0252 at its rule",
+            (refusedLayersAt pg) (refinedStepBadCase (TypeRefinement (nm "LabelText")) (TypeScalar ScalarInt4))
+              [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 1, AtKey "rule"] "GZ0252")
+        , ("control: a fold over a refined int8 attribute into an int4 accumulator is refused GZ0252 at its rule",
+            (refusedLayersAt pg) (refinedStepBadCase (TypeRefinement (nm "EpochMicros")) (TypeScalar ScalarInt4))
+              [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 1, AtKey "rule"] "GZ0252") ]
+      results = fixture ++ edits ++ erasure ++ g4Cases
   traverse_ (\(l, ok) => putStrLn ((if ok then "ok   " else "FAIL ") ++ l)) results
   if all snd results then putStrLn (show (length results) ++ " catalogue checks hold") else exitFailure
