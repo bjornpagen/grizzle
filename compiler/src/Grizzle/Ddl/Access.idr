@@ -63,6 +63,7 @@ tySchemasOf _ _ _ _ = []
 -- USAGE, column SELECT on the roster table, and the FOR SELECT RLS policy on the roster table).
 record RosterHelper where
   constructor MkRosterHelper
+  helperRef : ObjRef
   helperFn : FunctionObj
   rosterTable : QualIdent
   rosterCols : List SqlIdent
@@ -114,8 +115,9 @@ buildRosterGate cat advice side caller gate =
         cname = contentOf PolicyReaderFn (bytesFromUtf8 keyText)
         fnQual = spellIn (InternalsSchema root) (Content PolicyReaderFn cname)
         fnObj = mintPolicyReader fnQual policyReader outerSelect tbl rosterCols usageSchemas polName caller advice
-        callExpr = EInitPlan (EFnCall (Installed (Internals root (Content PolicyReaderFn cname))) []) in
-    Done (callExpr, MkRosterHelper fnObj tbl rosterCols usageSchemas polName)
+        ref = Internals root (Content PolicyReaderFn cname)
+        callExpr = EInitPlan (EFnCall (Installed ref) []) in
+    Done (callExpr, MkRosterHelper ref fnObj tbl rosterCols usageSchemas polName)
   where
     folded : List ClaimFold -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
     folded [] e = e
@@ -129,6 +131,19 @@ buildRosterGate cat advice side caller gate =
     constCond a x =
       mapOutcome (\lit => EBinOp OpEq (ECol a (catAttribute cat x.attribute)) lit)
         (sqlLit cat.catSpell cat.sqlNames x.ty x.value)
+
+-- Each write admission of a principal as its writer role calls it: the policy reader's helper on the writer's claims.
+admissionHelpers : {sch : CheckedSchema} -> CatalogRender (rosterOf (envOf sch)) -> AdviceMode -> PolicyViews (rosterOf (envOf sch))
+                -> DeclPath -> RoleRef WriterRole -> Outcome (List RosterHelper)
+admissionHelpers cat advice views p writer =
+  mapOutcome (map snd) (gatherAll (buildRosterGate cat advice WriterClaims (roleIdent writer)) (writeAdmissionsOf views p))
+
+||| The helpers a principal's write functions call before their lock, each answering whether one roster row its write
+||| admissions name stands: created and granted to the writer role by `authorityObjects`.
+export
+writeAdmissionCalls : {sch : CheckedSchema} -> CatalogRender (rosterOf (envOf sch)) -> AdviceMode -> PolicyViews (rosterOf (envOf sch))
+                   -> DeclPath -> RoleRef WriterRole -> Outcome (List ObjRef)
+writeAdmissionCalls cat advice views p writer = mapOutcome (map (.helperRef)) (admissionHelpers cat advice views p writer)
 
 -- A view's rows as a policy's condition on one claims side, together with any PolicyReaderRole helper functions
 -- needed for roster gates: every row is `true`; a claim-bound view's rows are those whose every bound column equals
@@ -476,10 +491,12 @@ authorityObjects cat roles views privileges advice =
             writerSchemas = nubSchemas [] (shared ++ columnSchemas False pvs ++ policySchemas False pols pvs) in
         andThen (gatherAll (oneRelation p (readRole, writerRole) pols) pvs) (\relPairs =>
         let objs = concat (map fst relPairs)
-            helpers = concat (map snd relPairs) in
+            policyHelpers = concat (map snd relPairs) in
+        andThen (admissionHelpers cat advice views p writerRole) (\admitHelpers =>
+        let helpers = policyHelpers ++ admitHelpers in
         andThen (usageGrants ReadRole readRole readSchemas) (\readUsage =>
         andThen (usageGrants WriterRole writerRole writerSchemas) (\writerUsage =>
-          mapOutcome (\appends => (objs ++ appends ++ readUsage ++ writerUsage, helpers)) (appendObjects p writerRole pvs))))
+          mapOutcome (\appends => (objs ++ appends ++ readUsage ++ writerUsage, helpers)) (appendObjects p writerRole pvs)))))
     tableOf : DbObject ev -> List QualIdent
     tableOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = [t]
     tableOf _ = []

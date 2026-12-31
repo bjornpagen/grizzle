@@ -362,6 +362,9 @@ record LogicalSet where
   setDenials : List (DenialIR setSchema)
   setPrograms : List (ServedProgram (rosterOf (envOf setSchema)))
   setPolicies : List (BuiltPolicy (rosterOf (envOf setSchema)))
+  ||| Each principal's write admissions, their rows the predicate naming the row that must stand for its writes to run:
+  ||| no policy of the relation's rows, so none of setPolicies' readers sees one.
+  setWriteAdmissions : List (BuiltPolicy (rosterOf (envOf setSchema)))
   ||| Each set-wise inclusion's two sides, typed once, by its constraint's path and which of its laws it is (Check.Schema's
   ||| setWiseInclusions).
   setInclusionSides : TotalMap (DeclPath, SetWiseLaw) (InclusionSidesIR (rosterOf (envOf setSchema)))
@@ -428,6 +431,11 @@ export
 builtPolicies : (ls : LogicalSet) -> List (BuiltPolicy (SetRoster ls))
 builtPolicies = setPolicies
 
+||| Every principal's write admissions (`setWriteAdmissions`).
+export
+builtWriteAdmissions : (ls : LogicalSet) -> List (BuiltPolicy (SetRoster ls))
+builtWriteAdmissions = setWriteAdmissions
+
 ||| A released relation's gates, by its path: none for a relation released ungated (and for none released).
 export
 releasedGates : (ls : LogicalSet) -> DeclPath -> List (Expr {r = SetRoster ls} [] TyBool)
@@ -452,8 +460,8 @@ bindingsOf = setBindings
 ||| serves, relations, policies and bindings kept.
 export
 traversePrograms : (ls : LogicalSet) -> (LogicalProgram (SetRoster ls) -> Outcome (LogicalProgram (SetRoster ls))) -> Outcome LogicalSet
-traversePrograms (MkLogicalSet sc pc ad bs rels denials ps pols sides rg sp) f =
-  mapOutcome (\ps' => MkLogicalSet sc pc ad bs rels denials ps' pols sides rg sp) (gatherAll one ps)
+traversePrograms (MkLogicalSet sc pc ad bs rels denials ps pols admits sides rg sp) f =
+  mapOutcome (\ps' => MkLogicalSet sc pc ad bs rels denials ps' pols admits sides rg sp) (gatherAll one ps)
   where
     one : ServedProgram (rosterOf (envOf sc)) -> Outcome (ServedProgram (rosterOf (envOf sc)))
     one (MkServed p who) = mapOutcome (\p' => MkServed p' who) (f p)
@@ -508,10 +516,11 @@ buildLogical s adm rels sp pol progs cb =
                                           coveredSet = mapFromList (map (\b => ((b.principal, b.policyRelation), ())) ruled) in
                              ruled ++ concatMap (openPolicies s coveredSet) (openedLayers pol))
                (gatherAll (buildPolicy s nt) (policies pol))) (\ps =>
+      andThen (gatherAll (buildPolicy s nt) (writeAdmissions pol)) (\admits =>
       andThen (gatherAll (\r => mapOutcome (\gs => (declPath (envOf s) r, gs)) (releasedGatesOf s nt r)) released) (\rg =>
       andThen (buildDenials s adm sp) (\denials =>
-      mapOutcome (\sides => MkLogicalSet s pol progs cb rels denials (programs serving) ps sides (mapFromList rg) sp)
-        (buildInclusionSides s (setWiseOf s)))))
+      mapOutcome (\sides => MkLogicalSet s pol progs cb rels denials (programs serving) ps admits sides (mapFromList rg) sp)
+        (buildInclusionSides s (setWiseOf s))))))
   where
     -- every relation some principal releases, each once
     released : List (Decl (envOf s) KRelation)

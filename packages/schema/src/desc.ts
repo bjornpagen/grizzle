@@ -1323,10 +1323,14 @@ export interface Policy {
 }
 
 /**
- * The tuples a policy admits: every tuple, or those meeting a predicate (leaves: `field`, `claim`; joins by
- * semijoins).
+ * What a policy states of its relation: the tuples it admits, every tuple or those meeting a predicate (leaves: `field`,
+ * `claim`; joins by semijoins); or a write admission, `admitsWrites`: every write of the principal is refused
+ * (NotPermitted), before its lock and any statement, unless the relation holds the tuple the predicate names, a
+ * conjunction of claim and constant equalities covering the relation's primary key. An admission reaches no tuple of the
+ * relation, and stands beside the principal's policy over it.
  */
 export type PolicyTuples =
+	| { readonly kind: "admitsWrites"; readonly predicate: Expr }
 	| { readonly kind: "all" }
 	| { readonly kind: "where"; readonly predicate: Expr }
 

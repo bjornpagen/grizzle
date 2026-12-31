@@ -302,6 +302,7 @@ rq_constraint s c = mapOutcome (\ru => { rule := ru } c) (rule c.rule)
 
 rq_policy : Walk -> PolicyDesc -> Outcome PolicyDesc
 rq_policy s p = case p.rows of
+  PolicyAdmitsWrites e => mapOutcome (\e' => { rows := PolicyAdmitsWrites e' } p) (rq_expr s e)
   PolicyAll => Done p
   PolicyWhere e => mapOutcome (\e' => { rows := PolicyWhere e' } p) (rq_expr s e)
 

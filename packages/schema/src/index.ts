@@ -47,6 +47,7 @@ import {
 
 export {
 	actionBudget,
+	admitsWrites,
 	allTuples,
 	appsRead,
 	appsReadAndWrite,

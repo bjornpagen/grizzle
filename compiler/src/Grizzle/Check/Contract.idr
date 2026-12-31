@@ -61,10 +61,10 @@ throughJson s (MappedBy m src tgt _) =
   JObject [("kind", str "mapping"), ("relation", qual (declName (envOf s) m)), ("source", columnJson s src), ("target", columnJson s tgt)]
 
 ||| The principal's contract, canonical: its claims (anonymous, or every held claim), its policies, scope rules and opened
-||| layers, each a set.
+||| layers, each a set, and its write admissions where it states any.
 export
 principalContract : {s : CheckedSchema} -> CheckedPolicies s -> Decl (envOf s) KPrincipal -> Json
-principalContract cp p = JObject
+principalContract cp p = JObject $
   [ ("principal", qual (declName (envOf s) p))
   , ("claims", case principalSlice s p of
        Anonymous => JObject [("kind", str "anonymous")]
@@ -72,6 +72,9 @@ principalContract cp p = JObject
   , ("policies", setJson (concatMap policyOf (policies cp)))
   , ("scopes", setJson (concatMap scopeOf (scopeRules cp)))
   , ("opens", setJson (concatMap openOf (openedLayers cp))) ]
+  ++ (case concatMap policyOf (writeAdmissions cp) of
+        [] => []
+        admits@(_ :: _) => [("writeAdmissions", setJson admits)])
   where
     policyOf : SomePolicy s -> List Json
     policyOf (MkSomePolicy q r pol) = if q == p then [JObject [("relation", qual (declName (envOf s) r)), ("rows", rowsJson s (policyRows pol))]] else []

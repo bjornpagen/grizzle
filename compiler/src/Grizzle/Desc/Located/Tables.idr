@@ -878,7 +878,8 @@ outerSteps OClaims FZ FZ = \[a, n, h, s] => claimsAttributes {c = MkClaims n a h
 outerSteps OClaims FZ (FS FZ) = \[a, n, h, s] => claimsName {c = MkClaims n a h s}
 outerSteps OClaims FZ (FS (FS FZ)) = \[a, n, h, s] => claimsShape {c = MkClaims n a h s}
 outerSteps OClaims FZ (FS (FS (FS FZ))) = \[a, n, h, s] => claimsSource {c = MkClaims n a h s}
-outerSteps OPolicyTuples (FS FZ) FZ = \[p] => policyWherePredicate {p}
+outerSteps OPolicyTuples FZ FZ = \[p] => policyAdmitsPredicate {p}
+outerSteps OPolicyTuples (FS (FS FZ)) FZ = \[p] => policyWherePredicate {p}
 outerSteps OPolicy FZ FZ = \[p0, r, u] => policyPrincipal {p = MkPolicy p0 r u}
 outerSteps OPolicy FZ (FS FZ) = \[p0, r, u] => policyRelation {p = MkPolicy p0 r u}
 outerSteps OPolicy FZ (FS (FS FZ)) = \[p0, r, u] => policyRowsAt {p = MkPolicy p0 r u}
@@ -1170,7 +1171,7 @@ outerSteps ODerivedKey FZ FZ impossible
 outerSteps ODue FZ FZ impossible
 outerSteps OErrorPayload FZ FZ impossible
 outerSteps OExclusive FZ FZ impossible
-outerSteps OPolicyTuples FZ FZ impossible
+outerSteps OPolicyTuples (FS FZ) FZ impossible
 outerSteps OScopeThrough FZ FZ impossible
 outerSteps OPositionOrder FZ FZ impossible
 outerSteps OPrecondition FZ FZ impossible
@@ -1254,7 +1255,7 @@ outerReach OClaimsSource = (((OTokenAt ** Refl), ()), ())
 outerReach OClaimArm = ((), ((), ()))
 outerReach OClaimsShape = ((), ((OClaimArm ** Refl), ()))
 outerReach OClaims = ((), ((), ((OClaimsShape ** Refl), ((OClaimsSource ** Refl), ()))))
-outerReach OPolicyTuples = ((), ((), ()))
+outerReach OPolicyTuples = (((), ()), ((), ((), ())))
 outerReach OPolicy = ((), ((), ((OPolicyTuples ** Refl), ())))
 outerReach ORelease = (((), ()), ((), ()))
 outerReach OScopeThrough = ((), ((), ((), ((), ()))))

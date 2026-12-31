@@ -529,6 +529,8 @@ data PolicyFault : Type where
   OpenBesideScope : (layer : SchemaName) -> (refinement : QualName) -> PolicyFault
   ||| A roster-backed policy reading a base roster relation that the principal does not list in its `hiddenReads`.
   RosterNotHiddenRead : (roster : QualName) -> PolicyFault
+  ||| A write admission of a principal that calls no update program: there is no write to admit.
+  AdmissionWithoutWrites : PolicyFault
 
 ||| Which digit count of a `numeric` literal exceeds PostgreSQL 19's storage format: integer digits before the decimal
 ||| point (`pgNumericMaxIntegerDigits`, 131072) or fraction digits after it (`pgNumericMaxFractionDigits`, 16383).

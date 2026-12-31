@@ -265,7 +265,7 @@ statements, and refuses two changes over one relation's key.
 | Node | Arms / members |
 |---|---|
 | `Claims` | `name`, `attributes: Attribute[]+` **set**, `source: {kind:"token", at: {kind:"payload"} \| {kind:"claim", claim}} \| {kind:"attested"}` (a verified Clerk token, its whole payload or one claim's object; or the server's attestation) |
-| `PolicyTuples` | `{kind:"all"}` \| `{kind:"where", predicate: Expr}` (leaves: `field`, `claim`; joins by semijoins) |
+| `PolicyTuples` | `{kind:"admitsWrites", predicate: Expr}` (a write admission: every write of the principal is refused, `NotPermitted`, unless the relation holds the tuple the claim and constant equalities name) \| `{kind:"all"}` \| `{kind:"where", predicate: Expr}` (leaves: `field`, `claim`; joins by semijoins) |
 | `PolicyRule` | `{kind:"read", attributes: string[]+ set, using: PolicyTuples}` \| `{kind:"insert", check: PolicyTuples}` \| `{kind:"update", attributes: string[]+ set, using: PolicyTuples, check: PolicyTuples}` \| `{kind:"delete", using: PolicyTuples}` |
 | `Policy` | `principal`, `relation`, `rule: PolicyRule` |
 | `Principal` | `name`, `claims: string[]` **set** (the `Claims` declarations it reads, each by its own source; none for an anonymous principal; a `Claims` whose source a request lacks holds no tuple), `reads: string[]` **set** (queries and relations), `updates: string[]` **set** (update programs), `releases: Release[]` **set**, `hiddenReads: string[]` **set** (relations its policies read outside its own read policies, through the policy reader's lookups) |
