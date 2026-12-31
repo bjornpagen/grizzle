@@ -403,12 +403,23 @@ export const refuse = (path: ReadonlyArray<string>, fault: string): never => {
 	throw new Refusal({ fault: { path, fault } })
 }
 
-/** Whether `text` is NFC: its own normal form (well-formed first; never normalized, only refused). */
-const isNfc = (text: string): boolean => text.isWellFormed() && text === Str.normalize("NFC")(text)
+const normalizeNfc = Str.normalize("NFC")
+
+const hasNul = Str.includes("\u0000")
+
+/**
+ * Whether `text` is NFC: its own normal form (well-formed first; never normalized, only refused).
+ * Every UTF-16 code unit below U+0080 encodes to 1 UTF-8 byte while every non-ASCII code unit or surrogate pair
+ * encodes to strictly more bytes than UTF-16 code units, so `utf8Length(text) === text.length` holds iff `text` is
+ * pure ASCII — which is mathematically well-formed UTF-16 and already in Unicode NFC (UAX #15), avoiding ICU
+ * normalization and allocations on ASCII inputs.
+ */
+export const isNfc = (text: string): boolean =>
+	utf8Length(text) === text.length || (text.isWellFormed() && text === normalizeNfc(text))
 
 /** Refuses any text holding U+0000 (PostgreSQL text refuses NUL with 22021). */
 const noNul = (value: string, path: ReadonlyArray<string>): string =>
-	Str.includes("\u0000")(value) ? refuse(path, "text with no NUL") : value
+	hasNul(value) ? refuse(path, "text with no NUL") : value
 
 const floatText = (value: number): string =>
 	Number.isNaN(value)
@@ -584,12 +595,13 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			? refuse(path, `the input is past its ${budget.max} bytes`)
 			: value
 	}
-	const bounded = (value: string, maxBytes: number, path: ReadonlyArray<string>): string => {
-		const bytes = utf8Length(value)
-		return bytes > maxBytes
-			? refuse(path, `at most ${maxBytes} UTF-8 bytes`)
-			: spend(value, bytes, path)
-	}
+	const checkBytes = (
+		value: string,
+		bytes: number,
+		maxBytes: number,
+		path: ReadonlyArray<string>
+	): string =>
+		bytes > maxBytes ? refuse(path, `at most ${maxBytes} UTF-8 bytes`) : spend(value, bytes, path)
 	const sized = <A extends string>(value: A, path: ReadonlyArray<string>): A =>
 		spend(value, utf8Length(value), path)
 	const checkVector = (
@@ -630,14 +642,22 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 		charge: (bytes, path) => {
 			spend(undefined, bytes, path)
 		},
-		text: (value, maxBytes, path) =>
-			isNfc(noNul(value, path))
-				? bounded(value, maxBytes, path)
-				: refuse(path, "a well-formed NFC text"),
-		textNfc: (value, maxBytes, path) =>
-			noNul(value, path).isWellFormed()
-				? bounded(value, maxBytes, path)
-				: refuse(path, "a well-formed text"),
+		text: (value, maxBytes, path) => {
+			const clean = noNul(value, path)
+			const bytes = utf8Length(clean)
+			if (bytes !== clean.length && (!clean.isWellFormed() || clean !== normalizeNfc(clean))) {
+				return refuse(path, "a well-formed NFC text")
+			}
+			return checkBytes(clean, bytes, maxBytes, path)
+		},
+		textNfc: (value, maxBytes, path) => {
+			const clean = noNul(value, path)
+			const bytes = utf8Length(clean)
+			if (bytes !== clean.length && !clean.isWellFormed()) {
+				return refuse(path, "a well-formed text")
+			}
+			return checkBytes(clean, bytes, maxBytes, path)
+		},
 		int2: (value, path) => spend(integerIn(-32_768, 32_767, "an int2")(value, path), 2, path),
 		int4: (value, path) =>
 			spend(integerIn(-2_147_483_648, 2_147_483_647, "an int4")(value, path), 4, path),

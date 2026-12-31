@@ -327,7 +327,7 @@ export const nulBytesAreRefusedAtEveryTextCodecBoundary = property.explore(nulGe
 	kills: [
 		{
 			file: "packages/run/src/kit.ts",
-			original: '\tStr.includes("\\u0000")(value) ? refuse(path, "text with no NUL") : value',
+			original: '\thasNul(value) ? refuse(path, "text with no NUL") : value',
 			replacement: "\tvalue",
 			why: "NUL byte escapes text/textNfc/inet/cidr/money validation into PostgreSQL 22021."
 		}

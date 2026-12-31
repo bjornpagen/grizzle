@@ -3,6 +3,7 @@
  * classifies every outcome into the case's error union. Its only SQL is the transaction-control words the protocols
  * name; every other statement is the generated module's.
  */
+import { type Json, writeJson } from "@bjornpagen/grizzle-text/json"
 import {
 	Array as Arr,
 	Cause,
@@ -2307,6 +2308,26 @@ export const page = <
 			: { rows: inOrder, before: behind, after: beyond }
 	})
 
+/** Deduplicates violating keys across inputs by their canonical wire JSON, preserving first-seen order. */
+const dedupeKeys = <Key>(
+	keys: ReadonlyArray<Key>,
+	keyJson: (key: Key) => Json
+): ReadonlyArray<Key> => {
+	if (keys.length <= 1) {
+		return keys
+	}
+	const seen = new Set<string>()
+	const out: Array<Key> = []
+	for (const key of keys) {
+		const id = writeJson(keyJson(key))
+		if (!seen.has(id)) {
+			seen.add(id)
+			out.push(key)
+		}
+	}
+	return out
+}
+
 /**
  * A refusal's violating: the keys its DETAIL carries (at least one: the DETAIL is the failing write's own, so one naming
  * none is a defect), or the post-rollback read's over each of `inputs` (a write's one input, a load's documents;
@@ -2369,7 +2390,7 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 					})
 				)
 			: readKeys
-		return yield* refused(refusal.id, keys, refusal.keyJson)
+		return yield* refused(refusal.id, dedupeKeys(keys, refusal.keyJson), refusal.keyJson)
 	})
 }
 

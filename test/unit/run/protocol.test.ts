@@ -18,19 +18,24 @@ import {
 	DenQueue,
 	den,
 	frozen,
+	kit,
+	load,
 	measureWrite,
 	NodeDb,
 	principal,
 	QueryDb,
 	Refused,
 	Unavailable,
+	wire,
 	write,
 	type ExpectedArm,
 	type ExpectedRefusalStatus,
+	type Load,
 	type Role,
 	type Statement,
 	type WakeRequest,
-	type Write
+	type Write,
+	type WriteError
 } from "@bjornpagen/grizzle-run"
 import { jsonObject } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
@@ -53,7 +58,7 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { backgroundOf, lessorOf } from "#run/lessor.ts"
-import { failureOf, type StatementOutcome } from "#run/pg.ts"
+import { failureOf, pipelinedConnectionOf, type StatementOutcome } from "#run/pg.ts"
 import type { Lease, Session } from "#run/session.ts"
 import {
 	deadlineMillis,
@@ -1804,3 +1809,579 @@ export const denCommittedUsesCommitTagsWhenPresentAndNeverWakesOnRefusedOrUnchan
 			]
 		}
 	)
+
+type NativeViolatingSqlState = "23503" | "23505" | "23P01"
+
+type NativeViolatingKeys = {
+	readonly "Native.fk": { readonly item: string }
+	readonly "Native.uniq": { readonly item: string }
+	readonly "Native.excl": { readonly item: string }
+}
+
+const nativeViolatingStatement: Statement = {
+	name: "s_native_violating",
+	text: "SELECT item FROM native_violating($1)",
+	advice: "",
+	params: ["text"],
+	columns: [{ name: "item", type: "text" }]
+}
+
+const nativeViolatingRefusals = [
+	{
+		sqlstate: "23503" as const,
+		constraint: "native_fk",
+		id: "Native.fk" as const,
+		violating: {
+			tag: "Read" as const,
+			prepared: {
+				statement: nativeViolatingStatement,
+				encode: (i: { readonly item: string }) => ({ tag: "Encoded" as const, value: [i.item] })
+			},
+			decode: (cells: ReadonlyArray<string>) => ({ item: cells[0] ?? "" })
+		},
+		keyJson: (key: { readonly item: string }) => jsonObject([["item", key.item]])
+	},
+	{
+		sqlstate: "23505" as const,
+		constraint: "native_uniq",
+		id: "Native.uniq" as const,
+		violating: {
+			tag: "Read" as const,
+			prepared: {
+				statement: nativeViolatingStatement,
+				encode: (i: { readonly item: string }) => ({ tag: "Encoded" as const, value: [i.item] })
+			},
+			decode: (cells: ReadonlyArray<string>) => ({ item: cells[0] ?? "" })
+		},
+		keyJson: (key: { readonly item: string }) => jsonObject([["item", key.item]])
+	},
+	{
+		sqlstate: "23P01" as const,
+		constraint: "native_excl",
+		id: "Native.excl" as const,
+		violating: {
+			tag: "Read" as const,
+			prepared: {
+				statement: nativeViolatingStatement,
+				encode: (i: { readonly item: string }) => ({ tag: "Encoded" as const, value: [i.item] })
+			},
+			decode: (cells: ReadonlyArray<string>) => ({ item: cells[0] ?? "" })
+		},
+		keyJson: (key: { readonly item: string }) => jsonObject([["item", key.item]])
+	}
+] as const
+
+const nativeViolatingWriteProgram = frozen<
+	Write<{ readonly item: string }, string, NativeViolatingKeys, "web", "author", readonly []>
+>({
+	tag: "Write",
+	name: "nativeViolatingWrite",
+	logins: ["web"],
+	roles: ["author"],
+	patterns: [],
+	calls: {
+		author: {
+			statement: {
+				name: "s_native_write",
+				text: "SELECT * FROM w_native($1)",
+				advice: "",
+				params: ["text"],
+				columns: [{ name: "o__0", type: "xid8" }]
+			},
+			encode: (i) => ({ tag: "Encoded", value: [i.item] })
+		}
+	},
+	outcome: () => "ok",
+	expected: [],
+	refusals: nativeViolatingRefusals,
+	footprint: { fixed: 2, perRow: [] },
+	wakes: []
+})
+
+const nativeViolatingLoadProgram = frozen<
+	Load<
+		{ readonly batch: string },
+		{ readonly item: string },
+		never,
+		NativeViolatingKeys,
+		"web",
+		"author",
+		readonly []
+	>
+>({
+	tag: "Load",
+	name: "nativeViolatingLoad",
+	logins: ["web"],
+	roles: ["author"],
+	patterns: [],
+	stagingTables: [
+		{
+			copy: "COPY stage FROM STDIN (FORMAT BINARY)",
+			columns: [{ name: "item", type: "text" }],
+			encode: () => ({ tag: "Encoded", value: [new Uint8Array([1])] })
+		}
+	],
+	calls: {
+		author: {
+			statement: {
+				name: "s_native_load",
+				text: "SELECT * FROM l_native($1)",
+				advice: "",
+				params: ["text"],
+				columns: [{ name: "doc", type: "int4" }]
+			},
+			encode: (p) => ({ tag: "Encoded", value: [p.batch] })
+		}
+	},
+	expected: [],
+	refusals: nativeViolatingRefusals,
+	footprint: { fixed: 2, perRow: [] },
+	wakes: []
+})
+
+const nativeConstraintOf = (
+	sqlstate: NativeViolatingSqlState
+): { readonly constraint: string; readonly id: keyof NativeViolatingKeys } =>
+	sqlstate === "23503"
+		? { constraint: "native_fk", id: "Native.fk" }
+		: sqlstate === "23505"
+			? { constraint: "native_uniq", id: "Native.uniq" }
+			: { constraint: "native_excl", id: "Native.excl" }
+
+/**
+ * A native `23503`, `23505`, or `23P01` refusal whose violating strategy is `Read` destroys the failed write or load
+ * lease strictly before acquiring a clean connection for `readRows` (never running in an aborted `25P02` transaction),
+ * runs `s_native_violating` in its own `READ COMMITTED READ ONLY` transaction per input (single-input write or
+ * multi-input load), and answers `ConcurrentChange` on zero rows or `Confirmed` with every decoded key and JSON.
+ */
+export const violatingReadRunsOnACleanLeaseAfterRollbackAcrossNativeConstraintSqlstates =
+	property.exhaust(
+		finite((source) => ({
+			sqlstate: source.draw(element(["23503", "23505", "23P01"] as const)),
+			mode: source.draw(element(["write", "load"] as const)),
+			foundCount: source.draw(element([0, 1, 2] as const))
+		})),
+		{
+			needs: {},
+			situations: [],
+			check:
+				() =>
+				({ sqlstate, mode, foundCount }) =>
+					Effect.gen(function* () {
+						const { constraint, id } = nativeConstraintOf(sqlstate)
+						const events: Array<string> = []
+						const violatingLeaseIds: Array<number> = []
+						const violatingParams: Array<string> = []
+						let nextLeaseId = 0
+						const acquireLease: Effect.Effect<Lease> = Effect.sync(() => {
+							const leaseId = ++nextLeaseId
+							let abortedTx = false
+							events.push(`acquire:${leaseId}`)
+							return {
+								origin: "Fresh" as const,
+								connection: {
+									statement: (name, _text, values) => {
+										events.push(`stmt:${leaseId}:${name}`)
+										if (abortedTx) {
+											return Promise.resolve({
+												tag: "Failed" as const,
+												failure: failureOf(
+													Object.assign(new Error("25P02"), {
+														code: "25P02",
+														schema: "",
+														dataType: "",
+														constraint: "",
+														detail: "",
+														severity: "ERROR"
+													})
+												)
+											})
+										}
+										if (name === "s_native_write" || name === "s_native_load") {
+											abortedTx = true
+											return Promise.resolve({
+												tag: "Failed" as const,
+												failure: failureOf(
+													Object.assign(new Error(sqlstate), {
+														code: sqlstate,
+														schema: "qti",
+														table: "native_rel",
+														dataType: "",
+														constraint,
+														detail: "",
+														severity: "ERROR"
+													})
+												)
+											})
+										}
+										if (name === nativeViolatingStatement.name) {
+											violatingLeaseIds.push(leaseId)
+											const item = typeof values[0] === "string" ? values[0] : ""
+											violatingParams.push(item)
+											const rows: ReadonlyArray<ReadonlyArray<string>> = Array.from(
+												{ length: foundCount },
+												(_, k) => [k === 0 ? "shared_v0" : `${item}_v${k}`]
+											)
+											return Promise.resolve({
+												tag: "Answered" as const,
+												answer: { command: "SELECT", rows }
+											})
+										}
+										return Promise.resolve({
+											tag: "Answered" as const,
+											answer: { command: "SELECT", rows: [["1"]] }
+										})
+									},
+									utility: (text) => {
+										events.push(`util:${leaseId}:${text}`)
+										const command = Str.startsWith("BEGIN")(text)
+											? "BEGIN"
+											: Str.startsWith("LOCK TABLE")(text)
+												? "LOCK"
+												: text === "COMMIT" && abortedTx
+													? "ROLLBACK"
+													: text
+										if (text === "COMMIT" || text === "ROLLBACK") {
+											abortedTx = false
+										}
+										return Promise.resolve({
+											tag: "Answered" as const,
+											answer: { command, rows: [] }
+										})
+									},
+									copyIn: () => Effect.void,
+									key: { tag: "Pooled" as const }
+								},
+								release: (how) =>
+									Effect.sync(() => {
+										events.push(`release:${leaseId}:${how}`)
+									})
+							}
+						})
+						const session: Session = {
+							login,
+							transport: {
+								mode: { tag: "Pooled" },
+								acquire: acquireLease,
+								acquireFresh: acquireLease,
+								background: () => Effect.void,
+								deploymentId: "violating-read-unit"
+							},
+							state: {
+								scope: "PerRequest",
+								facts: { tag: "Known", value: { mode: "Off", recorded: "Off", lockShare: 64 } }
+							}
+						}
+						const who = principal(outcomeAuthor, { sub: "user_1" })
+						const callEffect: Effect.Effect<
+							unknown,
+							WriteError<NativeViolatingKeys>,
+							Deadline
+						> = mode === "write"
+							? write(nativeViolatingWriteProgram, { item: "i_1" }, who).pipe(
+									Effect.provideService(QueryDb.of("web"), session)
+								)
+							: load(
+									nativeViolatingLoadProgram,
+									{ batch: "b_1" },
+									[{ item: "i_1" }, { item: "i_2" }],
+									who
+								).pipe(Effect.provideService(CopyDb.of("web"), session))
+						const exit = yield* callEffect.pipe(
+							Deadline.within(Duration.millis(deadlineMillis)),
+							Effect.exit
+						)
+
+						const error = Exit.findErrorOption(exit)
+						assert.ok(
+							Option.isSome(error) && error.value instanceof Refused,
+							`${mode}/${sqlstate}/${foundCount} fails with Refused`
+						)
+						if (Option.isSome(error) && error.value instanceof Refused) {
+							assert.equal(error.value.constraint, id, "Refused names the matching constraint id")
+							const expectedInputItems = mode === "write" ? ["i_1"] : ["i_1", "i_2"]
+							assert.deepEqual(
+								violatingParams,
+								expectedInputItems,
+								"s_native_violating runs once per input with its encoded params"
+							)
+							if (foundCount === 0) {
+								assert.deepEqual(
+									error.value.violating,
+									{ tag: "ConcurrentChange" },
+									"zero violating rows report ConcurrentChange"
+								)
+							} else {
+								const expectedValues: Array<string> = []
+								for (const item of expectedInputItems) {
+									for (let k = 0; k < foundCount; k++) {
+										const v = k === 0 ? "shared_v0" : `${item}_v${k}`
+										if (!Arr.contains(expectedValues, v)) {
+											expectedValues.push(v)
+										}
+									}
+								}
+								const expectedRows = Arr.map(expectedValues, (v) => ({
+									key: { item: v },
+									json: jsonObject([["item", v]])
+								}))
+								assert.ok(
+									Arr.isReadonlyArrayNonEmpty(expectedRows),
+									"foundCount > 0 builds non-empty expected rows"
+								)
+								if (Arr.isReadonlyArrayNonEmpty(expectedRows)) {
+									assert.deepEqual(
+										error.value.violating,
+										{ tag: "Confirmed", rows: expectedRows },
+										"confirmed violating rows carry every deduplicated key and keyJson in first-seen order"
+									)
+								}
+							}
+						}
+						const destroyedAt = Arr.findFirstIndex(events, (e) => e === "release:1:destroy")
+						const nextAcquireAt = Arr.findFirstIndex(events, (e) => e === "acquire:2")
+						assert.ok(
+							Option.isSome(destroyedAt) &&
+								Option.isSome(nextAcquireAt) &&
+								destroyedAt.value < nextAcquireAt.value,
+							`failed lease 1 is destroyed strictly before violating read acquires lease 2 (${Arr.join(events, " -> ")})`
+						)
+						assert.ok(
+							Arr.every(violatingLeaseIds, (lid) => lid >= 2),
+							"violating read never reuses the failed write/load lease"
+						)
+						for (const lid of violatingLeaseIds) {
+							assert.ok(
+								Arr.contains(
+									events,
+									`util:${lid}:BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY`
+								) && Arr.contains(events, `release:${lid}:clean`),
+								`violating read lease ${lid} runs its own READ COMMITTED READ ONLY transaction and releases clean`
+							)
+						}
+					}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped),
+			oracle: {
+				kind: "specification",
+				name: "packages/run/src/run.ts classifyWriteFailure and refusedFor: Read-violating runs on a clean post-rollback lease across 23503/23505/23P01 for single- and multi-input writes"
+			},
+			box: "all 18 combinations of (sqlstate: 23503 | 23505 | 23P01) x (mode: write | load) x (foundCount: 0 | 1 | 2)",
+			kept: [],
+			kills: [
+				{
+					file: "packages/run/src/run.ts",
+					original:
+						"\t\t\t\tr.sqlstate === code.tag &&\n\t\t\t\tr.constraint === target.constraint &&",
+					replacement:
+						'\t\t\t\tr.sqlstate === "23503" &&\n\t\t\t\tr.constraint === target.constraint &&',
+					why: "Hardcoding 23503 drops Read-violating matching for native 23505 and 23P01 failures."
+				},
+				{
+					file: "packages/run/src/run.ts",
+					original:
+						"\t\treturn yield* refused(refusal.id, dedupeKeys(keys, refusal.keyJson), refusal.keyJson)",
+					replacement: "\t\treturn yield* refused(refusal.id, keys, refusal.keyJson)",
+					why: "Skipping dedupeKeys duplicates overlapping violating keys across multi-input load documents."
+				}
+			]
+		}
+	)
+
+const plainReadBackWrite = frozen<
+	Write<
+		{ readonly id: string },
+		{ readonly items: ReadonlyArray<{ readonly name: string }> },
+		Record<string, never>,
+		"web",
+		"author",
+		readonly []
+	>
+>({
+	tag: "Write",
+	name: "plainReadBack",
+	logins: ["web"],
+	roles: ["author"],
+	patterns: [],
+	calls: {
+		author: {
+			statement: {
+				name: "s_mark_plain",
+				text: "SELECT * FROM w_mark_plain($1)",
+				advice: "",
+				params: ["text"],
+				columns: [
+					{ name: "o__0", type: "xid8" },
+					{ name: "o__1", type: "text[]" }
+				]
+			},
+			encode: (i) => ({ tag: "Encoded", value: [i.id] })
+		}
+	},
+	outcome: (rows) => ({
+		items: kit.backRead(rows, 1, { width: 1, kids: [] }, (level) =>
+			Arr.map(level.rows, (r) => ({ name: wire.text(kit.at(r, 0)) }))
+		)
+	}),
+	expected: [],
+	refusals: [],
+	footprint: { fixed: 2, perRow: [] },
+	wakes: []
+})
+
+const armedCommitMarkWrite = frozen<
+	Write<
+		{ readonly id: string },
+		{
+			readonly tag: "applied"
+			readonly note: string
+			readonly row: Readonly<Record<string, never>>
+		},
+		Record<string, never>,
+		"web",
+		"author",
+		readonly []
+	>
+>({
+	tag: "Write",
+	name: "armedCommitMark",
+	logins: ["web"],
+	roles: ["author"],
+	patterns: [],
+	calls: {
+		author: {
+			statement: {
+				name: "s_mark_armed",
+				text: "SELECT * FROM w_mark_armed($1)",
+				advice: "",
+				params: ["text"],
+				columns: [
+					{ name: "o__0", type: "xid8" },
+					{ name: "o__1", type: "int2" },
+					{ name: "o__2", type: "text[]" }
+				]
+			},
+			encode: (i) => ({ tag: "Encoded", value: [i.id] })
+		}
+	},
+	commitTags: ["applied"],
+	outcome: (rows) =>
+		kit.one(rows, (row) => ({
+			tag: kit.handleOf(kit.at(row, 1), { "0": "applied" as const }),
+			note: wire.text(kit.armCell(row, 2)),
+			row: {}
+		})),
+	expected: [],
+	refusals: [],
+	footprint: { fixed: 2, perRow: [] },
+	wakes: []
+})
+
+/**
+ * A no-op write returning `'0'::xid8` (`"0"` in cell `o__0`) decodes identically to a positive assigned `xid8` across
+ * `pg.ts` `cellsOf`, `kit.backRead`, `kit.one`, `kit.armCell`, and `run.write`, whereas an uncoalesced SQL `NULL` in
+ * `o__0` is rejected by `cellsOf` as `Lost` (`CommitUnknown`).
+ */
+export const unassignedCommitMarkZeroDecodesCleanlyWhileNullCommitMarkFailsLost = property.exhaust(
+	finite((source) => ({
+		markKind: source.draw(element(["zero", "assigned", "nullCell"] as const)),
+		shape: source.draw(element(["plainReadBack", "armedCommit"] as const))
+	})),
+	{
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ markKind, shape }) =>
+				Effect.gen(function* () {
+					const markCell: string | null =
+						markKind === "zero" ? "0" : markKind === "assigned" ? "42" : null
+					const pgRow: ReadonlyArray<string | null> =
+						shape === "plainReadBack" ? [markCell, '{"alpha"}'] : [markCell, "0", '{"ok"}']
+					const connection = pipelinedConnectionOf({
+						key: { tag: "Pooled" },
+						query: (q) => {
+							if (q.name === "s_mark_plain" || q.name === "s_mark_armed") {
+								return Promise.resolve({ command: "SELECT", rows: [pgRow] })
+							}
+							if (q.name === "") {
+								const command = Str.startsWith("BEGIN")(q.text)
+									? "BEGIN"
+									: Str.startsWith("LOCK TABLE")(q.text)
+										? "LOCK"
+										: q.text
+								return Promise.resolve({ command, rows: [] })
+							}
+							return Promise.resolve({ command: "SELECT", rows: [["1"]] })
+						}
+					})
+					const lease: Lease = {
+						origin: "Fresh",
+						connection: { ...connection, copyIn: () => Effect.void },
+						release: () => Effect.void
+					}
+					const session: Session = {
+						login,
+						transport: {
+							mode: { tag: "Pooled" },
+							acquire: Effect.succeed(lease),
+							acquireFresh: Effect.succeed(lease),
+							background: () => Effect.void,
+							deploymentId: "commit-mark-unit"
+						},
+						state: {
+							scope: "PerRequest",
+							facts: { tag: "Known", value: { mode: "Off", recorded: "Off", lockShare: 64 } }
+						}
+					}
+					const who = principal(outcomeAuthor, { sub: "user_1" })
+					const callEffect: Effect.Effect<
+						unknown,
+						WriteError<Record<string, never>>,
+						QueryDb<"web"> | Deadline
+					> = shape === "plainReadBack"
+						? write(plainReadBackWrite, { id: "x" }, who)
+						: write(armedCommitMarkWrite, { id: "x" }, who)
+					const exit = yield* callEffect.pipe(
+						Deadline.within(Duration.millis(deadlineMillis)),
+						Effect.provideService(QueryDb.of("web"), session),
+						Effect.exit
+					)
+					if (markKind === "nullCell") {
+						const err = Exit.findErrorOption(exit)
+						assert.ok(
+							Option.isSome(err) && err.value._tag === "CommitUnknown",
+							"uncoalesced SQL NULL in o__0 fails cellsOf as Lost -> CommitUnknown"
+						)
+					} else {
+						assert.ok(
+							Exit.isSuccess(exit),
+							`${shape} with o__0=${String(markCell)} commits and decodes cleanly`
+						)
+						if (Exit.isSuccess(exit)) {
+							assert.deepEqual(
+								exit.value,
+								shape === "plainReadBack"
+									? { items: [{ name: "alpha" }] }
+									: { tag: "applied", note: "ok", row: {} },
+								"decoded outcome matches regardless of o__0 being '0' or positive xid8"
+							)
+						}
+					}
+				}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped),
+		oracle: {
+			kind: "specification",
+			name: "packages/run/src/pg.ts cellsOf and kit.ts/run.ts write outcome decoding with o__0 = '0'::xid8"
+		},
+		box: "all 6 combinations of (markKind: zero | assigned | nullCell) x (shape: plainReadBack | armedCommit)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/pg.ts",
+				original:
+					'\t\tif (typeof cell !== "string") {\n\t\t\tthrow new StatementFailed({ failure: { tag: "Lost", message: "a result cell is NULL" } })\n\t\t}',
+				replacement:
+					'\t\tif (typeof cell !== "string") {\n\t\t\tcells.push("")\n\t\t\tcontinue\n\t\t}',
+				why: "Silently turning a NULL result cell into empty string masks missing coalesce(..., '0'::xid8) defects."
+			}
+		]
+	}
+)

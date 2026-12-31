@@ -15,9 +15,9 @@ import { json, kit, wire } from "@bjornpagen/grizzle-run"
 import { jsonArray } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array, element, finite, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { array, codePoint, element, finite, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Number as Num, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, Record as Rec, String as Str } from "effect"
 
 type Feature = "before 1970" | "a leap day" | "a fraction" | "a quote or a comma"
 
@@ -574,34 +574,55 @@ export const aJsonDateOrTimestampIsExactlyAFiniteValuesIsoText = property.exhaus
 	}
 )
 
-type BackFeature = "no row" | "some rows" | "a quote, a comma or a brace"
+type BackFeature =
+	| "no row"
+	| "some rows"
+	| "a quote, a comma or a brace"
+	| "unassigned commit mark 0"
 
-/** A read-back's rows of two text columns, some holding the characters an array literal quotes. */
-const backGen: Gen<ReadonlyArray<readonly [string, string]>> = (source) =>
-	source.draw(array((s) => [s.draw(textGen), s.draw(textGen)] as const, { min: 0, max: 5 }))
+interface BackCase {
+	readonly mark: string
+	readonly rows: ReadonlyArray<readonly [string, string]>
+}
+
+/** A write's commit mark (`0` when unassigned on a no-op write, or a positive `xid8`) and two text columns. */
+const backGen: Gen<BackCase> = (source) => ({
+	mark: source.draw(int(0, 1)) === 0 ? "0" : String(source.draw(int(3, 1_000_000))),
+	rows: source.draw(array((s) => [s.draw(textGen), s.draw(textGen)] as const, { min: 0, max: 5 }))
+})
 
 /**
- * A write's read-back rows read back from its call's one row: the commit mark at column 0, then each column of the
- * read-back an array of its values (as the write function's OUT parameters answer them, array_out's text), and
- * kit.back(rows, 1, width) answers the rows themselves, in order, whatever their texts hold.
+ * A write's read-back rows read back from its call's one row: the commit mark at column 0 (`0` for a no-op write with
+ * no assigned `xid8`, or a positive `xid8`), then each column of the read-back an array of its values (as the write
+ * function's OUT parameters answer them, array_out's text), and `kit.back(rows, 1, width)` / `kit.backRead` answer the
+ * rows themselves, in order, whatever their texts hold.
  */
 export const aReadBacksArraysInTheCallsRowReadBackAsItsRows = property.explore(backGen, {
 	needs: {},
-	situations: ["no row", "some rows", "a quote, a comma or a brace"] satisfies ReadonlyArray<
-		Reached<BackFeature>
-	>,
-	check: (_, c: Case<BackFeature>) => (rows) =>
+	situations: [
+		"no row",
+		"some rows",
+		"a quote, a comma or a brace",
+		"unassigned commit mark 0"
+	] satisfies ReadonlyArray<Reached<BackFeature>>,
+	check: (_, c: Case<BackFeature>) => (drawn) =>
 		Effect.sync(() => {
-			const column = (k: 0 | 1) => wire.arrayLiteral(Arr.map(rows, (row) => row[k]))
-			const answered = kit.back([["42", column(0), column(1)]], 1, 2)
+			const column = (k: 0 | 1) => wire.arrayLiteral(Arr.map(drawn.rows, (row) => row[k]))
+			const callRows: ReadonlyArray<ReadonlyArray<string>> = [[drawn.mark, column(0), column(1)]]
+			const expected = Arr.map(drawn.rows, (row) => [row[0], row[1]])
+			const answered = kit.back(callRows, 1, 2)
+			assert.deepEqual(answered, expected, "the read-back's rows")
 			assert.deepEqual(
-				answered,
-				Arr.map(rows, (row) => [row[0], row[1]]),
-				"the read-back's rows"
+				kit.backRead(callRows, 1, { width: 2, kids: [] }, (level) => level.rows),
+				expected,
+				"kit.backRead decodes the read-back's rows regardless of commit mark 0 or positive xid8"
 			)
-			c.note(rows.length === 0 ? "no row" : "some rows")
+			c.note(drawn.rows.length === 0 ? "no row" : "some rows")
+			if (drawn.mark === "0") {
+				c.note("unassigned commit mark 0")
+			}
 			if (
-				Arr.some(rows, (row) =>
+				Arr.some(drawn.rows, (row) =>
 					Arr.some(row, (t) => Arr.some(ARRAY_SPECIALS, (ch) => Str.includes(ch)(t)))
 				)
 			) {
@@ -1081,4 +1102,155 @@ export const finiteTimestampRangeFitsThePostgresWire = property.explore(tsRangeG
 	},
 	kept: [],
 	kills: []
+})
+
+type NfcFeature =
+	| "pure ASCII"
+	| "non-ASCII NFC"
+	| "NFD or non-NFC"
+	| "lone surrogate"
+	| "supplementary code point"
+
+const asciiCharGen: Gen<string> = (source) => String.fromCharCode(source.draw(int(0x00, 0x7f)))
+
+const printableAsciiGen: Gen<string> = (source) => String.fromCharCode(source.draw(int(0x20, 0x7f)))
+
+const boundaryCharGen: Gen<string> = (source) => String.fromCharCode(source.draw(int(0x7c, 0x83)))
+
+const surrogateUnitGen: Gen<string> = (source) =>
+	String.fromCharCode(source.draw(int(0xd800, 0xdfff)))
+
+const bmpOrCombiningGen: Gen<string> = weighted([
+	[3, printableAsciiGen],
+	[3, codePoint(0x80, 0x24f)],
+	[4, codePoint(0x300, 0x36f)],
+	[2, codePoint(0x1100, 0x11ff)],
+	[1, codePoint(0xac00, 0xd7a3)]
+])
+
+const supplementaryOrAsciiGen: Gen<string> = weighted([
+	[2, printableAsciiGen],
+	[3, codePoint(0x10000, 0x1ffff)],
+	[3, codePoint(0x1d157, 0x1d165)]
+])
+
+const surrogateMixGen: Gen<string> = weighted([
+	[3, printableAsciiGen],
+	[4, surrogateUnitGen],
+	[2, codePoint(0x80, 0x36f)]
+])
+
+const nfcTextGen: Gen<string> = (source) =>
+	Arr.join(
+		source.draw(
+			weighted([
+				[3, array(asciiCharGen, { min: 0, max: 16 })],
+				[2, array(boundaryCharGen, { min: 1, max: 8 })],
+				[4, array(bmpOrCombiningGen, { min: 1, max: 8 })],
+				[2, array(supplementaryOrAsciiGen, { min: 1, max: 6 })],
+				[2, array(surrogateMixGen, { min: 1, max: 6 })]
+			])
+		),
+		""
+	)
+
+const hasOnlyAsciiUnits = (text: string): boolean => {
+	for (let i = 0; i < text.length; i++) {
+		if (Option.exists(Str.charCodeAt(i)(text), (unit) => unit >= 0x80)) {
+			return false
+		}
+	}
+	return true
+}
+
+const hasSupplementaryScalar = (text: string): boolean => {
+	for (const scalar of text) {
+		if (Option.exists(Str.codePointAt(0)(scalar), (point) => point > 0xffff)) {
+			return true
+		}
+	}
+	return false
+}
+
+/**
+ * `kit.isNfc` (with its zero-allocation pure ASCII fast-path) agrees 100% with
+ * `text.isWellFormed() && text === Str.normalize("NFC")(text)` over pure ASCII, the `0x7f`/`0x80` boundary, BMP and
+ * combining marks, Hangul jamo/syllables, NFD/non-NFC sequences, lone surrogates, and supplementary code points; and
+ * `kit.encode` / `json.decode` text checks accept or refuse identically (with U+0000 refused first).
+ */
+export const isNfcWithAsciiFastPathAgreesWithWellFormedNfc = property.explore(nfcTextGen, {
+	needs: {},
+	situations: [
+		"pure ASCII",
+		"non-ASCII NFC",
+		"NFD or non-NFC",
+		"lone surrogate",
+		"supplementary code point"
+	] satisfies ReadonlyArray<Reached<NfcFeature>>,
+	check: (_, c: Case<NfcFeature>) => (text) =>
+		Effect.sync(() => {
+			const wellFormed = text.isWellFormed()
+			const expected = wellFormed && text === Str.normalize("NFC")(text)
+			const actual = kit.isNfc(text)
+			assert.equal(actual, expected, "kit.isNfc agrees with isWellFormed && normalize('NFC')")
+			const encoded = kit.encode(4096, (k) => k.text(text, 4096, ["t"]))
+			const decodedJson = json.decode(4096, (k) => k.text(text, 4096, ["t"]))
+			if (Str.includes("\u0000")(text)) {
+				const nulRefused = {
+					tag: "InputRefused",
+					fault: { path: ["t"], fault: "text with no NUL" }
+				} as const
+				assert.deepEqual(encoded, nulRefused, "encoder refuses NUL before NFC check")
+				assert.deepEqual(decodedJson, nulRefused, "json decoder refuses NUL before NFC check")
+			} else if (expected) {
+				assert.deepEqual(encoded, { tag: "Encoded", value: text }, "encoder accepts NFC text")
+				assert.deepEqual(
+					decodedJson,
+					{ tag: "Encoded", value: text },
+					"json decoder accepts NFC text"
+				)
+			} else {
+				const nfcRefused = {
+					tag: "InputRefused",
+					fault: { path: ["t"], fault: "a well-formed NFC text" }
+				} as const
+				assert.deepEqual(encoded, nfcRefused, "encoder refuses ill-formed or non-NFC text")
+				assert.deepEqual(decodedJson, nfcRefused, "json decoder refuses ill-formed or non-NFC text")
+			}
+			if (hasOnlyAsciiUnits(text)) {
+				c.note("pure ASCII")
+			} else if (expected) {
+				c.note("non-ASCII NFC")
+			}
+			if (!wellFormed) {
+				c.note("lone surrogate")
+			} else if (!expected) {
+				c.note("NFD or non-NFC")
+			}
+			if (wellFormed && hasSupplementaryScalar(text)) {
+				c.note("supplementary code point")
+			}
+		}),
+	oracle: {
+		kind: "specification",
+		name: "UAX #15 / ECMAScript text.isWellFormed() && text === text.normalize('NFC')"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/run/src/kit.ts",
+			original:
+				"\tutf8Length(text) === text.length || (text.isWellFormed() && text === normalizeNfc(text))",
+			replacement:
+				"\tutf8Length(text) <= text.length * 2 || (text.isWellFormed() && text === normalizeNfc(text))",
+			why: "Relaxing the pure ASCII byte-equality fast-path to allow 2-byte characters lets combining-mark NFD strings bypass normalization and falsely pass isNfc."
+		},
+		{
+			file: "packages/run/src/kit.ts",
+			original:
+				"\tutf8Length(text) === text.length || (text.isWellFormed() && text === normalizeNfc(text))",
+			replacement: "\tutf8Length(text) === text.length || text === normalizeNfc(text)",
+			why: "Dropping isWellFormed() lets lone surrogates pass because Unicode NFC normalization leaves lone surrogates unchanged."
+		}
+	]
 })
