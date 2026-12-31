@@ -375,23 +375,6 @@ wholeHeldOf h p =
     stronger _ ExclusiveLock = ExclusiveLock
     stronger SharedLock SharedLock = SharedLock
 
-||| Whether two sorted whole-relation lock lists share a relation held in opposite modes (`SharedLock` vs
-||| `ExclusiveLock`): because a whole-relation lock is a single constant advisory lock taken at the lock point and held
-||| until commit, a shared holder and an exclusive holder have disjoint `[lockPoint, commit]` intervals, serializing
-||| every post-lock-point counterflow edge and row-lock wait between them (such as Den's `Shared(Admission)` callers
-||| against `Exclusive(Admission)` drain/admit workers). Matching opposite modes alone (never `Exclusive` vs
-||| `Exclusive`) prevents a program from using an unrelated table's `Exclusive` lock to drop its own table's
-||| `Exclusive` lock, preserving generation-to-generation online compatibility (`checkAcross`).
-export
-globalSerialized : List (RelRef, LockMode) -> List (RelRef, LockMode) -> Bool
-globalSerialized [] _ = False
-globalSerialized _ [] = False
-globalSerialized ((r1, m1) :: xs) ((r2, m2) :: ys) =
-  case compare r1 r2 of
-    LT => globalSerialized xs ((r2, m2) :: ys)
-    GT => globalSerialized ((r1, m1) :: xs) ys
-    EQ => if m1 /= m2 then True else globalSerialized xs ys
-
 modeAt : Holdings -> Nat -> LockTarget -> Lookup LockMode
 modeAt h p t = mapLookup heldMode (findFirst (\x => x.target == t) (holdingsOf h p))
 
@@ -591,6 +574,35 @@ record SerializerAt where
   constructor MkSerializerAt
   fromTargets : NonEmpty (Nat, LockTarget)
   toTargets : NonEmpty (Nat, LockTarget)
+
+||| Whether a link offers at least one keyed (`GroupAt`) serializer (as opposed to whole-relation `RelationLock` alone).
+export
+hasKeyedSerializer : List SerializerAt -> Bool
+hasKeyedSerializer =
+  any (\s => any (\(_, t) => case t of { GroupAt _ _ => True; RelationLock _ => False }) (neToList s.fromTargets))
+
+||| Whether two sorted whole-relation lock lists share a relation that serializes a link with serializers `ss`:
+||| - Opposite modes (`SharedLock` vs `ExclusiveLock`, such as Den's `Shared(Admission)` callers against
+|||   `Exclusive(Admission)` drain/admit workers) serialize every post-lock-point counterflow edge and row-lock wait.
+||| - Matching `ExclusiveLock` vs `ExclusiveLock` also serializes links that offer a keyed (`GroupAt`) serializer
+|||   (allowing callers already serialized by a whole-relation exclusive lock, such as Canon's `SpecHead` or
+|||   `ActivePangramFlagWindow`, to drop unbounded `perRow` `KeyBatchField` locks), while never using an unrelated
+|||   table's `ExclusiveLock` to drop a whole-table-only relation's own `ExclusiveLock` (preserving `checkAcross`
+|||   generation-to-generation online compatibility).
+export
+globalSerializedFor : List SerializerAt -> List (RelRef, LockMode) -> List (RelRef, LockMode) -> Bool
+globalSerializedFor ss xs ys = go (hasKeyedSerializer ss) xs ys
+  where
+    go : Bool -> List (RelRef, LockMode) -> List (RelRef, LockMode) -> Bool
+    go _ [] _ = False
+    go _ _ [] = False
+    go bothExcl ((r1, m1) :: rxs) ((r2, m2) :: rys) =
+      case compare r1 r2 of
+        LT => go bothExcl rxs ((r2, m2) :: rys)
+        GT => go bothExcl ((r1, m1) :: rxs) rys
+        EQ =>
+          let ok = if bothExcl then orB (m1 == ExclusiveLock) (m2 == ExclusiveLock) else m1 /= m2
+           in if ok then True else go bothExcl rxs rys
 
 ||| An edge kind of the summary graph at class granularity: from every member of `fromClass` to every member of
 ||| `toClass` (a member paired with itself included: two calls of its program). A counterflow link carries the

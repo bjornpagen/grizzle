@@ -165,7 +165,7 @@ isCounter (CounterflowLink _) = True
 survives : Subclass -> Subclass -> LinkFlow -> Bool
 survives _ _ NonCounterflowLink = True
 survives a b (CounterflowLink ss) =
-  not (orB (linkSerialized a.status b.status ss) (globalSerialized a.wholeHeld b.wholeHeld))
+  not (orB (linkSerialized a.status b.status ss) (globalSerializedFor ss a.wholeHeld b.wholeHeld))
 
 dedupHubs : List (Nat, Bool, Subclass) -> List (Nat, Bool, Subclass)
 dedupHubs xs = map snd (mapToList (foldl (\m, (hb, f, a) => insertMap hb (hb, f, a) m) emptyMap xs))

@@ -687,7 +687,7 @@ returnedEdgesFor ctx h h' changed t =
                                     let sb = statusOf h q d
                                         sb' = if memberMap q changedSet then statusOf h' q d else sb
                                         wq = if andB (not d.fromRead) (isAfterLockPoint d.lockable) then wholeHeldOf h' q else []
-                                     in if andB (flips sa sb sa' sb' ss) (not (globalSerialized wp wq))
+                                     in if andB (flips sa sb sa' sb' ss) (not (globalSerializedFor ss wp wq))
                                           then [ edge l c p em d q en | em <- mine, en <- qes ]
                                           else [])
                                     (mapToList (classMembers d.classId)))
@@ -701,7 +701,7 @@ returnedEdgesFor ctx h h' changed t =
                                    let sb = statusOf h q d
                                        sb' = if memberMap q changedSet then statusOf h' q d else sb
                                        wq = if andB (not d.fromRead) (isAfterLockPoint d.lockable) then wholeHeldOf h' q else []
-                                    in if andB (flips sb sa sb' sa' ss) (not (globalSerialized wq wp))
+                                    in if andB (flips sb sa sb' sa' ss) (not (globalSerializedFor ss wq wp))
                                          then [ edge l d q en c p em | em <- mine, en <- qes ]
                                          else [])
                                    (mapToList (classMembers d.classId)))

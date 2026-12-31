@@ -339,7 +339,7 @@ exposedSets rl h =
       let froms = entriesAt l.fromClass subs
           tos = entriesAt l.toClass subs
           ser : (List TargetMode, List (RelRef, LockMode)) -> (List TargetMode, List (RelRef, LockMode)) -> Bool
-          ser (sa, wa) (sb, wb) = orB (linkSerialized sa sb l.rowSerializers) (globalSerialized wa wb)
+          ser (sa, wa) (sb, wb) = orB (linkSerialized sa sb l.rowSerializers) (globalSerializedFor l.rowSerializers wa wb)
           wait' = foldl (\acc, (sa, ma) =>
                     if any (\(sb, _) => not (ser sa sb)) tos then markAll ma acc else acc)
                   st.canWait froms
