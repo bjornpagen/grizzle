@@ -127,6 +127,19 @@ export interface LoadedReady {
 	readonly folders: ReadonlyArray<string>
 }
 
+/** One loaded verified login role export ready for narrowing by `grizzle verify`. */
+export interface LoadedLoginBinding {
+	readonly shown: string
+	readonly exportKey: string
+	readonly value: unknown
+}
+
+/** One installation's verified build artifacts plus its raw loaded login bindings for `grizzle verify`. */
+export interface LoadedReadyBindings {
+	readonly ready: LoadedReady
+	readonly bindings: ReadonlyArray<LoadedLoginBinding>
+}
+
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
 	Predicate.isObject(v) && !Arr.isArray(v)
 
@@ -791,6 +804,7 @@ const buildContractOf = (
 	{
 		readonly buildContract: string
 		readonly members: Arr.NonEmptyReadonlyArray<BuildLoginMember>
+		readonly bindings: ReadonlyArray<LoadedLoginBinding>
 	},
 	CliError,
 	FileSystem.FileSystem | Path.Path
@@ -816,6 +830,7 @@ const buildContractOf = (
 			expectedByModule.set(exp.module, forModule)
 		}
 		const collected: Array<BuildLoginMember> = []
+		const bindings: Array<LoadedLoginBinding> = []
 		for (const modulePath of allModules) {
 			const ns = yield* loadGeneratedModule(project, modulePath, moduleCache, verifiedModules)
 			const shown = `${stemOf(modulePath)}.g.js`
@@ -853,6 +868,7 @@ const buildContractOf = (
 					)
 				}
 				collected.push({ login: roleName, member })
+				bindings.push({ shown, exportKey, value })
 			}
 		}
 		const sorted = Arr.sort(
@@ -911,21 +927,19 @@ const buildContractOf = (
 				})
 			)
 		}
-		return { buildContract, members }
+		return { buildContract, members, bindings }
 	})
 
 /**
- * Verifies every local build artifact (`grizzle.generated.json`, compiler-emitted `reports/<root>/build.json`,
- * `engine` identity against `expectedEngine`, `bundle` digest covering history and inputs, and exact raw-byte SHA-256
- * of `admin/<root>.ts`, every generated module, declaration, client, OpenAPI document, MCP catalogue, and publications
- * file) BEFORE executing a single `import()`, then serves those exact verified buffers to Node via `load` hooks to
- * compute each installation's contract before connecting to PostgreSQL.
+ * Verifies every local build artifact and returns each installation's `LoadedReady` together with its verified loaded
+ * login role binding exports (shared by `grizzle ready` and `grizzle verify` so generated `.g.js` modules pass through
+ * one verified-bytes loader).
  */
-export const loadReadyBuild = (
+export const loadReadyBuildBindings = (
 	project: Project,
 	expectedEngine: ExpectedEngineIdentity
 ): Effect.Effect<
-	Arr.NonEmptyReadonlyArray<LoadedReady>,
+	Arr.NonEmptyReadonlyArray<LoadedReadyBindings>,
 	CliError,
 	FileSystem.FileSystem | Path.Path
 > =>
@@ -995,6 +1009,7 @@ export const loadReadyBuild = (
 		)
 		const verifiedAdmins = new Map<string, Uint8Array>()
 		const verifiedModules = new Map<string, Uint8Array>()
+		const bindingsByRoot = new Map<string, ReadonlyArray<LoadedLoginBinding>>()
 		for (const { inst, build } of pairs) {
 			const adminBytes = yield* verifyBuildArtifacts(
 				project,
@@ -1025,6 +1040,15 @@ export const loadReadyBuild = (
 				moduleCache,
 				verifiedModules
 			)
+			const path = yield* Path.Path
+			const instBindings: Array<LoadedLoginBinding> = []
+			for (const exp of Arr.filter(inst.input.emit.exports, (e) => e.kind === "loginRole")) {
+				const absJs = `${stemOf(path.resolve(project.root, exp.module))}.g.js`
+				const ns = moduleCache.get(absJs)
+				const value: unknown = Predicate.isObject(ns) ? Reflect.get(ns, exp.export) : undefined
+				instBindings.push({ shown: `${stemOf(exp.module)}.g.js`, exportKey: exp.export, value })
+			}
+			bindingsByRoot.set(inst.root, instBindings)
 			loaded.push({
 				root: inst.root,
 				admin,
@@ -1037,7 +1061,11 @@ export const loadReadyBuild = (
 			loaded,
 			Order.mapInput(textOrder, (l: LoadedReady) => l.root)
 		)
-		const [first, ...rest] = byRoot
+		const combined = Arr.map(byRoot, (item): LoadedReadyBindings => ({
+			ready: item,
+			bindings: bindingsByRoot.get(item.root) ?? []
+		}))
+		const [first, ...rest] = combined
 		if (first === undefined) {
 			return yield* cliError(
 				new BindingUnloaded({
@@ -1048,6 +1076,26 @@ export const loadReadyBuild = (
 		}
 		return [first, ...rest]
 	})
+
+/**
+ * Verifies every local build artifact (`grizzle.generated.json`, compiler-emitted `reports/<root>/build.json`,
+ * `engine` identity against `expectedEngine`, `bundle` digest covering history and inputs, and exact raw-byte SHA-256
+ * of `admin/<root>.ts`, every generated module, declaration, client, OpenAPI document, MCP catalogue, and publications
+ * file) BEFORE executing a single `import()`, then serves those exact verified buffers to Node via `load` hooks to
+ * compute each installation's contract before connecting to PostgreSQL.
+ */
+export const loadReadyBuild = (
+	project: Project,
+	expectedEngine: ExpectedEngineIdentity
+): Effect.Effect<
+	Arr.NonEmptyReadonlyArray<LoadedReady>,
+	CliError,
+	FileSystem.FileSystem | Path.Path
+> =>
+	Effect.map(
+		loadReadyBuildBindings(project, expectedEngine),
+		Arr.map((entry) => entry.ready)
+	)
 
 /** Checks one installation inside a `REPEATABLE READ READ ONLY` transaction (zero write locks, zero leases). */
 const checkInstallationReady = (

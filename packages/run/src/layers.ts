@@ -666,11 +666,13 @@ export class AdminTlsConfig extends Context.Reference<AdminTls>(
 
 /**
  * How `adminConnection` configures its node-postgres client: `Env` reads the process's `PG*` environment variables
- * alongside `AdminTlsConfig`, while `Explicit` connects over a local Unix-domain socket (`SocketReach`) with
- * `reach.ts`'s `Credential` and `clientConfigOf`, isolated from every `PG*` environment variable and `~/.pgpass`.
+ * alongside `AdminTlsConfig`, `Url` connects to an explicit PostgreSQL connection string (`--database-url`) alongside
+ * `AdminTlsConfig`, while `Explicit` connects over a local Unix-domain socket (`SocketReach`) with `reach.ts`'s
+ * `Credential` and `clientConfigOf`, isolated from every `PG*` environment variable and `~/.pgpass`.
  */
 export type AdminConnection =
 	| { readonly tag: "Env" }
+	| { readonly tag: "Url"; readonly connectionString: string }
 	| {
 			readonly tag: "Explicit"
 			readonly reach: SocketReach
@@ -993,6 +995,21 @@ export const adminClientOf = (
 	if (conn.tag === "Env") {
 		return Effect.try({
 			try: () => new Pg.Client(adminEnvClientConfigOf(tls)),
+			catch: configThrowError
+		})
+	}
+	if (conn.tag === "Url") {
+		if (conn.connectionString === "") {
+			return Effect.fail(
+				explicitConfigError("Url admin connection requires a non-empty database URL")
+			)
+		}
+		return Effect.try({
+			try: () =>
+				new Pg.Client({
+					...adminEnvClientConfigOf(tls),
+					connectionString: conn.connectionString
+				}),
 			catch: configThrowError
 		})
 	}

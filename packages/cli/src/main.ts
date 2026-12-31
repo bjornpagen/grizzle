@@ -22,6 +22,7 @@ import { check, generate } from "#cli/generate.ts"
 import { migrateNew, plan } from "#cli/migrate.ts"
 import { loadProject, type Project } from "#cli/project.ts"
 import { ready } from "#cli/ready.ts"
+import { verify } from "#cli/verify.ts"
 
 /** The exit statuses a run ends with. */
 export type Status = 0 | 1 | 2 | 70
@@ -128,6 +129,11 @@ export const runCliWith = <R>(
 			case "ready": {
 				const expectedEngine = yield* engine.identity
 				yield* ready(project, expectedEngine)
+				break
+			}
+			case "verify": {
+				const expectedEngine = yield* engine.identity
+				yield* verify(project, expectedEngine, command.target)
 				break
 			}
 			case "drain":

@@ -476,6 +476,23 @@ export class ExternalCatalogUnfit extends Data.TaggedError("ExternalCatalogUnfit
 	readonly detail: string
 }> {}
 
+/** One statement whose live PostgreSQL plan diverged from the compiler's expected plan (`grizzle verify`, GZ0942). */
+export interface DivergedPlan {
+	readonly root: string
+	readonly login: string
+	readonly statement: string
+	readonly detail: string
+}
+
+/**
+ * verify: one or more statements diverged from their compiled expected plan (missing required index/bitmap/tid/function
+ * scan, undeclared Seq Scan, disabled plan node, unexpected root node, or failed EXPLAIN) (GZ0942).
+ */
+export class PlanDiverged extends Data.TaggedError("PlanDiverged")<{
+	readonly configFile: string
+	readonly divergences: Arr.NonEmptyReadonlyArray<DivergedPlan>
+}> {}
+
 /** The database refused a statement, or the connection failed (GZ0922). */
 export class DatabaseFault extends Data.TaggedError("DatabaseFault")<{ readonly detail: string }> {}
 
@@ -527,6 +544,7 @@ export type CliReason =
 	| FormatDrainBusy
 	| InternalsFormatOutdated
 	| ExternalCatalogUnfit
+	| PlanDiverged
 	| DatabaseFault
 
 /** What a reason prints, one line each, and the exit status it ends the process with. */
@@ -643,7 +661,8 @@ const notReadyLine = (configFile: string, u: UnreadyInstallation): string => {
  * grizzle.generated.json (build report, engine identity, bundle inputs, schema modules, declarations, admin, clients,
  * documents, or publications), or a generated schema module does not load or lacks a matching login role binding (1);
  * GZ0941 ready / drain / migrate cross: one or more installations have not completed the internals format v1 -> v2
- * upgrade (v1 for ready/cross, or incomplete v2DrainingState for drain/cross); run grizzle migrate first (1).
+ * upgrade (v1 for ready/cross, or incomplete v2DrainingState for drain/cross); run grizzle migrate first (1);
+ * GZ0942 verify: one or more statements diverged from their compiled expected plan (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -912,6 +931,14 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			}
 		case "ExternalCatalogUnfit":
 			return { lines: [`${reason.at} GZ0940 ${reason.detail}`], status: 1 }
+		case "PlanDiverged":
+			return {
+				lines: Arr.map(
+					reason.divergences,
+					(d) => `${d.root} GZ0942 ${d.login} ${d.statement}: ${d.detail}`
+				),
+				status: 1
+			}
 		case "DatabaseFault":
 			return { lines: [`grizzle GZ0922 ${reason.detail}`], status: 70 }
 	}

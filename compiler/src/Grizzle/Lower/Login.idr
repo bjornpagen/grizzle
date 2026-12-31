@@ -13,9 +13,9 @@
 |||   (refused at the login until it does).
 ||| - its verifier's lock key: the first eight bytes of the installation root's SHA-256 (domain "grizzle.verifier.v1"),
 |||   one key an installation, so one verifier is elected per installation.
-||| - its verifier's cases: each planned read, page and snapshot statement the login serves whose parameters admit
-|||   typed dummy literals (its PREPARE, EXPLAIN EXECUTE per mode, DEALLOCATE and expected plan JSON for cold-boot
-|||   verification under AdviceOff and mode changes).
+||| - its verifier's cases: each planned read, page, snapshot, call-gate, refusal-probe, and write/load statement the
+|||   login serves whose parameters admit typed dummy literals (its PREPARE, EXPLAIN EXECUTE per mode, DEALLOCATE and
+|||   expected plan specification JSON for cold-boot and `grizzle verify` verification under AdviceOff and AdviceOn).
 module Grizzle.Lower.Login
 
 import Grizzle.PgAxiom
@@ -158,7 +158,7 @@ seconds : (xs : List (a, b)) -> Vect (length (map Builtin.fst xs)) b
 seconds [] = []
 seconds ((_, y) :: xs) = y :: seconds xs
 
--- Verifier cases for every planned read, page and snapshot statement a login serves.
+-- Verifier cases for every planned read, page, snapshot, gate, refusal-probe, and write/load statement a login serves.
 keepJust : (a -> Maybe b) -> List a -> List b
 keepJust _ [] = []
 keepJust f (x :: xs) = case f x of
@@ -181,8 +181,20 @@ pageStmts (PositionedSpec at) = [at.statement]
 bodyStmts : BodySpec ev k -> List (Stmt ev)
 bodyStmts b = b.prepared.statement :: childrenStmts b.children
 
+gateStmts : CallGate ev -> List (Stmt ev)
+gateStmts Ungated = []
+gateStmts (GatedBy s) = [s]
+
+refusalStmts : List (RefusalSpec ev k) -> List (Stmt ev)
+refusalStmts = concatMap (\r => case r.violating of
+  ViolatingColumn _ => []
+  ViolatingPeriod _ => []
+  ViolatingFromDetail => []
+  ViolatingFromRead sp => [sp.statement])
+
+export
 programStmtsFor : TotalMap UserName () -> ProgramSpec ev -> List (Stmt ev)
-programStmtsFor roles p = case p.shape of
+programStmtsFor roles p = gateStmts p.gate ++ case p.shape of
   ReadCase _ sp kids _ => sp.statement :: childrenStmts kids
   RoleReadCase _ calls =>
     concatMap (\(r, sp) => if memberMap r roles then [sp.statement] else []) (mapToList calls)
@@ -191,8 +203,12 @@ programStmtsFor roles p = case p.shape of
     concatMap bodyStmts (forget bodies)
   RoleSnapshotCase _ calls =>
     concatMap (\(r, bodies) => if memberMap r roles then concatMap bodyStmts (forget bodies) else []) (mapToList calls)
-  WriteCase _ _ _ _ _ _ => []
-  LoadCase _ _ _ _ _ => []
+  WriteCase rs _ _ _ _ calls =>
+    let served = concatMap (\(r, sp) => if memberMap r roles then [sp.statement] else []) (mapToList calls) in
+    if isNil served then [] else refusalStmts rs ++ served
+  LoadCase _ rs _ _ calls =>
+    let served = concatMap (\(r, sp) => if memberMap r roles then [sp.statement] else []) (mapToList calls) in
+    if isNil served then [] else refusalStmts rs ++ served
 
 dedupStmts : List (Stmt ev) -> List (Stmt ev)
 dedupStmts = go emptyMap []
@@ -291,43 +307,71 @@ dummyLit _ _ (TyBuiltin TNumeric) = Just (LitNumeric False 0 0)
 dummyLit _ _ (TyNumeric _ _) = Just (LitNumeric False 0 0)
 dummyLit doms domCount t = dummyOf t doms domCount t
 
-scanJson : AdviceItem -> Maybe Json
-scanJson (IndexScanItem (MkAdviceTarget _ Outermost) ix) =
-  Just (JObject [("Node Type", JString "Index Scan"), ("Index Name", JString (identText ix.name))])
-scanJson (IndexOnlyScanItem (MkAdviceTarget _ Outermost) ix) =
-  Just (JObject [("Node Type", JString "Index Only Scan"), ("Index Name", JString (identText ix.name))])
-scanJson (BitmapHeapScanItem (MkAdviceTarget _ Outermost)) =
-  Just (JObject [("Node Type", JString "Bitmap Heap Scan")])
-scanJson (SeqScanItem (MkAdviceTarget _ Outermost)) =
-  Just (JObject [("Node Type", JString "Seq Scan")])
-scanJson (TidScanItem (MkAdviceTarget _ Outermost)) =
-  Just (JObject [("Node Type", JString "Tid Scan")])
-scanJson _ = Nothing
+requiredScanJson : AdviceItem -> Maybe Json
+requiredScanJson (IndexScanItem (MkAdviceTarget a _) ix) =
+  Just (JObject [("Alias", JString (identText a)), ("Index Name", JString (identText ix.name)), ("Node Type", JString "Index Scan")])
+requiredScanJson (IndexOnlyScanItem (MkAdviceTarget a _) ix) =
+  Just (JObject [("Alias", JString (identText a)), ("Index Name", JString (identText ix.name)), ("Node Type", JString "Index Only Scan")])
+requiredScanJson (BitmapHeapScanItem (MkAdviceTarget a _)) =
+  Just (JObject [("Alias", JString (identText a)), ("Node Type", JString "Bitmap Heap Scan")])
+requiredScanJson (TidScanItem (MkAdviceTarget a _)) =
+  Just (JObject [("Alias", JString (identText a)), ("Node Type", JString "Tid Scan")])
+requiredScanJson _ = Nothing
 
+allowedSeqScanAlias : AdviceItem -> Maybe String
+allowedSeqScanAlias (SeqScanItem (MkAdviceTarget a _)) = Just (identText a)
+allowedSeqScanAlias _ = Nothing
+
+dedupStrings : List String -> List String
+dedupStrings = go []
+  where
+    go : List String -> List String -> List String
+    go acc [] = reverse acc
+    go acc (x :: xs) = if elem x acc then go acc xs else go (x :: acc) xs
+
+internalCallInfo : Stmt ev -> Maybe (SqlIdent, SqlIdent)
+internalCallInfo s = case stmtBody s of
+  (_ ** BodySelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll _ [FromInstalled (Internals _ fn) _ a _] NoWhere [] NoHaving)) [] NoLimit NoOffset)) =>
+    Just (spell fn, a)
+  _ => Nothing
+
+rootNodeMember : Stmt ev -> List (String, Json)
+rootNodeMember s = case stmtBody s of
+  (_ ** BodySelect (MkSelectStmt _ _ _ (LimitExpr _) _)) => [("rootNodeType", JString "Limit")]
+  _ => []
+
+||| The expected plan specification for a statement, consumed by `R.kit.verdictOf`:
+||| - `allowedSeqScans`: every relation alias explicitly advised as `SeqScanItem` (empty when no `Seq Scan` is allowed).
+||| - `requiredScans`: every advised `Index Scan`, `Index Only Scan`, `Bitmap Heap Scan`, or `Tid Scan` across the whole
+|||   statement (outermost query, CTEs, subqueries, joins, aggregates, and union arms), or the `Function Scan` of a
+|||   write/load call statement.
+||| - `rootNodeType`: `"Limit"` when the outermost query has a `LIMIT` clause.
+export
 expectedPlanJson : Stmt ev -> Json
 expectedPlanJson s =
-  let scans = keepJust scanJson (stmtAdvice s).items in
-  case stmtBody s of
-    (_ ** body) => case (body, scans) of
-      (BodySelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll _ [_] _ [] NoHaving)) [] NoLimit NoOffset), [sc]) => sc
-      (BodySelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll _ [_] _ [] NoHaving)) os (LimitExpr _) NoOffset), [sc]) =>
-        case (os, sc) of
-          ([], _) => JObject [("Node Type", JString "Limit"), ("Plans", JArray [sc])]
-          (_, JObject (("Node Type", JString "Index Scan") :: _)) =>
-            JObject [("Node Type", JString "Limit"), ("Plans", JArray [sc])]
-          (_, JObject (("Node Type", JString "Index Only Scan") :: _)) =>
-            JObject [("Node Type", JString "Limit"), ("Plans", JArray [sc])]
-          _ => JObject [("Node Type", JString "Limit")]
-      (BodySelect (MkSelectStmt _ _ _ (LimitExpr _) _), _) => JObject [("Node Type", JString "Limit")]
-      _ => JObject []
+  let items = (stmtAdvice s).items
+      reqFromAdvice = keepJust requiredScanJson items
+      allowedSeq = map JString (dedupStrings (keepJust allowedSeqScanAlias items))
+      reqScans = case (isNil items, internalCallInfo s) of
+        (True, Just (fn, a)) =>
+          [JObject [("Alias", JString (identText a)), ("Function Name", JString (identText fn)), ("Node Type", JString "Function Scan")]]
+        _ => reqFromAdvice in
+  JObject ([("allowedSeqScans", JArray allowedSeq), ("requiredScans", JArray reqScans)] ++ rootNodeMember s)
 
+isVerifiableStmt : Stmt ev -> Bool
+isVerifiableStmt s = case (isNil (stmtAdvice s).items, internalCallInfo s) of
+  (False, _) => True
+  (True, Just _) => True
+  (True, Nothing) => False
+
+export
 verifyCasesOf : TotalMap QualIdent DomainObj -> Nat -> List UserName -> List (ProgramSpec ev) -> List VerifyCase
 verifyCasesOf doms domCount roles ps =
   let roleSet = foldl (\m, r => insertMap r () m) emptyMap roles in
   keepJust one (dedupStmts (concatMap (programStmtsFor roleSet) ps))
   where
     one : Stmt ev -> Maybe VerifyCase
-    one s = if isNil (stmtAdvice s).items then Nothing else case traverse (dummyLit doms domCount) (stmtParams s) of
+    one s = if not (isVerifiableStmt s) then Nothing else case traverse (dummyLit doms domCount) (stmtParams s) of
       Nothing => Nothing
       Just lits => case verifyCase s lits (expectedPlanJson s) of
         CaseOk vc => Just vc

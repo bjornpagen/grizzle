@@ -9,6 +9,8 @@ export type { VectorInput } from "#run/wire.ts"
 export { Deadline } from "#run/deadline.ts"
 export { CopyDb, HubDb, type HubLogin, QueryDb } from "#run/session.ts"
 export {
+	type AdminConnection,
+	AdminConnectionConfig,
 	AdminConfigError,
 	adminConnection,
 	adminPipelineHighWaterBytes,
@@ -74,6 +76,8 @@ export {
 	snapshot,
 	write
 } from "#run/run.ts"
+export { summarizePlan } from "#run/plan-verdict.ts"
+export { verdictOf as planVerdictOf } from "#run/kit.ts"
 export { admit, admitDocuments, entriesOf, pack } from "#run/locks.ts"
 export {
 	type CallMeasure,

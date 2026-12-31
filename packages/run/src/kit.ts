@@ -14,6 +14,7 @@ import type { regex } from "arkregex"
 import { Array as Arr, Data, Number as Num, Option, Record as Rec, String as Str } from "effect"
 import * as calendar from "#run/calendar.ts"
 import * as network from "#run/network.ts"
+import { evaluateSpecVerdict } from "#run/plan-verdict.ts"
 import type {
 	BidirectionalFrom,
 	Cells,
@@ -1519,6 +1520,10 @@ const departure = (expected: Json, actual: Json, where: string): Option.Option<s
 export const verdictOf =
 	(expected: Json) =>
 	(mode: PlanAdviceMode, explain: string): PlanVerdict => {
+		const specVerdict = evaluateSpecVerdict(expected, mode, explain)
+		if (Option.isSome(specVerdict)) {
+			return specVerdict.value
+		}
 		const read = readJson(explain)
 		const plan: Json =
 			read.tag === "Read" && isArray(read.value)

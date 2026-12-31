@@ -28,6 +28,11 @@ export interface Declared {
 /** Whether `grizzle migrate` prints only its folder decisions (`default`) or also its wire round-trip summary (`report`). */
 export type MigrateOutput = { readonly kind: "default" } | { readonly kind: "report" }
 
+/** How `grizzle verify` reaches PostgreSQL: the process's `PG*` environment (`env`) or an explicit `--database-url` (`url`). */
+export type VerifyTarget =
+	| { readonly kind: "env" }
+	| { readonly kind: "url"; readonly databaseUrl: string }
+
 export type Command =
 	| { readonly kind: "help" }
 	| { readonly kind: "generate"; readonly config: string }
@@ -52,6 +57,7 @@ export type Command =
 			readonly output: MigrateOutput
 	  }
 	| { readonly kind: "ready"; readonly config: string }
+	| { readonly kind: "verify"; readonly config: string; readonly target: VerifyTarget }
 	| {
 			readonly kind: "drain"
 			readonly config: string
@@ -162,6 +168,13 @@ export const usage = `Usage:
       ready, and accepts this build's compiled contract (read from its generated schema modules), taking no
       write locks and creating no leases; exit 1 if any installation is not ready (GZ0938) or still at
       internals format v1 (GZ0941).
+  grizzle verify <config> [--database-url <url>]
+      read-only query-plan verification against the database PostgreSQL's environment names (or --database-url):
+      verify generated artifacts against reports/<key>/build.json and grizzle.generated.json, load every login
+      role's verifier cases, and run EXPLAIN (COSTS OFF, FORMAT JSON) inside BEGIN READ ONLY / ROLLBACK under
+      plan_cache_mode = force_generic_plan for every statement, asserting every expected index/bitmap/tid/function
+      scan appears and flagging any undeclared Seq Scan or plan divergence; prints a per-statement summary and
+      exits 1 (GZ0942) on any divergence.
   grizzle drain <config> <deployment>...
       end every lease of each named deployment, in every installation the database holds, in one transaction:
       run it once a deployment is gone, when grizzle migrate refuses a folder over its leases (GZ0918). Operates
@@ -413,6 +426,37 @@ const readMigrateFlags = (
 	return lockWait.kind === "none" ? refused : { kind: "read", lockWait: lockWait.value, output }
 }
 
+/** Reads optional `--database-url <url>` (or `--database-url=<url>`) for `grizzle verify`. */
+const readVerifyFlags = (
+	args: ReadonlyArray<string>
+): { readonly kind: "read"; readonly target: VerifyTarget } | Malformed => {
+	let target: VerifyTarget = { kind: "env" }
+	let left: ReadonlyArray<string> = args
+	while (Arr.isReadonlyArrayNonEmpty(left)) {
+		const [arg, ...after] = left
+		const split = Str.startsWith("--")(arg) ? splitAt(arg, "=") : { kind: "whole" as const }
+		const flag = split.kind === "split" ? split.left : arg
+		if (flag !== "--database-url") {
+			return malformed(
+				`grizzle verify takes only --database-url <url> after its configuration, not ${jsonString(arg)}`
+			)
+		}
+		if (target.kind === "url") {
+			return malformed("grizzle verify takes --database-url at most once")
+		}
+		const [value, ...extra] = split.kind === "split" ? [split.right, ...after] : after
+		if (value === undefined || value === "") {
+			return malformed("--database-url takes a non-empty PostgreSQL connection URL")
+		}
+		if (!isNfc(value)) {
+			return malformed("--database-url takes NFC text")
+		}
+		target = { kind: "url", databaseUrl: value }
+		left = extra
+	}
+	return { kind: "read", target }
+}
+
 /** A command's name: the words it is written as and the arguments after them, or no command's. */
 type Named =
 	| {
@@ -429,6 +473,7 @@ const namedOf = (name: string, after: ReadonlyArray<string>): Named => {
 		case "check":
 		case "plan":
 		case "drain":
+		case "verify":
 		case "ready":
 			return { kind: "named", sub: name, words: name, args: after }
 		case "migrate": {
@@ -471,6 +516,12 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 						`grizzle ${words} takes no argument after its configuration: ${Arr.join(rest, " ")}`
 					)
 				: { kind: "command", command: { kind: sub, config } }
+		case "verify": {
+			const read = readVerifyFlags(rest)
+			return read.kind === "malformed"
+				? read
+				: { kind: "command", command: { kind: "verify", config, target: read.target } }
+		}
 		case "migrateNew": {
 			const [migration, ...flags] = rest
 			if (migration === undefined || !isMigrationName(migration)) {
