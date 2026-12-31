@@ -231,7 +231,7 @@ export const partitionOnlineFilesPreservesOrderAndBoundaries = property.explore(
 		{
 			file: "packages/cli/src/apply.ts",
 			original: 'if (Option.isSome(tail) && tail.value.kind === "tx") {',
-			replacement: "if (false) {",
+			replacement: 'if (Option.isSome(tail) && tail.value.kind === "tx" && segments.length < 0) {',
 			why: "Trailing transactional files would commit outside the final atomic history transaction."
 		}
 	]
@@ -915,7 +915,7 @@ export const migrateNewReshapeFlagParsesAndValidates = property.exhaust(reshapeF
 		{
 			file: "packages/cli/src/command.ts",
 			original: '\t\tif (flag === "--reshape") {',
-			replacement: '\t\tif (flag === "--never-reshape") {',
+			replacement: "\t\tif (false) {",
 			why: "--reshape would be rejected as an unknown flag instead of populating authorization.reshapes."
 		}
 	]
@@ -1429,3 +1429,128 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 		]
 	}
 )
+
+const pageFillCases = [
+	"set-fillfactor-80",
+	"set-only-fillfactor-100",
+	"set-new-tx-fillfactor-10",
+	"reset-fillfactor",
+	"refuse-set-other-reloption",
+	"refuse-set-fillfactor-below-min",
+	"refuse-set-fillfactor-above-max",
+	"refuse-set-multi-reloption",
+	"refuse-reset-other-reloption",
+	"refuse-reset-multi-reloption"
+] as const
+
+type PageFillCase = (typeof pageFillCases)[number]
+const pageFillBox = finite<PageFillCase>((source) => source.draw(element(pageFillCases)))
+
+/**
+ * Proves `parsePreFinalDdl` and `verifyOnlineFolderResumable` accept online `ALTER TABLE [ONLY] ... SET (fillfactor = <10..100>)`
+ * and `RESET (fillfactor)` statements (op 78 `SetPageFill`, idempotent `ShareUpdateExclusiveLock`) while refusing other
+ * reloptions, out-of-range fillfactors, and multi-option clauses with `GZ0934` (`OnlineFolderUnresumable`).
+ */
+export const parsePreFinalDdlRecognizesSetPageFill = property.exhaust(pageFillBox, {
+	needs: {},
+	situations: [...pageFillCases] satisfies ReadonlyArray<Reached<PageFillCase>>,
+	check: (_, c: Case<PageFillCase>) => (mode) =>
+		Effect.gen(function* () {
+			c.note(mode)
+			if (mode === "set-fillfactor-80") {
+				const sql = 'ALTER TABLE "Canon"."ApprovedVersion" SET (fillfactor = 80);'
+				assert.deepEqual(parsePreFinalDdl(sql), { kind: "createOrReplace" })
+				yield* verifyOnlineFolderResumable("migrations/Canon/10_fill_80", [
+					{ file: "001.sql", text: sql },
+					{
+						file: "002.sql",
+						text: `${noTransactionHeader}CREATE INDEX CONCURRENTLY "av_idx" ON "Canon"."ApprovedVersion" USING btree ("id");`
+					}
+				])
+				return
+			}
+			if (mode === "set-only-fillfactor-100") {
+				const sql = 'ALTER TABLE ONLY "Canon"."ApprovedVersion" SET (fillfactor = 100);'
+				assert.deepEqual(parsePreFinalDdl(sql), { kind: "createOrReplace" })
+				yield* verifyOnlineFolderResumable("migrations/Canon/10_fill_100", [
+					{ file: "001.sql", text: sql },
+					{ file: "002.sql", text: `${newTransactionHeader}SELECT 1;` }
+				])
+				return
+			}
+			if (mode === "set-new-tx-fillfactor-10") {
+				const sql = `${newTransactionHeader}ALTER TABLE "Canon"."ApprovedVersion" SET (fillfactor = 10);`
+				assert.deepEqual(parsePreFinalDdl(sql), { kind: "createOrReplace" })
+				yield* verifyOnlineFolderResumable("migrations/Canon/10_fill_10", [
+					{ file: "001.sql", text: sql },
+					{ file: "002.sql", text: `${newTransactionHeader}SELECT 1;` }
+				])
+				return
+			}
+			if (mode === "reset-fillfactor") {
+				const sql = 'ALTER TABLE "Canon"."ApprovedVersion" RESET (fillfactor);'
+				const onlySql = 'ALTER TABLE ONLY "Canon"."ApprovedVersion" RESET (fillfactor);'
+				const newTxSql = `${newTransactionHeader}${sql}`
+				assert.deepEqual(parsePreFinalDdl(sql), { kind: "createOrReplace" })
+				assert.deepEqual(parsePreFinalDdl(onlySql), { kind: "createOrReplace" })
+				assert.deepEqual(parsePreFinalDdl(newTxSql), { kind: "createOrReplace" })
+				yield* verifyOnlineFolderResumable("migrations/Canon/10_fill_reset", [
+					{ file: "001.sql", text: sql },
+					{ file: "002.sql", text: newTxSql },
+					{ file: "003.sql", text: `${newTransactionHeader}SELECT 1;` }
+				])
+				return
+			}
+			const refusedSql =
+				mode === "refuse-set-other-reloption"
+					? 'ALTER TABLE "Canon"."ApprovedVersion" SET (autovacuum_enabled = false);'
+					: mode === "refuse-set-fillfactor-below-min"
+						? 'ALTER TABLE "Canon"."ApprovedVersion" SET (fillfactor = 9);'
+						: mode === "refuse-set-fillfactor-above-max"
+							? 'ALTER TABLE "Canon"."ApprovedVersion" SET (fillfactor = 101);'
+							: mode === "refuse-set-multi-reloption"
+								? 'ALTER TABLE "Canon"."ApprovedVersion" SET (fillfactor = 80, parallel_workers = 2);'
+								: mode === "refuse-reset-other-reloption"
+									? 'ALTER TABLE "Canon"."ApprovedVersion" RESET (autovacuum_enabled);'
+									: 'ALTER TABLE "Canon"."ApprovedVersion" RESET (fillfactor, parallel_workers);'
+			assert.deepEqual(parsePreFinalDdl(refusedSql), { kind: "other" })
+			const res = yield* Effect.result(
+				verifyOnlineFolderResumable(`migrations/Canon/10_${mode}`, [
+					{ file: "001.sql", text: refusedSql },
+					{ file: "002.sql", text: `${newTransactionHeader}SELECT 1;` }
+				])
+			)
+			if (res._tag !== "Failure") {
+				assert.fail(`expected ${mode} to fail resumability with GZ0934`)
+			}
+			assert.ok(res.failure.reason instanceof OnlineFolderUnresumable)
+			assert.equal(res.failure.reason.at, `migrations/Canon/10_${mode}/001.sql`)
+		}),
+	oracle: {
+		kind: "specification",
+		name: "PostgreSQL ALTER TABLE SET (fillfactor = 10..100) and RESET (fillfactor) online resumability classifier"
+	},
+	box: "SetPageFill online pre-final DDL positive and negative controls (10 cases)",
+	kept: [],
+	kills: [
+		{
+			file: "packages/cli/src/apply.ts",
+			original: "\t\tif (isSetFillfactorOption(sql, afterSet.value)) {",
+			replacement: "\t\tif (false) {",
+			why: "ALTER TABLE ... SET (fillfactor = <n>) in a pre-final online migration segment would fall through to other and fail with GZ0934."
+		},
+		{
+			file: "packages/cli/src/apply.ts",
+			original:
+				"\tif (Option.isSome(afterReset) && isResetFillfactorOption(sql, afterReset.value)) {",
+			replacement: "\tif (false) {",
+			why: "ALTER TABLE ... RESET (fillfactor) in a pre-final online migration segment would fall through to other and fail with GZ0934."
+		},
+		{
+			file: "packages/cli/src/apply.ts",
+			original: "\tif (!Num.between({ minimum: 10, maximum: 100 })(fillfactor)) {",
+			replacement: "\tif (false) {",
+			why: "Out-of-range fillfactor values (< 10 or > 100) would bypass PostgreSQL's 10..100 storage parameter bounds."
+		}
+	]
+})

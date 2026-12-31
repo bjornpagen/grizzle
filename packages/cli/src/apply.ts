@@ -44,6 +44,7 @@ import {
 	Duration,
 	Effect,
 	FileSystem,
+	Number as Num,
 	Path,
 	Option,
 	Order,
@@ -2808,6 +2809,48 @@ const isSingleStatementEnd = (sql: string, cursor: number): boolean => {
 	return endAt === sql.length
 }
 
+const isSetFillfactorOption = (sql: string, start: number): boolean => {
+	const openAt = skipSqlLeading(sql, start)
+	if (sql[openAt] !== "(") {
+		return false
+	}
+	const afterFillfactor = matchSqlKeyword(sql, openAt + 1, "FILLFACTOR")
+	if (Option.isNone(afterFillfactor)) {
+		return false
+	}
+	const eqAt = skipSqlLeading(sql, afterFillfactor.value)
+	if (sql[eqAt] !== "=") {
+		return false
+	}
+	const numStart = skipSqlLeading(sql, eqAt + 1)
+	let numEnd = numStart
+	while (numEnd < sql.length && isAsciiDigit(sql[numEnd] ?? "")) {
+		numEnd += 1
+	}
+	if (numEnd === numStart) {
+		return false
+	}
+	const fillfactor = Number.parseInt(Str.slice(numStart, numEnd)(sql), 10)
+	if (!Num.between({ minimum: 10, maximum: 100 })(fillfactor)) {
+		return false
+	}
+	const closeAt = skipSqlLeading(sql, numEnd)
+	return sql[closeAt] === ")" && isSingleStatementEnd(sql, closeAt + 1)
+}
+
+const isResetFillfactorOption = (sql: string, start: number): boolean => {
+	const openAt = skipSqlLeading(sql, start)
+	if (sql[openAt] !== "(") {
+		return false
+	}
+	const afterFillfactor = matchSqlKeyword(sql, openAt + 1, "FILLFACTOR")
+	if (Option.isNone(afterFillfactor)) {
+		return false
+	}
+	const closeAt = skipSqlLeading(sql, afterFillfactor.value)
+	return sql[closeAt] === ")" && isSingleStatementEnd(sql, closeAt + 1)
+}
+
 /**
  * Extracts structured metadata from pre-final transactional DDL files so an online migration retry after a failed
  * `VALIDATE CONSTRAINT` or interrupted online migration resumes idempotently and verifies exact catalog definitions
@@ -3248,6 +3291,13 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 				targetSchema: tgt.name
 			}
 		}
+		if (isSetFillfactorOption(sql, afterSet.value)) {
+			return { kind: "createOrReplace" }
+		}
+	}
+	const afterReset = matchSqlKeyword(sql, tblQual.next, "RESET")
+	if (Option.isSome(afterReset) && isResetFillfactorOption(sql, afterReset.value)) {
+		return { kind: "createOrReplace" }
 	}
 	const afterEnable = matchSqlKeyword(sql, tblQual.next, "ENABLE")
 	const afterDisable = Option.isNone(afterEnable)
