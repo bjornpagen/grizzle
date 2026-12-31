@@ -591,14 +591,22 @@ genNh = MkCatalogue [auditH] []
 genN1 : Catalogue
 genN1 = MkCatalogue [auditG] []
 
-||| A recorded generation reads back as itself (its catalogue and plan, typed keys at their slot types), and a plan
-||| that is not its catalogue's (a lock point past its programs) is refused on reading.
+||| A recorded generation reads back as itself (its catalogue and plan, typed keys at their slot types), legacy
+||| pre-8be8e82c splitReads without "binds" decode to splitBinds = [] with exact lock-behaviour identity, malformed
+||| "binds" is still refused, and a plan that is not its catalogue's (a lock point past its programs) is refused.
 recordedCases : List Outcome
 recordedCases =
   [ roundTrip "recorded: transfer reads back as itself" transfer
   , roundTrip "recorded: a key read from a split read reads back as itself" factIdentityFromRead
   , roundTrip "recorded: keyed split read reads back as itself" splitReadKeyed
   , roundTrip "recorded: group-scoped secondary unique reads back as itself" groupScopedSecondaryUnique
+  , legacySplitReadChange
+  , legacySplitReadLet
+  , legacySecondaryUniqueReach
+  , legacySplitReadSingularBinding
+  , malformedSplitBinds "recorded: malformed non-array splitReads.binds is refused" (JString "bad")
+  , malformedSplitBinds "recorded: malformed entry in splitReads.binds is refused"
+      (JArray [JObject [("relation", JString "bad")]])
   , MkOutcome "recorded: a lock point past the programs is refused on reading"
       (case recordedGenerationFromJson (pointPast counter) of { Left (NotItsPlan _) => True; _ => False }) "" ]
   where
@@ -609,6 +617,125 @@ recordedCases =
         MkOutcome name (case recordedGenerationFromJson j of
                           Right g => printJson (recordedGenerationJson g) == printJson j
                           Left _ => False) ""
+      _ => MkOutcome name False "not planned"
+
+    onKey : String -> (Json -> Json) -> Json -> Json
+    onKey k f (JObject ms) = JObject (map (\(k', v) => if k' == k then (k', f v) else (k', v)) ms)
+    onKey _ _ j = j
+
+    onArray : (Json -> Json) -> Json -> Json
+    onArray f (JArray xs) = JArray (map f xs)
+    onArray _ j = j
+
+    onObj : (List (String, Json) -> List (String, Json)) -> Json -> Json
+    onObj f (JObject ms) = JObject (f ms)
+    onObj _ j = j
+
+    mapCatalogueSplitReads : (List (String, Json) -> List (String, Json)) -> Json -> Json
+    mapCatalogueSplitReads f =
+      onKey "programs" (onArray (onKey "body" (onKey "strata" (onArray (onKey "splitReads" (onArray (onObj f)))))))
+
+    dropBinds : List (String, Json) -> List (String, Json)
+    dropBinds = filter (\(k, _) => k /= "binds")
+
+    setBinds : Json -> List (String, Json) -> List (String, Json)
+    setBinds v ms = ("binds", v) :: dropBinds ms
+
+    -- Pre-8be8e82c snapshots omitted "binds" on splitReads: those deployed programs had binds = [] on every
+    -- split-read access, so decoding absent "binds" as [] preserves exact lock-behaviour identity and round-trips.
+    legacySplitReadChange : Outcome
+    legacySplitReadChange = case planLocks factIdentityFromRead of
+      Done rp =>
+        let canonical = recordedGenerationJson (recordGeneration rp)
+            legacy = onKey "catalogue" (mapCatalogueSplitReads dropBinds) canonical
+            legacyCat = mapCatalogueSplitReads dropBinds (catalogueJson factIdentityFromRead) in
+        case (recordedGenerationFromJson legacy, catalogueFromJson legacyCat) of
+          (Right g, Found cat') =>
+            let roundTrips = printJson (recordedGenerationJson g) == printJson canonical
+                splitAccessesUnbound = case cat'.programs of
+                  (p :: _) =>
+                    let stmts = programStatements p in
+                    all (\a => isNil a.binds) (neToList (neHead stmts).accesses)
+                  [] => False
+                runsBeside = case checkAcross g rp of { RunsTogether => True; Conflicts _ => False }
+             in MkOutcome "recorded: legacy pre-8be8e82c splitReads (change, no binds) decodes with splitBinds = [] and runs beside"
+                  (andB roundTrips (andB splitAccessesUnbound runsBeside))
+                  ("roundTrips=" ++ show roundTrips ++ ", unbound=" ++ show splitAccessesUnbound ++ ", runsBeside=" ++ show runsBeside)
+          _ => MkOutcome "recorded: legacy pre-8be8e82c splitReads (change, no binds) decodes with splitBinds = [] and runs beside"
+                 False "rejected legacy splitReads without binds"
+      _ => MkOutcome "recorded: legacy pre-8be8e82c splitReads (change, no binds) decodes with splitBinds = [] and runs beside"
+             False "not planned"
+
+    legacySplitReadLet : Outcome
+    legacySplitReadLet =
+      let cat = MkCatalogue
+            [ MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch (userNameLit "fillFromLet")))
+                (WriteBody (MkNonEmpty (MkStratumBody
+                  [MkSplitRead (FillsLet 0) (MkNonEmpty (MkReadAccess (rel "incoming") (KeyRead v)) []) []]
+                  (MkNonEmpty (stmt (acc "target" (Ins OneRow KeySlotOnly)) []) [])) []) []) ] []
+          canonical = catalogueJson cat
+          legacy = mapCatalogueSplitReads dropBinds canonical in
+      case catalogueFromJson legacy of
+        Found cat' =>
+          let ok = printJson (catalogueJson cat') == printJson canonical in
+          MkOutcome "recorded: legacy pre-8be8e82c splitReads (let, no binds) decodes with splitBinds = []" ok
+            (if ok then "" else "round-trip mismatch")
+        Missing =>
+          MkOutcome "recorded: legacy pre-8be8e82c splitReads (let, no binds) decodes with splitBinds = []"
+            False "rejected legacy let splitRead without binds"
+
+    legacySecondaryUniqueReach : Outcome
+    legacySecondaryUniqueReach =
+      let cat = MkCatalogue [writer "updKey" (stmt (acc "r" (KeyUpd OneRow KeyColumns noAttrs v)) []) []] []
+          canonical = catalogueJson cat
+          toLegacyReach : Json -> Json
+          toLegacyReach (JString "key") = JString "secondaryUnique"
+          toLegacyReach x = x
+          legacy = onKey "programs" (onArray (onKey "body" (onKey "strata" (onArray
+            (onKey "statements" (onArray (onArray (onKey "op" (onKey "reach" toLegacyReach))))))))) canonical in
+      case catalogueFromJson legacy of
+        Found cat' =>
+          let ok = printJson (catalogueJson cat') == printJson canonical in
+          MkOutcome "recorded: legacy reach secondaryUnique decodes to KeyColumns" ok
+            (if ok then "" else "round-trip mismatch")
+        Missing =>
+          MkOutcome "recorded: legacy reach secondaryUnique decodes to KeyColumns"
+            False "rejected legacy secondaryUnique reach"
+
+    legacySplitReadSingularBinding : Outcome
+    legacySplitReadSingularBinding =
+      let b1 = MkGroupBinding (Declared (grp "student")) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "a" :& KNil))
+          b2 = MkGroupBinding (Declared (grp "student")) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "b" :& KNil))
+          cat = MkCatalogue
+            [ MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch (userNameLit "splitSingular")))
+                (WriteBody (MkNonEmpty (MkStratumBody
+                  [MkSplitRead (FeedsChange 0) (MkNonEmpty (MkReadAccess (rel "incoming") (KeyRead v)) []) [(rel "incoming", [b1, b2])]]
+                  (MkNonEmpty (stmt (acc "target" (Ins OneRow KeySlotOnly)) []) [])) []) []) ] []
+          canonical = catalogueJson cat
+          toSingular : Json -> List Json
+          toSingular (JObject ms) = case (member "relation" ms, member "binds" ms) of
+            (Found rj, Found (JArray bs)) => map (\bj => JObject [("binding", bj), ("relation", rj)]) bs
+            _ => [JObject ms]
+          toSingular j = [j]
+          expandBinds : List (String, Json) -> List (String, Json)
+          expandBinds = map (\(k, val) => case (k, val) of
+            ("binds", JArray es) => ("binds", JArray (concatMap toSingular es))
+            _ => (k, val))
+          legacy = mapCatalogueSplitReads expandBinds canonical in
+      case catalogueFromJson legacy of
+        Found cat' =>
+          let ok = printJson (catalogueJson cat') == printJson canonical in
+          MkOutcome "recorded: legacy splitReads singular binding entries merge and round-trip" ok
+            (if ok then "" else "round-trip mismatch")
+        Missing =>
+          MkOutcome "recorded: legacy splitReads singular binding entries merge and round-trip"
+            False "rejected legacy singular binding entry"
+
+    malformedSplitBinds : String -> Json -> Outcome
+    malformedSplitBinds name bad = case planLocks factIdentityFromRead of
+      Done rp =>
+        let broken = onKey "catalogue" (mapCatalogueSplitReads (setBinds bad)) (recordedGenerationJson (recordGeneration rp)) in
+        MkOutcome name (case recordedGenerationFromJson broken of { Left NotRecorded => True; _ => False }) ""
       _ => MkOutcome name False "not planned"
 
     -- the counter's catalogue recorded with a lock point for a fifth program it does not have
