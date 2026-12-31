@@ -53,7 +53,8 @@ export default {
 interface FoldSchemaOpts {
 	readonly includeMaxFold: boolean
 	readonly includeDeleteProgram: boolean
-	readonly includeIllegalUpdate: boolean
+	readonly includeFoldUpdate: boolean
+	readonly includeTierOnlyUpdate: boolean
 }
 
 const foldSchema = (opts: FoldSchemaOpts): string => {
@@ -85,7 +86,7 @@ const foldSchema = (opts: FoldSchemaOpts): string => {
 )
 `
 		: ""
-	const updateProg = opts.includeIllegalUpdate
+	const foldUpdateProg = opts.includeFoldUpdate
 		? `export const editEntryTier = g.updateProgram(
 	"editEntryTier",
 	FoldLab,
@@ -99,7 +100,25 @@ const foldSchema = (opts: FoldSchemaOpts): string => {
 	() => []
 )
 `
-		: `export const editEntryNote = g.updateProgram(
+		: ""
+	const tierOnlyProg = opts.includeTierOnlyUpdate
+		? `export const editEntryTierOnly = g.updateProgram(
+	"editEntryTierOnly",
+	FoldLab,
+	g.call,
+	g
+		.transition(FoldLab)
+		.params({
+			updates: g.relationParam({ ownerId: g.int8, entryId: g.int8, tier: g.int4 })
+		})
+		.changes((u, p) => [u.update(Entry, p.updates)]),
+	[],
+	[],
+	() => []
+)
+`
+		: ""
+	const updateProg = `export const editEntryNote = g.updateProgram(
 	"editEntryNote",
 	FoldLab,
 	g.call,
@@ -113,17 +132,45 @@ const foldSchema = (opts: FoldSchemaOpts): string => {
 	[],
 	() => []
 )
-`
+${foldUpdateProg}${tierOnlyProg}`
 
 	const servedPrograms = Arr.filter(
 		[
 			"saveOwnersAndEntries",
 			"addEntries",
 			opts.includeDeleteProgram ? "removeEntries" : "",
-			opts.includeIllegalUpdate ? "editEntryTier" : "editEntryNote"
+			"editEntryNote",
+			opts.includeFoldUpdate ? "editEntryTier" : "",
+			opts.includeTierOnlyUpdate ? "editEntryTierOnly" : ""
 		],
 		Str.isNonEmpty
 	)
+	const updaterOnlyPrincipal = opts.includeFoldUpdate
+		? `\nexport const readOwner = g
+	.query("readOwner", FoldLab)
+	.params({ ownerId: g.int8 })
+	.rule((r, p) => {
+		const { o } = r.vars({ o: Owner })
+		return r.atom(Owner, { ownerId: p.ownerId, totalCount: o.totalCount }).project({
+			ownerId: p.ownerId,
+			totalCount: o.totalCount
+		})
+	})
+
+export const updaterOnly = g.principal(
+	"updaterOnly",
+	FoldLab,
+	[],
+	[readOwner],
+	[editEntryTier],
+	[],
+	[],
+	[g.policy(Owner, g.allTuples), g.policy(Entry, g.allTuples)],
+	[],
+	[]
+)\n`
+		: ""
+	const loginPrincipals = opts.includeFoldUpdate ? "[writer, updaterOnly]" : "[writer]"
 
 	return `import * as g from "@bjornpagen/grizzle/schema"
 
@@ -273,8 +320,8 @@ export const writer = g.principal(
 	[],
 	[]
 )
-
-export const fold_app = g.loginRole("fold_app", FoldLab, [writer], 4, 10_000)
+${updaterOnlyPrincipal}
+export const fold_app = g.loginRole("fold_app", FoldLab, ${loginPrincipals}, 4, 10_000)
 `
 }
 
@@ -285,7 +332,10 @@ import * as T from "${dir}/fold.schema.g.js"
 
 const rawInput = process.argv[process.argv.length - 1]
 const req = JSON.parse(rawInput)
-const who = G.principal(T.fold_app.roles.writer, {})
+const who = G.principal(
+	req.as === "updaterOnly" ? T.fold_app.roles.updaterOnly : T.fold_app.roles.writer,
+	{}
+)
 const layer = G.NodeDb.layer({
 	login: T.fold_app,
 	deploymentId: "filtered-sum-fold",
@@ -327,6 +377,9 @@ const runOp = () => {
 			updates: req.updates.map((u) => ({ ownerId: BigInt(u.ownerId), entryId: BigInt(u.entryId), note: u.note }))
 		}, who)
 	}
+	if (req.op === "editEntryTier") {
+		return G.write(T.editEntryTier, { entries: req.entries.map(mapEntry) }, who)
+	}
 	throw new Error("unknown op " + req.op)
 }
 
@@ -366,7 +419,8 @@ const scenarioNames = [
 	"filtered-and-sum-arm-delete-subtracts-cleanly",
 	"sum-arm-max-fold-tracks-arm-maximum",
 	"commit-time-tuple-law-over-filtered-fold",
-	"unrelated-member-update-allowed-and-fold-col-update-refused"
+	"unrelated-member-update-allowed-and-max-fold-col-update-refused",
+	"valued-and-filtered-member-update-maintains-folds"
 ] as const
 
 type FoldScenario = (typeof scenarioNames)[number]
@@ -391,12 +445,25 @@ export const filteredAndSumArmFoldsOnPg19 = property.exhaust(scenarioBox, {
 					yield* fs.writeFileString(`${dir}/grizzle.config.ts`, configText)
 
 					const isMax = scenario === "sum-arm-max-fold-tracks-arm-maximum"
+					const includeFoldUpdate = scenario === "valued-and-filtered-member-update-maintains-folds"
+					if (includeFoldUpdate) {
+						yield* rows(
+							member,
+							database,
+							`ALTER DATABASE "${database}" SET session_preload_libraries = 'pg_plan_advice'`
+						)
+						yield* fs.writeFileString(
+							`${dir}/grizzle.config.ts`,
+							Str.replace('planAdvice: "off"', 'planAdvice: "on"')(configText)
+						)
+					}
 					yield* fs.writeFileString(
 						`${dir}/fold.schema.ts`,
 						foldSchema({
 							includeMaxFold: isMax,
 							includeDeleteProgram: !isMax,
-							includeIllegalUpdate: false
+							includeFoldUpdate,
+							includeTierOnlyUpdate: false
 						})
 					)
 					yield* runCli(
@@ -695,7 +762,7 @@ export const filteredAndSumArmFoldsOnPg19 = property.exhaust(scenarioBox, {
 							)
 							return
 						}
-						case "unrelated-member-update-allowed-and-fold-col-update-refused": {
+						case "unrelated-member-update-allowed-and-max-fold-col-update-refused": {
 							const seed = yield* call({
 								op: "saveOwnersAndEntries",
 								owners: [{ ownerId: 5, budget: 10 }],
@@ -728,6 +795,34 @@ export const filteredAndSumArmFoldsOnPg19 = property.exhaust(scenarioBox, {
 								["v2"]
 							)
 
+							const dirMixed = yield* fs.makeTempDirectoryScoped({
+								prefix: "grizzle-filtered-fold-mixed-"
+							})
+							yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dirMixed}/node_modules`)
+							yield* fs.writeFileString(`${dirMixed}/grizzle.config.ts`, configText)
+							yield* fs.writeFileString(
+								`${dirMixed}/fold.schema.ts`,
+								foldSchema({
+									includeMaxFold: true,
+									includeDeleteProgram: false,
+									includeFoldUpdate: false,
+									includeTierOnlyUpdate: true
+								})
+							)
+							const okMixed = yield* grizzle(
+								checkoutRoot,
+								dirMixed,
+								["generate", "grizzle.config.ts"],
+								member,
+								database,
+								asSuperuser
+							)
+							assert.equal(
+								okMixed.status,
+								0,
+								`updating tier-only beside Monoid.max fold on allocation must compile: ${Arr.join(okMixed.lines, "\n")}`
+							)
+
 							const dirBad = yield* fs.makeTempDirectoryScoped({
 								prefix: "grizzle-filtered-fold-bad-"
 							})
@@ -736,9 +831,10 @@ export const filteredAndSumArmFoldsOnPg19 = property.exhaust(scenarioBox, {
 							yield* fs.writeFileString(
 								`${dirBad}/fold.schema.ts`,
 								foldSchema({
-									includeMaxFold: false,
+									includeMaxFold: true,
 									includeDeleteProgram: false,
-									includeIllegalUpdate: true
+									includeFoldUpdate: true,
+									includeTierOnlyUpdate: false
 								})
 							)
 							const refused = yield* grizzle(
@@ -751,11 +847,288 @@ export const filteredAndSumArmFoldsOnPg19 = property.exhaust(scenarioBox, {
 							)
 							assert.ok(
 								refused.status !== 0,
-								"updating fold-read column must be refused at compile time"
+								"updating Monoid.max fold-read column must be refused at compile time"
 							)
 							assert.ok(
 								Str.includes("GZ0090")(Arr.join(refused.lines, "\n")),
 								`expected GZ0090 ChangingValuedFoldMember: ${Arr.join(refused.lines, "\n")}`
+							)
+							return
+						}
+						case "valued-and-filtered-member-update-maintains-folds": {
+							const seed = yield* call({
+								op: "saveOwnersAndEntries",
+								owners: [{ ownerId: 6, budget: 20 }],
+								entries: [
+									{
+										ownerId: 6,
+										entryId: 1,
+										tier: 1,
+										note: "a",
+										allocation: { tag: "fixed", perForm: 4 }
+									},
+									{
+										ownerId: 6,
+										entryId: 2,
+										tier: 1,
+										note: "b",
+										allocation: { tag: "rotating", weight: 10 }
+									},
+									{
+										ownerId: 6,
+										entryId: 3,
+										tier: 2,
+										note: "c",
+										allocation: { tag: "adaptive" }
+									}
+								]
+							})
+							assert.ok(Str.includes('"ok":true')(seed), `seed commits: ${seed}`)
+							assert.deepEqual(
+								yield* rows(
+									member,
+									database,
+									`SELECT "totalCount", "fixedCount", "fixedPerFormTotal", "highTierRotatingWeight", "computedScoreTotal" FROM "FoldLab"."Owner" WHERE "ownerId" = 6`
+								),
+								["3|1|4|0|19"]
+							)
+
+							const batchUp = yield* call({
+								as: "updaterOnly",
+								op: "editEntryTier",
+								entries: [
+									{
+										ownerId: 6,
+										entryId: 1,
+										tier: 1,
+										note: "a2",
+										allocation: { tag: "fixed", perForm: 9 }
+									},
+									{
+										ownerId: 6,
+										entryId: 2,
+										tier: 2,
+										note: "b2",
+										allocation: { tag: "rotating", weight: 10 }
+									},
+									{
+										ownerId: 6,
+										entryId: 3,
+										tier: 2,
+										note: "c2",
+										allocation: { tag: "fixed", perForm: 6 }
+									}
+								]
+							})
+							assert.ok(Str.includes('"ok":true')(batchUp), `batch fold update commits: ${batchUp}`)
+							assert.deepEqual(
+								yield* rows(
+									member,
+									database,
+									`SELECT "totalCount", "fixedCount", "fixedPerFormTotal", "highTierRotatingWeight", "computedScoreTotal" FROM "FoldLab"."Owner" WHERE "ownerId" = 6`
+								),
+								["3|2|15|10|25"]
+							)
+
+							const batchDown = yield* call({
+								as: "updaterOnly",
+								op: "editEntryTier",
+								entries: [
+									{
+										ownerId: 6,
+										entryId: 1,
+										tier: 1,
+										note: "a3",
+										allocation: { tag: "adaptive" }
+									},
+									{
+										ownerId: 6,
+										entryId: 2,
+										tier: 1,
+										note: "b3",
+										allocation: { tag: "rotating", weight: 12 }
+									}
+								]
+							})
+							assert.ok(
+								Str.includes('"ok":true')(batchDown),
+								`negative-delta fold update commits: ${batchDown}`
+							)
+							assert.deepEqual(
+								yield* rows(
+									member,
+									database,
+									`SELECT "totalCount", "fixedCount", "fixedPerFormTotal", "highTierRotatingWeight", "computedScoreTotal" FROM "FoldLab"."Owner" WHERE "ownerId" = 6`
+								),
+								["3|1|6|0|23"]
+							)
+
+							const overBudget = yield* call({
+								as: "updaterOnly",
+								op: "editEntryTier",
+								entries: [
+									{
+										ownerId: 6,
+										entryId: 3,
+										tier: 2,
+										note: "over",
+										allocation: { tag: "fixed", perForm: 25 }
+									}
+								]
+							})
+							assert.ok(
+								Str.includes("constraint FoldLab.FixedWithinBudget")(overBudget) &&
+									Str.includes('"ownerId":6')(overBudget),
+								`over-budget fold update refused at COMMIT: ${overBudget}`
+							)
+							const zeroFixed = yield* call({
+								as: "updaterOnly",
+								op: "editEntryTier",
+								entries: [
+									{
+										ownerId: 6,
+										entryId: 3,
+										tier: 2,
+										note: "none",
+										allocation: { tag: "adaptive" }
+									}
+								]
+							})
+							assert.ok(
+								Str.includes("constraint FoldLab.FixedWithinBudget")(zeroFixed) &&
+									Str.includes('"ownerId":6')(zeroFixed),
+								`zero-fixed fold update refused at COMMIT: ${zeroFixed}`
+							)
+							const unheld = yield* call({
+								as: "updaterOnly",
+								op: "editEntryTier",
+								entries: [
+									{
+										ownerId: 6,
+										entryId: 3,
+										tier: 2,
+										note: "ok",
+										allocation: { tag: "fixed", perForm: 10 }
+									},
+									{
+										ownerId: 6,
+										entryId: 999,
+										tier: 2,
+										note: "missing",
+										allocation: { tag: "fixed", perForm: 1 }
+									}
+								]
+							})
+							assert.ok(Str.includes('"ok":false')(unheld), `unheld key refused: ${unheld}`)
+							assert.deepEqual(
+								yield* rows(
+									member,
+									database,
+									`SELECT "totalCount", "fixedCount", "fixedPerFormTotal", "highTierRotatingWeight", "computedScoreTotal" FROM "FoldLab"."Owner" WHERE "ownerId" = 6`
+								),
+								["3|1|6|0|23"]
+							)
+
+							const seedWide = yield* call({
+								op: "saveOwnersAndEntries",
+								owners: [{ ownerId: 7, budget: 20 }],
+								entries: [
+									{
+										ownerId: 7,
+										entryId: 1,
+										tier: 1,
+										note: "f",
+										allocation: { tag: "fixed", perForm: 1 }
+									},
+									{
+										ownerId: 7,
+										entryId: 2,
+										tier: 2,
+										note: "neg",
+										allocation: { tag: "rotating", weight: -500_000_000 }
+									},
+									{
+										ownerId: 7,
+										entryId: 3,
+										tier: 2,
+										note: "p1",
+										allocation: { tag: "rotating", weight: 1_500_000_000 }
+									},
+									{
+										ownerId: 7,
+										entryId: 4,
+										tier: 2,
+										note: "p2",
+										allocation: { tag: "rotating", weight: 1_000_000_000 }
+									}
+								]
+							})
+							assert.ok(Str.includes('"ok":true')(seedWide), `wide seed commits: ${seedWide}`)
+							assert.deepEqual(
+								yield* rows(
+									member,
+									database,
+									`SELECT "totalCount", "fixedCount", "fixedPerFormTotal", "highTierRotatingWeight", "computedScoreTotal" FROM "FoldLab"."Owner" WHERE "ownerId" = 7`
+								),
+								["4|1|1|2000000000|2000000001"]
+							)
+							const wideUpd = yield* call({
+								as: "updaterOnly",
+								op: "editEntryTier",
+								entries: [
+									{
+										ownerId: 7,
+										entryId: 2,
+										tier: 2,
+										note: "neg2",
+										allocation: { tag: "rotating", weight: -400_000_000 }
+									}
+								]
+							})
+							assert.ok(
+								Str.includes('"ok":true')(wideUpd),
+								`wide net-delta update avoids intermediate int4 overflow: ${wideUpd}`
+							)
+							assert.deepEqual(
+								yield* rows(
+									member,
+									database,
+									`SELECT "totalCount", "fixedCount", "fixedPerFormTotal", "highTierRotatingWeight", "computedScoreTotal" FROM "FoldLab"."Owner" WHERE "ownerId" = 7`
+								),
+								["4|1|1|2100000000|2100000001"]
+							)
+
+							const multiOwner = yield* call({
+								as: "updaterOnly",
+								op: "editEntryTier",
+								entries: [
+									{
+										ownerId: 7,
+										entryId: 1,
+										tier: 1,
+										note: "f2",
+										allocation: { tag: "fixed", perForm: 4 }
+									},
+									{
+										ownerId: 6,
+										entryId: 3,
+										tier: 2,
+										note: "c3",
+										allocation: { tag: "fixed", perForm: 8 }
+									}
+								]
+							})
+							assert.ok(
+								Str.includes('"ok":true')(multiOwner),
+								`multi-owner batch fold update commits: ${multiOwner}`
+							)
+							assert.deepEqual(
+								yield* rows(
+									member,
+									database,
+									`SELECT "ownerId", "totalCount", "fixedCount", "fixedPerFormTotal", "highTierRotatingWeight", "computedScoreTotal" FROM "FoldLab"."Owner" WHERE "ownerId" IN (6, 7) ORDER BY "ownerId"`
+								),
+								["6|3|1|8|0|25", "7|4|1|4|2100000000|2100000004"]
 							)
 							return
 						}
@@ -764,9 +1137,9 @@ export const filteredAndSumArmFoldsOnPg19 = property.exhaust(scenarioBox, {
 			),
 	oracle: {
 		kind: "specification",
-		name: "Filtered g.fold (g.select(family, pred)) and sum-arm g.fold (Sum.field) enforced across insert, append, replay, delete, max, computed columns, commit-time tuple laws, and member update safety on PostgreSQL 19"
+		name: "Filtered g.fold (g.select(family, pred)) and sum-arm g.fold (Sum.field) enforced across insert, append, replay, delete, update delta maintenance, max, computed columns, commit-time tuple laws, and least-privilege member update safety on PostgreSQL 19"
 	},
-	box: "(scenario: 5 PG19 filtered & sum-arm fold scenarios)",
+	box: "(scenario: 6 PG19 filtered & sum-arm fold scenarios)",
 	kept: [],
 	kills: []
 })

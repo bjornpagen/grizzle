@@ -43,19 +43,22 @@ data KeyedChange : (ar : Nat) -> Type where
 
 ||| How an owner's end advances by its new members (Plan.Catalogue.planAppend): a count by how many (optionally
 ||| narrowed by a row-local filter predicate over the CTE alias), a sum by its expression's sum (optionally filtered),
-||| or a max to the greater of it and its expression's greatest (`identity` its least value; an aggregate over no
-||| matching member is its monoid's identity, never NULL).
+||| a max to the greater of it and its expression's greatest (`identity` its least value; an aggregate over no
+||| matching member is its monoid's identity, never NULL), or a net in-place update delta (`AdvanceDelta old new`,
+||| subtracting the pre-update aggregate from the post-update aggregate in wide integer/numeric arithmetic).
 public export
 data Advance : (ar : Nat) -> Type where
   AdvanceCount : Advance ar
   AdvanceCountWhere : SqlExpr ar NotNull -> Advance ar
   AdvanceSum : SqlExpr ar NotNull -> Maybe (SqlExpr ar NotNull) -> Advance ar
   AdvanceMax : SqlExpr ar NotNull -> Maybe (SqlExpr ar NotNull) -> Integer -> Advance ar
+  AdvanceDelta : Advance ar -> Advance ar -> Advance ar
 
-||| Whether a change appends members (each end combined with their steps) or removes them (each step undone: count
-||| and sum are groups, so removing is subtracting, Check.Schema.Fold.Maintains m RemoveMember).
+||| Whether a change appends members (each end combined with their steps), removes them (each step undone: count
+||| and sum are groups, so removing is subtracting, Check.Schema.Fold.Maintains m RemoveMember), or updates members'
+||| fold-read values in place (each group fold end advanced by its net delta `new - old`, Check.Schema.Fold.IsGroup).
 public export
-data AdvanceDirection = Appending | Removing
+data AdvanceDirection = Appending | Removing | Updating
 
 ||| An owner's end and how it advances.
 public export
@@ -243,12 +246,14 @@ aggregate (AdvanceSum v (Just pred)) =
 aggregate (AdvanceMax v Nothing least) = ECoalesce (EAggNullable (AggUnary AggMax AggAll v [])) (ELit (LitInt least))
 aggregate (AdvanceMax v (Just pred) least) =
   ECoalesce (EAggNullable (AggUnary AggMax AggAll (ECase ((pred, v) ::: []) (ELit (LitInt least))) [])) (ELit (LitInt least))
+aggregate (AdvanceDelta oldAdv newAdv) = EBinOp OpSub (aggregate newAdv) (aggregate oldAdv)
 
--- An end advanced by its aggregate: added (count, sum), or the greater kept (max).
+-- An end advanced by its aggregate: added (count, sum, net update delta), subtracted (removal), or the greater kept (max).
 combined : {0 ar : Nat} -> AdvanceDirection -> Advance ar -> SqlExpr ar NotNull -> SqlExpr ar NotNull -> SqlExpr ar NotNull
 combined Appending (AdvanceMax _ _ _) old step = EFnCall (Catalog FnGreatest) [old, step]
 combined Appending _ old step = EBinOp OpAdd old step
 combined Removing _ old step = EBinOp OpSub old step
+combined Updating _ old step = EBinOp OpAdd old step
 
 ||| The statement-local numbers a change statement takes its names from, in order, each once: every one past its
 ||| planned query's (the planner's nextFree, namesPast), so a name this module prints for a change is never an offset

@@ -625,7 +625,7 @@ export const ${login} = g.loginRole("${login}", ${root}, [writer], 4, 10_000)
 
 type BadSchemaKind =
 	| "update-second-family-group"
-	| "update-second-family-fold"
+	| "update-second-family-max-fold"
 	| "delete-with-second-sequence"
 	| "delete-with-second-max-fold"
 
@@ -647,18 +647,18 @@ export const badUpdate = g.updateProgram("badUpdate", MultiFamBad, g.call, g.tra
 export const writer = g.principal("writer", MultiFamBad, [], [], [seed, badUpdate], [], [], [g.policy(OwnerA, g.allTuples), g.policy(OwnerB, g.allTuples), g.policy(Member, g.allTuples)], [], [])
 export const app = g.loginRole("app", MultiFamBad, [writer], 4, 10_000)
 `
-		case "update-second-family-fold":
+		case "update-second-family-max-fold":
 			return `import * as g from "@bjornpagen/grizzle/schema"
 const K1 = g.lockGroup("K1", { aId: g.int8 }, g.anyFirstInsert, g.keyed, g.kept)
 const K2 = g.lockGroup("K2", { bId: g.int8 }, g.anyFirstInsert, g.keyed, g.kept)
 const KM = g.lockGroup("KM", { mId: g.int8 }, g.anyFirstInsert, g.keyed, g.kept)
 export const OwnerA = g.mutable(K1, "OwnerA", { aId: g.int8, n: g.accumulated(g.natural, g.Monoid.count) }, (r) => [r.aId])
-export const OwnerB = g.mutable(K2, "OwnerB", { bId: g.int8, n: g.accumulated(g.natural, g.Monoid.count), s: g.accumulated(g.int4, g.Monoid.sum) }, (r) => [r.bId])
+export const OwnerB = g.mutable(K2, "OwnerB", { bId: g.int8, n: g.accumulated(g.natural, g.Monoid.count), hi: g.accumulated(g.int4, g.Monoid.max) }, (r) => [r.bId])
 export const Member = g.mutable(KM, "Member", { mId: g.int8, aId: g.int8, bId: g.int8, val: g.int4 }, (r) => [r.mId])
 const famA = g.counted("famA", g.hidden, g.on(Member, (m) => [m.aId]), g.slots(OwnerA, (o) => o.n))
 const famB = g.counted("famB", g.hidden, g.on(Member, (m) => [m.bId]), g.slots(OwnerB, (o) => o.n))
-const foldB = g.fold("foldB", g.hidden, famB, g.Monoid.sum, (m) => g.valueStep(m.val, g.notRunning), (o) => o.s)
-export const MultiFamBad = g.schema("MultiFamBad", [OwnerA, OwnerB, Member], [K1, K2, KM, famA, famB, foldB])
+const maxB = g.fold("maxB", g.hidden, famB, g.Monoid.max, (m) => g.valueStep(m.val, g.notRunning), (o) => o.hi)
+export const MultiFamBad = g.schema("MultiFamBad", [OwnerA, OwnerB, Member], [K1, K2, KM, famA, famB, maxB])
 export const seed = g.updateProgram("seed", MultiFamBad, g.call, g.transition(MultiFamBad).params({ a: g.tuplesOf(OwnerA), b: g.tuplesOf(OwnerB), m: g.tuplesOf(Member) }).changes((u, p) => [u.insert(OwnerA, p.a), u.insert(OwnerB, p.b), u.insert(Member, p.m)]), [], [], () => [])
 export const badUpdate = g.updateProgram("badUpdate", MultiFamBad, g.call, g.transition(MultiFamBad).params({ rows: g.relationParam({ mId: g.int8, val: g.int4 }) }).changes((u, p) => [u.update(Member, p.rows)]), [], [], () => [])
 export const writer = g.principal("writer", MultiFamBad, [], [], [seed, badUpdate], [], [], [g.policy(OwnerA, g.allTuples), g.policy(OwnerB, g.allTuples), g.policy(Member, g.allTuples)], [], [])
@@ -1064,7 +1064,7 @@ export const multiFamilyCountedAndSequenceOnPg19 = property.exhaust(scenarioBox,
 								"a removal or an update of a member whose value a fold reads"
 							],
 							[
-								"update-second-family-fold",
+								"update-second-family-max-fold",
 								"a removal or an update of a member whose value a fold reads"
 							],
 							["delete-with-second-sequence", "a removal of a sequence's member"],
@@ -1098,6 +1098,88 @@ export const multiFamilyCountedAndSequenceOnPg19 = property.exhaust(scenarioBox,
 								`${kind} expected GZ0090 containing "${expectedNeedle}": ${output}`
 							)
 						}
+						const nonPkRoot = "MultiFamSumUpd"
+						const dirGood = yield* fs.makeTempDirectoryScoped({
+							prefix: "grizzle-multifam-sum-upd-"
+						})
+						yield* Effect.addFinalizer(() => Effect.ignore(dropRoles(member, database, nonPkRoot)))
+						yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dirGood}/node_modules`)
+						yield* fs.writeFileString(`${dirGood}/grizzle.config.ts`, configText)
+						yield* fs.writeFileString(
+							`${dirGood}/multifam.schema.ts`,
+							`import * as g from "@bjornpagen/grizzle/schema"
+const K1 = g.lockGroup("K1", { aId: g.int8 }, g.anyFirstInsert, g.keyed, g.kept)
+const K2 = g.lockGroup("K2", { bId: g.int8 }, g.anyFirstInsert, g.keyed, g.kept)
+const KM = g.lockGroup("KM", { mId: g.int8 }, g.anyFirstInsert, g.keyed, g.kept)
+export const OwnerA = g.mutable(K1, "OwnerA", { aId: g.int8, n: g.accumulated(g.natural, g.Monoid.count) }, (r) => [r.aId])
+export const OwnerB = g.mutable(K2, "OwnerB", { bId: g.int8, n: g.accumulated(g.natural, g.Monoid.count), s: g.accumulated(g.int4, g.Monoid.sum) }, (r) => [r.bId])
+export const Member = g.mutable(KM, "Member", { mId: g.int8, aId: g.int8, bId: g.int8, val: g.int4 }, (r) => [r.mId])
+const famA = g.counted("famA", g.hidden, g.on(Member, (m) => [m.aId]), g.slots(OwnerA, (o) => o.n))
+const famB = g.counted("famB", g.hidden, g.on(Member, (m) => [m.bId]), g.slots(OwnerB, (o) => o.n))
+const foldB = g.fold("foldB", g.hidden, famB, g.Monoid.sum, (m) => g.valueStep(m.val, g.notRunning), (o) => o.s)
+const capB = g.tupleConstraint("CapB", g.hidden, OwnerB, (o) => g.le(o.s, g.int4.of(100n)))
+export const ${nonPkRoot} = g.schema("${nonPkRoot}", [OwnerA, OwnerB, Member], [K1, K2, KM, famA, famB, foldB, capB])
+export const seed = g.updateProgram("seed", ${nonPkRoot}, g.call, g.transition(${nonPkRoot}).params({ a: g.tuplesOf(OwnerA), b: g.tuplesOf(OwnerB), m: g.tuplesOf(Member) }).changes((u, p) => [u.insert(OwnerA, p.a), u.insert(OwnerB, p.b), u.insert(Member, p.m)]), [], [], () => [])
+export const bumpVal = g.updateProgram("bumpVal", ${nonPkRoot}, g.call, g.transition(${nonPkRoot}).params({ rows: g.relationParam({ mId: g.int8, val: g.int4 }) }).changes((u, p) => [u.update(Member, p.rows)]), [], [], () => [])
+export const writer = g.principal("writer", ${nonPkRoot}, [], [], [seed, bumpVal], [], [], [g.policy(OwnerA, g.allTuples), g.policy(OwnerB, g.allTuples), g.policy(Member, g.allTuples)], [], [])
+export const app = g.loginRole("app", ${nonPkRoot}, [writer], 4, 10_000)
+`
+						)
+						for (const argv of [
+							["migrate", "new", "grizzle.config.ts", "init"],
+							["generate", "grizzle.config.ts"],
+							["migrate", "grizzle.config.ts", "--lock-wait", "5"]
+						]) {
+							const ran = yield* grizzle(checkoutRoot, dirGood, argv, member, database, asSuperuser)
+							assert.equal(ran.status, 0, `${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "\n")}`)
+						}
+						const nonPkScript = `
+import * as G from "${checkoutRoot}/packages/run/src/index.ts"
+import { Effect } from "effect"
+import * as T from "${dirGood}/multifam.schema.g.js"
+const who = G.principal(T.app.roles.writer, {})
+const layer = G.NodeDb.layer({
+	login: T.app,
+	deploymentId: "multi-family-nonpk-upd",
+	reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE },
+	credential: { tag: "Peer" },
+	host: { tag: "LongLived" }
+})
+const runOne = (eff) => Effect.runPromise(Effect.result(eff).pipe(G.Deadline.within("20 seconds"), Effect.provide(layer)))
+const r1 = await runOne(G.write(T.seed, { a: [{ aId: 1n }], b: [{ bId: 10n }, { bId: 20n }], m: [{ mId: 100n, aId: 1n, bId: 10n, val: 30 }, { mId: 101n, aId: 1n, bId: 10n, val: 25 }, { mId: 102n, aId: 1n, bId: 20n, val: 40 }] }, who))
+const r2 = await runOne(G.write(T.bumpVal, { rows: [{ mId: 100n, val: 50 }, { mId: 102n, val: 15 }] }, who))
+const r3 = await runOne(G.write(T.bumpVal, { rows: [{ mId: 101n, val: 60 }] }, who))
+console.log(JSON.stringify([
+	r1._tag === "Success" ? { ok: true } : { ok: false, c: r1.failure.constraint ?? null },
+	r2._tag === "Success" ? { ok: true } : { ok: false, c: r2.failure.constraint ?? null },
+	r3._tag === "Success" ? { ok: true } : { ok: false, c: r3.failure.constraint ?? null }
+]))
+`
+						const ranNonPk = yield* node(dirGood, nonPkScript, [], member, database, asSuperuser)
+						assert.equal(ranNonPk.status, 0, Arr.join(ranNonPk.lines, "\n"))
+						const nonPkOut = Arr.join(ranNonPk.lines, "\n")
+						assert.ok(
+							Str.includes(
+								'[{"ok":true},{"ok":true},{"ok":false,"c":"constraint MultiFamSumUpd.CapB"}]'
+							)(nonPkOut),
+							`non-PK group fold update + CapB refusal: ${nonPkOut}`
+						)
+						assert.deepEqual(
+							yield* rows(
+								member,
+								database,
+								`SELECT "aId", n FROM "${nonPkRoot}"."OwnerA" ORDER BY "aId"`
+							),
+							["1|3"]
+						)
+						assert.deepEqual(
+							yield* rows(
+								member,
+								database,
+								`SELECT "bId", n, s FROM "${nonPkRoot}"."OwnerB" ORDER BY "bId"`
+							),
+							["10|2|75", "20|1|15"]
+						)
 						return
 					}
 

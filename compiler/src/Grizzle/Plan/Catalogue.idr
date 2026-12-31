@@ -2072,33 +2072,6 @@ foldDirectNames s f =
                                             Missing => []) (exprCols (tupleCheckPred flt))
   in nub (stepCs ++ fltCs)
 
-stepTouchPositions : (s : CheckedSchema) -> {rg : Decl (envOf s) KRelation} -> {0 m : MonoidDesc} -> FoldStep s rg m -> List Nat
-stepTouchPositions _ StepOneEach = the (List Nat) []
-stepTouchPositions s (StepOf _ v) = colDeps v
-  where
-    colDeps : Column s rg -> List Nat
-    colDeps c = columnPos c :: (case columnRole s c of
-      Computed ct => concatMap (\nm => case findFirst (\x => identNameText (columnName s x) == nm) (neToList (columns s rg)) of
-                                         Found x => [columnPos x]
-                                         Missing => []) (computedInputs ct)
-      _ => [])
-stepTouchPositions s (StepArmField _ v _ _) = colDeps v
-  where
-    colDeps : Column s rg -> List Nat
-    colDeps c = columnPos c :: (case columnRole s c of
-      Computed ct => concatMap (\nm => case findFirst (\x => identNameText (columnName s x) == nm) (neToList (columns s rg)) of
-                                         Found x => [columnPos x]
-                                         Missing => []) (computedInputs ct)
-      _ => [])
-
-foldTouchPositions : (s : CheckedSchema) -> CheckedFold s -> List Nat
-foldTouchPositions s f =
-  let stepPs = stepTouchPositions s f.step
-      fltPs = case f.filter of
-        Nothing => the (List Nat) []
-        Just flt => tupleCheckDeps s f.member flt
-  in nub (stepPs ++ fltPs)
-
 ||| One family an insert appends to, with its owners' locks' term (the arrivals'
 ||| groups), and the new members' term (the arrivals its member relation does not already hold, by its key: a replay
 ||| advances nothing), each made ready.
@@ -2530,6 +2503,92 @@ postUpdateRel cs rg c atoms sel through =
                 Found fullProj =>
                   Done (mkJoin (heading (envOf cs) rg) atoms' (map (thinExpr (Drop ThinId)) sel ++ pkEqs) fullProj BagHead)
                 Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn subject))
+            _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey subject))
+
+-- Pre- and post-update projection for a member relation `rg` updated in place: joins `c.input` (`atoms`, `sel`,
+-- `through`) with stored `rg` (`self`) on `rg`'s primary key and projects each group column in `groupPos` under its
+-- authored name (from `self`), plus each fold-read column `p` in `foldPos` twice — `Positional 0 p` (stored old
+-- value from `self`, including stored computed columns) and `Positional 1 p` (post-update new value via `fullAt`,
+-- including recomputed computed columns and `ETransactionTime`). With `foldPos = []`, projects only the group keys.
+updateFoldDeltaRel : (cs : CheckedSchema) -> (rg : Decl (envOf cs) KRelation) -> {0 ls, out : List (Heading (rosterOf (envOf cs)))}
+                  -> (c : Change (rosterOf (envOf cs)) [])
+                  -> Atoms {r = rosterOf (envOf cs)} ls [] out -> List (Expr {r = rosterOf (envOf cs)} out TyBool)
+                  -> Subst {r = rosterOf (envOf cs)} [c.inputHeading] out
+                  -> (groupPos : List Nat) -> (foldPos : List Nat)
+                  -> Outcome (dh : Heading (rosterOf (envOf cs)) ** Rel {r = rosterOf (envOf cs)} ls [] dh)
+updateFoldDeltaRel cs rg c atoms sel through groupPos foldPos =
+  let subject = SubjectRelation (declName (envOf cs) rg) in
+  case decEq c.targetHeading (heading (envOf cs) rg) of
+    No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings subject)))
+    Yes same =>
+      let asg = replace {p = \h => Assignment {r = rosterOf (envOf cs)} [c.inputHeading] (attributes h)} same c.assignment
+          gs = givenOf (attributes (heading (envOf cs) rg)) asg
+          atoms' = AtomsSnoc atoms (AtomRel (relRef cs rg))
+          liftIn : {0 t : ScalarTy (rosterOf (envOf cs))} -> Expr {r = rosterOf (envOf cs)} [c.inputHeading] t
+                -> Expr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out) t
+          liftIn e = thinExpr (Drop ThinId) (substExpr through e)
+          selfCol : AttrName -> Lookup (AnyExpr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out))
+          selfCol n = case lookupColNamed (heading (envOf cs) rg) n of
+            ColFound t ci => Found (MkAnyExpr t (ECol (MkRowIx Z Refl) ci))
+            ColMissing => Missing
+          selfAtPos : Nat -> Lookup (AnyExpr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out))
+          selfAtPos p = case lookupColAt (heading (envOf cs) rg) p of
+            ColFound t ci => Found (MkAnyExpr t (ECol (MkRowIx Z Refl) ci))
+            ColMissing => Missing
+          storedAt : AttrName -> Lookup (AnyExpr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out))
+          storedAt n = case lookupAssoc n gs of
+            Found (Written (MkAnyExpr t e)) => Found (MkAnyExpr t (liftIn e))
+            Found TransactionNow => Found (MkAnyExpr TyTimestamp ETransactionTime)
+            _ => selfCol n
+          pkEq : Column cs rg -> Lookup (Expr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out) TyBool)
+          pkEq col =
+            let nm = Authored (columnName cs col) in
+            case (lookupColAt (heading (envOf cs) rg) (columnPos col), lookupAssoc nm gs) of
+              (ColFound t ci, Found (Written (MkAnyExpr t' e))) => case decEq t t' of
+                Yes Refl => case applyFn (FnCompare CmpEq t) [MkAnyExpr t (ECol (MkRowIx Z Refl) ci), MkAnyExpr t (liftIn e)] of
+                  Found eq => case asTyped TyBool eq of { IsTyped b => Found b; NotTyped _ => Missing }
+                  Missing => Missing
+                No _ => Missing
+              (ColFound t ci, Found (CheckedGiven (MkAnyExpr t' e))) => case decEq t t' of
+                Yes Refl => case applyFn (FnCompare CmpEq t) [MkAnyExpr t (ECol (MkRowIx Z Refl) ci), MkAnyExpr t (liftIn e)] of
+                  Found eq => case asTyped TyBool eq of { IsTyped b => Found b; NotTyped _ => Missing }
+                  Missing => Missing
+                No _ => Missing
+              _ => Missing in
+      case computedTerms cs rg (heading (envOf cs) rg) of
+        (sh ** terms) =>
+          case (everyFound pkEq (neToList (primaryKey cs rg)), projNamed (attributes sh) storedAt) of
+            (Found pkEqs, Found storedProj) =>
+              let dropAtoms : {0 mid : List (Heading (rosterOf (envOf cs)))} -> Atoms {r = rosterOf (envOf cs)} ls [] mid -> Thin {r = rosterOf (envOf cs)} [] mid
+                  dropAtoms AtomsNil = ThinId
+                  dropAtoms (AtomsSnoc rest _) = Drop (dropAtoms rest)
+                  dropAtoms (AtomsBuiltin rest _ _) = Drop (dropAtoms rest)
+                  sigma : Subst {r = rosterOf (envOf cs)} [sh] (heading (envOf cs) rg :: out)
+                  sigma = SubstRow storedProj (SubstThin (dropAtoms atoms'))
+                  fullAt : AttrName -> Lookup (AnyExpr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out))
+                  fullAt n = case findFirst (\(a, _, _) => isAuthored a n) terms of
+                    Found (_, MkAnyExpr t e, _) => Found (MkAnyExpr t (substExpr sigma e))
+                    Missing => storedAt n
+                  fullAtPos : Nat -> Lookup (AnyExpr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out))
+                  fullAtPos p = case indexList p (attributes (heading (envOf cs) rg)) of
+                    Found a => fullAt a.attributeName
+                    Missing => Missing
+                  deltaAt : AttrName -> Lookup (AnyExpr {r = rosterOf (envOf cs)} (heading (envOf cs) rg :: out))
+                  deltaAt n@(Authored _) = selfCol n
+                  deltaAt (Positional Z p) = selfAtPos p
+                  deltaAt (Positional (S Z) p) = fullAtPos p
+                  deltaAt (Positional _ _) = Missing in
+              case (everyFound (\p => indexList p (attributes (heading (envOf cs) rg))) (nub groupPos),
+                    everyFound (\p => mapLookup (\a => (p, a.attributeTy)) (indexList p (attributes (heading (envOf cs) rg)))) (nub foldPos)) of
+                (Found gAttrs, Found fTys) =>
+                  let fAttrs = concatMap (\(p, t) => [MkAttribute (Positional Z p) t, MkAttribute (Positional (S Z) p) t]) fTys in
+                  case mkHeading (gAttrs ++ fAttrs) of
+                    AttributeTwice _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn subject))
+                    HeadingOk dh _ => case projNamed (attributes dh) deltaAt of
+                      Found deltaProj =>
+                        Done (dh ** mkJoin dh atoms' (map (thinExpr (Drop ThinId)) sel ++ pkEqs) deltaProj BagHead)
+                      Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn subject))
+                _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn subject))
             _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey subject))
 
 -- A change made ready to plan as an insert of its input's rows, or its refusal: this slice plans an insert that
@@ -3293,20 +3352,25 @@ keyedReady deps sc cs facts at path i fact c op = case c.guards of
               (writeTerm cs facts deps sc path at term)
           _ => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectDecl path))))
   where
-    -- For each counted family, find the stored members
-    -- of the submitted keys (the input semijoin the relation, by its key) the owners it locks and undoes, each count
-    -- less their number (a group, Check.Schema.Fold.Maintains MonoidCount RemoveMember). A sequence's member, a member
-    -- a fold reads a value of, and a delete under a key are refused at the change, never guessed. The submitted keys are
-    -- read unordered: the probe's members are counted per owner, never ordered; the delete alone locks rows in key order.
+    -- For each family, maintain its owner accumulators before the keyed change: on DeleteOp over a counted family,
+    -- lock owners and subtract the removed members' contributions (Check.Schema.Fold.Maintains m RemoveMember); on
+    -- UpdateOp touching one or more folds' step or filter columns (leaving group and position untouched), lock owners
+    -- and apply the exact net delta `SUM(new) - SUM(old)` across every touched invertible non-running fold
+    -- (Check.Schema.Fold.IsGroup). Non-invertible (max) folds, running pairs, group-moving updates, sequence removals,
+    -- and deletes under a key are refused at the change, never guessed.
     removeOf : Rel {r = rosterOf (envOf cs)} [] [] c.inputHeading -> Outcome (List (AppendReady {r = rosterOf (envOf cs)} cs))
     removeOf term = case relationNamed cs (relRefName c.target) of
       Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
-      Found rg => mapOutcome concat (gatherAll oneRemoval (memberSequences cs rg))
+      Found rg => mapOutcome concat (gatherAll (oneRemoval rg) (memberSequences cs rg))
       where
         invertible : CheckedFold cs -> Bool
         invertible f = case maintainsRemoval f.monoid of
           Yes _ => True
           No _ => False
+        isRunning : CheckedFold cs -> Bool
+        isRunning f = case f.pair of
+          Running _ _ => True
+          NoRunning => False
         plainCount : CheckedFold cs -> Bool
         plainCount f = case (f.monoid, f.filter) of
           (MonoidCount, Nothing) => True
@@ -3352,26 +3416,74 @@ keyedReady deps sc cs facts at path i fact c op = case c.guards of
                           (writeTerm cs facts deps sc path at joined)
                       Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
                     _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
-        oneRemoval : CheckedSequence cs -> Outcome (List (AppendReady {r = rosterOf (envOf cs)} cs))
-        oneRemoval sq =
+        updateDelta : Decl (envOf cs) KRelation -> CheckedSequence cs -> List1 (CheckedFold cs) -> Outcome (AppendReady {r = rosterOf (envOf cs)} cs)
+        updateDelta rg sq touchedFolds =
+          let MkNonEmpty p0 ps = nativePairs sq.inclusion
+              pairName = \pr => (columnName cs (childColumn pr), columnName cs (parentColumn pr))
+              group = pairName p0 ::: map pairName ps
+              groupPos = nub (map (columnPos . childColumn) (neToList (nativePairs sq.inclusion)))
+              ends = map (\f => MkEndSpell f.monoid (identity f.admits) (stepSpellOf cs f.step)
+                                  (map (\flt => (f.member ** flt)) f.filter) (columnName cs f.end)) touchedFolds
+              foldNames = nub (concatMap (foldDirectNames cs) (forget touchedFolds)) in
+          case everyFound targetAt foldNames of
+            Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+            Found foldPos =>
+              let groupsO : Outcome (kh ** Rel {r = rosterOf (envOf cs)} [] [] kh)
+                  groupsO = case everyFound inputAt (map fst (forget group)) of
+                    Found gpos => case keyHeadOf c.inputHeading gpos of
+                      Found (gh ** gproj) => case term of
+                        Join _ atoms sel proj BagHead _ =>
+                          Done (gh ** mkJoin gh atoms sel (substProj (throughHead atoms proj) gproj) BagHead)
+                        other =>
+                          Done (gh ** mkLet other (mkJoin gh (AtomsSnoc AtomsNil (AtomLet c.inputHeading (MkLetIx 0 Refl))) [] gproj BagHead))
+                      Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+                    Missing => case term of
+                      Join _ atoms sel proj BagHead _ =>
+                        updateFoldDeltaRel cs rg c atoms sel (throughHead atoms proj) groupPos []
+                      other =>
+                        let letAtoms : Atoms {r = rosterOf (envOf cs)} [c.inputHeading] [] [c.inputHeading]
+                            letAtoms = AtomsSnoc AtomsNil (AtomLet c.inputHeading (MkLetIx 0 Refl)) in
+                        mapOutcome (\(gh ** r0) => (gh ** mkLet other r0))
+                          (updateFoldDeltaRel cs rg c letAtoms [] (SubstThin ThinId) groupPos [])
+                  deltaO : Outcome (dh ** Rel {r = rosterOf (envOf cs)} [] [] dh)
+                  deltaO = case term of
+                    Join _ atoms sel proj BagHead _ =>
+                      updateFoldDeltaRel cs rg c atoms sel (throughHead atoms proj) groupPos foldPos
+                    other =>
+                      let letAtoms : Atoms {r = rosterOf (envOf cs)} [c.inputHeading] [] [c.inputHeading]
+                          letAtoms = AtomsSnoc AtomsNil (AtomLet c.inputHeading (MkLetIx 0 Refl)) in
+                      mapOutcome (\(dh ** r0) => (dh ** mkLet other r0))
+                        (updateFoldDeltaRel cs rg c letAtoms [] (SubstThin ThinId) groupPos foldPos) in
+              andThen groupsO $ \(gh ** gRel) =>
+              andThen deltaO $ \(dh ** dRel) =>
+              andThen (writeTerm cs facts deps sc path at gRel) $ \gQuery =>
+              mapOutcome (\dQuery =>
+                Appends (MkFamilyAppend (declName (envOf cs) (nativePath sq.inclusion)) (relRefName c.target) (declName (envOf cs) sq.owner)
+                           group UnpositionedMembers ends)
+                        (MkProbeTerm gh gQuery) (MkProbeTerm dh dQuery))
+                (writeTerm cs facts deps sc path at dRel)
+        oneRemoval : Decl (envOf cs) KRelation -> CheckedSequence cs -> Outcome (List (AppendReady {r = rosterOf (envOf cs)} cs))
+        oneRemoval rg sq =
           let folds = foldsOver cs sq in
           case (op, sq.ordering) of
             (DeleteOf, Unpositioned) =>
               if all invertible folds then mapOutcome (\x => [x]) (removal sq folds) else refuseAt at (NotImplemented ChangingValuedFoldMember)
             (UpdateOf, _) =>
-              let MkNonEmpty pk _ = relRefKeys c.target
-                  pkNames = concatMap (\p => case indexList p (attributes c.targetHeading) of
-                                               Found a => [attributeName a]
-                                               Missing => []) (neToList pk)
-                  setCols : List Nat
-                  setCols = concatMap (\s => case indexWhere (\b => b.attributeName == s.attr) (attributes c.targetHeading) of
-                                               Found p => [p]
-                                               Missing => []) (keyedSetsOf (attributes c.targetHeading) c.assignment pkNames)
-                  groupPos : List Nat
-                  groupPos = map (columnPos . childColumn) (neToList (nativePairs sq.inclusion)) in
-              if any (\p => elem p groupPos) setCols || any (\f => any (\p => elem p setCols) (foldTouchPositions cs f)) folds
-                then refuseAt at (NotImplemented ChangingValuedFoldMember)
-                else Done []
+              let setCols = AC.updateDirectPositions c
+                  groupPos = map (columnPos . childColumn) (neToList (nativePairs sq.inclusion))
+                  touchedGroup = any (\p => elem p groupPos) setCols
+                  touchedPos = case sq.ordering of
+                    PositionedAt pos => elem (columnPos pos) setCols
+                    Unpositioned => False
+                  touchedFolds = filter (\f => any (\p => elem p setCols) (AC.foldTouchPositions cs f)) folds in
+              if touchedPos then refuseAt at (NotImplemented RemovingSequenceMember)
+              else if touchedGroup then refuseAt at (NotImplemented ChangingValuedFoldMember)
+              else case touchedFolds of
+                [] => Done []
+                (f0 :: fs) =>
+                  if all (\f => invertible f && not (isRunning f)) (f0 :: fs)
+                    then mapOutcome (\x => [x]) (updateDelta rg sq (f0 ::: fs))
+                    else refuseAt at (NotImplemented ChangingValuedFoldMember)
             (_, PositionedAt _) => refuseAt at (NotImplemented RemovingSequenceMember)
             _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
     -- Native conflict probes for secondary unique indexes, partial unique indexes, and overlap keys touched by an
@@ -5265,15 +5377,43 @@ familiesOwnedBy s owner = concatMap one (declarations (envOf s) KConstraint)
                          else []
       _ => []
 
-||| The probes of a set-wise check whose parent's paired accumulator the write's appends move (ProbeAdvances), for the
-||| owners those appends advanced: for each insert into a member relation of a family the parent owns, the child rows
-||| at the advanced owners' keys (each child column paired by value with a column of the parent's primary key, equal to
-||| the member column the family pairs with that column), none of which a parent row holds by the pairs' readings:
+-- Precomputed schema-wide lookups shared across all writes and commit probes (avoiding O(W * P * R) repeated
+-- `emptyRelations`, `advancedOwnerColumns`, and `foldTriggersByMember` scans).
+record ProbeSchemaCache where
+  constructor MkProbeSchemaCache
+  emptyRelSet : TotalMap QualName ()
+  advOwnersByMember : TotalMap QualName (List (QualName, NonEmpty Nat))
+  foldTriggers : TotalMap QualName (List (List Nat, QualName, NonEmpty Nat))
+
+probeSchemaCacheOf : (s : CheckedSchema) -> ProbeSchemaCache
+probeSchemaCacheOf s =
+  let empties = foldl (\m, q => insertMap q () m) emptyMap (emptyRelations s)
+   in MkProbeSchemaCache empties (advancedOwnerColumns s) (AC.foldTriggersByMember s)
+
+-- Family owners and affected column positions (accumulators plus computed columns reading them) that a change
+-- `ch` advances (inserts/puts/deletes advance every owner column of `ch.target`; updates advance only the owner
+-- columns of folds/groups touched by `ch`'s directly assigned non-key columns).
+advancedOwnersFor : ProbeSchemaCache -> Change r [] -> List (QualName, NonEmpty Nat)
+advancedOwnersFor cache ch = case ch.op of
+  UpdateOp =>
+    let setCols = AC.updateDirectPositions ch in
+    concatMap (\(touch, o, ps) => if any (\p => elem p setCols) touch then [(o, ps)] else [])
+              (entriesAt (relRefName ch.target) cache.foldTriggers)
+  _ => entriesAt (relRefName ch.target) cache.advOwnersByMember
+
+||| The probes of a set-wise check whose parent's paired accumulator the write's appends or fold updates move
+||| (`ProbeAdvances`), for the owners those changes advanced: for each insert or fold-advancing update on a member
+||| relation of a family the parent owns, the child rows at the advanced owners' keys (each child column paired by
+||| value with a column of the parent's primary key, equal to the member column the family pairs with that column),
+||| none of which a parent row holds by the pairs' readings:
 ||| `let a = members in π_key ((a ⋈ child) ▷ σ parent)`, each counterexample named by the child's key. Per advanced
 ||| owner: one seek of the child by the owner's key and one seek of the parent by the pairs.
-advancedChildren : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> SetWiseCheck (schemaOf ls)
+advancedChildren : ProbeSchemaCache -> Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> (WriteIR (rosterOf (envOf (schemaOf ls))))
+                -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+                -> List (Change (rosterOf (envOf (schemaOf ls))) [], Change (rosterOf (envOf (schemaOf ls))) [])
+                -> SetWiseCheck (schemaOf ls)
                 -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
-advancedChildren deps ls facts w irs k =
+advancedChildren pcache deps ls facts w irs paired k =
   probesAt (heading (envOf (schemaOf ls)) (checkChild k)) (relRef (schemaOf ls) (checkChild k))
            (heading (envOf (schemaOf ls)) (checkParent k)) (relRef (schemaOf ls) (checkParent k))
   where
@@ -5283,6 +5423,8 @@ advancedChildren deps ls facts w irs k =
       _ => False
     path : DeclPath
     path = declPath (envOf (schemaOf ls)) (checkPath k)
+    parentName : QualName
+    parentName = declName (envOf (schemaOf ls)) (checkParent k)
     pps : List ProbePair
     pps = neToList (probePairs k)
     ownerKey : List Nat
@@ -5296,6 +5438,23 @@ advancedChildren deps ls facts w irs k =
     joinsOf gp = everyFound (\o => case (lookupAssoc o (map (\(m, p) => (p, m)) gp), findFirst (\pp => andB (pp.parentAt == o) (byValue pp)) pps) of
                                      (Found m, Found pp) => Found (m, pp.childAt)
                                      _ => Missing) ownerKey
+    updateSources : Outcome (List (mh : Heading (rosterOf (envOf (schemaOf ls))) ** (Rel {r = rosterOf (envOf (schemaOf ls))} [] [] mh, List (Nat, Nat))))
+    updateSources = mapOutcome concat $ gatherAll oneUpd paired
+      where
+        oneUpd : (Change (rosterOf (envOf (schemaOf ls))) [], Change (rosterOf (envOf (schemaOf ls))) [])
+              -> Outcome (List (mh : Heading (rosterOf (envOf (schemaOf ls))) ** (Rel {r = rosterOf (envOf (schemaOf ls))} [] [] mh, List (Nat, Nat))))
+        oneUpd (orig, ch) = case ch.op of
+          UpdateOp =>
+            let m = relRefName ch.target
+                groups = filter (\(m', _) => m' == m) (familiesOwnedBy (schemaOf ls) (checkParent k))
+                advancesParent = any (\(o, _) => o == parentName) (advancedOwnersFor pcache ch) in
+            if not advancesParent || isNil groups then Done []
+            else case relationNamed (schemaOf ls) m of
+              Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation m))))
+              Found mDecl =>
+                mapOutcome (\postRows => map (\(_, gp) => (heading (envOf (schemaOf ls)) mDecl ** (postRows, gp))) groups)
+                  (updateArrivals (schemaOf ls) mDecl w.at w.path orig ch)
+          _ => Done []
     probesAt : (ch : Heading (rosterOf (envOf (schemaOf ls)))) -> RelRef {r = rosterOf (envOf (schemaOf ls))} ch
             -> (ph : Heading (rosterOf (envOf (schemaOf ls)))) -> RelRef {r = rosterOf (envOf (schemaOf ls))} ph
             -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
@@ -5304,20 +5463,22 @@ advancedChildren deps ls facts w irs k =
       andThen (case readGuards (schemaOf ls) ch pps of
                  Found gs => Done (childSel ++ gs)
                  Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))) $ \childRows =>
-      gatherAll (\(ir, gp) => case joinsOf gp of
+      andThen updateSources $ \updSrcs =>
+      let insSrcs : List (mh : Heading (rosterOf (envOf (schemaOf ls))) ** (Rel {r = rosterOf (envOf (schemaOf ls))} [] [] mh, List (Nat, Nat)))
+          insSrcs = concatMap (\ir => map (\(_, gp) => (ir.head ** (ir.arrivals, gp))) (filter (\(m, _) => m == ir.target) (familiesOwnedBy (schemaOf ls) (checkParent k)))) irs in
+      gatherAll (\(mh ** (rows, gp)) => case joinsOf gp of
           Missing => refuseAt w.at (NotImplemented PlanChildrenProbe)
-          Found joins => case (pairedWith CmpEq ch ir.head joins, readPaired (schemaOf ls) ph ch pps) of
+          Found joins => case (pairedWith CmpEq ch mh joins, readPaired (schemaOf ls) ph ch pps) of
             (Found conds, Found eqs) =>
-              let body = mkJoin ch (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet ir.head (MkLetIx 0 Refl))) (AtomRel childRef))
-                           (conds ++ map underArrival childRows) (identityProj {ctx = [ir.head]} ch) BagHead in
-              case probeTermOn NoParentHolds ch (probeOn ir.arrivals body) ph parentRef (eqs ++ map underArrival parentSel) childKey of
+              let body = mkJoin ch (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet mh (MkLetIx 0 Refl))) (AtomRel childRef))
+                           (conds ++ map underArrival childRows) (identityProj {ctx = [mh]} ch) BagHead in
+              case probeTermOn NoParentHolds ch (probeOn rows body) ph parentRef (eqs ++ map underArrival parentSel) childKey of
                 Found (kh ** term) =>
                   mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh query ReadsPlainly)
                     (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)
                 Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
             _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
-        -- each insert into a member relation of a family the parent owns, with the family's group positions
-        (concatMap (\ir => map (\(_, gp) => (ir, gp)) (filter (\(m, _) => m == ir.target) (familiesOwnedBy (schemaOf ls) (checkParent k)))) irs)
+        (insSrcs ++ updSrcs)
 
 -- A relation's primary key's heading positions (its first key).
 primaryKeyOf : (s : CheckedSchema) -> Decl (envOf s) KRelation -> NonEmpty Nat
@@ -6326,23 +6487,6 @@ unblockArmTerms d qh t xh delta tColToX dir arm0 = unblock (S (mapSize d)) qh ar
                  (Found own, Found carried) => Found (own ++ concat carried)
                  _ => Missing
 
--- Precomputed schema-wide lookups shared across all writes and commit probes (avoiding O(W * P * R) repeated
--- `emptyRelations` and `advancedOwnerColumns` scans).
-record ProbeSchemaCache where
-  constructor MkProbeSchemaCache
-  emptyRelSet : TotalMap QualName ()
-  advOwnersByMember : TotalMap QualName (List (QualName, NonEmpty Nat))
-
-probeSchemaCacheOf : (s : CheckedSchema) -> ProbeSchemaCache
-probeSchemaCacheOf s =
-  let empties = foldl (\m, q => insertMap q () m) emptyMap (emptyRelations s)
-   in MkProbeSchemaCache empties (advancedOwnerColumns s)
-
--- Family owners and affected column positions (accumulators plus computed columns reading them) that a change
--- to `member` advances (shared with Analysis.Catalogue via Check.Catalogue.advancedOwnerColumns).
-advancedOwnersIn : ProbeSchemaCache -> QualName -> List (QualName, NonEmpty Nat)
-advancedOwnersIn cache member = entriesAt member cache.advOwnersByMember
-
 movesMembersOp : Grizzle.Logical.Write.ChangeOp -> Bool
 movesMembersOp (InsertOp _) = True
 movesMembersOp PutOp = True
@@ -6377,7 +6521,7 @@ tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects re
        then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
        else
          let hasOpaqueChanges = any (\(_, ch) => any (\(r', how) => andB (r' == relRefName ch.target) (how == ReadsOpaquely)) reads) activePaired
-             anyAdvances = any (\(_, ch) => andB (movesMembersOp ch.op) (not (isNil (advancedOwnersIn pcache (relRefName ch.target))))) activePaired
+             anyAdvances = any (\(_, ch) => not (isNil (advancedOwnersFor pcache ch))) activePaired
              bodyDemands = if anyAdvances then transitiveTableDemands d allSetDemand body else Found emptyMap in
          andThen (if hasOpaqueChanges
                     then mapOutcome flatten (gatherAll (armProbes d qh kh proj rejects) (unionArms body))
@@ -6445,9 +6589,7 @@ tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects re
     ownerGains d qh body bodyDemands reads (orig, ch) =
       let t = relRefName ch.target
           readNames = map fst reads
-          touched = if movesMembersOp ch.op
-                      then filter (\(o, _) => orB (elem o readNames) (demandsReadRel bodyDemands o)) (advancedOwnersIn pcache t)
-                      else []
+          touched = filter (\(o, _) => orB (elem o readNames) (demandsReadRel bodyDemands o)) (advancedOwnersFor pcache ch)
           (relevant, skipped) = partition (\(o, cols) => demandsTouchColumns bodyDemands o (neToList cols)) touched in
       mapOutcome (\rss => (not (isNil skipped), concat rss)) $
         gatherAll (\(o, _) => case (ch.op, orig.guards, relationNamed (schemaOf ls) o) of
@@ -6728,7 +6870,7 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
       q = declName (envOf (schemaOf ls)) (keyCheckRelation c)
       reads = sideReadsOf d q
       activePaired = filter (\(_, ch) => not (memberMap (relRefName ch.target) pcache.emptyRelSet)) paired
-      anyAdvances = any (\(_, ch) => andB (movesMembersOp ch.op) (not (isNil (advancedOwnersIn pcache (relRefName ch.target))))) activePaired
+      anyAdvances = any (\(_, ch) => not (isNil (advancedOwnersFor pcache ch))) activePaired
   in andThen (definitionAt d q h) $ \body =>
      let bodyDemands = if anyAdvances then transitiveTableDemands d allSetDemand body else Found emptyMap in
      if any (refusedGain bodyDemands reads) activePaired
@@ -6748,8 +6890,7 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
     refusedGain : Lookup (TotalMap QualName ColDemand) -> List (QualName, ReadHow) -> (Change R [], Change R []) -> Bool
     refusedGain bodyDemands reads (_, ch) =
       let t = relRefName ch.target
-          advancesRead = andB (movesMembersOp ch.op)
-            (any (\(o, cols) => demandsTouchColumns bodyDemands o (neToList cols)) (advancedOwnersIn pcache t))
+          advancesRead = any (\(o, cols) => demandsTouchColumns bodyDemands o (neToList cols)) (advancedOwnersFor pcache ch)
           opaque = case ch.op of
             InsertOp _ => False
             _ => any (\(r', how) => andB (r' == t) (how == ReadsOpaquely)) reads
@@ -6834,7 +6975,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
       childReads = sideReadsOf d child
       parentReads = sideReadsOf d parent
       activePaired = filter (\(_, c) => not (memberMap (relRefName c.target) pcache.emptyRelSet)) paired
-      anyAdvances = any (\(_, c) => andB (movesMembersOp c.op) (not (isNil (advancedOwnersIn pcache (relRefName c.target))))) activePaired
+      anyAdvances = any (\(_, c) => not (isNil (advancedOwnersFor pcache c))) activePaired
       sideTouches : QualName -> List Nat -> QualName -> List Nat -> Bool
       sideTouches side baseCols =
         if not anyAdvances then \_, _ => False
@@ -6869,9 +7010,8 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
 
     advancesAny : (QualName -> List Nat -> Bool) -> (QualName -> List Nat -> Bool) -> (Change R [], Change R []) -> Bool
     advancesAny childTouches parentTouches (_, c) =
-      andB (movesMembersOp c.op)
-        (any (\(o, cols) => let cs = neToList cols in orB (childTouches o cs) (parentTouches o cs))
-             (advancedOwnersIn pcache (relRefName c.target)))
+      any (\(o, cols) => let cs = neToList cols in orB (childTouches o cs) (parentTouches o cs))
+          (advancedOwnersFor pcache c)
 
     childArmsOf : Definitions R -> QualName -> Outcome (List (Rel {r = R} [] [] CH))
     childArmsOf d child = case lookupMap child d of
@@ -7199,6 +7339,24 @@ accumulatedTupleProbes deps ls facts w irs paired c =
                         case inPos of
                           Missing => refuseAt w.at (NotImplemented ChangingValuedFoldMember)
                           Found ps => mapOutcome (\t => [t]) (keysFrom kh ch.inputHeading ch.input ps)
+                    UpdateOp =>
+                      let setCols = AC.updateDirectPositions ch
+                          groupPos = map (columnPos . childColumn) (neToList (nativePairs sq.inclusion))
+                          touchedGroup = any (\p => elem p groupPos) setCols
+                          touchesDepFold = any (\f => elem (columnPos f.end) depsPos && any (\p => elem p setCols) (AC.foldTouchPositions (schemaOf ls) f))
+                                               (foldsOver (schemaOf ls) sq) in
+                      if not touchedGroup && not touchesDepFold then Done []
+                      else case orig.guards of
+                        (_ :: _) => refuseAt w.at (NotImplemented PlanGuardedUpdateOrDelete)
+                        [] =>
+                          let inPos = everyFound (\mp => case indexList mp (attributes memberHead) of
+                                                           Found ma => indexWhere (\a => a.attributeName == ma.attributeName) (attributes ch.inputHeading)
+                                                           Missing => Missing) mPos in
+                          case inPos of
+                            Found ps => mapOutcome (\t => [t]) (keysFrom kh ch.inputHeading ch.input ps)
+                            Missing =>
+                              andThen (updateArrivals (schemaOf ls) sq.member w.at w.path orig ch) $ \postRows =>
+                              mapOutcome (\t => [t]) (keysFrom kh (heading (envOf (schemaOf ls)) sq.member) postRows mPos)
                     DeleteUnderOp _ => refuseAt w.at (NotImplemented ChangingValuedFoldMember)
                     _ => Done []) paired)
       _ => Done []
@@ -7235,7 +7393,7 @@ probeReady _ deps ls facts w irs paired (MkCommitProbe k SeekParentOfArrivals) =
   ProbeBothWays lock => lockedArrivals deps ls facts w irs paired k lock
 probeReady pcache deps ls facts w irs paired (MkCommitProbe k SeekChildrenOfLeavers) = case checkObligation k of
   ProbeThroughDefinitions => derivedRowsOtherwise pcache deps ls facts w irs paired k
-  ProbeAdvances => advancedChildren deps ls facts w irs k
+  ProbeAdvances => advancedChildren pcache deps ls facts w irs paired k
   ProbeBothWays lock => mapOutcome (\p => [p]) (lockedLeavers deps ls facts w irs paired k lock)
   ProbeArrivals => refuseAt w.at (NotImplemented PlanChildrenProbe)
 probeReady _ deps ls facts w irs _ (DerivedLeavers k inserted) = derivedLeavers deps ls facts w irs k inserted
@@ -9143,26 +9301,52 @@ planAppend names sp imports sz w params change direction (Appends fa groups fres
     projected (DmlFailed (TermRefused rs)) _ _ = Refused rs
     projected (DmlFailed (TermInternal ice)) _ _ = Internal ice
     projected (DmlFailed _) _ _ = Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
-    endOf : SqlIdent -> EndSpell cs -> Outcome (OwnerEnd (length params))
-    endOf rg e =
+    singleAdvance : SqlIdent -> (IdentName -> Outcome SqlIdent) -> (SqlIdent -> Outcome SqlIdent) -> EndSpell cs -> Outcome (Advance (length params))
+    singleAdvance rg stepIdent fltIdent e =
       andThen (case e.filter of
                  Nothing => Done Nothing
-                 Just (m ** flt) => mapOutcome Just (tupleCheckSqlOver sp.catalogue (heading (envOf cs) m) (\i => Done (ECol rg i)) flt)) $ \fltSql =>
-      let colOut = catAttribute sp.catalogue (Authored e.end) in
+                 Just (m ** flt) => mapOutcome Just (tupleCheckSqlOver sp.catalogue (heading (envOf cs) m) (\i => mapOutcome (ECol rg) (fltIdent i)) flt)) $ \fltSql =>
       case (e.monoid, e.step) of
-        (_, StepCounted) => Done (MkOwnerEnd colOut (case fltSql of { Nothing => AdvanceCount; Just flt => AdvanceCountWhere flt }))
-        (MonoidMax, StepValued v) => Done (MkOwnerEnd colOut (AdvanceMax (ECol rg (catAttribute sp.catalogue (Authored v))) fltSql e.identity))
-        (_, StepValued v) => Done (MkOwnerEnd colOut (AdvanceSum (ECol rg (catAttribute sp.catalogue (Authored v))) fltSql))
+        (_, StepCounted) => Done (case fltSql of { Nothing => AdvanceCount; Just flt => AdvanceCountWhere flt })
+        (MonoidMax, StepValued v) => mapOutcome (\vi => AdvanceMax (ECol rg vi) fltSql e.identity) (stepIdent v)
+        (_, StepValued v) => mapOutcome (\vi => AdvanceSum (ECol rg vi) fltSql) (stepIdent v)
         (mo, StepArmValued v sumTy tag fld) =>
-          let cellSql = ECol rg (catAttribute sp.catalogue (Authored v)) in
+          andThen (stepIdent v) $ \vi =>
+          let cellSql = ECol rg vi in
           andThen (sp.catalogue.catSums.sumField sumTy cellSql tag fld) $ \valSql =>
           mapOutcome (\tagLit =>
             let tagGuard = EBinOp OpEq (sp.catalogue.catSums.sumTag cellSql) tagLit
                 guard = Just (case fltSql of { Nothing => tagGuard; Just flt => EBinOp OpAnd tagGuard flt }) in
-            MkOwnerEnd colOut (case mo of
+            case mo of
               MonoidMax => AdvanceMax valSql guard e.identity
-              _ => AdvanceSum valSql guard))
+              _ => AdvanceSum valSql guard)
             (sp.catalogue.catSums.sumTagOf sumTy tag)
+    endOf : SqlIdent -> EndSpell cs -> Outcome (OwnerEnd (length params))
+    endOf rg e =
+      let colOut = catAttribute sp.catalogue (Authored e.end) in
+      case direction of
+        Updating =>
+          andThen (relationAt cs fa.member) $ \mDecl =>
+          let mh = heading (envOf cs) mDecl
+              identPos = map (\(p, a) => (catAttribute sp.catalogue a.attributeName, p)) (indexed (attributes mh))
+              posOfName : IdentName -> Outcome Nat
+              posOfName n = case indexWhere (\a => isAuthored n a.attributeName) (attributes mh) of
+                Found p => Done p
+                Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation fa.member)))
+              posOfIdent : SqlIdent -> Outcome Nat
+              posOfIdent i = case lookupAssoc i identPos of
+                Found p => Done p
+                Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation fa.member)))
+              stepAt : Nat -> IdentName -> Outcome SqlIdent
+              stepAt tag n = mapOutcome (\p => catAttribute sp.catalogue (Positional tag p)) (posOfName n)
+              fltAt : Nat -> SqlIdent -> Outcome SqlIdent
+              fltAt tag i = mapOutcome (\p => catAttribute sp.catalogue (Positional tag p)) (posOfIdent i) in
+          andThen (singleAdvance rg (stepAt Z) (fltAt Z) e) $ \oldAdv =>
+          mapOutcome (\newAdv => MkOwnerEnd colOut (AdvanceDelta oldAdv newAdv))
+            (singleAdvance rg (stepAt (S Z)) (fltAt (S Z)) e)
+        _ =>
+          mapOutcome (MkOwnerEnd colOut)
+            (singleAdvance rg (\v => Done (catAttribute sp.catalogue (Authored v))) Done e)
 
 -- A hierarchy's growth planned, after its insert: its new members' parents, each advanced past its greatest new member's
 -- position (Plan.Dml's DmlGrow), one keyed update a parent over the members' planned rows, in the parents' key order:
@@ -9348,7 +9532,8 @@ planKeyed names sp imports sz w params kr ss =
                  sp.catalogue (nameAt names) 0 WholeResult imports [] 0 [] KeepDeclaredRows (PinSeeding topPinEnv) in
   andThen (planned w.at (planRel inputs (planTerm kr.query))) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  andThen (planAppend names sp imports sz w params kr.change Removing kr.remove afterKeyed) $ \(removes, afterRemoves) =>
+  let advDir = case kr.kind of { SetColumns _ => Updating; _ => Removing } in
+  andThen (planAppend names sp imports sz w params kr.change advDir kr.remove afterKeyed) $ \(removes, afterRemoves) =>
   andThen (planNativeUniques names sp imports sz w params kr.target kr.uniques afterRemoves) $ \(uniques, rest) =>
   let targetIndex : Lookup (ix : Index cs ** (Elem ix ixp.indexes, List (Occurrence {r = rosterOf (envOf cs)} ixp)))
       targetIndex = case (kr.kind, targetPsk) of

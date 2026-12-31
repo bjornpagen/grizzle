@@ -2017,6 +2017,7 @@ oneRow _ = False
 
 -- The stored non-key positions directly written by a keyed update (AssignFrom and AssignNow alone, excluding computed
 -- AssignFilled and unchanged AssignKept columns).
+export
 updateDirectPositions : Write.Change r ls -> List Nat
 updateDirectPositions c = go Z c.assignment
   where
@@ -2166,9 +2167,58 @@ changeEffects c = case c.op of
       (p :: ps) => [Updates (MkNonEmpty p ps)]
       [] => []
 
+||| Every column position of `f.member` whose modification can change the step value or filter membership of fold `f`
+||| (expanding computed columns to their stored inputs).
+export
+foldTouchPositions : (s : CheckedSchema) -> CheckedFold s -> List Nat
+foldTouchPositions s f =
+  let fltPs : List Nat
+      fltPs = case f.filter of
+        Nothing => []
+        Just flt => tupleCheckDeps s f.member flt
+  in nub (stepTouch f.step ++ fltPs)
+  where
+    stepTouch : {0 m : MonoidDesc} -> FoldStep s f.member m -> List Nat
+    stepTouch StepOneEach = []
+    stepTouch (StepOf _ v) = colTouchPositions s f.member v
+    stepTouch (StepArmField _ v _ _) = colTouchPositions s f.member v
+
+||| For each family member relation, each trigger `(touchCols, owner, ownerCols)` mapping member column positions
+||| whose in-place update advances `owner`'s accumulator columns `ownerCols` (each affected accumulator plus any
+||| computed column on `owner` reading it): one entry per fold's `foldTouchPositions`, plus one per sequence's group
+||| columns (advancing the sequence count and all folds over it).
+export
+foldTriggersByMember : (s : CheckedSchema) -> TotalMap QualName (List (List Nat, QualName, NonEmpty Nat))
+foldTriggersByMember s = foldl addConstraint emptyMap (declarations (envOf s) KConstraint)
+  where
+    mergeCols : NonEmpty Nat -> NonEmpty Nat -> NonEmpty Nat
+    mergeCols (MkNonEmpty h t) more = MkNonEmpty h (nub (t ++ filter (/= h) (neToList more)))
+
+    addTrigger : QualName -> (List Nat, QualName, NonEmpty Nat)
+              -> TotalMap QualName (List (List Nat, QualName, NonEmpty Nat))
+              -> TotalMap QualName (List (List Nat, QualName, NonEmpty Nat))
+    addTrigger mem entry m = insertWithMap (\_, old => entry :: old) mem [entry] m
+
+    addConstraint : TotalMap QualName (List (List Nat, QualName, NonEmpty Nat)) -> Decl (envOf s) KConstraint
+                 -> TotalMap QualName (List (List Nat, QualName, NonEmpty Nat))
+    addConstraint m k = case constraintRole s k of
+      SequenceOf sq =>
+        let mem = declName (envOf s) sq.member
+            own = declName (envOf s) sq.owner
+            gpos = map (columnPos . childColumn) (neToList (nativePairs sq.inclusion))
+            allCols = foldl (\acc, f => mergeCols acc (affectedColumnDeps s sq.owner (columnPos f.end)))
+                        (affectedColumnDeps s sq.owner (columnPos sq.count)) (foldsOver s sq)
+        in addTrigger mem (gpos, own, allCols) m
+      FoldOf fl =>
+        let touch = foldTouchPositions s fl in
+        if isNil touch then m
+        else addTrigger (declName (envOf s) fl.member)
+               (touch, declName (envOf s) fl.owner, affectedColumnDeps s fl.owner (columnPos fl.end)) m
+      _ => m
+
 -- What a write's changes do, by relation: each change's own, and each family owner's accumulators (a sequence's or counted
--- family's count, a fold's end) updated where a change inserts or deletes the family's members (Check.Schema.Fold: the
--- programs appending members write them).
+-- family's count, a fold's end) updated where a change inserts, deletes, or updates fold-read columns of the family's
+-- members (Check.Schema.Fold: the programs maintaining members write them).
 -- Precomputed per-schema constraint/emptiness indexes shared across all writes in `catalogueOf`, avoiding O(W * C * R)
 -- repeated `declarations KConstraint`, `emptyRelations`, and `provedEmpty` scans.
 export
@@ -2180,6 +2230,7 @@ record CatSchemaCache (s : CheckedSchema) where
   liveAccTuples : List (AccumulatedTupleCheck s)
   liveKeys : List (DerivedKeyCheck s)
   accumulatorsByMember : TotalMap QualName (List (QualName, NonEmpty Nat))
+  foldTriggers : TotalMap QualName (List (List Nat, QualName, NonEmpty Nat))
   hierarchiesByRel : TotalMap QualName (List (Decl (envOf s) KRelation, Nat))
 
 export
@@ -2194,6 +2245,7 @@ catSchemaCacheOf s checks =
         (filter (\c => mayHold (accTupleRelation c)) (accumulatedTupleChecks s))
         (filter (\c => mayHold (keyCheckRelation c)) (derivedKeyChecks s))
         (advancedOwnerColumns s)
+        (foldTriggersByMember s)
         (mapValues reverse hiers)
   where
     addHierarchy : TotalMap QualName (List (Decl (envOf s) KRelation, Nat))
@@ -2206,40 +2258,45 @@ catSchemaCacheOf s checks =
          in insertWithMap (\_, old => hEntry :: old) mem [hEntry] hm
       _ => hm
 
-splitEffectsWith : TotalMap QualName (List (QualName, NonEmpty Nat)) -> {0 ls : List (Heading r)}
+splitEffectsWith : TotalMap QualName (List (QualName, NonEmpty Nat))
+                -> TotalMap QualName (List (List Nat, QualName, NonEmpty Nat))
+                -> {0 ls : List (Heading r)}
                 -> List (Write.Change r ls) -> (Effects, TotalMap QualName (List (NonEmpty Nat)))
-splitEffectsWith accMap changes =
+splitEffectsWith accMap trigMap changes =
   let direct = MkEffects (foldl (\m, c => insertWithMap (++) (relRefName c.target) (changeEffects c) m) emptyMap changes)
       advs = foldl addAdv emptyMap changes
   in (direct, advs)
   where
-    movesMembers : Write.Change r ls -> Bool
-    movesMembers c = case c.op of
-      InsertOp _ => True
-      PutOp => True
-      DeleteOp => True
-      DeleteUnderOp _ => True
-      UpdateOp => False
     addAdv : TotalMap QualName (List (NonEmpty Nat)) -> Write.Change r ls -> TotalMap QualName (List (NonEmpty Nat))
-    addAdv m c = if movesMembers c
-      then foldl (\m', (o, ps) => insertWithMap (++) o [ps] m') m (lookupOr [] (lookupMap (relRefName c.target) accMap))
-      else m
+    addAdv m c = case c.op of
+      UpdateOp =>
+        let setCols = updateDirectPositions c in
+        foldl (\m', (touch, o, ps) =>
+          if any (\p => elem p setCols) touch then insertWithMap (++) o [ps] m' else m')
+          m (lookupOr [] (lookupMap (relRefName c.target) trigMap))
+      _ =>
+        foldl (\m', (o, ps) => insertWithMap (++) o [ps] m')
+          m (lookupOr [] (lookupMap (relRefName c.target) accMap))
 
 combineEffects : Effects -> TotalMap QualName (List (NonEmpty Nat)) -> Effects
 combineEffects direct advs =
   MkEffects (foldl (\m, (o, pss) => insertWithMap (++) o (map Updates pss) m) direct.byRelation (mapToList advs))
 
-effectsOfWith : TotalMap QualName (List (QualName, NonEmpty Nat)) -> {0 ls : List (Heading r)} -> List (Write.Change r ls) -> Effects
-effectsOfWith accMap changes = let (direct, advs) = splitEffectsWith accMap changes in combineEffects direct advs
+effectsOfWith : TotalMap QualName (List (QualName, NonEmpty Nat))
+             -> TotalMap QualName (List (List Nat, QualName, NonEmpty Nat))
+             -> {0 ls : List (Heading r)} -> List (Write.Change r ls) -> Effects
+effectsOfWith accMap trigMap changes = let (direct, advs) = splitEffectsWith accMap trigMap changes in combineEffects direct advs
 
 effectsOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (Write.Change (rosterOf (envOf s)) ls) -> Effects
-effectsOf s changes = effectsOfWith (catSchemaCacheOf s []).accumulatorsByMember changes
+effectsOf s changes =
+  let cache = catSchemaCacheOf s [] in
+  effectsOfWith cache.accumulatorsByMember cache.foldTriggers changes
 
 ||| What a write's changes do, by relation, over a cache built once for the schema: what a pass outside the catalogue
 ||| reads a program's moves off (Den.Wakes: the flows a committed write can make work for).
 export
 changesEffects : CatSchemaCache s -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (Write.Change (rosterOf (envOf s)) ls) -> Effects
-changesEffects cache changes = effectsOfWith cache.accumulatorsByMember changes
+changesEffects cache changes = effectsOfWith cache.accumulatorsByMember cache.foldTriggers changes
 
 ||| How a set-wise check's probes read the parent: a plain read (its rows never leave), or a locking read in a mode.
 public export
@@ -3211,7 +3268,7 @@ export
 commitProbesWith : {s : CheckedSchema} -> CatSchemaCache s -> Definitions (rosterOf (envOf s)) -> List (DenialIR s) -> (founded : List (Founded s))
                 -> WriteIR (rosterOf (envOf s)) -> List (CommitProbe s)
 commitProbesWith cache d denials founded w =
-  let (direct, advs) = splitEffectsWith cache.accumulatorsByMember (filter (\c => not (memberMap (relRefName c.target) cache.emptySet)) (writeChanges w)) in
+  let (direct, advs) = splitEffectsWith cache.accumulatorsByMember cache.foldTriggers (filter (\c => not (memberMap (relRefName c.target) cache.emptySet)) (writeChanges w)) in
   probesFor s d direct advs founded
     cache.liveChecks
     cache.liveTuples
@@ -4357,8 +4414,28 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
                               [MkAccess oq (KeyUpd KeyOrder NonKeyColumns pkA accA) bs ProgramAccess])
 
     appendsBefore : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome (List Statement)
-    appendsBefore rows c = if not (movesChange c) then Done [] else
-      case relationNamed s (relRefName c.target) of
+    appendsBefore rows c = case c.op of
+      UpdateOp => case relationNamed s (relRefName c.target) of
+        Missing => Done []
+        Found r =>
+          let setCols = updateDirectPositions c in
+          mapOutcome concat $ gatherAll (\q =>
+            let groupPos = map (columnPos . childColumn) (neToList (nativePairs q.inclusion))
+                touchedGroup = any (\p => elem p groupPos) setCols
+                folds = foldsOver s q
+                touchedFolds = filter (\f => any (\p => elem p setCols) (foldTouchPositions s f)) folds in
+            if touchedGroup
+              then mapOutcome (\st => [st])
+                     (mapOutcome (ownerUpdateStmt q.owner (columnPos q.count :: map (\f => columnPos f.end) folds))
+                       (pairedGroupOf s rows c q.owner (nativePairAt q.inclusion)))
+              else case touchedFolds of
+                [] => Done []
+                (_ :: _) =>
+                  mapOutcome (\st => [st])
+                    (mapOutcome (ownerUpdateStmt q.owner (map (\f => columnPos f.end) touchedFolds))
+                      (pairedGroupOf s rows c q.owner (nativePairAt q.inclusion))))
+            (memberSequences s r)
+      _ => case relationNamed s (relRefName c.target) of
         Missing => Done []
         Found r => gatherAll (\q =>
           mapOutcome (ownerUpdateStmt q.owner (columnPos q.count :: map (\f => columnPos f.end) (foldsOver s q)))

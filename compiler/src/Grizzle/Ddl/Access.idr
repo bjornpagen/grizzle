@@ -30,6 +30,7 @@ import Grizzle.Access.Privileges
 import Grizzle.Scalar.Sql
 import Grizzle.Ddl.Claims
 import Grizzle.Ddl.Outcomes
+import Grizzle.Analysis.Catalogue as AC
 
 %default total
 
@@ -328,6 +329,23 @@ authorityObjects cat roles views privileges advice =
     changesMembers : Privileges -> Bool
     changesMembers pv = pv.deletes || not (null pv.inserts)
 
+    -- Whether `pv` advances `sq`'s count and which folds over `sq` it advances: inserts/deletes advance the count and
+    -- every fold; in-place updates advance only the folds whose step or filter columns `pv.updates` touches (or the
+    -- count and every fold if a group column is updated), granting nothing for updates of unrelated columns.
+    familyTouched : Decl (envOf sch) KRelation -> Privileges -> CheckedSequence sch -> (Bool, List (CheckedFold sch))
+    familyTouched r pv sq =
+      if changesMembers pv then (True, foldsOver sch sq)
+      else if null pv.updates then (False, [])
+      else
+        let updPos : List Nat
+            updPos = concatMap (\c => if elem (Authored (columnName sch c)) pv.updates then [columnPos c] else []) (neToList (columns sch r))
+            groupPos : List Nat
+            groupPos = map (columnPos . childColumn) (neToList (nativePairs sq.inclusion))
+            folds = foldsOver sch sq in
+        if any (\p => elem p groupPos) updPos
+          then (True, folds)
+          else (False, filter (\f => any (\p => elem p updPos) (AC.foldTouchPositions sch f)) folds)
+
     -- User type schemas referenced by columns a role touches (read role: pv.reads; writer role: writerReads, inserts,
     -- updates, deletes, and sequence/hierarchy owner keys and accumulators).
     columnSchemas : Bool -> List (QualName, Privileges) -> List SchemaName
@@ -339,11 +357,14 @@ authorityObjects cat roles views privileges advice =
           else pv.deletes || elem a pv.writerReads || elem a pv.inserts || elem a pv.updates
         familySchemas : Decl (envOf sch) KRelation -> Privileges -> List SchemaName
         familySchemas r pv =
-          if isReader || not (changesMembers pv) then []
-          else concatMap (\sq =>
-                 concatMap (\c => tySchemas typeFuel (columnType sch c)) (sq.count :: neToList (primaryKey sch sq.owner))
-                   ++ concatMap (\f => tySchemas typeFuel (columnType sch f.end)) (foldsOver sch sq)) (memberSequences sch r)
-               ++ (case hierarchyOf sch r of
+          if isReader || (not (changesMembers pv) && null pv.updates) then []
+          else concatMap (\sq => case familyTouched r pv sq of
+                 (False, []) => []
+                 (withCount, fs) =>
+                   (if withCount then tySchemas typeFuel (columnType sch sq.count) else [])
+                     ++ concatMap (\c => tySchemas typeFuel (columnType sch c)) (neToList (primaryKey sch sq.owner))
+                     ++ concatMap (\f => tySchemas typeFuel (columnType sch f.end)) fs) (memberSequences sch r)
+               ++ (if not (changesMembers pv) then [] else case hierarchyOf sch r of
                      Missing => []
                      Found (q ** _) =>
                        tySchemas typeFuel (columnType sch q.count)
@@ -398,19 +419,20 @@ authorityObjects cat roles views privileges advice =
 
     -- Tables and columns read or updated for every family reached by a principal's writes.
     familyOf : (QualName, Privileges) -> Outcome (List ((QualName, QualIdent), (QualName, QualIdent), List SqlIdent, List SqlIdent, List SqlIdent))
-    familyOf (rel, pv) = case changesMembers pv of
-     False => Done []
-     True => case relationNamed sch rel of
+    familyOf (rel, pv) = if not (changesMembers pv) && null pv.updates then Done [] else case relationNamed sch rel of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
-      Found r => Done (map (family r) (memberSequences sch r) ++ grows r)
+      Found r => Done (concatMap (family r) (memberSequences sch r) ++ (if changesMembers pv then grows r else []))
       where
-        family : Decl (envOf sch) KRelation -> CheckedSequence sch -> ((QualName, QualIdent), (QualName, QualIdent), List SqlIdent, List SqlIdent, List SqlIdent)
-        family r sq =
-          let oq = declName (envOf sch) sq.owner
-              accs = catAttribute cat (Authored $ columnName sch sq.count) :: map (\f => catAttribute cat (Authored $ columnName sch f.end)) (foldsOver sch sq)
-              okey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch sq.owner))
-              mkey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch r)) in
-          ((oq, catTable cat oq), (rel, catTable cat rel), okey ++ accs, accs, mkey)
+        family : Decl (envOf sch) KRelation -> CheckedSequence sch -> List ((QualName, QualIdent), (QualName, QualIdent), List SqlIdent, List SqlIdent, List SqlIdent)
+        family r sq = case familyTouched r pv sq of
+          (False, []) => []
+          (withCount, fs) =>
+            let oq = declName (envOf sch) sq.owner
+                accs = (if withCount then [catAttribute cat (Authored $ columnName sch sq.count)] else [])
+                         ++ map (\f => catAttribute cat (Authored $ columnName sch f.end)) fs
+                okey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch sq.owner))
+                mkey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch r)) in
+            [((oq, catTable cat oq), (rel, catTable cat rel), okey ++ accs, accs, mkey)]
         -- a hierarchy's relation is its own members' owner: an insert advances its parents' count, each parent read by
         -- its key and its count
         grows : Decl (envOf sch) KRelation -> List ((QualName, QualIdent), (QualName, QualIdent), List SqlIdent, List SqlIdent, List SqlIdent)
