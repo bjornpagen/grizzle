@@ -605,6 +605,12 @@ hmacSql kIn mIn k m = MkRendered helpersOf (\_, ns => Done (hmac (bytesOf ns kIn
           inner = cat FnSha256 [EBinOp OpConcat (xored kb 0x3636363636363636) message] in
       cat FnSha256 [EBinOp OpConcat (xored kb 0x5c5c5c5c5c5c5c5c) inner]
 
+export
+txUtcDateSql : {0 ar : Nat} -> SqlExpr ar NotNull
+txUtcDateSql =
+  EBinOp OpAdd epoch
+    (ECast (ECast (EBinOp OpDiv (epochReading ResolutionMillis (cat FnNow [])) (int 86400000)) (TyBuiltin TInt8)) (TyBuiltin TInt4))
+
 ||| A function applied to its arguments, rendered: the helpers it calls and its expression.
 export
 scalarRendered : {0 r : Roster} -> {0 ar : Nat} -> (f : ScalarFn r) -> Vect (fnArity f) (SqlExpr ar NotNull) -> Rendered r ar

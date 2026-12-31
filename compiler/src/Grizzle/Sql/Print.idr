@@ -2223,11 +2223,11 @@ modeFlag LockExclusive = kw KTrue
 modeFlag LockShared = kw KFalse
 
 rankArm : LockKey -> Sql
-rankArm (MkLockKey _ m q) =
+rankArm (MkLockKey _ _ m q) =
   kw KSelect <~> localDot LocalL LocalId <~> kw KAs <~> local LocalId <+> pu PComma <~> modeFlag m <~> kw KAs <~> local LocalX
     <~> kw KFrom <~> parens (selectSql q) <~> kw KAs <~> local LocalL <+> parens (local LocalId)
 
--- Merge identical lock SELECT arms, keeping LockExclusive whenever any duplicate arm requests exclusive mode.
+-- Merge identical lock SELECT arms within one tier, keeping LockExclusive whenever any duplicate arm requests exclusive mode.
 coalesceLocks : List LockKey -> List LockKey
 coalesceLocks = go []
   where
@@ -2241,7 +2241,7 @@ coalesceLocks = go []
     insertArm lk ((kSql, cur) :: rest) =
       let s = render (selectSql lk.keys) in
       if s == kSql
-        then (kSql, MkLockKey cur.rank (stronger cur.mode lk.mode) cur.keys) :: rest
+        then (kSql, MkLockKey cur.tier cur.rank (stronger cur.mode lk.mode) cur.keys) :: rest
         else (kSql, cur) :: insertArm lk rest
 
     go : List (String, LockKey) -> List LockKey -> List LockKey
@@ -2254,42 +2254,79 @@ singleLockExpr : SelectStmt 0 -> Maybe (SqlExpr 0 NotNull)
 singleLockExpr (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr e _ ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset) = Just e
 singleLockExpr _ = Nothing
 
-needsLockLoop : LockStatement ev dp -> Bool
-needsLockLoop (MkLockStatement [] _ _ _) = False
-needsLockLoop (MkLockStatement (k :: ks) _ _ _) = case coalesceLocks (k :: ks) of
-  [MkLockKey _ _ q] => case singleLockExpr q of { Just _ => False; Nothing => True }
+tierNeedsLoop : List LockKey -> Bool
+tierNeedsLoop [] = False
+tierNeedsLoop ks = case coalesceLocks ks of
+  [] => False
+  [MkLockKey _ _ _ q] => case singleLockExpr q of { Just _ => False; Nothing => True }
   _ => True
 
--- Every id once, in its strongest requested mode, in id order alone: one global order whatever the ranks. Admitted first:
--- the window counts every distinct id before the first is locked, and a call past its transaction's share of the lock
--- table (max_locks_per_transaction, the server's own) by its ids and what its transaction holds beside them is refused
--- GZ005, its DETAIL the entries it would take, holding no advisory lock. A single scalar lock specializes directly to
--- one `PERFORM pg_advisory_xact_lock[_shared](<expr>);` without a cursor loop or window sort.
+needsLockLoop : LockStatement ev dp -> Bool
+needsLockLoop (MkLockStatement ks _ _ _) =
+  let t1 = filter (\k => k.tier == LockTierBase) ks
+      t2 = filter (\k => k.tier == LockTierUnique) ks in
+  tierNeedsLoop t1 || tierNeedsLoop t2
+
+needsTierCount : LockStatement ev dp -> Bool
+needsTierCount (MkLockStatement ks _ _ _) =
+  let t1 = filter (\k => k.tier == LockTierBase) ks
+      t2 = filter (\k => k.tier == LockTierUnique) ks in
+  tierNeedsLoop t1 && not (isNil t2)
+
+-- Split an int8 lock id into two signed int4 halves via big-endian int8send + substr::int4 (bijective across all 2^64
+-- int8 values, never overflowing int4) for PostgreSQL's Tier-2 `(int4, int4)` advisory lock namespace (`objsubid = 2`).
+advisoryCall : LockTier -> AdvisoryMode -> Sql -> Sql
+advisoryCall LockTierBase m idSql =
+  let fn = case m of { LockExclusive => FnAdvisoryXactLock; LockShared => FnAdvisoryXactLockShared } in
+  catalogFn fn <+> parens idSql
+advisoryCall LockTierUnique m idSql =
+  let fn = case m of { LockExclusive => FnAdvisoryXactLock; LockShared => FnAdvisoryXactLockShared }
+      sent = catalogFn FnInt8Send <+> parens idSql
+      hi = castTo (catalogFn FnSubstr <+> parens (commaSep [sent, nat 1, nat 4])) (TyBuiltin TInt4)
+      lo = castTo (catalogFn FnSubstr <+> parens (commaSep [sent, nat 5, nat 4])) (TyBuiltin TInt4) in
+  catalogFn fn <+> parens (commaSep [hi, lo])
+
+-- Every id once, in its strongest requested mode, in id order alone within each tier (Tier 1 `bigint` strictly before
+-- Tier 2 `(int4, int4)`). Admitted first: the window counts every distinct id before the first is locked, and a call
+-- past its transaction's share of the lock table (`max_locks_per_transaction`) by its ids and `reserve` (plus any Tier-1
+-- count when running Tier 2) is refused GZ005 holding no further advisory lock.
 lockLines : AdviceMode -> LockStatement ev dp -> List Line
 lockLines _ (MkLockStatement [] _ _ _) = []
-lockLines mode (MkLockStatement (k :: ks) reserve a _) =
-  case coalesceLocks (k :: ks) of
-    [] => []
-    [MkLockKey _ m q] => case singleLockExpr q of
+lockLines mode (MkLockStatement ks reserve a _) =
+  let t1 = coalesceLocks (filter (\k => k.tier == LockTierBase) ks)
+      t2 = coalesceLocks (filter (\k => k.tier == LockTierUnique) ks) in
+  case (t1, t2) of
+    ([], []) => []
+    (arms1, []) => emitTier LockTierBase (nat reserve) Nothing arms1
+    ([], arms2) => emitTier LockTierUnique (nat reserve) Nothing arms2
+    ([MkLockKey _ _ m q], arms2) => case singleLockExpr q of
       Just e =>
-        let takingConst = nat (S reserve)
-            fn = case m of { LockExclusive => FnAdvisoryXactLock; LockShared => FnAdvisoryXactLockShared } in
-        advised mode a $
-          line (kw KIf <~> takingConst <~> op OpGt
-               <~> castTo (kw KCurrentSetting <+> parens (plain (PlainSetting MaxLocksPerTransaction))) (TyBuiltin TInt4) <~> kw KThen)
-            ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlLockShareExceeded))
-                                   , assign (kw KMessage) (plain (PlainMessage LockShareExceeded))
-                                   , assign (kw KDetail) (castTo takingConst (TyBuiltin TText)) ]))
-            ++ endIf
-            ++ line (kw KPerform <~> catalogFn fn <+> parens (exprSql bare e) <+> semi)
-      Nothing => loopLines [MkLockKey k.rank m q]
-    arms => loopLines arms
+        emitScalar LockTierBase m e (nat (S reserve))
+          ++ emitTier LockTierUnique (nat (S reserve)) Nothing arms2
+      Nothing =>
+        emitLoop LockTierBase (nat reserve) (Just LocalT) [MkLockKey LockTierBase 0 m q]
+          ++ emitTier LockTierUnique (local LocalT <~> op OpAdd <~> nat reserve) Nothing arms2
+    (arms1, arms2) =>
+      emitLoop LockTierBase (nat reserve) (Just LocalT) arms1
+        ++ emitTier LockTierUnique (local LocalT <~> op OpAdd <~> nat reserve) Nothing arms2
   where
-    taking : Sql
-    taking = localDot LocalLock LocalN <~> op OpAdd <~> nat reserve
+    emitScalar : LockTier -> AdvisoryMode -> SqlExpr 0 NotNull -> Sql -> List Line
+    emitScalar tier m e takingConst =
+      advised mode a $
+        line (kw KIf <~> takingConst <~> op OpGt
+             <~> castTo (kw KCurrentSetting <+> parens (plain (PlainSetting MaxLocksPerTransaction))) (TyBuiltin TInt4) <~> kw KThen)
+          ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlLockShareExceeded))
+                                 , assign (kw KMessage) (plain (PlainMessage LockShareExceeded))
+                                 , assign (kw KDetail) (castTo (parens takingConst) (TyBuiltin TText)) ]))
+          ++ endIf
+          ++ line (kw KPerform <~> advisoryCall tier m (exprSql bare e) <+> semi)
 
-    loopLines : List LockKey -> List Line
-    loopLines arms =
+    emitLoop : LockTier -> Sql -> Maybe FixedObj -> List LockKey -> List Line
+    emitLoop tier baseReserve saveCount arms =
+      let taking = localDot LocalLock LocalN <~> op OpAdd <~> baseReserve
+          saveLine = case saveCount of
+            Nothing => []
+            Just v => deeper (line (assign (local v) (localDot LocalLock LocalN) <+> semi)) in
       advised mode a $
         line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
           <~> commaSep [ localDot LocalD LocalId, localDot LocalD LocalX
@@ -2305,11 +2342,32 @@ lockLines mode (MkLockStatement (k :: ks) reserve a _) =
                                        , assign (kw KMessage) (plain (PlainMessage LockShareExceeded))
                                        , assign (kw KDetail) (castTo (parens taking) (TyBuiltin TText)) ])))
         ++ deeper endIf
+        ++ saveLine
         ++ deeper (line (kw KIf <~> localDot LocalLock LocalX <~> kw KThen
-          <~> kw KPerform <~> catalogFn FnAdvisoryXactLock <+> parens (localDot LocalLock LocalId) <+> semi
-          <~> kw KElse <~> kw KPerform <~> catalogFn FnAdvisoryXactLockShared <+> parens (localDot LocalLock LocalId) <+> semi
+          <~> kw KPerform <~> advisoryCall tier LockExclusive (localDot LocalLock LocalId) <+> semi
+          <~> kw KElse <~> kw KPerform <~> advisoryCall tier LockShared (localDot LocalLock LocalId) <+> semi
           <~> kws [KEnd, KIf] <+> semi))
         ++ line (kws [KEnd, KLoop] <+> semi)
+
+    emitTier : LockTier -> Sql -> Maybe FixedObj -> List LockKey -> List Line
+    emitTier _ _ _ [] = []
+    emitTier tier baseReserve saveCount [MkLockKey _ r m q] = case singleLockExpr q of
+      Just e =>
+        -- Preserve exact single-scalar SQL (`4::text` rather than `(4)::text`) for Tier-1-only single locks.
+        case (tier, saveCount) of
+          (LockTierBase, Nothing) =>
+            let takingConst = nat (S reserve) in
+            advised mode a $
+              line (kw KIf <~> takingConst <~> op OpGt
+                   <~> castTo (kw KCurrentSetting <+> parens (plain (PlainSetting MaxLocksPerTransaction))) (TyBuiltin TInt4) <~> kw KThen)
+                ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlLockShareExceeded))
+                                       , assign (kw KMessage) (plain (PlainMessage LockShareExceeded))
+                                       , assign (kw KDetail) (castTo takingConst (TyBuiltin TText)) ]))
+                ++ endIf
+                ++ line (kw KPerform <~> advisoryCall tier m (exprSql bare e) <+> semi)
+          _ => emitScalar tier m e (nat 1 <~> op OpAdd <~> baseReserve)
+      Nothing => emitLoop tier baseReserve saveCount [MkLockKey tier r m q]
+    emitTier tier baseReserve saveCount arms = emitLoop tier baseReserve saveCount arms
 
 declLines : (SqlIdent, SqlType) -> List Line
 declLines (v, t@(TyArray _)) = line (ident v <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
@@ -2483,6 +2541,7 @@ fnBodySql mode binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ (if needsLockLoop lk then line (local LocalLock <~> kw KRecord <+> semi) else [])
+      ++ (if needsTierCount lk then line (local LocalT <~> builtin TInt8 <~> pu PAssign <~> nat 0 <+> semi) else [])
       ++ line (local LocalDiscard <~> kw KBigint <+> semi)
       ++ (if needsCursor then line (local LocalR <~> kw KRecord <+> semi) ++ line (local LocalP <~> pgCatalog KRefcursor <+> semi) else [])
       ++ (if anyStmt isNative bodyStmts then line (local LocalConstraint <~> builtin TText <+> semi) else [])

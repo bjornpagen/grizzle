@@ -37,9 +37,11 @@ rowLockOf (PredSel _ _) = NoRowLock
 rowLockOf (Ins o _) = TakesRows InsertKeyRow o
 rowLockOf (KeyUpd o NonKeyColumns _ _) = TakesRows NoKeyUpdateRow o
 rowLockOf (KeyUpd o GroupKeyColumns _ _) = TakesRows UpdateRow o
+rowLockOf (KeyUpd o (KeyableUniqueColumns _) _ _) = TakesRows UpdateRow o
 rowLockOf (KeyUpd o KeyColumns _ _) = TakesRows UpdateRow o
 rowLockOf (PredUpd o NonKeyColumns _ _ _) = TakesRows NoKeyUpdateRow o
 rowLockOf (PredUpd o GroupKeyColumns _ _ _) = TakesRows UpdateRow o
+rowLockOf (PredUpd o (KeyableUniqueColumns _) _ _ _) = TakesRows UpdateRow o
 rowLockOf (PredUpd o KeyColumns _ _ _) = TakesRows UpdateRow o
 rowLockOf (KeyDel o) = TakesRows UpdateRow o
 rowLockOf (PredDel o _) = TakesRows UpdateRow o
@@ -72,8 +74,11 @@ rowLockMode e = case rowLockOf e.access.op of
 export
 entersSecondaryUnique : AccessOp -> Bool
 entersSecondaryUnique (Ins _ WithSecondaryUnique) = True
+entersSecondaryUnique (Ins _ (KeyableSecondaryUnique _)) = True
 entersSecondaryUnique (KeyUpd _ KeyColumns _ _) = True
+entersSecondaryUnique (KeyUpd _ (KeyableUniqueColumns _) _ _) = True
 entersSecondaryUnique (PredUpd _ KeyColumns _ _ _) = True
+entersSecondaryUnique (PredUpd _ (KeyableUniqueColumns _) _ _ _) = True
 entersSecondaryUnique (Ins _ GroupScopedUnique) = False
 entersSecondaryUnique (Ins _ KeySlotOnly) = False
 entersSecondaryUnique (KeyUpd _ GroupKeyColumns _ _) = False
@@ -86,6 +91,22 @@ entersSecondaryUnique (KeyDel _) = False
 entersSecondaryUnique (PredDel _ _) = False
 entersSecondaryUnique (KeyLock _ _ _) = False
 entersSecondaryUnique (PredLock _ _ _) = False
+
+||| If `op` enters only plain-column cross-group secondary unique indexes, return all of their constraint refs.
+export
+keyableUniqueRefs : AccessOp -> Lookup (NonEmpty ConstraintRef)
+keyableUniqueRefs (Ins _ (KeyableSecondaryUnique refs)) = Found refs
+keyableUniqueRefs (KeyUpd _ (KeyableUniqueColumns refs) _ _) = Found refs
+keyableUniqueRefs (PredUpd _ (KeyableUniqueColumns refs) _ _ _) = Found refs
+keyableUniqueRefs _ = Missing
+
+||| Whether an access enters an unkeyable cross-group secondary/overlap unique index (requiring `RelationLock`).
+export
+entersUnkeyableSecondary : AccessOp -> Bool
+entersUnkeyableSecondary (Ins _ WithSecondaryUnique) = True
+entersUnkeyableSecondary (KeyUpd _ KeyColumns _ _) = True
+entersUnkeyableSecondary (PredUpd _ KeyColumns _ _ _) = True
+entersUnkeyableSecondary _ = False
 
 ||| Whether an access waits in a secondary unique/exclusion index whose equality columns all include the relation's
 ||| declared lock group's lead: two calls holding different keys of the declared lock group (or its grain) can never
@@ -112,6 +133,7 @@ rowModeOf op = case rowLockOf op of
 ||| serializes that wait only if its key leads the relation's key (a declared group); a constraint's key group
 ||| does not (two inserts of one key under two foreign keys take two lock ids and still wait on each other).
 keyWaitServes : (insertWait : Bool) -> Serializer -> Bool
+keyWaitServes False (ByTargetSets _ _) = False
 keyWaitServes False _ = True
 keyWaitServes True (ByGroup (Declared _) _ _) = True
 keyWaitServes True (ByGroup (ConstraintKey _) _ _) = False
@@ -119,6 +141,9 @@ keyWaitServes True (ByGroup (ConstraintKey _) _ _) = False
 keyWaitServes True (ByGroup (GrainOf _ _) _ _) = True
 -- a stored derived relation's key IS its primary key: two inserts of one key share its StoredKey lock
 keyWaitServes True (ByGroup (StoredKey _) _ _) = True
+keyWaitServes True (ByGroup (UniqueKey _) _ _) = False
+keyWaitServes True (ByGroup (UniqueExisting _ _ _) _ _) = False
+keyWaitServes True (ByTargetSets _ _) = False
 keyWaitServes True (ByRelation _) = True
 
 inserts : RowMode -> Bool
@@ -128,6 +153,7 @@ inserts _ = False
 ||| Whether an access writes a tuple version (`xmin` / non-lock-only `xmax`): pure locking reads (`KeyLock`, `PredLock`)
 ||| set `HEAP_XMAX_IS_LOCKED_ONLY`, so PostgreSQL's `HeapTupleSatisfiesDirty` never makes a cross-group secondary unique
 ||| (`_bt_check_unique`) or exclusion check wait on them.
+export
 modifiesTuple : AccessOp -> Bool
 modifiesTuple (Ins _ _) = True
 modifiesTuple (KeyUpd _ _ _ _) = True
@@ -136,14 +162,66 @@ modifiesTuple (KeyDel _) = True
 modifiesTuple (PredDel _ _) = True
 modifiesTuple _ = False
 
+-- The Tier-2 lock targets an access `a` must hold to cover every value of cross-group secondary unique `u` it touches:
+-- - `Ins`: `UniqueKey u` (the newly inserted key value);
+-- - `KeyUpd`/`PredUpd` touching `u`: BOTH `UniqueKey u` (new value) AND `UniqueExisting u rel g` (old value, plus `Declared g`);
+-- - `KeyUpd(NonKeyColumns/GroupKeyColumns/other unique)` / `KeyDel` / `PredDel`: `UniqueExisting u rel g` (old value, plus `Declared g`).
+uniqueTargetsFor : Access -> ConstraintRef -> Lookup (List LockTarget)
+uniqueTargetsFor a u =
+  let newT = mapLookup (\b => GroupAt b.bindGroup b.bindKey) (findFirst (\b => b.bindGroup == UniqueKey u) a.binds)
+      existPair = firstFound (\b => case b.bindGroup of
+                    UniqueExisting u' _ g =>
+                      if u' == u && any (\d => andB (d.bindGroup == Declared g) (d.bindKey == b.bindKey)) a.binds
+                        then Found [GroupAt (Declared g) b.bindKey, GroupAt b.bindGroup b.bindKey]
+                        else Missing
+                    _ => Missing) a.binds
+      mutatesU = case a.op of
+        KeyUpd _ (KeyableUniqueColumns refs) _ _ => elem u (neToList refs)
+        KeyUpd _ KeyColumns _ _ => True
+        PredUpd _ (KeyableUniqueColumns refs) _ _ _ => elem u (neToList refs)
+        PredUpd _ KeyColumns _ _ _ => True
+        _ => False
+   in case a.op of
+        Ins _ _ => mapLookup (\t => [t]) newT
+        KeyUpd _ _ _ _ =>
+          if mutatesU
+            then case (newT, existPair) of
+              (Found nt, Found ep) => Found (nt :: ep)
+              _ => Missing
+            else existPair
+        PredUpd _ _ _ _ _ =>
+          if mutatesU
+            then case (newT, existPair) of
+              (Found nt, Found ep) => Found (nt :: ep)
+              _ => Missing
+            else existPair
+        KeyDel _ => existPair
+        PredDel _ _ => existPair
+        _ => Missing
+
+export
+allUniqueTargetsFor : Access -> List ConstraintRef -> Lookup (List LockTarget)
+allUniqueTargetsFor _ [] = Found []
+allUniqueTargetsFor a (u :: us) = case (uniqueTargetsFor a u, allUniqueTargetsFor a us) of
+  (Found ts, Found more) => Found (ts ++ more)
+  _ => Missing
+
+dedupTargets : List LockTarget -> List LockTarget
+dedupTargets = go []
+  where
+    go : List LockTarget -> List LockTarget -> List LockTarget
+    go acc [] = reverse acc
+    go acc (x :: xs) = if elem x acc then go acc xs else go (x :: acc) xs
+
 ||| A directed wait link between two row-locking classes of one relation: a member of `fromClass` (the waiter) can wait
 ||| on a lock held by a member of `toClass` (the holder), with the serializers that prevent that wait.
 |||
 ||| Cross-group secondary unique/exclusion waits occur when `fromClass` `entersSecondaryUnique` AND `toClass`
-||| `modifiesTuple`, and are serialized only by the whole-relation lock. Every other wait is on a heap tuple, primary
-||| key, or group-scoped unique index: because a declared lock group's lead columns are an immutable prefix of the
-||| primary key, two calls on disjoint group keys touch disjoint tuples and disjoint PK/group-scoped index slots, so the
-||| declared lock group (or its grain or stored key) serializes it even when the holder also enters a secondary unique.
+||| `modifiesTuple`. For plain-column cross-group unique indexes (`KeyableSecondaryUnique` / `KeyableUniqueColumns`),
+||| the wait is serialized EITHER by the whole-relation lock OR by the conjunction of a shared PK-leading lock group
+||| (`Declared`/`GrainOf`/`StoredKey`) AND Tier-2 `UniqueKey`/`UniqueExisting` locks covering every unique index `c`
+||| enters (locking both old and new values on mutating updates/puts, and existing values on non-key updates/deletes).
+||| Every unkeyable secondary/exclusion wait is serialized only by `RelationLock`.
 public export
 record RowLink where
   constructor MkRowLink
@@ -155,13 +233,27 @@ rowLinkOf : AccessClass -> AccessClass -> List RowLink
 rowLinkOf c d = case (rowModeOf c.sample.op, rowModeOf d.sample.op) of
   (Found mc, Found md) =>
     if andB (entersSecondaryUnique c.sample.op) (modifiesTuple d.sample.op)
-      then [MkRowLink c.classId d.classId (serializerOfLocks c d (RelationLock c.sample.rel) (RelationLock d.sample.rel))]
+      then
+        let wholeS = serializerOfLocks c d (RelationLock c.sample.rel) (RelationLock d.sample.rel)
+            keyedS = case keyableUniqueRefs c.sample.op of
+              Missing => []
+              Found refs => case (allUniqueTargetsFor c.sample (neToList refs), allUniqueTargetsFor d.sample (neToList refs)) of
+                (Found uc, Found ud) =>
+                  let declPairs = concatMap (\s => case s of
+                                    ByGroup g kc kd => if keyWaitServes True s then [(GroupAt g kc, GroupAt g kd)] else []
+                                    _ => []) (neToList (serializersOf c.sample d.sample)) in
+                  concatMap (\(dc, dd) =>
+                    serializerOfLockSets c d
+                      (MkNonEmpty dc (dedupTargets (filter (/= dc) uc)))
+                      (MkNonEmpty dd (dedupTargets (filter (/= dd) ud)))) declPairs
+                _ => []
+         in [MkRowLink c.classId d.classId (keyedS ++ wholeS)]
       else if not (rowConflict mc md) then []
       else
         let needsDeclared = orB (orB (inserts mc) (inserts md))
                                 (orB (orB (entersGroupScopedUnique c.sample.op) (entersGroupScopedUnique d.sample.op))
                                      (orB (entersSecondaryUnique c.sample.op) (entersSecondaryUnique d.sample.op)))
-            ss = concatMap (\s => let (tc, td) = serializerTargets s in serializerOfLocks c d tc td)
+            ss = concatMap (\s => let (fs, ts) = serializerLockSets s in serializerOfLockSets c d fs ts)
                    (filter (keyWaitServes needsDeclared) (neToList (serializersOf c.sample d.sample)))
          in [MkRowLink c.classId d.classId ss]
   _ => []
@@ -210,24 +302,49 @@ record ExposedSets where
 
 exposedSets : RowLockers -> Holdings -> ExposedSets
 exposedSets rl h =
-  let subs = foldl (\m, c => insertMap c.classId (subStatuses c) m) emptyMap rl.rowClasses
+  let excl = foldl (\m, (_, xs) =>
+               foldl (\acc, x => case (x.heldMode, x.target) of
+                 (ExclusiveLock, RelationLock r) => insertMap r () acc
+                 _ => acc) m xs) emptyMap (mapToList h.held)
+      wholes = if mapSize excl == 0 then emptyMap
+               else foldl (\m, (p, _) =>
+                 let ws = filter (\(r, _) => memberMap r excl) (wholeHeldOf h p) in
+                 if isNil ws then m else insertMap p ws m) emptyMap (mapToList h.held)
+      relWholes : TotalMap RelRef (TotalMap RelRef ())
+      relWholes = if mapSize wholes == 0 then emptyMap
+                  else mapValues (\cs =>
+                         let ps = mapKeys (foldl (\m, c =>
+                                    if isAfterLockPoint c.lockable
+                                      then foldl (\acc, (p, _) => insertMap p () acc) m c.members
+                                      else m) emptyMap cs) in
+                         foldl (\acc, p => foldl (\a, (r, md) => case md of { ExclusiveLock => insertMap r () a; SharedLock => a })
+                                                 acc (entriesAt p wholes)) emptyMap ps) rl.byRel
+      subs = foldl (\m, c => insertMap c.classId (subStatuses wholes relWholes c) m) emptyMap rl.rowClasses
    in foldl (markLink subs) (MkExposedSets emptyMap emptyMap) rl.rowLinks
   where
-    subStatuses : AccessClass -> List (List TargetMode, List (Nat, Effect))
-    subStatuses c = mapToList (foldl (\m, (p, e) => insertWithMap (++) (statusOf h p c) [(p, e)] m) emptyMap c.members)
+    subStatuses : TotalMap Nat (List (RelRef, LockMode)) -> TotalMap RelRef (TotalMap RelRef ()) -> AccessClass -> List ((List TargetMode, List (RelRef, LockMode)), List (Nat, Effect))
+    subStatuses wholes relWholes c =
+      let canGlobal = isAfterLockPoint c.lockable
+          relSet = case lookupMap c.sample.rel relWholes of { Found m => m; Missing => emptyMap }
+          hasRel = mapSize relSet > 0
+          keyFor : Nat -> (List TargetMode, List (RelRef, LockMode))
+          keyFor p = (statusOf h p c, if andB canGlobal hasRel then filter (\(r, _) => memberMap r relSet) (entriesAt p wholes) else [])
+       in mapToList (foldl (\m, (p, e) => insertWithMap (++) (keyFor p) [(p, e)] m) emptyMap c.members)
 
     markAll : List (Nat, Effect) -> TotalMap (Nat, Nat, Nat) () -> TotalMap (Nat, Nat, Nat) ()
     markAll ms m = foldl (\acc, (p, e) => insertMap (p, e.pos, e.sub) () acc) m ms
 
-    markLink : TotalMap Nat (List (List TargetMode, List (Nat, Effect))) -> ExposedSets -> RowLink -> ExposedSets
+    markLink : TotalMap Nat (List ((List TargetMode, List (RelRef, LockMode)), List (Nat, Effect))) -> ExposedSets -> RowLink -> ExposedSets
     markLink subs st l =
       let froms = entriesAt l.fromClass subs
           tos = entriesAt l.toClass subs
+          ser : (List TargetMode, List (RelRef, LockMode)) -> (List TargetMode, List (RelRef, LockMode)) -> Bool
+          ser (sa, wa) (sb, wb) = orB (linkSerialized sa sb l.rowSerializers) (globalSerialized wa wb)
           wait' = foldl (\acc, (sa, ma) =>
-                    if any (\(sb, _) => not (linkSerialized sa sb l.rowSerializers)) tos then markAll ma acc else acc)
+                    if any (\(sb, _) => not (ser sa sb)) tos then markAll ma acc else acc)
                   st.canWait froms
           block' = foldl (\acc, (sb, mb) =>
-                     if any (\(sa, _) => not (linkSerialized sa sb l.rowSerializers)) froms then markAll mb acc else acc)
+                     if any (\(sa, _) => not (ser sa sb)) froms then markAll mb acc else acc)
                    st.canBlock tos
        in MkExposedSets wait' block'
 

@@ -115,6 +115,7 @@ termInput (KeyFromRead n _) = ReadOf n
 termInput (KeyParam _) = NoRows
 termInput (KeyClaim _) = NoRows
 termInput (KeyConst _) = NoRows
+termInput KeyTxUtcDate = NoRows
 
 ||| A key binding's one source, or the first two sources its terms mix: a lock id is one per row of one source, so a
 ||| key over two is no lock statement (Lower.Locks refuses it, KeyFromMixedSources).
@@ -185,6 +186,10 @@ footprintOf rp ix = map close (foldlM add (ownEntries, []) (lockTakes rp ix))
             callKeys = filter (not . keyDrawsRows) (neToList ks)
          in foldlM (checkSource (KeyedGroup g)) () rowKeys
               >>= \_ => foldlM (addKey (KeyedGroup g)) (if isNil rowKeys then fixed else fixed + n, scaled) callKeys
+      -- existing secondary-unique rows under a held Tier-1 declared lock group are read inside the database and
+      -- admitted at runtime by GZ005 (like split-read rows, unknown to the caller's batch packer)
+      GroupTake g@(UniqueExisting _ _ _) ks =>
+        foldlM (checkSource (KeyedGroup g)) () (neToList ks) >>= \_ => Right (fixed, scaled)
       GroupTake g ks => foldlM (addKey (KeyedGroup g)) (fixed, scaled) (neToList ks)
 
     close : (Nat, List (Source, Nat)) -> ProgramFootprint
@@ -218,6 +223,8 @@ groupFrame (KeyedGroup (Declared (MkQualName (MkSchemaName s) n))) = (bytesFromU
 groupFrame (KeyedGroup (ConstraintKey c)) = (bytesFromUtf8 "constraint", map bytesFromUtf8 [constraintId c])
 groupFrame (KeyedGroup (GrainOf (MkQualName (MkSchemaName s) n) _)) = (bytesFromUtf8 "grain", map bytesFromUtf8 [s, n.userNameText])
 groupFrame (KeyedGroup (StoredKey (MkQualName (MkSchemaName s) n))) = (bytesFromUtf8 "stored", map bytesFromUtf8 [s, n.userNameText])
+groupFrame (KeyedGroup (UniqueKey c)) = (bytesFromUtf8 "unique", map bytesFromUtf8 [constraintId c])
+groupFrame (KeyedGroup (UniqueExisting c _ _)) = (bytesFromUtf8 "unique", map bytesFromUtf8 [constraintId c])
 groupFrame (WholeRelation (MkRelRef (MkQualName (MkSchemaName s) n))) = (bytesFromUtf8 "relation", map bytesFromUtf8 [s, n.userNameText])
 
 ||| The 32-byte canonical tag of a lock group: SHA-256 of a domain-separated frame of what it locks (a declared lock
@@ -298,11 +305,13 @@ data ConstSlotTerm : Type where
   ConstParam : String -> ConstSlotTerm
   ConstClaim : String -> ConstSlotTerm
   ConstLit   : String -> ConstSlotTerm
+  ConstTxUtcDate : ConstSlotTerm
 
 Eq ConstSlotTerm where
   ConstParam a == ConstParam b = a == b
   ConstClaim a == ConstClaim b = a == b
   ConstLit a == ConstLit b = a == b
+  ConstTxUtcDate == ConstTxUtcDate = True
   _ == _ = False
 
 extractBatchKey : GroupKey -> Maybe (List (Nat, ConstSlotTerm), FootprintGroupSource)
@@ -321,6 +330,7 @@ extractBatchKey k = go 0 Nothing [] [] (keyTermsOf k.terms)
       KeyParam p => go (S idx) mInp ((idx, ConstParam p) :: cs) fs rest
       KeyClaim c => go (S idx) mInp ((idx, ConstClaim c) :: cs) fs rest
       KeyConst lit => go (S idx) mInp ((idx, ConstLit lit.raw) :: cs) fs rest
+      KeyTxUtcDate => go (S idx) mInp ((idx, ConstTxUtcDate) :: cs) fs rest
       KeyFromRead _ _ => Nothing
 
 ||| Distinct-key lock groups for a program's row-scaled relation-input lock takes, in lock-take order.
@@ -369,6 +379,8 @@ footprintGroupsOf rp ix = map concat (traverse takeGroups (lockTakes rp ix))
       RelationTake _ => Right []
       GroupTake g@(GrainOf _ (FiniteGrain _)) ks =>
         foldlM (checkSource (KeyedGroup g)) () (neToList ks) >>= \_ => Right []
+      GroupTake g@(UniqueExisting _ _ _) ks =>
+        foldlM (checkSource (KeyedGroup g)) () (neToList ks) >>= \_ => Right []
       GroupTake g ks =>
         map closeBuckets (foldlM (addKey (KeyedGroup g)) [] (neToList ks))
 
@@ -382,13 +394,20 @@ advisoryMode : LockMode -> AdvisoryMode
 advisoryMode ExclusiveLock = LockExclusive
 advisoryMode SharedLock = LockShared
 
-||| The keys are the takes one for one, in their order: each key at its take's rank and in its take's mode, its lock
+||| The advisory lock tier of a take: Tier 2 `(int4, int4)` for `UniqueKey` / `UniqueExisting`, Tier 1 `int8` otherwise.
+public export
+takeTier : LockTake -> LockTier
+takeTier t = case t.target of
+  GroupTake g _ => if isUniqueTierGroup g then LockTierUnique else LockTierBase
+  RelationTake _ => LockTierBase
+
+||| The keys are the takes one for one, in their order: each key at its take's tier, rank and mode, its lock
 ||| ids whatever the lowering resolved for that take.
 public export
 data TakesMatchKeys : List LockTake -> List LockKey -> Type where
   NoTakes : TakesMatchKeys [] []
   TakeKey : (sel : SelectStmt 0) -> TakesMatchKeys ts ks
-         -> TakesMatchKeys (t :: ts) (MkLockKey t.rank (advisoryMode t.mode) sel :: ks)
+         -> TakesMatchKeys (t :: ts) (MkLockKey (takeTier t) t.rank (advisoryMode t.mode) sel :: ks)
 
 ||| Proof term: these lock keys are the program's lock statement under the plan: one per take, in its order
 ||| (strictly ascending rank), each in its take's mode and with the lock ids the lowering resolved for that take.
@@ -434,7 +453,7 @@ resolveAll f i (t :: ts) = case f t of
   TakeUnresolved why => Unresolved i why
   TakeSelect sel => case resolveAll f (S i) ts of
     Unresolved j why => Unresolved j why
-    AllResolved ks m => AllResolved (MkLockKey t.rank (advisoryMode t.mode) sel :: ks) (TakeKey sel m)
+    AllResolved ks m => AllResolved (MkLockKey (takeTier t) t.rank (advisoryMode t.mode) sel :: ks) (TakeKey sel m)
 
 ||| The program's lock statement: its takes in rank order, each resolved to its lock ids by the lowering, the
 ||| keys built here so they match the takes one for one in rank and mode. A program the plan gives no lock has

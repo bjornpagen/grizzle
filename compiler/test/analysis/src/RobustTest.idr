@@ -111,6 +111,8 @@ groupName (Declared q) = q.name.userNameText
 groupName (ConstraintKey c) = (constraintPath c).declName.name.userNameText
 groupName (GrainOf q _) = q.name.userNameText ++ "/grain"
 groupName (StoredKey q) = q.name.userNameText ++ "/stored"
+groupName (UniqueKey c) = (constraintPath c).declName.name.userNameText ++ "/unique"
+groupName (UniqueExisting c _ _) = (constraintPath c).declName.name.userNameText ++ "/existing"
 
 showTarget : LockTarget -> String
 showTarget (GroupAt g k) = "group " ++ groupName g ++ "[" ++ show (length (neToList k.keyTys)) ++ "]"
@@ -989,6 +991,102 @@ keyLockVsSecondaryProbe = MkCatalogue
   [ MkConstraintFacts (con "sittingPubId") NativeKey
   , MkConstraintFacts (con "clockSittingFk") NativeInclusion ]
 
+-- G7 Phase 3 regression & soundness tests ---------------------------------------------------------------------
+
+atUniqueKey : (c : String) -> {auto 0 ok : followsNameRule (nameRule c) = True} -> String -> Access -> Access
+atUniqueKey c p a =
+  { binds $= (MkGroupBinding (UniqueKey (con c)) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam p :& KNil)) ::) } a
+
+atUniqueExisting : (c : String) -> {auto 0 ok1 : followsNameRule (nameRule c) = True}
+                -> (r : String) -> {auto 0 ok2 : followsNameRule (nameRule r) = True}
+                -> (g : String) -> {auto 0 ok3 : followsNameRule (nameRule g) = True}
+                -> String -> Access -> Access
+atUniqueExisting c r g p a =
+  { binds $= (MkGroupBinding (UniqueExisting (con c) (MkQualName sch (userNameLit r)) (grp g))
+                             (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam p :& KNil)) ::) } a
+
+||| G7-P3: PutOp (`claimSession`) mutating a plain-column cross-group secondary unique (`sessionIdKey`) alongside
+||| `saveAnswer` (`KeyUpd NonKeyColumns`): ZERO whole-table RelationLocks on both! `claimSession` holds Tier-1
+||| `student` + Tier-2 `UniqueKey(sessionIdKey)` + Tier-2 `UniqueExisting(sessionIdKey, playerSession, student)`;
+||| `saveAnswer` holds ONLY Tier-1 `student`.
+keyableSecondaryUniquePutSwap : Catalogue
+keyableSecondaryUniquePutSwap = MkCatalogue
+  [ writer "claimSession"
+      (stmt (atUniqueKey "sessionIdKey" "sid" (inGroup "student" "s"
+              (acc "playerSession" (Ins KeyOrder (KeyableSecondaryUnique (MkNonEmpty (con "sessionIdKey") []))))))
+            [ atUniqueExisting "sessionIdKey" "playerSession" "student" "s"
+                (atUniqueKey "sessionIdKey" "sid" (inGroup "student" "s"
+                  (acc "playerSession" (KeyUpd KeyOrder (KeyableUniqueColumns (MkNonEmpty (con "sessionIdKey") []))
+                                               (named ["studentId", "targetId"]) (named ["sessionId", "lastSeen"]))))) ])
+      [ stmt (atUniqueKey "sessionIdKey" "sid"
+              (checkRead "sessionIdKey" ViolationRead
+                (acc "playerSession" (PredSel (named ["sessionId"]) (named ["sessionId", "studentId", "targetId"]))))) [] ]
+  , writer "saveAnswer"
+      (stmt (atUniqueExisting "sessionIdKey" "playerSession" "student" "s"
+              (inGroup "student" "s"
+                (acc "playerSession" (KeyUpd KeyOrder NonKeyColumns (named ["studentId", "targetId"]) (named ["lastSeen"]))))) []) []
+  ]
+  [ MkConstraintFacts (con "sessionIdKey") NativeKey ]
+
+||| Soundness control: forged plan giving `claimSession` ONLY `student` + `UniqueKey(sessionIdKey)` (omitting
+||| `UniqueExisting` so swap `S1 <-> S2` would deadlock in PG19!) MUST be refused by `checkPlan`.
+keyablePutSwapMissingExistingForged : List Outcome
+keyablePutSwapMissingExistingForged =
+  let sKey = MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "s" :& KNil)
+      uKey = MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "sid" :& KNil)
+      held = insertMap 1 [MkHeld (GroupAt (Declared (grp "student")) sKey) ExclusiveLock]
+               (insertMap 0 [ MkHeld (GroupAt (Declared (grp "student")) sKey) ExclusiveLock
+                            , MkHeld (GroupAt (UniqueKey (con "sessionIdKey")) uKey) ExclusiveLock ] emptyMap)
+      got = checkPlan keyableSecondaryUniquePutSwap (planOf (MkHoldings held) emptyMap)
+      ok = not (holdsOk got)
+   in [MkOutcome "G7-P3 PutOp swap deadlock: forged plan omitting UniqueExisting refused" ok (checkName got)]
+
+||| Soundness control: forged plan holding `UniqueExisting` WITHOUT its exclusive Tier-1 `Declared` guard MUST be
+||| refused by `checkPlan` as `Malformed (UniqueExistingUnheldGuard)`.
+keyablePutUnguardedExistingForged : List Outcome
+keyablePutUnguardedExistingForged =
+  let sKey = MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "s" :& KNil)
+      uKey = MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "sid" :& KNil)
+      held = insertMap 0 [ MkHeld (GroupAt (UniqueKey (con "sessionIdKey")) uKey) ExclusiveLock
+                         , MkHeld (GroupAt (UniqueExisting (con "sessionIdKey") (MkQualName sch (userNameLit "playerSession")) (grp "student")) sKey) ExclusiveLock ] emptyMap
+      got = checkPlan keyableSecondaryUniquePutSwap (planOf (MkHoldings held) emptyMap)
+      ok = case got of { Malformed (UniqueExistingUnheldGuard 0) => True; _ => False }
+   in [MkOutcome "G7-P3 UniqueExisting without exclusive Declared guard refused as Malformed" ok (checkName got)]
+
+||| G7-P3: Self-cycle of `KeyUpd(NonKeyColumns)` followed by `Ins(KeyableSecondaryUnique)` on `gapAnalysis`
+||| (`handInSitting` Stratum 8 -> Stratum 9): Tier 0.5b breaks the self-deadlock with ZERO RelationLock by taking
+||| Tier-2 `UniqueExisting` + `UniqueKey` alongside Tier-1 `student`.
+keyableGapUpdateThenInsert : Catalogue
+keyableGapUpdateThenInsert = MkCatalogue
+  [ writer "handIn"
+      (stmt (atUniqueExisting "gapIdKey" "gapAnalysis" "student" "s"
+              (inGroup "student" "s"
+                (acc "gapAnalysis" (KeyUpd KeyOrder NonKeyColumns (named ["studentId", "sittingId"]) (named ["status"]))))) [])
+      [ stmt (atUniqueKey "gapIdKey" "gid"
+              (inGroup "student" "s"
+                (acc "gapAnalysis" (Ins KeyOrder (KeyableSecondaryUnique (MkNonEmpty (con "gapIdKey") [])))))) []
+      , stmt (atUniqueKey "gapIdKey" "gid"
+              (checkRead "gapIdKey" ViolationRead
+                (acc "gapAnalysis" (PredSel (named ["gapId"]) (named ["gapId", "studentId", "sittingId"]))))) [] ]
+  ]
+  [ MkConstraintFacts (con "gapIdKey") NativeKey ]
+
+||| G7-P3: Den flow wake (`handIn`) beside `admitRoots`: global whole-relation serialization keeps ONLY
+||| `Shared(Admission)` on `handIn` and `Exclusive(Admission)` on `admitRoots` (ZERO exclusive whole-table locks on
+||| `handIn`, ZERO locks on `request` and `unadmitted`!).
+denFlowSharedAdmission : Catalogue
+denFlowSharedAdmission = MkCatalogue
+  [ writer "handIn"
+      (stmt (acc "flowRequest" (Ins KeyOrder KeySlotOnly)) [])
+      [ stmt (acc "flowAdmission" (PredSel (named ["root"]) (named ["root"]))) []
+      , stmt (acc "flowUnadmitted" (Ins KeyOrder KeySlotOnly)) [] ]
+  , writer "admitRoots"
+      (stmt (acc "flowRequest" (PredSel (named ["root"]) (named ["root"])))
+            [ acc "flowUnadmitted" (PredSel (named ["root"]) (named ["root"])) ])
+      [ stmt (acc "flowAdmission" (Ins KeyOrder KeySlotOnly)) []
+      , stmt (acc "flowUnadmitted" (KeyDel KeyOrder)) [] ]
+  ] []
+
 expectNoRelLocksFor : String -> Catalogue -> List Nat -> List Outcome
 expectNoRelLocksFor name cat progs = planned cat k name
   where
@@ -1100,6 +1198,26 @@ cases =
        "G7 secondary-unique cross-table deadlock"
   ++ expectNoRelLocksFor "G7 KeyLock ForKeyShare vs secondary-unique PredSel probe" keyLockVsSecondaryProbe [1]
   ++ expectUnlockedRefused "G7 KeyLock ForKeyShare vs secondary-unique PredSel probe" keyLockVsSecondaryProbe
+  ++ expectNoRelLocksFor "G7-P3 keyable PutOp secondary unique (claimSession + saveAnswer -> 0 RelationLocks)" keyableSecondaryUniquePutSwap [0, 1]
+  ++ expectUnlockedRefused "G7-P3 keyable PutOp secondary unique" keyableSecondaryUniquePutSwap
+  ++ keyablePutSwapMissingExistingForged
+  ++ keyablePutUnguardedExistingForged
+  ++ expectNoRelLocksFor "G7-P3 keyable KeyUpd -> Ins self-cycle (gapAnalysis -> 0 RelationLocks)" keyableGapUpdateThenInsert [0]
+  ++ expectUnlockedRefused "G7-P3 keyable KeyUpd -> Ins self-cycle" keyableGapUpdateThenInsert
+  ++ planned denFlowSharedAdmission (\rp =>
+       let got = planLocksHeld rp.plan
+           check = checkPlan denFlowSharedAdmission rp.plan
+           uncaught = negativeControls denFlowSharedAdmission rp
+           hLocks = map (\(_, h) => (h.target, h.heldMode)) (filter (\(p, _) => p == 0) got)
+           aLocks = map (\(_, h) => (h.target, h.heldMode)) (filter (\(p, _) => p == 1) got)
+           okH = hLocks == [(RelationLock (rel "flowAdmission"), SharedLock)]
+           okA = aLocks == [(RelationLock (rel "flowAdmission"), ExclusiveLock)]
+        in [ MkOutcome "G7-P3 Den flow shared admission: plan checks" (holdsOk check) (checkName check)
+           , MkOutcome "G7-P3 Den flow shared admission: handIn holds ONLY Shared(flowAdmission)" okH (showLocks got)
+           , MkOutcome "G7-P3 Den flow shared admission: admitRoots holds ONLY Exclusive(flowAdmission)" okA (showLocks got)
+           , MkOutcome "G7-P3 Den flow shared admission: every dropped lock caught" (isNil uncaught) (concat (intersperse ", " uncaught)) ])
+       "G7-P3 Den flow shared admission"
+  ++ expectUnlockedRefused "G7-P3 Den flow shared admission" denFlowSharedAdmission
 
 -- The planner's budget ----------------------------------------------------------------------------------------
 

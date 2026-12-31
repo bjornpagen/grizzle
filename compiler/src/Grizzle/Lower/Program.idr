@@ -1974,9 +1974,44 @@ typeOfSpelling e t = case t of
 signatureOf : (cs : CheckedSchema) -> SqlNames -> List (Fin n, SentParam (rosterOf (envOf cs))) -> List (Nat, List1 (Attribute (rosterOf (envOf cs)), SqlIdent)) -> Outcome (Signature (rosterOf (envOf cs)))
 signatureOf cs ns ps reads =
   mapOutcome (\ins => MkSignature ins (nubBy (\a, b => fst a == fst b) (map (\(c, _) => (claimMember c, (accessorName ns.root WriterClaims c, claimType c))) (heldBy cs))) (\d => refinementBaseTy cs (MkDecl d)) (typeOfSpelling (envOf cs)) (typeResolver cs).sumLayout
-                         (spellerOf (rosterNames (envOf cs))) ns reads)
+                         (spellerOf (rosterNames (envOf cs))) ns reads (uniqueLookupOf cs ns))
     (traverseO one (runsOf ps))
   where
+    uniqueLookupOf : (s : CheckedSchema) -> SqlNames -> ConstraintRef -> QualName -> QualName
+                  -> Lookup (QualIdent, NonEmpty (SqlIdent, ScalarTy (rosterOf (envOf s))), NonEmpty (SqlIdent, ScalarTy (rosterOf (envOf s))))
+    uniqueLookupOf s sqlNs con rel guardGrp = case relationNamed s rel of
+      Missing => Missing
+      Found r =>
+        let hd = heading (envOf s) r
+            colSpec : Column s r -> Lookup (SqlIdent, ScalarTy (rosterOf (envOf s)))
+            colSpec col = case lookupColAt hd (columnPos col) of
+              ColFound tp _ => Found (spell (UserColumn (columnName s col)), tp)
+              ColMissing => Missing
+            allSpecs : NonEmpty (Column s r) -> Lookup (NonEmpty (SqlIdent, ScalarTy (rosterOf (envOf s))))
+            allSpecs (MkNonEmpty c0 cs') = case (colSpec c0, goCols cs') of
+              (Found x, Found xs) => Found (MkNonEmpty x xs)
+              _ => Missing
+              where
+                goCols : List (Column s r) -> Lookup (List (SqlIdent, ScalarTy (rosterOf (envOf s))))
+                goCols [] = Found []
+                goCols (y :: ys) = case (colSpec y, goCols ys) of
+                  (Found v, Found vs) => Found (v :: vs)
+                  _ => Missing
+            leadCols : Lookup (NonEmpty (Column s r))
+            leadCols = case definition s r of
+              BaseMutable g lead => if declName (envOf s) g == guardGrp then Found lead else Missing
+              BaseInsertOnly (ClockedUnder g lead) => if declName (envOf s) g == guardGrp then Found lead else Missing
+              _ => Missing
+            uCols : Lookup (NonEmpty (Column s r))
+            uCols = firstFound (\ix => case ix.origin of
+                      UniqueDeclared d _ => if declaredRef s d == con then allPlainKeyTerms ix.terms else Missing
+                      UniqueSelected d => if declaredRef s d == con then allPlainKeyTerms ix.terms else Missing
+                      _ => Missing) (uniqueIndexesOf s r) in
+        case (leadCols, uCols) of
+          (Found lcs, Found ucs) => case (allSpecs lcs, allSpecs ucs) of
+            (Found lSpecs, Found uSpecs) => Found (sqlNs.namedType rel, lSpecs, uSpecs)
+            _ => Missing
+          _ => Missing
     scalarTy : String -> Outcome (ScalarTy (rosterOf (envOf cs)))
     scalarTy n = case findFirst (\(_, p) => case p of { (ScalarArg m _ ** _) => m == n; _ => False }) ps of
       Found (_, (ScalarArg _ t ** _)) => Done t

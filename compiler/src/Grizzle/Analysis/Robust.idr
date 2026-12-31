@@ -200,11 +200,14 @@ distinctNeeds ns = mapKeys (foldl (\m, n => insertMap n () m) emptyMap ns)
 -- ===========================================================================================================
 
 ||| Serve one counterflow link between write functions inside a dangerous component by its finest serializer (a
-||| keyed group both classes bind before the relation's own lock): both classes need their side of it.
+||| keyed group or conjunctive unique-key serializer both classes bind before the relation's own lock): both classes
+||| need every target on their side of it.
 serveLink : List LockNeed -> SubLink -> List LockNeed
 serveLink ns l = case l.subSerializers of
   [] => ns
-  (s :: _) => addNeed (MkLockNeed l.linkTo.ofClass s.toTarget s.toLock) (addNeed (MkLockNeed l.linkFrom.ofClass s.fromTarget s.fromLock) ns)
+  (s :: _) =>
+    let withFrom = foldl (\acc, (i, t) => addNeed (MkLockNeed l.linkFrom.ofClass i t) acc) ns (neToList s.fromTargets)
+     in foldl (\acc, (j, t) => addNeed (MkLockNeed l.linkTo.ofClass j t) acc) withFrom (neToList s.toTargets)
 
 ||| One round serves every counterflow link between write functions inside a dangerous component; fuel bounds the
 ||| rounds by the links' count, since each round that finds a cycle serves at least one more link.
@@ -238,7 +241,13 @@ lockerGroupsOf c = case c.lockable of
 -- (`RowOrder.keyWaitServes`).
 lockerDeclaredOnly : AccessClass -> List GroupId
 lockerDeclaredOnly c =
-  filter (\g => case g of { Declared _ => True; GrainOf _ _ => True; StoredKey _ => True; ConstraintKey _ => False }) (lockerGroupsOf c)
+  filter (\g => case g of
+    Declared _ => True
+    GrainOf _ _ => True
+    StoredKey _ => True
+    ConstraintKey _ => False
+    UniqueKey _ => False
+    UniqueExisting _ _ _ => False) (lockerGroupsOf c)
 
 commonLockerGroup : (AccessClass -> List GroupId) -> List AccessClass -> Lookup GroupId
 commonLockerGroup _ [] = Missing
@@ -260,6 +269,15 @@ wholeNeedOf c = case c.lockable of
   BeforeLockPoint => []
   AfterLockPoint gs r => [MkLockNeed c (length gs) (RelationLock r)]
 
+targetNeedOf : AccessClass -> LockTarget -> Lookup LockNeed
+targetNeedOf c t = mapLookup (\i => MkLockNeed c i t) (indexWhere (== t) (targets c))
+
+resolveNeedList : AccessClass -> List LockTarget -> Lookup (List LockNeed)
+resolveNeedList _ [] = Found []
+resolveNeedList c (t :: ts) = case (targetNeedOf c t, resolveNeedList c ts) of
+  (Found n, Found ns) => Found (n :: ns)
+  _ => Missing
+
 ||| Tier 0: purely keyed serialization of `r` (ZERO whole-relation locks), available when no locker enters a
 ||| cross-group secondary unique index and all lockers share a lockable group.
 relationKeyedNeeds : Context -> RelRef -> Lookup (List LockNeed)
@@ -269,6 +287,38 @@ relationKeyedNeeds ctx r =
       else case commonLockerGroup (if any (\c => orB (opInserts c.sample.op) (entersGroupScopedUnique c.sample.op)) lockers then lockerDeclaredOnly else lockerGroupsOf) lockers of
         Missing => Missing
         Found g => Found (foldl (\acc, c => foldl (\a, n => addNeed n a) acc (groupNeedOf g c)) [] lockers)
+
+||| Tier 0.5 (a / b): keyed secondary-unique serialization of `r` (ZERO whole-relation locks), available when every
+||| cross-group secondary unique index entered on `r` is plain-column (`KeyableSecondaryUnique`/`KeyableUniqueColumns`),
+||| all lockers share a declared/grain/stored group `g`, and every locker requiring Tier-2 unique locks binds them.
+||| When `full = False` (Tier 0.5a), ONLY lockers that `entersSecondaryUnique` take Tier-2 unique locks (leaving
+||| `NonKeyColumns` updates like `saveSittingAnswers` on 1 single Tier-1 lock). When `full = True` (Tier 0.5b),
+||| every modifying locker on `r` takes its Tier-2 `UniqueKey`/`UniqueExisting` lock (eliminating `KeyUpd -> Ins`
+||| cross-student cycles on `r` without a whole-table lock).
+relationKeyedUniqueNeeds : (full : Bool) -> Context -> RelRef -> Lookup (List LockNeed)
+relationKeyedUniqueNeeds full ctx r =
+  let lockers = lockersOf ctx.lockers r in
+  if not (any (\c => entersSecondaryUnique c.sample.op) lockers)
+       || any (\c => entersUnkeyableSecondary c.sample.op) lockers
+    then Missing
+    else
+      let refs = nub (concatMap (\c => case keyableUniqueRefs c.sample.op of { Found xs => neToList xs; Missing => [] }) lockers) in
+      case (refs, commonLockerGroup lockerDeclaredOnly lockers) of
+        (_ :: _, Found g) => gatherLockers g refs lockers []
+        _ => Missing
+  where
+    gatherLockers : GroupId -> List ConstraintRef -> List AccessClass -> List LockNeed -> Lookup (List LockNeed)
+    gatherLockers _ _ [] acc = Found acc
+    gatherLockers g refs (c :: cs) acc =
+      let base = groupNeedOf g c
+          needUnique = if full then modifiesTuple c.sample.op else entersSecondaryUnique c.sample.op in
+      if not needUnique
+        then gatherLockers g refs cs (foldl (\a, n => addNeed n a) acc base)
+        else case allUniqueTargetsFor c.sample refs of
+          Missing => Missing
+          Found ts => case resolveNeedList c ts of
+            Missing => Missing
+            Found uNeeds => gatherLockers g refs cs (foldl (\a, n => addNeed n a) acc (base ++ uNeeds))
 
 ||| Tier 1: secondary-unique split on `r` when all lockers share a common declared/grain/stored group `g`: every locker
 ||| takes `GroupAt g` (serializing all heap/PK/group-scoped waits and breaking `S` self-loops), while ONLY lockers that
@@ -304,26 +354,29 @@ addsHoldings ctx h = any addsOne
 
 ||| Choose the finest lock needs that make progress on a precedence cycle:
 ||| 1. Any relation in the cycle with purely keyed `GroupAt` serialization (zero whole-table locks);
-||| 2. Any relation in the cycle with a secondary-unique split (`GroupAt` on all + `RelationLock` on `entersSecondaryUnique` only);
-||| 3. Fallback to whole-table `RelationLock` on a relation of the cycle (eliminating all exposed row locks on it).
+||| 2. Any relation in the cycle with lightweight keyed secondary-unique locks (Tier 0.5a, zero whole-table locks);
+||| 3. Any relation in the cycle with full keyed secondary-unique locks (Tier 0.5b, zero whole-table locks);
+||| 4. Any relation in the cycle with a secondary-unique split (`GroupAt` on all + `RelationLock` on `entersSecondaryUnique` only);
+||| 5. Fallback to whole-table `RelationLock` on a relation of the cycle (eliminating all exposed row locks on it).
 pickCycleNeeds : Context -> Holdings -> NonEmpty RelRef -> List LockNeed
 pickCycleNeeds ctx h (MkNonEmpty r rs) =
   let cycle = r :: rs
-      tier0 = firstFound (\rel => case relationKeyedNeeds ctx rel of
-                                    Found ns => if addsHoldings ctx h ns then Found ns else Missing
-                                    Missing => Missing) cycle
-   in case tier0 of
+      tryTier : (RelRef -> Lookup (List LockNeed)) -> Lookup (List LockNeed)
+      tryTier f = firstFound (\rel => case f rel of
+                                Found ns => if addsHoldings ctx h ns then Found ns else Missing
+                                Missing => Missing) cycle
+   in case tryTier (relationKeyedNeeds ctx) of
         Found ns => ns
-        Missing =>
-          let tier1 = firstFound (\rel => case relationSplitNeeds ctx rel of
-                                            Found ns => if addsHoldings ctx h ns then Found ns else Missing
-                                            Missing => Missing) cycle
-           in case tier1 of
-                Found ns => ns
-                Missing =>
-                  case firstFound (\rel => let ns = relationWholeNeeds ctx rel in if addsHoldings ctx h ns then Found ns else Missing) cycle of
-                    Found ns => ns
-                    Missing => relationWholeNeeds ctx r
+        Missing => case tryTier (relationKeyedUniqueNeeds False ctx) of
+          Found ns => ns
+          Missing => case tryTier (relationKeyedUniqueNeeds True ctx) of
+            Found ns => ns
+            Missing => case tryTier (relationSplitNeeds ctx) of
+              Found ns => ns
+              Missing =>
+                case firstFound (\rel => let ns = relationWholeNeeds ctx rel in if addsHoldings ctx h ns then Found ns else Missing) cycle of
+                  Found ns => ns
+                  Missing => relationWholeNeeds ctx r
 
 ||| Serialize one relation of a precedence cycle per round until none is left: preferring purely keyed `GroupAt`
 ||| relations first, then secondary-unique splits, then whole-relation fallback (at most two rounds per relation).
@@ -407,6 +460,8 @@ data PlanFault : Type where
   HeldTwice : (program : Nat) -> PlanFault
   ||| A held lock whose key reads a split read the program has not run at its lock point.
   KeyUnreadAtPoint : (program : Nat) -> PlanFault
+  ||| A program holding `UniqueExisting _ _ g` at key `k` without holding `Exclusive(Declared g, k)` in Tier 1.
+  UniqueExistingUnheldGuard : (program : Nat) -> PlanFault
   ||| A rank table that is not the held groups', ascending.
   RanksNotHeld : PlanFault
   ||| A relation ranked twice among the row ranks.
@@ -467,7 +522,12 @@ planFaults cat plan =
               twice = if heldTwice (map (\x => x.target) xs) then [HeldTwice p] else []
               unread = if any (\x => case x.target of { GroupAt _ k => keyNeedsRead k > point; RelationLock _ => False }) xs
                          then [KeyUnreadAtPoint p] else []
-           in twice ++ unread
+              unguarded = if any (\x => case x.target of
+                                   GroupAt (UniqueExisting _ _ g) gKey =>
+                                     not (any (\y => andB (y.target == GroupAt (Declared g) gKey) (y.heldMode == ExclusiveLock)) xs)
+                                   _ => False) xs
+                            then [UniqueExistingUnheldGuard p] else []
+           in twice ++ unread ++ unguarded
 
 ||| The first precedence edge that does not ascend the row ranks, if any.
 unascended : RowRanking -> List (RelRef, RelRef) -> Lookup (RelRef, RelRef)
@@ -621,11 +681,13 @@ returnedEdgesFor ctx h h' changed t =
                 outs = concatMap (\l =>
                          let ss = sers l
                              d = l.toClass
+                             wp = if andB (not c.fromRead) (isAfterLockPoint c.lockable) then wholeHeldOf h' p else []
                           in if isNil ss then []
                              else concatMap (\(q, qes) =>
                                     let sb = statusOf h q d
                                         sb' = if memberMap q changedSet then statusOf h' q d else sb
-                                     in if flips sa sb sa' sb' ss
+                                        wq = if andB (not d.fromRead) (isAfterLockPoint d.lockable) then wholeHeldOf h' q else []
+                                     in if andB (flips sa sb sa' sb' ss) (not (globalSerialized wp wq))
                                           then [ edge l c p em d q en | em <- mine, en <- qes ]
                                           else [])
                                     (mapToList (classMembers d.classId)))
@@ -633,11 +695,13 @@ returnedEdgesFor ctx h h' changed t =
                 ins = concatMap (\l =>
                         let ss = sers l
                             d = l.fromClass
+                            wp = if andB (not c.fromRead) (isAfterLockPoint c.lockable) then wholeHeldOf h' p else []
                          in if isNil ss then []
                             else concatMap (\(q, qes) =>
                                    let sb = statusOf h q d
                                        sb' = if memberMap q changedSet then statusOf h' q d else sb
-                                    in if flips sb sa sb' sa' ss
+                                       wq = if andB (not d.fromRead) (isAfterLockPoint d.lockable) then wholeHeldOf h' q else []
+                                    in if andB (flips sb sa sb' sa' ss) (not (globalSerialized wq wp))
                                          then [ edge l d q en c p em | em <- mine, en <- qes ]
                                          else [])
                                    (mapToList (classMembers d.classId)))
@@ -647,9 +711,12 @@ returnedEdgesFor ctx h h' changed t =
     atProgram : TotalMap Nat () -> Nat -> List ProgramEdge
     atProgram changedSet p = concatMap (atClass changedSet p) (classesForTarget ctx p t)
 
-||| Whether dropping lock target `t` on `changed` programs can un-serialize a row link: some changed program has a
-||| row-locking class whose lock status actually changed.
+||| Whether dropping lock target `t` on `changed` programs can un-serialize a row link: for a whole-relation lock,
+||| any row-locking class of any changed program may become exposed; for a keyed group, only a row-locking class
+||| offering `t` whose lock status actually changed.
 rowsMayReturnFor : Context -> Holdings -> Holdings -> List Nat -> LockTarget -> Bool
+rowsMayReturnFor ctx h h' changed (RelationLock _) =
+  any (\p => any (\c => not (isNil (entriesAt c.classId ctx.rowAt))) (entriesAt p ctx.classesOfProgram)) changed
 rowsMayReturnFor ctx h h' changed t =
   any (\p => any (\c => andB (not (isNil (entriesAt c.classId ctx.rowAt))) (statusOf h p c /= statusOf h' p c))
                  (classesForTarget ctx p t))
@@ -742,24 +809,35 @@ prune ctx h st counts w kept (n :: rest) =
         else
           let t = n.needLock
               h' = foldl (\acc, p => withoutTarget p t acc) h changed
-              reranked = rowsMayReturnFor ctx h h' changed t
-              w1 = if reranked then { prunePasses $= S } w else w
-           in if not (rowsHold reranked h') then prune ctx h st counts w1 kept rest
+           in if not (uniqueGuardOk h' changed t) then prune ctx h st counts w kept rest
               else
-                let local = not (localCostFor ctx h h' changed t > ctx.accessCount)
-                    edges = if local then returnedEdgesFor ctx h h' changed t else []
-                    w2 = if local then { localEdges $= (+ length edges) } w1 else w1
-                    full = { prunePasses $= S } w2
-                 in case (if local then addEdges st edges else JoinsComponents) of
-                      StillSafe st' => prune ctx h' st' counts' w2 without rest
-                      MakesDangerous => prune ctx h st counts w2 kept rest
-                      JoinsComponents => case cycleState h' ctx.graph of
-                        SafeCycleState st' => prune ctx h' st' counts' full without rest
-                        HasDangerousCycle => prune ctx h st counts full kept rest
+                let reranked = rowsMayReturnFor ctx h h' changed t
+                    w1 = if reranked then { prunePasses $= S } w else w
+                 in if not (rowsHold reranked h') then prune ctx h st counts w1 kept rest
+                    else
+                      let isRelLock = case t of { RelationLock _ => True; GroupAt _ _ => False }
+                          local = andB (not isRelLock) (not (localCostFor ctx h h' changed t > ctx.accessCount))
+                          edges = if local then returnedEdgesFor ctx h h' changed t else []
+                          w2 = if local then { localEdges $= (+ length edges) } w1 else w1
+                          full = { prunePasses $= S } w2
+                       in case (if local then addEdges st edges else JoinsComponents) of
+                            StillSafe st' => prune ctx h' st' counts' w2 without rest
+                            MakesDangerous => prune ctx h st counts w2 kept rest
+                            JoinsComponents => case cycleState h' ctx.graph of
+                              SafeCycleState st' => prune ctx h' st' counts' full without rest
+                              HasDangerousCycle => prune ctx h st counts full kept rest
   where
     withoutTarget : Nat -> LockTarget -> Holdings -> Holdings
     withoutTarget p t acc =
       MkHoldings (insertMap p (filter (\y => not (y.target == t)) (holdingsOf acc p)) acc.held)
+
+    -- Dropping `Declared g` at `gKey` is forbidden while the program still holds `UniqueExisting _ _ g` at `gKey`.
+    uniqueGuardOk : Holdings -> List Nat -> LockTarget -> Bool
+    uniqueGuardOk h' ps (GroupAt (Declared g) gKey) =
+      all (\p => not (any (\y => case y.target of
+                                   GroupAt (UniqueExisting _ _ g') k' => andB (g' == g) (k' == gKey)
+                                   _ => False) (holdingsOf h' p))) ps
+    uniqueGuardOk _ _ _ = True
 
     rowsHold : Bool -> Holdings -> Bool
     rowsHold reranked h' = if reranked then ranks (rowRanksOf (precedence ctx.lockers h')) else True
@@ -769,14 +847,43 @@ relationWide ctx n = case n.needLock of
   RelationLock _ => True
   GroupAt _ _ => False
 
--- Deduplicate needs preserving first-occurrence order, so pruning tries needs in the exact same order.
-dedupOrder : List LockNeed -> List LockNeed
-dedupOrder = go emptyMap []
+-- Order needs for pruning so high-contention whole-relation locks (those held exclusively by the most programs, and
+-- exclusive writer needs before shared reader needs) are dropped first, preserving shared-vs-exclusive patterns like
+-- Den's `Shared(Admission)` vs `Exclusive(Admission)`; among keyed needs, `UniqueExisting` is tried before `Declared`.
+pruneOrder : Holdings -> List LockNeed -> List LockNeed
+pruneOrder h0 raw =
+  let ns = dedupOrder raw
+      exclCounts : TotalMap RelRef Nat
+      exclCounts = foldl (\m, (_, xs) =>
+                     foldl (\acc, x => case (x.heldMode, x.target) of
+                       (ExclusiveLock, RelationLock r) => insertWithMap (+) r (the Nat 1) acc
+                       _ => acc) m xs) emptyMap (mapToList h0.held)
+      wholeNeeds = filter (\n => case n.needLock of { RelationLock _ => True; GroupAt _ _ => False }) ns
+      keyedNeeds = filter (\n => case n.needLock of { RelationLock _ => False; GroupAt _ _ => True }) ns
+      wholeRank : LockNeed -> (Nat, Nat)
+      wholeRank n = case n.needLock of
+        RelationLock r =>
+          let c = case lookupMap r exclCounts of { Found k => k; Missing => 0 }
+              w = if opWrites n.needClass.sample.op then the Nat 1 else 0
+           in (c, w)
+        GroupAt _ _ => (0, 0)
+      sortedWhole = sortBy (\a, b => compare (wholeRank b) (wholeRank a)) wholeNeeds
+      uniqueExistNeeds = filter (\n => case n.needLock of { GroupAt (UniqueExisting _ _ _) _ => True; _ => False }) keyedNeeds
+      uniqueNewNeeds = filter (\n => case n.needLock of { GroupAt (UniqueKey _) _ => True; _ => False }) keyedNeeds
+      otherKeyed = filter (\n => case n.needLock of
+                             GroupAt (UniqueExisting _ _ _) _ => False
+                             GroupAt (UniqueKey _) _ => False
+                             _ => True) keyedNeeds
+   in sortedWhole ++ uniqueExistNeeds ++ uniqueNewNeeds ++ otherKeyed
   where
-    go : TotalMap LockNeed () -> List LockNeed -> List LockNeed -> List LockNeed
-    go _ acc [] = reverse acc
-    go seen acc (x :: xs) =
-      if memberMap x seen then go seen acc xs else go (insertMap x () seen) (x :: acc) xs
+    -- Deduplicate needs preserving first-occurrence order.
+    dedupOrder : List LockNeed -> List LockNeed
+    dedupOrder = go emptyMap []
+      where
+        go : TotalMap LockNeed () -> List LockNeed -> List LockNeed -> List LockNeed
+        go _ acc [] = reverse acc
+        go seen acc (x :: xs) =
+          if memberMap x seen then go seen acc xs else go (insertMap x () seen) (x :: acc) xs
 
 ||| The coarse plan: every write function holds every relation it touches.
 coarseHoldings : Context -> Holdings
@@ -799,6 +906,7 @@ planFaultText (HeldPastPrograms p) = "locks held by program " ++ show p ++ ", wh
 planFaultText (SnapshotReadHolds p) = "the single-snapshot read " ++ show p ++ " holds a lock"
 planFaultText (HeldTwice p) = "program " ++ show p ++ " holds one lock twice"
 planFaultText (KeyUnreadAtPoint p) = "program " ++ show p ++ " locks a key read after its lock point"
+planFaultText (UniqueExistingUnheldGuard p) = "program " ++ show p ++ " holds a UniqueExisting lock without its exclusive Declared guard lock"
 planFaultText RanksNotHeld = "the rank table is not the held groups'"
 planFaultText (RowRankRepeats r) = "the row ranks hold " ++ r.relName.name.userNameText ++ " twice"
 
@@ -809,6 +917,7 @@ planFault (HeldPastPrograms _) = PastItsEnd MProgram WholeInstallation
 planFault (SnapshotReadHolds _) = Rejected LockPlanMalformed WholeInstallation
 planFault (HeldTwice _) = Rejected LockPlanMalformed WholeInstallation
 planFault (KeyUnreadAtPoint _) = Rejected KeyReadAfterLock WholeInstallation
+planFault (UniqueExistingUnheldGuard _) = Rejected LockPlanMalformed WholeInstallation
 planFault RanksNotHeld = Rejected LockPlanMalformed WholeInstallation
 planFault (RowRankRepeats r) = TwoWhereOne TwiceRank (SubjectRelation r.relName)
 
@@ -823,8 +932,8 @@ planWithCoord : (cat : Catalogue) -> Coordination cat -> TotalMap Nat Nat -> (Lo
 planWithCoord cat coord lps =
   let ctx = contextWithCoord cat coord lps
       (robust, h1, p1) = breakCycles ctx (S (length ctx.graph.links)) (emptyMap, noHoldings, 0)
-      (ordered, h0, p2) = orderRows ctx (S (2 * lockedRelationCount ctx.lockers)) (robust, h1, p1)
-      order = dedupOrder (filter (relationWide ctx) ordered ++ filter (not . relationWide ctx) ordered)
+      (ordered, h0, p2) = orderRows ctx (S (3 * lockedRelationCount ctx.lockers)) (robust, h1, p1)
+      order = pruneOrder h0 ordered
       kept0 = foldl (\m, x => insertMap x () m) emptyMap order
       w0 = MkPlanWork (ctx.accessCount + length ctx.graph.links) (length ordered) (S p2) 0 0 0
    in case cycleState h0 ctx.graph of

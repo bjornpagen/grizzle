@@ -30,35 +30,76 @@ import Grizzle.Analysis.SummaryGraph
 -- Subclasses and hubs
 -- ===========================================================================================================
 
-||| The members of one class with one lock status.
+||| The members of one class with one lock status and whole-relation lock signature (empty for reads and pre-lock accesses).
 public export
 record Subclass where
   constructor MkSubclass
   ofClass : AccessClass
   status : List TargetMode
+  wholeHeld : List (RelRef, LockMode)
   subMembers : List (Nat, Effect)
 
-subclassesOf : Holdings -> AccessClass -> List Subclass
-subclassesOf h c =
-  map (\(st, ms) => MkSubclass c st ms)
-      (mapToList (foldl (\m, (p, e) => insertWithMap (++) (statusOf h p c) [(p, e)] m) emptyMap c.members))
+exclWholeRels : Holdings -> TotalMap RelRef ()
+exclWholeRels h =
+  foldl (\m, (_, xs) =>
+    foldl (\acc, x => case (x.heldMode, x.target) of
+      (ExclusiveLock, RelationLock r) => insertMap r () acc
+      _ => acc) m xs) emptyMap (mapToList h.held)
+
+wholeSigMap : Holdings -> TotalMap Nat (List (RelRef, LockMode))
+wholeSigMap h =
+  let excl = exclWholeRels h in
+  if mapSize excl == 0 then emptyMap
+  else foldl (\m, (p, _) =>
+    let ws = filter (\(r, _) => memberMap r excl) (wholeHeldOf h p) in
+    if isNil ws then m else insertMap p ws m) emptyMap (mapToList h.held)
+
+-- Per-relation relevant whole-relation locks: on relation `rel`, a whole-relation lock `r` can serialize two
+-- accesses of `rel` ONLY if at least one post-lock-point writer touching `rel` holds `Exclusive(RelationLock r)` and
+-- at least two accesses (or one exclusive writer against itself) hold `RelationLock r`. Restricting each class's
+-- `wholeHeld` signature to its own relation's relevant locks avoids splitting unrelated hot tables (like `Sitting`)
+-- into dozens of spurious subclasses during `prune`.
+relRelevantWholes : Holdings -> List AccessClass -> TotalMap RelRef (TotalMap RelRef ())
+relRelevantWholes h cls =
+  let byRel = foldl (\m, c =>
+        if andB (not c.fromRead) (isAfterLockPoint c.lockable)
+          then insertWithMap (++) c.sample.rel (map fst c.members) m
+          else m) emptyMap cls
+   in mapValues forProgs byRel
+  where
+    forProgs : List Nat -> TotalMap RelRef ()
+    forProgs ps =
+      let uniqPs = mapKeys (foldl (\m, p => insertMap p () m) emptyMap ps) in
+      foldl (\acc, p =>
+        foldl (\a, (r, md) => case md of { ExclusiveLock => insertMap r () a; SharedLock => a })
+              acc (wholeHeldOf h p)) emptyMap uniqPs
+
+subclassesOf : Holdings -> TotalMap Nat (List (RelRef, LockMode)) -> TotalMap RelRef (TotalMap RelRef ()) -> AccessClass -> List Subclass
+subclassesOf h wholes relWholes c =
+  let canGlobal = andB (not c.fromRead) (isAfterLockPoint c.lockable)
+      relSet = case lookupMap c.sample.rel relWholes of { Found m => m; Missing => emptyMap }
+      hasRel = mapSize relSet > 0
+      keyFor : Nat -> (List TargetMode, List (RelRef, LockMode))
+      keyFor p = (statusOf h p c, if andB canGlobal hasRel then filter (\(r, _) => memberMap r relSet) (entriesAt p wholes) else [])
+   in map (\((st, ws), ms) => MkSubclass c st ws ms)
+          (mapToList (foldl (\m, (p, e) => insertWithMap (++) (keyFor p) [(p, e)] m) emptyMap c.members))
 
 ||| A hub: a subclass's out-hub of one flow, or its in-hub of one flow from sources of one kind.
 data HubKey : Type where
-  OutHub : (cls : Nat) -> (status : List TargetMode) -> (counter : Bool) -> HubKey
-  InHub : (cls : Nat) -> (status : List TargetMode) -> (counter : Bool) -> (srcRead : Bool) -> (srcWriter : Bool) -> HubKey
+  OutHub : (cls : Nat) -> (status : List TargetMode) -> (wholes : List (RelRef, LockMode)) -> (counter : Bool) -> HubKey
+  InHub : (cls : Nat) -> (status : List TargetMode) -> (wholes : List (RelRef, LockMode)) -> (counter : Bool) -> (srcRead : Bool) -> (srcWriter : Bool) -> HubKey
 
 hubTag : HubKey -> Nat
-hubTag (OutHub _ _ _) = 0
-hubTag (InHub _ _ _ _ _) = 1
+hubTag (OutHub _ _ _ _) = 0
+hubTag (InHub _ _ _ _ _ _) = 1
 
 boolNat : Bool -> Nat
 boolNat True = 1
 boolNat False = 0
 
-hubList : HubKey -> (List Nat, List TargetMode)
-hubList (OutHub c st f) = ([c, boolNat f], st)
-hubList (InHub c st f r w) = ([c, boolNat f, boolNat r, boolNat w], st)
+hubList : HubKey -> (List Nat, List TargetMode, List (RelRef, LockMode))
+hubList (OutHub c st ws f) = ([c, boolNat f], st, ws)
+hubList (InHub c st ws f r w) = ([c, boolNat f, boolNat r, boolNat w], st, ws)
 
 Eq HubKey where
   a == b = andB (hubTag a == hubTag b) (hubList a == hubList b)
@@ -123,14 +164,17 @@ isCounter (CounterflowLink _) = True
 
 survives : Subclass -> Subclass -> LinkFlow -> Bool
 survives _ _ NonCounterflowLink = True
-survives a b (CounterflowLink ss) = not (linkSerialized a.status b.status ss)
+survives a b (CounterflowLink ss) =
+  not (orB (linkSerialized a.status b.status ss) (globalSerialized a.wholeHeld b.wholeHeld))
 
 dedupHubs : List (Nat, Bool, Subclass) -> List (Nat, Bool, Subclass)
 dedupHubs xs = map snd (mapToList (foldl (\m, (hb, f, a) => insertMap hb (hb, f, a) m) emptyMap xs))
 
 hubGraph : Holdings -> SummaryGraph -> HubGraph
 hubGraph h g =
-  let subs = foldl (\m, c => insertMap c.classId (subclassesOf h c) m) emptyMap g.classes
+  let wholes = wholeSigMap h
+      relWholes = if mapSize wholes == 0 then emptyMap else relRelevantWholes h g.classes
+      subs = foldl (\m, c => insertMap c.classId (subclassesOf h wholes relWholes c) m) emptyMap g.classes
       pairs = concatMap (linkPairs subs) g.links
       (st, sls) = foldl addLink (MkHubIds g.programCount emptyMap, []) pairs
    in MkHubGraph st.next (memberIns sls) (memberOuts sls) sls
@@ -149,9 +193,9 @@ hubGraph h g =
 
     addLink : (HubIds, List SubLink) -> (Subclass, Subclass, Bool, Bool, List SerializerAt) -> (HubIds, List SubLink)
     addLink (st, acc) (a, b, f, srcRead, ss) =
-      let (o, st1) = hubId (OutHub a.ofClass.classId a.status f) st
+      let (o, st1) = hubId (OutHub a.ofClass.classId a.status a.wholeHeld f) st
           writerSrc = not a.ofClass.fromRead
-          (i, st2) = hubId (InHub b.ofClass.classId b.status f srcRead writerSrc) st1
+          (i, st2) = hubId (InHub b.ofClass.classId b.status b.wholeHeld f srcRead writerSrc) st1
        in (st2, MkSubLink a b f srcRead ss o i :: acc)
 
     memberOuts : List SubLink -> List MemberOut

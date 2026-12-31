@@ -316,6 +316,13 @@ Eq LockMode where
   ExclusiveLock == ExclusiveLock = True
   _ == _ = False
 
+export
+Ord LockMode where
+  compare SharedLock SharedLock = EQ
+  compare SharedLock ExclusiveLock = LT
+  compare ExclusiveLock SharedLock = GT
+  compare ExclusiveLock ExclusiveLock = EQ
+
 ||| One lock: a keyed lock group at one key, or a whole relation (no key).
 public export
 data LockTarget : Type where
@@ -354,43 +361,140 @@ export
 holdingsOf : Holdings -> Nat -> List Held
 holdingsOf h p = entriesAt p h.held
 
+||| Every whole-relation lock a program holds, sorted ascending by relation (strongest mode kept).
+export
+wholeHeldOf : Holdings -> Nat -> List (RelRef, LockMode)
+wholeHeldOf h p =
+  let m = foldl (\acc, x => case x.target of
+            RelationLock r => insertWithMap stronger r x.heldMode acc
+            GroupAt _ _ => acc) emptyMap (holdingsOf h p)
+   in mapToList m
+  where
+    stronger : LockMode -> LockMode -> LockMode
+    stronger ExclusiveLock _ = ExclusiveLock
+    stronger _ ExclusiveLock = ExclusiveLock
+    stronger SharedLock SharedLock = SharedLock
+
+||| Whether two sorted whole-relation lock lists share a relation that at least one holds exclusively: because a
+||| whole-relation lock is a single constant advisory lock taken at the lock point and held until commit, any two
+||| transactions holding conflicting modes on the same whole-relation lock have disjoint `[lockPoint, commit]`
+||| intervals, serializing every post-lock-point counterflow edge and row-lock wait between them across all relations.
+export
+globalSerialized : List (RelRef, LockMode) -> List (RelRef, LockMode) -> Bool
+globalSerialized [] _ = False
+globalSerialized _ [] = False
+globalSerialized ((r1, m1) :: xs) ((r2, m2) :: ys) =
+  case compare r1 r2 of
+    LT => globalSerialized xs ((r2, m2) :: ys)
+    GT => globalSerialized ((r1, m1) :: xs) ys
+    EQ => if orB (m1 == ExclusiveLock) (m2 == ExclusiveLock) then True else globalSerialized xs ys
+
 modeAt : Holdings -> Nat -> LockTarget -> Lookup LockMode
 modeAt h p t = mapLookup heldMode (findFirst (\x => x.target == t) (holdingsOf h p))
 
-||| A lock group that serializes two accesses when both programs hold it at the key each binds: every row both
-||| touch lies in the group's instance at that key, so a conflict on a row means the two calls hold the same
-||| lock id, and the second waits for the first's commit before its first read. A whole-relation lock
-||| serializes any two accesses to its relation.
+||| A lock group (or conjunctive set of lock targets) that serializes two accesses when both programs hold their
+||| side's targets. A whole-relation lock serializes any two accesses to its relation.
 public export
 data Serializer : Type where
   ByGroup : (group : GroupId) -> (srcKey : GroupKey) -> (dstKey : GroupKey) -> Serializer
+  ByTargetSets : (fromLocks : NonEmpty LockTarget) -> (toLocks : NonEmpty LockTarget) -> Serializer
   ByRelation : (rel : RelRef) -> Serializer
 
 export
 serializerTargets : Serializer -> (LockTarget, LockTarget)
 serializerTargets (ByGroup g k l) = (GroupAt g k, GroupAt g l)
+serializerTargets (ByTargetSets (MkNonEmpty a _) (MkNonEmpty b _)) = (a, b)
 serializerTargets (ByRelation r) = (RelationLock r, RelationLock r)
 
-||| The serializers of two accesses to one relation: each keyed group both bind, then the relation's own.
+export
+serializerLockSets : Serializer -> (NonEmpty LockTarget, NonEmpty LockTarget)
+serializerLockSets (ByGroup g k l) = (MkNonEmpty (GroupAt g k) [], MkNonEmpty (GroupAt g l) [])
+serializerLockSets (ByTargetSets fs ts) = (fs, ts)
+serializerLockSets (ByRelation r) = (MkNonEmpty (RelationLock r) [], MkNonEmpty (RelationLock r) [])
+
+-- Conjunctive secondary-unique serializers between a read/probe `a` binding `UniqueKey u` and a writer `b`:
+-- - Against `Ins`: `UniqueKey u` on both sides.
+-- - Against `KeyUpd`/`PredUpd` touching a cross-group unique (`KeyableUniqueColumns`/`KeyColumns`): `UniqueKey u` on
+--   `a`, and ALL THREE of `(Declared g, UniqueKey u, UniqueExisting u r g)` on `b` (locking both old and new values).
+-- - Against `KeyDel`/`PredDel`/`NonKeyColumns`/`GroupKeyColumns` updates: `UniqueKey u` on `a`, and
+--   `(Declared g, UniqueExisting u r g)` on `b` (locking all existing values in the held declared group).
+uniqueSerializers : Access -> Access -> List Serializer
+uniqueSerializers a b =
+  if opWrites a.op && not (isLockingRead a.op) then []
+  else concatMap forA a.binds
+  where
+    isLockingRead : AccessOp -> Bool
+    isLockingRead (KeyLock _ _ _) = True
+    isLockingRead (PredLock _ _ _) = True
+    isLockingRead _ = False
+
+    declMatches : QualName -> GroupKey -> List GroupBinding -> Bool
+    declMatches g k = any (\x => andB (x.bindGroup == Declared g) (x.bindKey == k))
+
+    existingFor : ConstraintRef -> List (LockTarget, LockTarget)
+    existingFor u =
+      concatMap (\gb => case gb.bindGroup of
+        UniqueExisting u' _ g =>
+          if andB (u' == u) (declMatches g gb.bindKey b.binds)
+            then [(GroupAt (Declared g) gb.bindKey, GroupAt gb.bindGroup gb.bindKey)]
+            else []
+        _ => []) b.binds
+
+    forA : GroupBinding -> List Serializer
+    forA ga = case ga.bindGroup of
+      UniqueKey u =>
+        let fromSet = MkNonEmpty (GroupAt (UniqueKey u) ga.bindKey) [] in
+        case b.op of
+          Ins _ _ =>
+            [ ByTargetSets fromSet (MkNonEmpty (GroupAt (UniqueKey u) gb.bindKey) [])
+            | gb <- b.binds, gb.bindGroup == UniqueKey u ]
+          KeyUpd _ (KeyableUniqueColumns _) _ _ =>
+            [ ByTargetSets fromSet (MkNonEmpty declT [GroupAt (UniqueKey u) gbNew.bindKey, existT])
+            | gbNew <- b.binds, gbNew.bindGroup == UniqueKey u, (declT, existT) <- existingFor u ]
+          KeyUpd _ KeyColumns _ _ =>
+            [ ByTargetSets fromSet (MkNonEmpty declT [GroupAt (UniqueKey u) gbNew.bindKey, existT])
+            | gbNew <- b.binds, gbNew.bindGroup == UniqueKey u, (declT, existT) <- existingFor u ]
+          PredUpd _ (KeyableUniqueColumns _) _ _ _ =>
+            [ ByTargetSets fromSet (MkNonEmpty declT [GroupAt (UniqueKey u) gbNew.bindKey, existT])
+            | gbNew <- b.binds, gbNew.bindGroup == UniqueKey u, (declT, existT) <- existingFor u ]
+          PredUpd _ KeyColumns _ _ _ =>
+            [ ByTargetSets fromSet (MkNonEmpty declT [GroupAt (UniqueKey u) gbNew.bindKey, existT])
+            | gbNew <- b.binds, gbNew.bindGroup == UniqueKey u, (declT, existT) <- existingFor u ]
+          _ =>
+            [ ByTargetSets fromSet (MkNonEmpty declT [existT])
+            | (declT, existT) <- existingFor u ]
+      _ => []
+
+||| The serializers of two accesses to one relation: each non-unique keyed group both bind, then conjunctive
+||| secondary-unique serializers, then the relation's own.
 export
 serializersOf : Access -> Access -> NonEmpty Serializer
 serializersOf a b =
-  neSnoc' [ ByGroup ga.bindGroup ga.bindKey gb.bindKey | ga <- a.binds, gb <- b.binds, ga.bindGroup == gb.bindGroup ]
+  let plain = [ ByGroup ga.bindGroup ga.bindKey gb.bindKey
+              | ga <- a.binds, not (isUniqueTierGroup ga.bindGroup)
+              , gb <- b.binds, ga.bindGroup == gb.bindGroup ]
+   in neSnoc' (plain ++ uniqueSerializers a b)
   where
     neSnoc' : List Serializer -> NonEmpty Serializer
     neSnoc' [] = MkNonEmpty (ByRelation a.rel) []
     neSnoc' (x :: xs) = MkNonEmpty x (xs ++ [ByRelation a.rel])
 
-||| Whether held locks serialize a call of `p` and a call of `q` through this serializer: both hold it, one of
-||| them exclusively (`AxLockStatementOrder`: the lock statement precedes every read; `AxRcSingleStmtSnapshot`: a
-||| statement after the wait sees the earlier call's commit).
+||| Whether held locks serialize a call of `p` and a call of `q` through this serializer: both hold every target on
+||| their side, and at least one side holds all its targets exclusively (`AxLockStatementOrder`: the lock statement
+||| precedes every read; `AxRcSingleStmtSnapshot`: a statement after the wait sees the earlier call's commit).
 export
 serializes : Holdings -> (p : Nat) -> (q : Nat) -> Serializer -> Bool
 serializes h p q s =
-  let (tp, tq) = serializerTargets s
-   in case (modeAt h p tp, modeAt h q tq) of
-        (Found m1, Found m2) => orB (m1 == ExclusiveLock) (m2 == ExclusiveLock)
-        _ => False
+  let (fps, tps) = serializerLockSets s
+      msP = map (modeAt h p) (neToList fps)
+      msQ = map (modeAt h q) (neToList tps)
+      isHeld : Lookup LockMode -> Bool
+      isHeld (Found _) = True
+      isHeld Missing = False
+      isExcl : Lookup LockMode -> Bool
+      isExcl (Found ExclusiveLock) = True
+      isExcl _ = False
+   in all isHeld msP && all isHeld msQ && (all isExcl msP || all isExcl msQ)
 
 -- ===========================================================================================================
 -- Access classes and the links between them
@@ -402,6 +506,11 @@ public export
 data ClassTargets : Type where
   BeforeLockPoint : ClassTargets
   AfterLockPoint : (groups : List (GroupId, GroupKey)) -> (rel : RelRef) -> ClassTargets
+
+export
+isAfterLockPoint : ClassTargets -> Bool
+isAfterLockPoint BeforeLockPoint = False
+isAfterLockPoint (AfterLockPoint _ _) = True
 
 ||| The targets in their order: the groups, then the relation's lock (at index `length groups`).
 export
@@ -473,15 +582,12 @@ targetsOf lp e =
   if e.pos < lp then BeforeLockPoint
   else AfterLockPoint (map (\b => (b.bindGroup, b.bindKey)) (filter (usableAt lp) e.access.binds)) e.access.rel
 
-||| A serializer of a link, as the indexes of its two targets in the two classes' `targets`.
+||| A serializer of a link, as the non-empty conjunctive sets of target indexes and lock targets on both classes.
 public export
 record SerializerAt where
   constructor MkSerializerAt
-  fromTarget : Nat
-  toTarget : Nat
-  ||| The two locks themselves (the targets at those indexes).
-  fromLock : LockTarget
-  toLock : LockTarget
+  fromTargets : NonEmpty (Nat, LockTarget)
+  toTargets : NonEmpty (Nat, LockTarget)
 
 ||| An edge kind of the summary graph at class granularity: from every member of `fromClass` to every member of
 ||| `toClass` (a member paired with itself included: two calls of its program). A counterflow link carries the
@@ -501,16 +607,32 @@ record ClassLink where
   sourceReads : Bool
   linkFlow : LinkFlow
 
-||| A serializer of two classes by its two locks, where both classes have them among their targets (a class
-||| before its program's lock point has none): built only from targets found, so its indexes always name them.
+||| A conjunctive serializer of two classes by their target lock sets, where every target on each side stands among
+||| that class's targets (a class before its program's lock point has none).
+export
+serializerOfLockSets : AccessClass -> AccessClass -> NonEmpty LockTarget -> NonEmpty LockTarget -> List SerializerAt
+serializerOfLockSets c d fs ts = case (resolve (targets c) fs, resolve (targets d) ts) of
+  (Found fp, Found tp) => [MkSerializerAt fp tp]
+  _ => []
+  where
+    findAll : List LockTarget -> List LockTarget -> Lookup (List (Nat, LockTarget))
+    findAll _ [] = Found []
+    findAll avail (x :: xs) = case (indexWhere (== x) avail, findAll avail xs) of
+      (Found i, Found rest) => Found ((i, x) :: rest)
+      _ => Missing
+
+    resolve : List LockTarget -> NonEmpty LockTarget -> Lookup (NonEmpty (Nat, LockTarget))
+    resolve avail (MkNonEmpty x xs) = case (indexWhere (== x) avail, findAll avail xs) of
+      (Found i, Found rest) => Found (MkNonEmpty (i, x) rest)
+      _ => Missing
+
+||| A single-target serializer of two classes by its two locks.
 export
 serializerOfLocks : AccessClass -> AccessClass -> LockTarget -> LockTarget -> List SerializerAt
-serializerOfLocks c d tc td = case (indexWhere (== tc) (targets c), indexWhere (== td) (targets d)) of
-  (Found i, Found j) => [MkSerializerAt i j tc td]
-  _ => []
+serializerOfLocks c d tc td = serializerOfLockSets c d (MkNonEmpty tc []) (MkNonEmpty td [])
 
 serializerAt : AccessClass -> AccessClass -> Serializer -> List SerializerAt
-serializerAt c d s = let (tc, td) = serializerTargets s in serializerOfLocks c d tc td
+serializerAt c d s = let (fs, ts) = serializerLockSets s in serializerOfLockSets c d fs ts
 
 ||| Algorithm 1 between two classes of one relation.
 linksBetween : AccessClass -> AccessClass -> List ClassLink
@@ -629,14 +751,15 @@ statusAt [] _ = Unheld
 statusAt (m :: _) Z = m
 statusAt (_ :: ms) (S i) = statusAt ms i
 
-||| Whether a link's serializers hold for two statuses: both ends hold one, one of them exclusively
-||| (`AxLockStatementOrder`, `AxRcSingleStmtSnapshot`: the later caller's first read follows the earlier one's commit).
+||| Whether a link's serializers hold for two statuses: both ends hold every target of some serializer, and at least
+||| one end holds every one of its targets exclusively (`AxLockStatementOrder`, `AxRcSingleStmtSnapshot`: the later
+||| caller's first read follows the earlier one's commit).
 export
 linkSerialized : List TargetMode -> List TargetMode -> List SerializerAt -> Bool
 linkSerialized sa sb ss = any holds ss
   where
     holds : SerializerAt -> Bool
     holds s =
-      let x = statusAt sa s.fromTarget
-          y = statusAt sb s.toTarget
-       in andB (andB (x /= Unheld) (y /= Unheld)) (orB (x == HeldExclusive) (y == HeldExclusive))
+      let xs = map (\(i, _) => statusAt sa i) (neToList s.fromTargets)
+          ys = map (\(j, _) => statusAt sb j) (neToList s.toTargets)
+       in all (/= Unheld) xs && all (/= Unheld) ys && (all (== HeldExclusive) xs || all (== HeldExclusive) ys)

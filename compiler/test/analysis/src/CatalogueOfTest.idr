@@ -838,7 +838,7 @@ covering
 runKeyedPreservation : (0 pg : Pg19Assumed) -> IO Bool
 runKeyedPreservation pg = do
   ok1 <- checkDesc "NEW-1 keyed lock preservation (all 7 root causes -> 0 RelationLocks, all Declared StudentLockGroup)" keyedLocksDesc verifyAllKeyed
-  ok2 <- checkDesc "NEW-1 negative control (cross-group secondary unique -> escalates to RelationLock)" crossGroupUniqueDesc verifyEscalates
+  ok2 <- checkDesc "G7-P3 plain cross-group secondary unique -> keyed UniqueKey (0 RelationLocks)" crossGroupUniqueDesc verifyKeyedUnique
   ok3 <- checkG7HotPath pg
   ok4 <- checkG7Neg pg
   ok5 <- checkG7BatchAndLoad pg
@@ -898,8 +898,8 @@ runKeyedPreservation pg = do
                               ++ (if isNil rBeat then [] else ["heartbeat RelationLocks: " ++ joinBy "," rBeat])
                               ++ (if isNil rEnter then [] else ["enterClock RelationLocks: " ++ joinBy "," rEnter])
                               ++ (if isNil rInv then [] else ["invalidateSitting RelationLocks: " ++ joinBy "," rInv])
-                              ++ (if rAssign == ["Sitting"] then [] else ["assignSitting RelationLocks=" ++ joinBy "," rAssign ++ " (want Sitting only)"])
-                              ++ (if rClaim == ["PlayerSession"] then [] else ["claimSession RelationLocks=" ++ joinBy "," rClaim ++ " (want PlayerSession only)"])
+                              ++ (if isNil rAssign then [] else ["assignSitting RelationLocks=" ++ joinBy "," rAssign ++ " (want 0)"])
+                              ++ (if isNil rClaim then [] else ["claimSession RelationLocks=" ++ joinBy "," rClaim ++ " (want 0)"])
                               ++ (if isNil uncaught then [] else ["dropped lock(s) not caught by checkPlan"]) in
                       case errs of
                         [] => do putStrLn ("ok   " ++ label); pure True
@@ -965,7 +965,7 @@ runKeyedPreservation pg = do
                           errs = (if isNil rBeat then [] else ["heartbeat RelationLocks=" ++ joinBy "," rBeat])
                               ++ (if isNil rCallClk then [] else ["loadClocksCall RelationLocks=" ++ joinBy "," rCallClk])
                               ++ (if isNil rLoadClk then [] else ["loadClocksLoad RelationLocks=" ++ joinBy "," rLoadClk])
-                              ++ (if rLoadPS == ["PlayerSession"] then [] else ["loadPlayerSessions RelationLocks=" ++ joinBy "," rLoadPS ++ " (want PlayerSession only)"])
+                              ++ (if isNil rLoadPS then [] else ["loadPlayerSessions RelationLocks=" ++ joinBy "," rLoadPS ++ " (want 0)"])
                               ++ (if isNil rLoadExp then [] else ["loadExportsBatch RelationLocks=" ++ joinBy "," rLoadExp])
                               ++ (if isNil rEnq then [] else ["enqueueExport RelationLocks=" ++ joinBy "," rEnq])
                               ++ (if isNil uncaught then [] else ["dropped lock(s) not caught by checkPlan"]) in
@@ -988,12 +988,16 @@ runKeyedPreservation pg = do
           else if not (isNil uncaught) then Left ("dropped lock(s) not caught by checkPlan")
           else Right (show (length held) ++ " keyed StudentLockGroup lock(s), 0 RelationLocks, lockPoint=0")
 
-    verifyEscalates : (cat : Catalogue) -> RobustPlan cat -> Either String String
-    verifyEscalates _ rp =
+    verifyKeyedUnique : (cat : Catalogue) -> RobustPlan cat -> Either String String
+    verifyKeyedUnique cat rp =
       let held = planLocksHeld rp.plan
           relLocks = filter (\(_, h) => isRelLock h) held
-       in if isNil relLocks then Left "expected RelationLock escalation on cross-group secondary unique, got none"
-          else Right (show (length relLocks) ++ " RelationLock(s) as required")
+          uniqueLocks = filter (\(_, h) => case h.target of { GroupAt (UniqueKey _) _ => True; _ => False }) held
+          uncaught = [ p | (p, h) <- held, case checkPlan cat (dropLock rp.plan p h) of { PlanHolds _ _ => True; _ => False } ]
+       in if not (isNil relLocks) then Left ("unexpected RelationLock escalation: " ++ show (length relLocks))
+          else if isNil uniqueLocks then Left "expected keyed UniqueKey lock on cross-group secondary unique, got none"
+          else if not (isNil uncaught) then Left "dropped lock(s) not caught by checkPlan"
+          else Right (show (length uniqueLocks) ++ " keyed UniqueKey lock(s), 0 RelationLocks")
 
     checkDesc : String -> SemanticDesc -> ((cat : Catalogue) -> RobustPlan cat -> Either String String) -> IO Bool
     checkDesc label desc check = case checkInstallation pg Fresh authorsOnly (unspanned desc (MkEmitMap [])) of

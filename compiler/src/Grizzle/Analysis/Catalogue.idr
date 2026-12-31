@@ -21,6 +21,7 @@ import Grizzle.Base.Collections
 import Grizzle.Refusal
 import Grizzle.Sql.Ast
 import Decidable.Equality
+import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Rel
@@ -207,12 +208,34 @@ data GroupId : Type where
   ||| A stored derived relation locked by its primary key (one canonical lock per key in LockStatement, replacing
   ||| post-DML maintenanceLock so every advisory lock is taken once before DML in global ascending id order).
   StoredKey : (rel : QualName) -> GroupId
+  ||| A cross-group secondary unique index locked per key value in Tier 2 (`(int4, int4)` advisory locks, disjoint
+  ||| from Tier 1): two calls inserting/probing disjoint secondary-unique values never serialize against each other.
+  UniqueKey : (constraint : ConstraintRef) -> GroupId
+  ||| The existing secondary-unique key values of `constraint` held by rows of `rel` inside declared lock group
+  ||| `guardGroup` at the bound key, queried AFTER `Exclusive(Declared guardGroup)` is acquired in Tier 1 and locked
+  ||| in Tier 2 under the exact same domain tag as `UniqueKey constraint` (eliminating cross-student swap deadlocks
+  ||| on `PutOp` / `UpdateOp` / `DeleteOp` without a whole-relation lock).
+  UniqueExisting : (constraint : ConstraintRef) -> (rel : QualName) -> (guardGroup : QualName) -> GroupId
 
 groupIdTag : GroupId -> Bits8
 groupIdTag (Declared _) = 0
 groupIdTag (ConstraintKey _) = 1
 groupIdTag (GrainOf _ _) = 2
 groupIdTag (StoredKey _) = 3
+groupIdTag (UniqueKey _) = 4
+groupIdTag (UniqueExisting _ _ _) = 5
+
+export
+isUniqueTierGroup : GroupId -> Bool
+isUniqueTierGroup (UniqueKey _) = True
+isUniqueTierGroup (UniqueExisting _ _ _) = True
+isUniqueTierGroup _ = False
+
+export
+uniqueKeyConstraint : GroupId -> Lookup ConstraintRef
+uniqueKeyConstraint (UniqueKey c) = Found c
+uniqueKeyConstraint (UniqueExisting c _ _) = Found c
+uniqueKeyConstraint _ = Missing
 
 export
 Eq GroupId where
@@ -220,6 +243,8 @@ Eq GroupId where
   ConstraintKey a == ConstraintKey b = a == b
   GrainOf a d == GrainOf b e = andB (a == b) (d == e)
   StoredKey a == StoredKey b = a == b
+  UniqueKey a == UniqueKey b = a == b
+  UniqueExisting c1 r1 g1 == UniqueExisting c2 r2 g2 = andB (c1 == c2) (andB (r1 == r2) (g1 == g2))
   _ == _ = False
 
 export
@@ -228,6 +253,9 @@ Ord GroupId where
   compare (ConstraintKey a) (ConstraintKey b) = compare a b
   compare (GrainOf a _) (GrainOf b _) = compare a b
   compare (StoredKey a) (StoredKey b) = compare a b
+  compare (UniqueKey a) (UniqueKey b) = compare a b
+  compare (UniqueExisting c1 r1 g1) (UniqueExisting c2 r2 g2) =
+    thenCompare (compare c1 c2) (thenCompare (compare r1 r2) (compare g1 g2))
   compare a b = compare (groupIdTag a) (groupIdTag b)
 
 ||| A lock group: one taken at a key, or a whole relation, whose lock has no key. Every access can be serialized
@@ -270,6 +298,9 @@ data KeyTerm : TypeSpelling -> Type where
   ||| type's send form, as a run-time value of the slot is, so the constant and the value lock one id).
   KeyConst : (literal : PgText) -> KeyTerm t
   KeyFromRead : (statement : Nat) -> (column : String) -> KeyTerm t
+  ||| The current transaction's UTC calendar date (`dateOfEpochDay(cast<int4>(quot(epochMillis(now()), 86400000)))`),
+  ||| constant throughout the transaction and known at lock point 0.
+  KeyTxUtcDate : KeyTerm t
 
 keyTermTag : KeyTerm t -> Bits8
 keyTermTag (KeyParam _) = 0
@@ -277,6 +308,7 @@ keyTermTag (KeyBatchField _ _) = 1
 keyTermTag (KeyClaim _) = 2
 keyTermTag (KeyConst _) = 3
 keyTermTag (KeyFromRead _ _) = 4
+keyTermTag KeyTxUtcDate = 5
 
 export
 Eq (KeyTerm t) where
@@ -285,6 +317,7 @@ Eq (KeyTerm t) where
   KeyClaim a == KeyClaim b = a == b
   KeyConst a == KeyConst b = a.raw == b.raw
   KeyFromRead a c == KeyFromRead b d = andB (a == b) (c == d)
+  KeyTxUtcDate == KeyTxUtcDate = True
   _ == _ = False
 
 export
@@ -294,6 +327,7 @@ Ord (KeyTerm t) where
   compare (KeyClaim a) (KeyClaim b) = compare a b
   compare (KeyConst a) (KeyConst b) = compare a.raw b.raw
   compare (KeyFromRead a c) (KeyFromRead b d) = case compare a b of { EQ => compare c d; o => o }
+  compare KeyTxUtcDate KeyTxUtcDate = EQ
   compare a b = compare (keyTermTag a) (keyTermTag b)
 
 ||| A lock key's terms, one per slot of its type list, in the key's order. Its own cons (`:&`), so a key of the wrong
@@ -318,6 +352,7 @@ eqTerm (KeyBatchField a f) (KeyBatchField b g) = andB (a == b) (f == g)
 eqTerm (KeyClaim a) (KeyClaim b) = a == b
 eqTerm (KeyConst a) (KeyConst b) = a.raw == b.raw
 eqTerm (KeyFromRead a c) (KeyFromRead b d) = andB (a == b) (c == d)
+eqTerm KeyTxUtcDate KeyTxUtcDate = True
 eqTerm _ _ = False
 
 compareTerm : KeyTerm t -> KeyTerm u -> Ordering
@@ -326,6 +361,7 @@ compareTerm (KeyBatchField a f) (KeyBatchField b g) = case compare a b of { EQ =
 compareTerm (KeyClaim a) (KeyClaim b) = compare a b
 compareTerm (KeyConst a) (KeyConst b) = compare a.raw b.raw
 compareTerm (KeyFromRead a c) (KeyFromRead b d) = case compare a b of { EQ => compare c d; o => o }
+compareTerm KeyTxUtcDate KeyTxUtcDate = EQ
 compareTerm a b = compare (keyTermTag a) (keyTermTag b)
 
 eqTuple : KeyTuple ts -> KeyTuple us -> Bool
@@ -384,23 +420,26 @@ data RowOrder : Type where
 ||| Which columns an update's new versions change, which fixes PostgreSQL's row lock mode and index-wait scope:
 ||| `FOR NO KEY UPDATE` (`NonKeyColumns`), `FOR UPDATE` where every touched unique/overlap index includes the
 ||| relation's declared lock group's lead (`GroupKeyColumns`, serialized by the declared lock group or its grain),
-||| or `FOR UPDATE` touching a cross-group secondary unique/overlap index or an ungrouped key (`KeyColumns`,
-||| serialized only by the whole-relation lock).
+||| `FOR UPDATE` touching only plain-column cross-group secondary unique indexes (`KeyableUniqueColumns refs`,
+||| serializable per unique key value in Tier 2 alongside the declared group), or `FOR UPDATE` touching an unkeyable
+||| cross-group overlap/sum-field unique index or an ungrouped key (`KeyColumns`, serialized only by `RelationLock`).
 public export
 data UpdateReach : Type where
   NonKeyColumns : UpdateReach
   GroupKeyColumns : UpdateReach
+  KeyableUniqueColumns : (refs : NonEmpty ConstraintRef) -> UpdateReach
   KeyColumns : UpdateReach
 
 ||| Which unique indexes an insert enters: the relation's primary key alone (`KeySlotOnly`), secondary
 ||| unique/partial-unique/exclusion indexes whose equality columns all include the relation's declared lock group's
-||| lead (`GroupScopedUnique`, whose conflicts stay within one lock-group key though multi-row inserts can still
-||| deadlock within one key if unlocked), or a cross-group secondary unique/exclusion index (`WithSecondaryUnique`,
-||| whose conflicts cross lock groups and whose index order need not be the key's).
+||| lead (`GroupScopedUnique`), plain-column cross-group secondary unique indexes (`KeyableSecondaryUnique refs`,
+||| serializable per unique key value in Tier 2), or an unkeyable cross-group overlap/sum-field secondary unique
+||| index (`WithSecondaryUnique`, serialized only by `RelationLock`).
 public export
 data UniqueSlots : Type where
   KeySlotOnly : UniqueSlots
   GroupScopedUnique : UniqueSlots
+  KeyableSecondaryUnique : (refs : NonEmpty ConstraintRef) -> UniqueSlots
   WithSecondaryUnique : UniqueSlots
 
 ||| An explicit locking read's PostgreSQL mode.
@@ -759,6 +798,7 @@ termJson t term = case term of
   KeyClaim c => tagged "claim" [("claim", JString c), ("type", JString (spellingText t))]
   KeyConst l => tagged "const" [("literal", JString l.raw), ("type", JString (spellingText t))]
   KeyFromRead st c => tagged "read" [("column", JString c), ("statement", natJson st), ("type", JString (spellingText t))]
+  KeyTxUtcDate => tagged "txUtcDate" [("type", JString (spellingText t))]
 
 export
 keyJson : GroupKey -> Json
@@ -777,6 +817,8 @@ groupIdJson (GrainOf q d) = tagged "grain" [("domain", domainJson d), ("group", 
     domainJson (FiniteGrain n) = tagged "finite" [("values", natJson n)]
     domainJson OpenGrain = tagged "open" []
 groupIdJson (StoredKey q) = tagged "storedKey" [("relation", qualJson q)]
+groupIdJson (UniqueKey c) = tagged "uniqueKey" [("constraint", constraintJson c)]
+groupIdJson (UniqueExisting c r g) = tagged "uniqueExisting" [("constraint", constraintJson c), ("guardGroup", qualJson g), ("relation", qualJson r)]
 
 export
 relJsonOf : RelRef -> Json
@@ -793,6 +835,7 @@ rowsJson ScanOrder = JString "scan"
 reachJson : UpdateReach -> Json
 reachJson NonKeyColumns = JString "nonKey"
 reachJson GroupKeyColumns = JString "groupKey"
+reachJson (KeyableUniqueColumns cs) = tagged "keyableUnique" [("constraints", JArray (map constraintJson (neToList cs)))]
 reachJson KeyColumns = JString "key"
 
 lockingJson : LockingRead -> Json
@@ -802,6 +845,7 @@ lockingJson ForShare = JString "forShare"
 slotsJson : UniqueSlots -> Json
 slotsJson KeySlotOnly = JString "key"
 slotsJson GroupScopedUnique = JString "groupSecondary"
+slotsJson (KeyableSecondaryUnique cs) = tagged "keyableSecondary" [("constraints", JArray (map constraintJson (neToList cs)))]
 slotsJson WithSecondaryUnique = JString "secondary"
 
 opJson : AccessOp -> Json
@@ -978,6 +1022,7 @@ readTerm j =
     pick _ (JString "claim") = mapLookup KeyClaim (field "claim" readString j)
     pick _ (JString "const") = mapLookup KeyConst (field "literal" readPgText j)
     pick _ (JString "read") = readThen (field "statement" readNat j) (\st => mapLookup (KeyFromRead st) (field "column" readString j))
+    pick _ (JString "txUtcDate") = Found KeyTxUtcDate
     pick _ _ = Missing
 
 -- A key, its slot types the terms' own, in order.
@@ -1010,6 +1055,11 @@ readGroupId j = readThen (field "kind" Found j) pick
     pick (JString "constraintKey") = mapLookup ConstraintKey (field "constraint" readConstraint j)
     pick (JString "grain") = readThen (field "group" readQual j) (\q => mapLookup (GrainOf q) (field "domain" readDomain j))
     pick (JString "storedKey") = mapLookup StoredKey (field "relation" readQual j)
+    pick (JString "uniqueKey") = mapLookup UniqueKey (field "constraint" readConstraint j)
+    pick (JString "uniqueExisting") =
+      readThen (field "constraint" readConstraint j) (\c =>
+      readThen (field "relation" readQual j) (\r =>
+      mapLookup (UniqueExisting c r) (field "guardGroup" readQual j)))
     pick _ = Missing
 
 
@@ -1031,6 +1081,8 @@ readReach (JString "nonKey") = Found NonKeyColumns
 readReach (JString "groupKey") = Found GroupKeyColumns
 readReach (JString "key") = Found KeyColumns
 readReach (JString "secondaryUnique") = Found KeyColumns
+readReach j@(JObject _) = readThen (field "kind" readString j) (\k =>
+  if k == "keyableUnique" then mapLookup KeyableUniqueColumns (field "constraints" (readNonEmpty readConstraint) j) else Missing)
 readReach _ = Missing
 
 readLocking : Json -> Lookup LockingRead
@@ -1042,6 +1094,8 @@ readSlots : Json -> Lookup UniqueSlots
 readSlots (JString "key") = Found KeySlotOnly
 readSlots (JString "groupSecondary") = Found GroupScopedUnique
 readSlots (JString "secondary") = Found WithSecondaryUnique
+readSlots j@(JObject _) = readThen (field "kind" readString j) (\k =>
+  if k == "keyableSecondary" then mapLookup KeyableSecondaryUnique (field "constraints" (readNonEmpty readConstraint) j) else Missing)
 readSlots _ = Missing
 
 readOp : Json -> Lookup AccessOp
@@ -1391,7 +1445,7 @@ setWiseFacts d k = case checkObligation k of
         cread = nub (map fst pairs ++ sideReads (checkChildRows k))
         pread = nub (pps ++ sideReads (checkParentRows k))
         matches = if holdsKey pkeys pps then AtMostOneMatch else ManyMatches
-        shape = if isPrimaryKey pkeys pps then KeyedInclusion 0 1 else Denial
+        shape = if holdsKey pkeys pps then KeyedInclusion 0 1 else Denial
     in [MkConstraintFacts (setWiseRef k)
          (SetWise (MkNonEmpty (MkAtom (sideRel s (checkChild k)) PositiveAtom (attrsAt (heading (envOf s) (checkChild k)) cread))
                               [MkAtom (sideRel s (checkParent k)) (NegativeAtom matches) (attrsAt (heading (envOf s) (checkParent k)) pread)]) shape)]
@@ -1502,11 +1556,13 @@ constraintsOfSchema s d checks denials =
 -- Writes ----------------------------------------------------------------------------------------------------------
 
 -- What a term is, as a lock key reads it: a parameter, a claim, a column of a row of its context (that row and that
--- column, as the term holds them), or other.
+-- column, as the term holds them), a literal constant, the transaction's UTC date, or other.
 data TermSource : List (Heading r) -> Type where
   SourceParam : String -> TermSource {r} ctx
   SourceClaim : (ClaimSpec r) -> TermSource {r} ctx
   SourceCol : RowIx {r} ctx h -> ColIx h tp -> TermSource ctx
+  SourceConst : PgText -> TermSource {r} ctx
+  SourceTxUtcDate : TermSource {r} ctx
   SourceOther : TermSource {r} ctx
 
 ||| A claim's lock key term: keyed by its member (`<claims>__<field>`, one per claim), so two claims that share a field
@@ -1515,11 +1571,63 @@ export
 claimKey : (ClaimSpec r) -> KeyTerm t
 claimKey c = KeyClaim (claimMember c)
 
+pgTextOfString : String -> Lookup PgText
+pgTextOfString s with (hasNul s) proof noNul
+  _ | False = Found (MkPgText s noNul)
+  _ | True = Missing
+
+litPgText : Literal -> Lookup PgText
+litPgText (LitText s) = pgTextOfString s
+litPgText (LitInteger i) = pgTextOfString (show i)
+litPgText (LitDecimal s) = pgTextOfString s
+litPgText (LitBool True) = pgTextOfString "true"
+litPgText (LitBool False) = pgTextOfString "false"
+litPgText (LitTyped s) = pgTextOfString s
+litPgText (LitSet _ _) = Missing
+
+data ErasedExpr : List (Heading r) -> Type where
+  MkErasedExpr : Expr {r} ctx t -> ErasedExpr {r} ctx
+
+argsToList : Args {r} ctx ts -> List (ErasedExpr {r} ctx)
+argsToList ArgNil = []
+argsToList (ArgCons e rest) = MkErasedExpr e :: argsToList rest
+
+isTxUtcDateExpr : Expr {r} ctx tp -> Bool
+isTxUtcDateExpr (EApply (FnTime DateOfEpochDay) args) = case argsToList args of
+  [MkErasedExpr arg] => isEpochDay arg
+  _ => False
+  where
+    is86400000 : Expr {r} ctx t -> Bool
+    is86400000 (ELit _ (LitInteger 86400000)) = True
+    is86400000 _ = False
+
+    isEpochMillisNow : Expr {r} ctx t -> Bool
+    isEpochMillisNow (EApply (FnTime (Epoch ResolutionMillis)) a) = case argsToList a of
+      [MkErasedExpr ETransactionTime] => True
+      _ => False
+    isEpochMillisNow _ = False
+
+    isQuotDay : Expr {r} ctx t -> Bool
+    isQuotDay (EApply (FnArith Quot _) a) = case argsToList a of
+      [MkErasedExpr lhs, MkErasedExpr rhs] => andB (isEpochMillisNow lhs) (is86400000 rhs)
+      _ => False
+    isQuotDay _ = False
+
+    isEpochDay : Expr {r} ctx t -> Bool
+    isEpochDay (EApply (FnCast _ TyInt4) a) = case argsToList a of
+      [MkErasedExpr q] => isQuotDay q
+      _ => False
+    isEpochDay e = isQuotDay e
+isTxUtcDateExpr _ = False
+
 sourceOf : Expr {r} ctx tp -> TermSource ctx
 sourceOf (EParam p _) = SourceParam p
 sourceOf (EClaim c) = SourceClaim c
 sourceOf (ECol r c) = SourceCol r c
-sourceOf _ = SourceOther
+sourceOf (ELit _ lit) = case litPgText lit of
+  Found t => SourceConst t
+  Missing => SourceOther
+sourceOf e = if isTxUtcDateExpr e then SourceTxUtcDate else SourceOther
 
 -- The attribute at a position its field type is found at.
 attributeAt : (fs : List (Attribute r)) -> (pos : Nat) -> (0 prf : fieldTyAt fs pos = Found tp) -> (Attribute r)
@@ -1561,6 +1669,8 @@ inputTerm : {0 t : TypeSpelling} -> LetRows -> (input : Rel {r} ls [] h) -> ColI
 inputTerm lets (Join _ atoms _ proj _ _) (MkColIx pos _ prf) = case sourceOf (projAt proj pos prf) of
   SourceParam p => Found (KeyParam p)
   SourceClaim c => Found (claimKey c)
+  SourceConst t => Found (KeyConst t)
+  SourceTxUtcDate => Found KeyTxUtcDate
   SourceCol r c => case atomAtRow atoms r of
     RowOfAtom (AtomRows (RowsOfParam p) hd) => Found (KeyBatchField p (attrNameText (attributeName (colAttribute hd c))))
     -- a nested read's parent rows feed no write
@@ -1595,28 +1705,36 @@ assignedAt (AssignNow _ rest) (S n) prf = assignedAt rest n prf
 assignedAt (AssignKept rest) (S n) prf = assignedAt rest n prf
 
 -- A pin on a column whose value is known before any table read (lock point 0):
--- a scalar parameter, a claim, or a field of a relation parameter (batch input).
+-- a scalar parameter, a claim, a literal constant, the transaction's UTC date, or a field of a relation parameter.
 data KeyPin : Type where
   PinParam : (param : String) -> (slot : TypeSpelling) -> KeyPin
   PinClaim : (claim : String) -> (slot : TypeSpelling) -> KeyPin
+  PinConst : (literal : PgText) -> (slot : TypeSpelling) -> KeyPin
+  PinTxUtcDate : (slot : TypeSpelling) -> KeyPin
   PinBatchField : (batch : String) -> (field : String) -> (slot : TypeSpelling) -> KeyPin
 
 pinTag : KeyPin -> Bits8
 pinTag (PinParam _ _) = 0
 pinTag (PinClaim _ _) = 1
-pinTag (PinBatchField _ _ _) = 2
+pinTag (PinConst _ _) = 2
+pinTag (PinTxUtcDate _) = 3
+pinTag (PinBatchField _ _ _) = 4
 
 Eq KeyPin where
   PinParam a ta == PinParam b tb = andB (a == b) (ta == tb)
   PinClaim a ta == PinClaim b tb = andB (a == b) (ta == tb)
+  PinConst a ta == PinConst b tb = andB (a.raw == b.raw) (ta == tb)
+  PinTxUtcDate ta == PinTxUtcDate tb = ta == tb
   PinBatchField a f ta == PinBatchField b g tb = andB (a == b) (andB (f == g) (ta == tb))
   _ == _ = False
 
--- Scalar pins (PinParam, PinClaim) sort before PinBatchField so a column equated to both
+-- Scalar pins (PinParam, PinClaim, PinConst, PinTxUtcDate) sort before PinBatchField so a column equated to both
 -- prefers a single fixed lock (NoRows) over per-row batch locks.
 Ord KeyPin where
   compare (PinParam a ta) (PinParam b tb) = case compare a b of { EQ => compare (spellingText ta) (spellingText tb); o => o }
   compare (PinClaim a ta) (PinClaim b tb) = case compare a b of { EQ => compare (spellingText ta) (spellingText tb); o => o }
+  compare (PinConst a ta) (PinConst b tb) = case compare a.raw b.raw of { EQ => compare (spellingText ta) (spellingText tb); o => o }
+  compare (PinTxUtcDate ta) (PinTxUtcDate tb) = compare (spellingText ta) (spellingText tb)
   compare (PinBatchField a f ta) (PinBatchField b g tb) =
     case compare a b of
       EQ => case compare f g of { EQ => compare (spellingText ta) (spellingText tb); o => o }
@@ -1626,11 +1744,15 @@ Ord KeyPin where
 pinSpelling : KeyPin -> TypeSpelling
 pinSpelling (PinParam _ t) = t
 pinSpelling (PinClaim _ t) = t
+pinSpelling (PinConst _ t) = t
+pinSpelling (PinTxUtcDate t) = t
 pinSpelling (PinBatchField _ _ t) = t
 
 keyTermOfPin : {0 t : TypeSpelling} -> KeyPin -> KeyTerm t
 keyTermOfPin (PinParam p _) = KeyParam p
 keyTermOfPin (PinClaim cl _) = KeyClaim cl
+keyTermOfPin (PinConst lit _) = KeyConst lit
+keyTermOfPin (PinTxUtcDate _) = KeyTxUtcDate
 keyTermOfPin (PinBatchField b f _) = KeyBatchField b f
 
 -- Whether every row-drawn term of a key draws from at most one source (matching Analysis.LockId.keySourceOf),
@@ -1666,6 +1788,8 @@ keyTermAt : {k : TypeSpelling} -> InputRows -> (c : Write.Change r ls) -> ColIx 
 keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
   SourceParam p => Found (KeyParam p)
   SourceClaim cl => Found (claimKey cl)
+  SourceConst lit => Found (KeyConst lit)
+  SourceTxUtcDate => Found KeyTxUtcDate
   SourceCol r col =>
     let inCol = onlyRowCol r col
         outPins = case rows of
@@ -1751,6 +1875,13 @@ neFound f (MkNonEmpty x xs) = case (f x, go xs) of
     go (z :: zs) = case (f z, go zs) of
       (Found y, Found ys) => Found (y :: ys)
       _ => Missing
+
+-- Each element's lookup, where every one is found.
+foundAll : (a -> Lookup b) -> List a -> Lookup (List b)
+foundAll _ [] = Found []
+foundAll f (x :: xs) = case (f x, foundAll f xs) of
+  (Found y, Found ys) => Found (y :: ys)
+  _ => Missing
 
 ||| The checks of a schema that lock at their paired values (`ParentKeying`): each set-wise check probed through its
 ||| parent's definition, its child a table or a derived relation whose arms hold its paired columns at tables (childAt),
@@ -2088,19 +2219,47 @@ isSecondaryUnique ix = case ix.origin of
 coversLead : List Nat -> List Nat -> Bool
 coversLead leadPos eqs = andB (not (isNil leadPos)) (all (\p => elem p eqs) leadPos)
 
+-- Plain-column secondary unique index with its constraint ref, column positions, and slot type spellings.
+plainUniqueWithRef : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UniqueIndex s r
+                  -> Lookup (ConstraintRef, NonEmpty Nat, NonEmpty TypeSpelling)
+plainUniqueWithRef s r ix = case ix.origin of
+  UniqueDeclared d _ => fromDecl (declaredRef s d)
+  UniqueSelected d => fromDecl (declaredRef s d)
+  _ => Missing
+  where
+    slotAt : Column s r -> Lookup TypeSpelling
+    slotAt col = case lookupColAt (heading (envOf s) r) (columnPos col) of
+      ColFound tp _ => Found (spellTy (envOf s) tp)
+      ColMissing => Missing
+    fromDecl : ConstraintRef -> Lookup (ConstraintRef, NonEmpty Nat, NonEmpty TypeSpelling)
+    fromDecl ref = case allPlainKeyTerms ix.terms of
+      Missing => Missing
+      Found cols => mapLookup (\tys => (ref, neMap columnPos cols, tys)) (neFound slotAt cols)
+
+-- All plain-column cross-group secondary unique indexes on `r` (whose equality columns do not cover `r`'s declared lock group lead).
+crossPlainUniques : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (ConstraintRef, NonEmpty Nat, NonEmpty TypeSpelling)
+crossPlainUniques s r =
+  let leadPos = leadPositions s r
+      secs = filter (\ix => andB (isSecondaryUnique ix) (not (coversLead leadPos (plainUniqueCols ix)))) (uniqueIndexesOf s r)
+   in concatMap (\ix => case plainUniqueWithRef s r ix of { Found u => [u]; Missing => [] }) secs
+
 -- Which unique/exclusion index slots an insert enters: PK only (`KeySlotOnly`), secondary/overlap indexes all
--- covering the relation's declared lock group's lead (`GroupScopedUnique`), or a cross-group secondary/overlap
--- index (`WithSecondaryUnique`).
+-- covering the relation's declared lock group's lead (`GroupScopedUnique`), plain-column cross-group secondary unique
+-- indexes (`KeyableSecondaryUnique refs`, serializable per key in Tier 2), or unkeyable cross-group secondary/overlap
+-- indexes (`WithSecondaryUnique`, serialized only by `RelationLock`).
 uniqueSlotsOf : (s : CheckedSchema) -> Decl (envOf s) KRelation -> UniqueSlots
 uniqueSlotsOf s r =
   let secs = filter isSecondaryUnique (uniqueIndexesOf s r)
       ovs = overlapKeys s r
       leadPos = leadPositions s r
+      crossU = filter (\ix => not (coversLead leadPos (plainUniqueCols ix))) secs
+      crossO = filter (\ov => not (coversLead leadPos (map columnPos ov.equal))) ovs
    in if andB (isNil secs) (isNil ovs) then KeySlotOnly
-      else if andB (all (\ix => coversLead leadPos (plainUniqueCols ix)) secs)
-                   (all (\ov => coversLead leadPos (map columnPos ov.equal)) ovs)
-             then GroupScopedUnique
-             else WithSecondaryUnique
+      else if andB (isNil crossU) (isNil crossO) then GroupScopedUnique
+      else if isNil crossO then case foundAll (plainUniqueWithRef s r) crossU of
+        Found ((ref0, _, _) :: more) => KeyableSecondaryUnique (MkNonEmpty ref0 (map fst more))
+        _ => WithSecondaryUnique
+      else WithSecondaryUnique
 
 -- The positions of a relation a unique index, exclusion index, or reference reads: every primary/secondary/partial
 -- unique index's columns (and partial-index predicate columns, expanded through computed inputs), every overlap key's
@@ -2121,9 +2280,10 @@ keyColumns s checks r =
       Yes _ => map snd (neToList (pairedPositions k))
       No _ => []
 
--- The reach of an update writing `set` columns on `r`: `KeyColumns` if it touches a cross-group secondary
--- unique/overlap index (or an ungrouped key column), `GroupKeyColumns` if it touches only group-scoped unique/overlap
--- indexes or FK-referenced columns on a grouped relation, else `NonKeyColumns`.
+-- The reach of an update writing `set` columns on `r`: `KeyColumns` if it touches a cross-group overlap/sum-field
+-- unique index (or an ungrouped key column), `KeyableUniqueColumns refs` if every touched cross-group unique index is
+-- a plain-column unique index, `GroupKeyColumns` if it touches only group-scoped unique/overlap indexes or
+-- FK-referenced columns on a grouped relation, else `NonKeyColumns`.
 updateReachOf : (s : CheckedSchema) -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation) -> List Nat -> UpdateReach
 updateReachOf s checks r set =
   let leadPos = leadPositions s r
@@ -2131,17 +2291,56 @@ updateReachOf s checks r set =
       ovs = overlapKeys s r
       crossU = filter (\ix => not (coversLead leadPos (plainUniqueCols ix))) secs
       crossO = filter (\ov => not (coversLead leadPos (map columnPos ov.equal))) ovs
-      crossCols = concatMap (uniqueTouchPositions s r) crossU ++ concatMap (overlapTouchPositions s r) crossO
-   in if any (\p => elem p crossCols) set then KeyColumns
+      touchedCrossU = filter (\ix => any (\p => elem p set) (uniqueTouchPositions s r ix)) crossU
+      touchedCrossO = filter (\ov => any (\p => elem p set) (overlapTouchPositions s r ov)) crossO
+   in if not (isNil touchedCrossO) then KeyColumns
+      else if not (isNil touchedCrossU) then
+        case foundAll (plainUniqueWithRef s r) touchedCrossU of
+          Found ((ref0, _, _) :: more) => KeyableUniqueColumns (MkNonEmpty ref0 (map fst more))
+          _ => KeyColumns
       else if any (\p => elem p (keyColumns s checks r)) set
              then if isNil leadPos then KeyColumns else GroupKeyColumns
              else NonKeyColumns
 
+-- New secondary-unique value bindings for a change writing `r` (`UniqueKey ref` at the written unique columns).
+uniqueNewBindings : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> InputRows
+                 -> Write.Change (rosterOf (envOf s)) ls -> (r : Decl (envOf s) KRelation) -> List Nat
+                 -> Outcome (List GroupBinding)
+uniqueNewBindings s rows c r touched =
+  let candidates = case c.op of
+        InsertOp _ => crossPlainUniques s r
+        PutOp => crossPlainUniques s r
+        UpdateOp =>
+          let leadPos = leadPositions s r
+              secs = filter (\ix => andB (isSecondaryUnique ix)
+                                         (andB (not (coversLead leadPos (plainUniqueCols ix)))
+                                               (any (\p => elem p touched) (uniqueTouchPositions s r ix))))
+                            (uniqueIndexesOf s r) in
+          concatMap (\ix => case plainUniqueWithRef s r ix of { Found u => [u]; Missing => [] }) secs
+        DeleteOp => []
+        DeleteUnderOp _ => [] in
+  mapOutcome concat (gatherAll one candidates)
+  where
+    one : (ConstraintRef, NonEmpty Nat, NonEmpty TypeSpelling) -> Outcome (List GroupBinding)
+    one (ref, cols, tys) = mapOutcome (\k => case k of { Found key => [MkGroupBinding (UniqueKey ref) key]; Missing => [] })
+                                      (keyAt s rows c tys cols)
+
+-- Existing secondary-unique value bindings (`UniqueExisting ref rel g`) for every cross-group plain-column secondary
+-- unique index of `r`, available whenever `declBs` binds `r`'s declared lock group `Declared g`.
+uniqueExistingBindings : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List GroupBinding -> List GroupBinding
+uniqueExistingBindings s r declBs =
+  let q = declName (envOf s) r
+      cands = crossPlainUniques s r in
+  concatMap (\b => case b.bindGroup of
+    Declared g => map (\(ref, _, _) => MkGroupBinding (UniqueExisting ref q g) b.bindKey) cands
+    _ => []) declBs
+
 -- An upsert is an insert and a key update in one statement; a first-writer-wins insert reads the stored row back.
 -- Its relation's secondary unique, partial unique, and overlap exclusion keys are indexes an insert also takes a slot in.
-targetAccesses : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation) -> List GroupBinding -> Write.Change (rosterOf (envOf s)) ls
+targetAccesses : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation)
+              -> List GroupBinding -> List GroupBinding -> List GroupBinding -> Write.Change (rosterOf (envOf s)) ls
               -> NonEmpty Access
-targetAccesses s checks r bs c =
+targetAccesses s checks r baseBs uNewBs uExistBs c =
   let q = MkRelRef (relRefName c.target)
       rows = if oneRow c.input then OneRow else KeyOrder
       MkNonEmpty pk _ = relRefKeys c.target
@@ -2150,17 +2349,17 @@ targetAccesses s checks r bs c =
         _ => setPositions c
       reach = updateReachOf s checks r set
       slots = uniqueSlotsOf s r
-      one = \op => MkAccess q op bs ProgramAccess
+      one = \bs, op => MkAccess q op bs ProgramAccess
   in case c.op of
-       InsertOp RefuseConflict => MkNonEmpty (one (Ins rows slots)) []
-       InsertOp FirstWriterWins => MkNonEmpty (one (Ins rows slots)) [one (KeySel allAttrs)]
-       PutOp => MkNonEmpty (one (Ins rows slots)) [one (KeyUpd rows reach (attrsAt c.targetHeading (neToList pk)) (attrsAt c.targetHeading set))]
-       UpdateOp => MkNonEmpty (one (KeyUpd rows reach (attrsAt c.targetHeading (neToList pk)) (attrsAt c.targetHeading set))) []
-       DeleteOp => MkNonEmpty (one (KeyDel rows)) []
+       InsertOp RefuseConflict => MkNonEmpty (one (baseBs ++ uNewBs) (Ins rows slots)) []
+       InsertOp FirstWriterWins => MkNonEmpty (one (baseBs ++ uNewBs) (Ins rows slots)) [one baseBs (KeySel allAttrs)]
+       PutOp => MkNonEmpty (one (baseBs ++ uNewBs) (Ins rows slots)) [one (baseBs ++ uNewBs ++ uExistBs) (KeyUpd rows reach (attrsAt c.targetHeading (neToList pk)) (attrsAt c.targetHeading set))]
+       UpdateOp => MkNonEmpty (one (baseBs ++ uNewBs ++ uExistBs) (KeyUpd rows reach (attrsAt c.targetHeading (neToList pk)) (attrsAt c.targetHeading set))) []
+       DeleteOp => MkNonEmpty (one (baseBs ++ uExistBs) (KeyDel rows)) []
        -- every row under the input's lead: a predicate delete over the lead's columns, under the group's lock
-       DeleteUnderOp UnderPrimaryLead => MkNonEmpty (one (PredDel KeyOrder (attrsAt c.targetHeading (take (length (attributes c.inputHeading)) (neToList pk))))) []
+       DeleteUnderOp UnderPrimaryLead => MkNonEmpty (one (baseBs ++ uExistBs) (PredDel KeyOrder (attrsAt c.targetHeading (take (length (attributes c.inputHeading)) (neToList pk))))) []
        -- every row matching a declared erasable link's secondary columns: scanned via a non-primary index, so heap row locks arrive in scan order
-       DeleteUnderOp (UnderSecondaryCols cols) => MkNonEmpty (one (PredDel ScanOrder (attrsAt c.targetHeading (neToList cols)))) []
+       DeleteUnderOp (UnderSecondaryCols cols) => MkNonEmpty (one (baseBs ++ uExistBs) (PredDel ScanOrder (attrsAt c.targetHeading (neToList cols)))) []
 
 -- What a change does to its relation, as the delta calculus reads a program's effects.
 changeEffects : Write.Change r ls -> List WriteEffect
@@ -2326,13 +2525,13 @@ leaverRead : Obligation -> ParentRead
 leaverRead ProbeAdvances = PlainRead
 leaverRead o = parentReadOf o
 
--- A probe of the parent at its paired positions, read as `how` states, its selection stated: by its primary key, one
--- row; else a predicate.
+-- A probe of the parent at its paired positions, read as `how` states, its selection stated: by any full unconditional
+-- key of the parent (primary or declared alternate unique key), one row; else a predicate.
 parentProbe : {s : CheckedSchema} -> ParentRead -> SetWiseCheck s -> Access
 parentProbe how k =
   let ps = map snd (neToList (pairedPositions k))
       a = attrsAt (heading (envOf s) (checkParent k)) (ps ++ sideReads (checkParentRows k))
-      keyed = isPrimaryKey (keyPositions s (checkParent k)) ps
+      keyed = holdsKey (keyPositions s (checkParent k)) ps
   in case (how, keyed) of
        (PlainRead, True) => probe (KeySel a)
        (PlainRead, False) => probe (PredSel a a)
@@ -2466,13 +2665,6 @@ memberLead s f = groupLeadOf s f.group
 -- Each of `cs` paired, in order, with the lead position beside it.
 lands : List (Nat, Nat) -> NonEmpty Nat -> List Nat -> Bool
 lands pairs cs leadF = andB (length leadF == length (neToList cs)) (all (\pr => elem pr pairs) (zip (neToList cs) leadF))
-
--- Each element's lookup, where every one is found.
-foundAll : (a -> Lookup b) -> List a -> Lookup (List b)
-foundAll _ [] = Found []
-foundAll f (x :: xs) = case (f x, foundAll f xs) of
-  (Found y, Found ys) => Found (y :: ys)
-  _ => Missing
 
 -- Filter-map a Lookup function over a list.
 keepFound : (a -> Lookup b) -> List a -> List b
@@ -3347,12 +3539,13 @@ commonGroupKeySets (b0 :: more) =
              [] => []
       else []) candNames
 
--- Extract a direct pin from a scalar expression (parameter or claim).
+-- Extract a direct pin from a scalar expression (parameter, claim, literal constant, or transaction UTC date).
 pinOfExpr : (s : CheckedSchema) -> {0 ctx : List (Heading (rosterOf (envOf s)))} -> {0 tp : ScalarTy (rosterOf (envOf s))}
          -> Expr {r = rosterOf (envOf s)} ctx tp -> Lookup KeyPin
 pinOfExpr s (EParam p tp) = Found (PinParam p (spellTy (envOf s) tp))
 pinOfExpr s (EClaim cl) = Found (PinClaim (claimMember cl) (spellTy (envOf s) (claimType cl)))
-pinOfExpr _ _ = Missing
+pinOfExpr s (ELit tp lit) = mapLookup (\t => PinConst t (spellTy (envOf s) tp)) (litPgText lit)
+pinOfExpr s e = if isTxUtcDateExpr e then Found (PinTxUtcDate (spellTy (envOf s) (exprTy e))) else Missing
 
 -- Collect column-to-column equalities and direct column pins from a boolean expression (flattening EAnd).
 mutual
@@ -3390,7 +3583,7 @@ data AtomEntry : (0 r : Roster) -> Type where
   EntryRel : QualName -> Heading r -> AtomEntry r
   EntryDerived : QualName -> Heading r -> AtomEntry r
   EntryBatchRows : String -> Heading r -> AtomEntry r
-  EntryLet : Nat -> AtomEntry r
+  EntryLet : Nat -> Heading r -> AtomEntry r
   EntryCall : AtomEntry r
   EntryOther : AtomEntry r
 
@@ -3402,7 +3595,7 @@ atomEntries (AtomsSnoc rest a) = entryOf a :: atomEntries rest
     entryOf (AtomRel (MkRelRef q hd _ _)) = EntryRel q hd
     entryOf (AtomDerived (MkDerivedRef q hd _)) = EntryDerived q hd
     entryOf (AtomRows (RowsOfParam p) hd) = EntryBatchRows p hd
-    entryOf (AtomLet _ ix) = EntryLet (letPos ix)
+    entryOf (AtomLet hd ix) = EntryLet (letPos ix) hd
     entryOf (AtomCall _ _ _) = EntryCall
     entryOf _ = EntryOther
 atomEntries (AtomsBuiltin rest _ _) = EntryOther :: atomEntries rest
@@ -3485,6 +3678,110 @@ bindingForRelAtom s res row q = case relationNamed s q of
           let key = MkGroupKey tys tup in
           if keySingleSource key then groupBindingsFor s g key else Missing
 
+-- Intersect pin lists across all occurrences of a Let binding: column `c` is pushed into the Let's bound term
+-- only when EVERY occurrence of that Let in the body pins column `c` to the exact same `KeyPin`.
+intersectPinLists : List (List (Nat, KeyPin)) -> List (Nat, KeyPin)
+intersectPinLists [] = []
+intersectPinLists (x :: xs) = filter (\pr => all (elem pr) xs) x
+
+-- Single-pass linear O(|AST|) extraction of pins demanded on EVERY in-scope Let index by `body`:
+-- maps each Let index `ix` referenced in `body` to the list of per-occurrence pin lists `(colPos, KeyPin)`.
+-- Avoids nested-Let exponential re-traversal by computing all let indices simultaneously in one bottom-up/top-down walk.
+mergeDemandMaps : TotalMap Nat (List (List (Nat, KeyPin))) -> TotalMap Nat (List (List (Nat, KeyPin)))
+               -> TotalMap Nat (List (List (Nat, KeyPin)))
+mergeDemandMaps = unionMapWith (++)
+
+shiftDemandMap : TotalMap Nat (List (List (Nat, KeyPin))) -> TotalMap Nat (List (List (Nat, KeyPin)))
+shiftDemandMap m = foldl (\acc, (k, v) => case k of { Z => acc; S k' => insertMap k' v acc }) emptyMap (mapToList m)
+
+mutual
+  letDemandsAll : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+               -> List (List (Nat, KeyPin)) -> List (List (Nat, KeyPin)) -> List (Nat, KeyPin)
+               -> Rel {r = rosterOf (envOf s)} renv cenv h
+               -> (TotalMap Nat (List (List (Nat, KeyPin))), List (Nat, KeyPin))
+  letDemandsAll s letPins corrPins pushed (Join _ atoms sel proj _ _) =
+    let (eqs, selPins) = exprEqsAndPinsList s sel
+        entries = atomEntries atoms
+        n = length entries
+        batchPins : Nat -> List (AtomEntry (rosterOf (envOf s))) -> List ((Nat, Nat), KeyPin)
+        batchPins _ [] = []
+        batchPins i (EntryBatchRows b hd :: rest) =
+          let attrs = attributes hd
+              here = zipWith (\pos, attr => ((i, pos), PinBatchField b (attrNameText attr.attributeName) (spellTy (envOf s) attr.attributeTy)))
+                             [0 .. length attrs] attrs
+           in here ++ batchPins (S i) rest
+        batchPins i (EntryLet ix _ :: rest) =
+          let here = case indexList ix letPins of
+                Found lps => map (\(c, p) => ((i, c), p)) lps
+                Missing => []
+           in here ++ batchPins (S i) rest
+        batchPins i (_ :: rest) = batchPins (S i) rest
+        corrCellPins : List ((Nat, Nat), KeyPin)
+        corrCellPins = concatMap (\(k, cps) => map (\(c, p) => ((n + k, c), p)) cps) (zip [0 .. length corrPins] corrPins)
+        pushedCellPins : List ((Nat, Nat), KeyPin)
+        pushedCellPins = concatMap (\(hPos, p) => case projCol proj hPos of { Found rc => [(rc, p)]; Missing => [] }) pushed
+        allPins = selPins ++ batchPins 0 entries ++ corrCellPins ++ pushedCellPins
+        res = resolvePin eqs allPins
+        occs : Nat -> List (AtomEntry (rosterOf (envOf s))) -> TotalMap Nat (List (List (Nat, KeyPin)))
+        occs _ [] = emptyMap
+        occs i (EntryLet ix hd :: rest) =
+          let width = length (attributes hd)
+              here = concatMap (\c => case res (i, c) of { Found p => [(c, p)]; Missing => [] }) (take width [0 .. width])
+           in insertWithMap (++) ix [here] (occs (S i) rest)
+        occs i (_ :: rest) = occs (S i) rest
+        baseOut = projOutPins s res 0 proj
+        extraOut = filter (\(hPos, _) => case lookupAssoc hPos baseOut of { Missing => True; Found _ => False }) pushed
+     in (occs 0 entries, baseOut ++ extraOut)
+  letDemandsAll s letPins corrPins pushed (DJoin _ left right out _) =
+    let leftPush = case out of
+          SemiOut => pushed
+          AntiOut => pushed
+          InnerOut _ proj => concatMap (\(hPos, p) => case projCol proj hPos of { Found (1, c) => [(c, p)]; _ => [] }) pushed
+          MarkOut _ proj => concatMap (\(hPos, p) => case projCol proj hPos of { Found (1, c) => [(c, p)]; _ => [] }) pushed
+        rightPush = case out of
+          InnerOut _ proj => concatMap (\(hPos, p) => case projCol proj hPos of { Found (0, c) => [(c, p)]; _ => [] }) pushed
+          _ => []
+        (lMap, lPins) = letDemandsAll s letPins corrPins leftPush left
+        (rMap, rPins) = letDemandsAll s letPins (lPins :: corrPins) rightPush right
+        outPins = case out of
+          SemiOut => lPins
+          AntiOut => lPins
+          InnerOut _ proj => projFromRowPins s (rPins :: lPins :: corrPins) 0 proj
+          MarkOut _ proj => projFromRowPins s ([] :: lPins :: corrPins) 0 proj
+     in (mergeDemandMaps lMap rMap, outPins)
+  letDemandsAll s letPins corrPins pushed (FacetUnion a b rest _) =
+    let (ma, pa) = letDemandsAll s letPins corrPins pushed a
+        (mb, pb) = letDemandsAll s letPins corrPins pushed b
+        (mr, prs) = letDemandsAllArms s letPins corrPins pushed rest
+        outPins = filter (\pr => andB (elem pr pb) (all (elem pr) prs)) pa
+     in (mergeDemandMaps ma (mergeDemandMaps mb mr), outPins)
+  letDemandsAll s letPins corrPins pushed (Let b2 body2 _) =
+    let (bodyMap, outPins) = letDemandsAll s ([] :: letPins) corrPins pushed body2
+        b2Push = intersectPinLists (lookupOr [] (lookupMap Z bodyMap))
+        (b2Map, _) = letDemandsAll s letPins corrPins b2Push b2
+     in (mergeDemandMaps b2Map (shiftDemandMap bodyMap), outPins)
+  letDemandsAll s letPins corrPins pushed (GroupBy _ input grp _) =
+    let gMap = groupKeyPairs 0 grp
+        inPush = concatMap (\(hPos, p) => case lookupAssoc hPos gMap of { Found ic => [(ic, p)]; Missing => [] }) pushed
+        (mIn, inPins) = letDemandsAll s letPins corrPins inPush input
+     in (mIn, groupingOutPins s inPins 0 grp)
+  letDemandsAll s letPins corrPins pushed (OrderLimit input _ _) =
+    letDemandsAll s letPins corrPins pushed input
+  letDemandsAll s letPins corrPins _ (Fix base arm _) =
+    let (m1, _) = letDemandsAll s letPins corrPins [] base
+        (m2, _) = letDemandsAll s ([] :: letPins) corrPins [] arm
+     in (mergeDemandMaps m1 (shiftDemandMap m2), [])
+
+  letDemandsAllArms : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+                   -> List (List (Nat, KeyPin)) -> List (List (Nat, KeyPin)) -> List (Nat, KeyPin)
+                   -> List (Rel {r = rosterOf (envOf s)} renv cenv h)
+                   -> (TotalMap Nat (List (List (Nat, KeyPin))), List (List (Nat, KeyPin)))
+  letDemandsAllArms _ _ _ _ [] = (emptyMap, [])
+  letDemandsAllArms s letPins corrPins pushed (a :: as) =
+    let (m1, p1) = letDemandsAll s letPins corrPins pushed a
+        (ms, ps) = letDemandsAllArms s letPins corrPins pushed as
+     in (mergeDemandMaps m1 ms, p1 :: ps)
+
 -- Walk a `Rel`, extracting (1) for every read base relation, the lock-group bindings agreed upon by every occurrence,
 -- and (2) the output column pins propagated to callers (DJoin correlation, Let consumers, change inputs, nested readBacks).
 mutual
@@ -3522,7 +3819,7 @@ mutual
               here = zipWith (\pos, attr => ((i, pos), PinBatchField b (attrNameText attr.attributeName) (spellTy (envOf s) attr.attributeTy)))
                              [0 .. length attrs] attrs
            in here ++ batchPins (S i) rest
-        batchPins i (EntryLet ix :: rest) =
+        batchPins i (EntryLet ix _ :: rest) =
           let here = case indexList ix letPins of
                 Found lps => map (\(c, p) => ((i, c), p)) lps
                 Missing => []
@@ -3543,9 +3840,16 @@ mutual
       isMissing Missing = True
       isMissing (Found _) = False
   walkRelFuel s defs fuel letPins corrPins pushed m (DJoin _ left right out _) =
-    let leftPush = case out of { SemiOut => pushed; AntiOut => pushed; _ => [] }
+    let leftPush = case out of
+          SemiOut => pushed
+          AntiOut => pushed
+          InnerOut _ proj => concatMap (\(hPos, p) => case projCol proj hPos of { Found (1, c) => [(c, p)]; _ => [] }) pushed
+          MarkOut _ proj => concatMap (\(hPos, p) => case projCol proj hPos of { Found (1, c) => [(c, p)]; _ => [] }) pushed
+        rightPush = case out of
+          InnerOut _ proj => concatMap (\(hPos, p) => case projCol proj hPos of { Found (0, c) => [(c, p)]; _ => [] }) pushed
+          _ => []
         (m1, lPins) = walkRelFuel s defs fuel letPins corrPins leftPush m left
-        (m2, rPins) = walkRelFuel s defs fuel letPins (lPins :: corrPins) [] m1 right
+        (m2, rPins) = walkRelFuel s defs fuel letPins (lPins :: corrPins) rightPush m1 right
         outPins = case out of
           SemiOut => lPins
           AntiOut => lPins
@@ -3559,7 +3863,8 @@ mutual
         outPins = filter (\pr => andB (elem pr pb) (all (elem pr) prs)) pa
      in (m3, outPins)
   walkRelFuel s defs fuel letPins corrPins pushed m (Let bound body _) =
-    let (m1, bPins) = walkRelFuel s defs fuel letPins corrPins [] m bound
+    let boundPush = intersectPinLists (lookupOr [] (lookupMap Z (fst (letDemandsAll s ([] :: letPins) corrPins pushed body))))
+        (m1, bPins) = walkRelFuel s defs fuel letPins corrPins boundPush m bound
      in walkRelFuel s defs fuel (bPins :: letPins) corrPins pushed m1 body
   walkRelFuel s defs fuel letPins corrPins pushed m (GroupBy _ input grp _) =
     let gMap = groupKeyPairs 0 grp
@@ -3671,7 +3976,7 @@ mutual
         else if andB sub.locHasGroup (isNil sub.locOutLeads) then Missing
         else readThen (locAtomsFuel s defs g (S k) letLocs (S i) rest) (\more =>
                Found (if sub.locHasGroup then (i, sub.locOutLeads) :: more else more))
-  locAtomsFuel s defs g fuel letLocs i (EntryLet ix :: rest) =
+  locAtomsFuel s defs g fuel letLocs i (EntryLet ix _ :: rest) =
     case indexList ix letLocs of
       Missing => Missing
       Found sub =>
@@ -4297,10 +4602,10 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
           case relationNamed s q of
             Missing => Done [(q, AllAttrs, AllAttrs, [])]
             Found r =>
-              mapOutcome (\rawBs =>
+              andThen (bindingOf s rows c r) (\rawBs =>
                 let bs = filter noRead rawBs
                     replay = (q, AllAttrs, AllAttrs, bs) in
-                if isNil bs then [replay]
+                if isNil bs then Done [replay]
                 else
                   let hd = heading (envOf s) r
                       MkNonEmpty pk _ = relRefKeys c.target
@@ -4313,11 +4618,19 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
                       crossO = filter (\k => andB (not (coversLead leadPos (map columnPos k.equal)))
                                                   (not (all (\j => elem j (map columnPos k.equal)) pkList)))
                                       (overlapKeys s r)
-                      mkCross : List Nat -> (QualName, Attrs, Attrs, List GroupBinding)
-                      mkCross touch = (q, attrsAt hd touch, attrsAt hd (nub (pkList ++ touch)), [])
-                   in replay :: map (\ix => mkCross (uniqueTouchPositions s r ix)) crossU
-                             ++ map (\k => mkCross (overlapTouchPositions s r k)) crossO)
-                (bindingOf s rows c r)
+                      mkCross : List Nat -> List GroupBinding -> (QualName, Attrs, Attrs, List GroupBinding)
+                      mkCross touch ubs = (q, attrsAt hd touch, attrsAt hd (nub (pkList ++ touch)), ubs)
+                      oneU : UniqueIndex s r -> Outcome (QualName, Attrs, Attrs, List GroupBinding)
+                      oneU ix = case plainUniqueWithRef s r ix of
+                        Missing => Done (mkCross (uniqueTouchPositions s r ix) [])
+                        Found (ref, cols, tys) =>
+                          mapOutcome (\k =>
+                            let ubs = case k of
+                                        Found key => filter noRead [MkGroupBinding (UniqueKey ref) key]
+                                        Missing => [] in
+                            mkCross (uniqueTouchPositions s r ix) ubs) (keyAt s rows c tys cols)
+                   in mapOutcome (\uEntries => replay :: uEntries ++ map (\k => mkCross (overlapTouchPositions s r k) []) crossO)
+                        (gatherAll oneU crossU))
 
         writesPaired : Write.Change (rosterOf (envOf s)) w.letEnv -> List Nat -> Bool
         writesPaired c ps = case c.op of
@@ -4390,13 +4703,16 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
                   Missing => []
                   Found ra => if any (effectTouches ra (heading (envOf s) tr)) effs then [bs] else []) flatEffBinds
               trigUp = concatMap (\(u, ubsList) => if memberMap u readMap then ubsList else []) (mapToList prevMaint)
+              trigFallback = if isNil trigDirect && isNil trigUp
+                               then concatMap (\(tr, _, bs) => if memberMap (declName (envOf s) tr) readMap then [bs] else []) flatEffBinds
+                               else trigDirect ++ trigUp
            in firstFound (\(gName, bindSets) => case lockGroupByName gName of
                 Missing => Missing
                 Found g =>
                   let loc = relLocalizedFuel s defs g (S (mapSize defs)) [] [] body in
                   if andB loc.locOk (andB loc.locHasGroup (any (\lc => all (\p => elem p pkList) lc) loc.locOutLeads))
                     then Found (g, bindSets)
-                    else Missing) (commonGroupKeySets (trigDirect ++ trigUp))
+                    else Missing) (commonGroupKeySets trigFallback)
 
         oneAction : TotalMap QualName (List (List GroupBinding)) -> MaintenanceAction
                  -> Outcome (TotalMap QualName (List (List GroupBinding)), List (QualName, List QualName, List Statement))
@@ -4534,7 +4850,9 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
         let arrChanges = filter (\(_, c) => andB (relRefName c.target == k.child) (mayArrive c.op)) cs
             lvChanges = filter (\(_, c) => andB (relRefName c.target == k.parent) (mayLeave c.op)) cs in
         andThen (mapOutcome commonGroupBindings
-                   (gatherAll (\(rows, c) => pairedGroupOf s rows c parent (pairedWith snd fst)) arrChanges)) (\arrive =>
+                   (gatherAll (\(rows, c) =>
+                     andThen (pairedGroupOf s rows c parent (pairedWith snd fst)) (\gbs =>
+                     mapOutcome (gbs ++) (pairedUniqueOf rows c parent (pairedWith snd fst)))) arrChanges)) (\arrive =>
         mapOutcome (\leave => (k.ref, arrive, leave))
           (mapOutcome (\pairs => (commonGroupBindings (map fst pairs), commonGroupBindings (map snd pairs)))
              (gatherAll (\(rows, c) =>
@@ -4546,6 +4864,15 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
         -- the position a pair lands a position of one side on, on the other
         pairedWith : ((Nat, Nat) -> Nat) -> ((Nat, Nat) -> Nat) -> Nat -> Lookup Nat
         pairedWith from to pos = mapLookup to (findFirst (\pr => from pr == pos) (neToList k.pairs))
+        -- secondary-unique key bindings on `parent` when every column of a cross-group plain secondary unique is paired
+        pairedUniqueOf : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Decl (envOf s) KRelation
+                      -> (Nat -> Lookup Nat) -> Outcome (List GroupBinding)
+        pairedUniqueOf rows c parent at =
+          mapOutcome concat $ gatherAll (\(ref, uCols, uTys) =>
+            case neFound at uCols of
+              Missing => Done []
+              Found cCols => mapOutcome (\mk => case mk of { Found key => [MkGroupBinding (UniqueKey ref) key]; Missing => [] })
+                               (keyAt s rows c uTys cCols)) (crossPlainUniques s parent)
         mayArrive : Write.ChangeOp -> Bool
         mayArrive (InsertOp _) = True
         mayArrive PutOp = True
@@ -4632,19 +4959,24 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
     changeStatement : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome Statement
     changeStatement rows c =
       case relationNamed s (relRefName c.target) of
-        Found r => andThen (changeBindingOf preRels s rows c r) (\bs =>
-                   andThen (parentBindings s keyings rows c) (\ks =>
-                   mapOutcome (\fks => let MkNonEmpty a as = targetAccesses s checks r (bs ++ ks) c in
-                                       MkStatement (MkNonEmpty a (as ++ fks)))
-                     (foreignKeyChecks s rows r c)))
+        Found r =>
+          let set = case c.op of { UpdateOp => effectiveUpdatePositions s r c; _ => setPositions c } in
+          andThen (changeBindingOf preRels s rows c r) (\bs =>
+          andThen (parentBindings s keyings rows c) (\ks =>
+          andThen (uniqueNewBindings s rows c r set) (\uNew =>
+          let uExist = uniqueExistingBindings s r bs in
+          mapOutcome (\fks => let MkNonEmpty a as = targetAccesses s checks r (bs ++ ks) uNew uExist c in
+                              MkStatement (MkNonEmpty a (as ++ fks)))
+            (foreignKeyChecks s rows r c))))
         Missing => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
 
     -- Secondary unique, partial unique, and overlap exclusion probes executed for a change on a mutable/erasable
     -- relation (and for any put or touching keyed update): each probe reads the target relation over the index's
-    -- touched columns (binding the declared lock group only when the index's plain equality columns cover the lock
-    -- group's lead, otherwise leaving `binds = []` so `Analysis.Robust` takes the whole-relation lock). Keeping these
-    -- reads in the catalogue guarantees READ COMMITTED conflict serializability and prevents concurrent updates or
-    -- deletes from invalidating conflict attribution between the DML statement and its probe.
+    -- touched columns (binding the declared lock group when the index's plain equality columns cover the lock group's
+    -- lead, or `UniqueKey ref` when the index is a plain-column cross-group secondary unique whose key is bound,
+    -- otherwise leaving `binds = []` so `Analysis.Robust` takes the whole-relation lock). Keeping these reads in the
+    -- catalogue guarantees READ COMMITTED conflict serializability and prevents concurrent updates or deletes from
+    -- invalidating conflict attribution between the DML statement and its probe.
     uniqueChecksAfter : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome (List Statement)
     uniqueChecksAfter rows c = case c.op of
       DeleteOp => Done []
@@ -4696,17 +5028,29 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
                   _ => allO
                 _ => [] in
           if isNil activeU && isNil activeO then Done []
-          else mapOutcome (\bs =>
-            let bindsFor : List Nat -> List GroupBinding
-                bindsFor eqs = if not (isNil leadPos) && all (\p => elem p eqs) leadPos then bs else []
-                mkStmt : ConstraintRef -> List Nat -> List Nat -> Statement
-                mkStmt ref eqs touch =
+          else andThen (bindingOf s rows c r) (\bs =>
+            let mkStmt : ConstraintRef -> List GroupBinding -> List Nat -> Statement
+                mkStmt ref stmtBinds touch =
                   let predA = attrsAt hd touch
                       readA = attrsAt hd (nub (pkList ++ touch)) in
-                  MkStatement (MkNonEmpty (MkAccess q (PredSel predA readA) (bindsFor eqs) (CheckAccess ref ViolationRead)) []) in
-            map (\(ref, ix) => mkStmt ref (plainCols ix) (uniqueTouchPositions s r ix)) activeU
-              ++ map (\k => mkStmt (declaredRef s k.decl) (map columnPos k.equal) (overlapTouchPositions s r k)) activeO)
-            (bindingOf s rows c r)
+                  MkStatement (MkNonEmpty (MkAccess q (PredSel predA readA) stmtBinds (CheckAccess ref ViolationRead)) [])
+                oneU : (ConstraintRef, UniqueIndex s r) -> Outcome Statement
+                oneU (ref, ix) =
+                  let eqs = plainCols ix
+                      touch = uniqueTouchPositions s r ix in
+                  if not (isNil leadPos) && all (\p => elem p eqs) leadPos
+                    then Done (mkStmt ref bs touch)
+                    else case plainUniqueWithRef s r ix of
+                      Missing => Done (mkStmt ref [] touch)
+                      Found (uRef, uCols, uTys) =>
+                        mapOutcome (\mk => mkStmt ref (case mk of { Found key => [MkGroupBinding (UniqueKey uRef) key]; Missing => [] }) touch)
+                          (keyAt s rows c uTys uCols)
+                oneO : OverlapKeyEntry s r -> Statement
+                oneO k =
+                  let eqs = map columnPos k.equal
+                      oBinds = if not (isNil leadPos) && all (\p => elem p eqs) leadPos then bs else [] in
+                  mkStmt (declaredRef s k.decl) oBinds (overlapTouchPositions s r k) in
+            mapOutcome (\uStmts => uStmts ++ map oneO activeO) (gatherAll oneU activeU))
 
     changeStatements : InputRows -> Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome (List Statement)
     changeStatements rows c =

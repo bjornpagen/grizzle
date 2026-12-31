@@ -297,7 +297,10 @@ withPending ns rel r h p =
     pendingRule : List AtomDesc -> List ExprDesc -> (Name -> ExprDesc) -> RuleDesc
     pendingRule as sel col =
       let root = rootOfRequest ns r h col in
-      MkRule as (sel ++ [ExprSemijoin (SourceRelation rel) [MkBinding (colName ColRoot) root], absent ns RAdmission [Bind ColRoot root]])
+      -- Every row produced by the insert's own tuples was just inserted into `rel` (or matched an identical replay;
+      -- any conflicting replay or guard failure rolls back the whole call), and `rel` is insert-only, so a redundant
+      -- semijoin on `rel` adds no filtering while introducing a spurious self-conflict on `<P><Root>Request`.
+      MkRule as (sel ++ [absent ns RAdmission [Bind ColRoot root]])
         (MkNonEmpty (MkProjected (colName ColRoot) (HeadTerm root)) [MkProjected (colName ColKind) (HeadTerm (kindValue ns RootKinds r.name))])
     atZero : Name -> ExprDesc
     atZero n = ExprAttribute (safeNat 0) n

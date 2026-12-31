@@ -26,14 +26,30 @@ import public Grizzle.Sql.Advice
 public export
 data AdvisoryMode = LockExclusive | LockShared
 
+||| Which advisory lock tier a lock key belongs to:
+||| - `LockTierBase`: Tier-1 1-arg `pg_advisory_xact_lock(int8)` (`objsubid = 1`: declared groups, grains, constraint
+|||   keys, stored keys, whole relations), acquired first in ascending `int8` order.
+||| - `LockTierUnique`: Tier-2 2-arg `pg_advisory_xact_lock(int4, int4)` (`objsubid = 2`: secondary unique keys and
+|||   existing secondary unique keys read under a held Tier-1 declared lock group), mathematically disjoint from Tier 1
+|||   in PostgreSQL's lock manager and acquired strictly after Tier 1 in ascending `int8` order (before any row locks).
+public export
+data LockTier = LockTierBase | LockTierUnique
+
+public export
+Eq LockTier where
+  LockTierBase == LockTierBase = True
+  LockTierUnique == LockTierUnique = True
+  _ == _ = False
+
 ||| The lock ids of one rank of the lock plan: `keys` answers one `int8` column of lock ids (each the SHA-256-derived
-||| id of a lock group's key, computed by the lowering), all taken in `mode`. The lock statement takes every id once,
-||| in its strongest requested mode, ordered by the id alone: one global order whatever the ranks, so two calls never
-||| wait on each other in a cycle, even when two groups' ids collide (a collision costs a false wait, never a
-||| deadlock). The rank groups the keys for the lock plan's proof.
+||| id of a lock group's key, computed by the lowering), all taken in `mode` within `tier`. Within each tier the lock
+||| statement takes every id once, in its strongest requested mode, ordered by the id alone; Tier 1 strictly precedes
+||| Tier 2 (`objsubid = 1` vs `objsubid = 2`, mathematically disjoint), so no wait cycle can ever pass through advisory
+||| locks, even across generations or under 64-bit hash collisions.
 public export
 record LockKey where
   constructor MkLockKey
+  tier : LockTier
   rank : Bits32
   mode : AdvisoryMode
   keys : SelectStmt 0

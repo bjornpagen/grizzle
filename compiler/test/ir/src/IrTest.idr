@@ -437,7 +437,7 @@ patternChecks =
 lockedBody : String
 lockedBody =
   printFnBody AdviceOn (the (Vect 0 (BodyParam 0)) []) (the (FnBody NoBodies (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "qti") (userNameLit "load"))) 0)
-    (MkFnBody [] [] [] [] [] (MkLockStatement [MkLockKey 0 LockExclusive keys] 3 noAdvice ()) [] [] (ReturnsOut [])))
+    (MkFnBody [] [] [] [] [] (MkLockStatement [MkLockKey LockTierBase 0 LockExclusive keys] 3 noAdvice ()) [] [] (ReturnsOut [])))
   where
     keys : SelectStmt 0
     keys = MkSelectStmt []
