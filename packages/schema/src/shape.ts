@@ -328,6 +328,7 @@ const lockGroupShape: Shape = rec({ firstInsert: oneOf(firstInserts), key: seq1(
 const loginRoleShape: Shape = rec({ connections: int, name: str, principals: set1(str), slaMillis: int })
 
 const policyTuplesShape: Shape = sum({
+	admitsWrites: { predicate: ref("expr") },
 	all: {},
 	where: { predicate: ref("expr") }
 })

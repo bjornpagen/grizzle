@@ -761,6 +761,10 @@ gateSqlOf root cr side at g = exprSql (MkSqlRender cr (MkStmtSpelling
     (\c => Done (accessorCall root side c))
     (Done (EFnCall (Catalog FnNow) [])))) g
 
+-- A principal's write admission as a gate of its write functions: the helper's answer, no parameter read.
+admissionGate : {0 ar : Nat} -> ObjRef -> SqlExpr ar NotNull
+admissionGate f = EFnCall (Installed f) []
+
 ||| A program's admission: open where it states no gate, else its gates' conjunction over the read side's claim
 ||| accessors, the one term both its call gate (a read's) and its role's admission statement print.
 admissionOf : RootName -> CatalogRender r -> JsonPath -> List (Expr {r} [] TyBool) -> Outcome Admission
@@ -2109,6 +2113,8 @@ record RoleWrite (0 ev : Evidence) (k : Nat) where
   name : QualIdent
   writer : RoleRef WriterRole
   reader : RoleRef ReadRole
+  ||| Its principal's write admissions, each a helper answering whether a roster row stands (Ddl.Access).
+  admissions : List ObjRef
 
 -- A list of a vector's elements with the proof its length is the vector's.
 listOfVect : Vect n a -> (xs : List a ** length xs = n)
@@ -2150,12 +2156,12 @@ judgesOf root advice at writers binds fps fills probes = traverseO one probes
 ||| answering one row of OUT parameters, the commit mark (`pg_current_xact_id()`) then the read-backs' arrays; and the
 ||| program calling it, `SELECT * FROM "<internals>".w__…($1, …) AS __c` under each principal's role, binding the sent
 ||| parameters alone.
-lowerWrite : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs}
+lowerWrite : (cs : CheckedSchema) -> (admitting : PolicyViews (rosterOf (envOf cs))) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs}
           -> TotalMap JsonPath (AdmittedWrite cs) -> WireEnv (rosterOf (envOf cs)) -> SqlNames -> (Heading (rosterOf (envOf cs)) -> QualIdent)
           -> RootName -> CatalogRender (rosterOf (envOf cs)) -> SchemaObjects
           -> IndexNames p.indexes -> List (LoadSeeks cs p) -> DdlRoles -> AdviceMode -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite {r = rosterOf (envOf cs)} v p cat rp
           -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)), List JudgedFn, List MaintainHelper, List CompositeObj, List (RoleRef WriterRole))
-lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
+lowerWrite cs admitting writesByAt env ns rowId root cr objs names loads rs advice rp w =
   let ir = writeIR w
       path = (writeRef w).path
       sts = writeStatements w
@@ -2542,8 +2548,9 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
       case rolesOf rs principal of
         Missing => ice (Missed (LookupMember MPrincipal (SubjectDecl principal)))
         Found (readRole, writerRole) =>
+          andThen (writeAdmissionCalls cr advice admitting principal writerRole) $ \admissions =>
           let sentW = sentOf (writeParams w)
-              fbody = MkFnBody rcDecls gates (guardsOf sentW) (patternsOf sentW) before lock body checks (ReturnsOut outs)
+              fbody = MkFnBody rcDecls (gates ++ map admissionGate admissions) (guardsOf sentW) (patternsOf sentW) before lock body checks (ReturnsOut outs)
               content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
                           ++ adviceModeText advice ++ "\n"
                           ++ identText (roleIdent writerRole) ++ "\n"
@@ -2555,7 +2562,7 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
               spec = MkFnSpec WriteFunction (writeRef w).path name pack.fnParams pack.fits pack.binds fbody in
           andThen (callStmtOf (writeIR w).at (writeRef w).path root (Content WriteFn content) pack.layout sentTypes
                      (map (\(v, t) => MkColumn (identText v) t) (forget (fnColumns fbody)))) $ \call =>
-          mapOutcome (\prepared => MkRoleWrite principal.declName.name prepared (fnObject spec writerRole readRole advice) content name writerRole readRole)
+          mapOutcome (\prepared => MkRoleWrite principal.declName.name prepared (fnObject spec writerRole readRole advice) content name writerRole readRole admissions)
             (preparedOf call members rps)
 
     rolesMap : List (UserName, a) -> Outcome (TotalMap UserName a)
@@ -2581,7 +2588,7 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
     applyOf members gates lock fill params advised args rw = case decEq (length params <= 100) True of
       No _ => notYet (writeIR w).at WriteOverParameterLimit
       Yes fits =>
-        andThen (applyBody gates lock fill advised (Installed (Internals root (Content WriteFn rw.content))) args) $ \body =>
+        andThen (applyBody (gates ++ map admissionGate rw.admissions) lock fill advised (Installed (Internals root (Content WriteFn rw.content))) args) $ \body =>
         let fn = applyObj advice params rw.name.name body in
         andThen (applyCall root fn (map (.type) (fromList params))) $ \call =>
         mapOutcome (\apply => ((rw.principal, apply), fnObject (applySpec root (writeRef w).path fn (fromList params) fits body) rw.writer rw.reader advice))
@@ -3158,9 +3165,9 @@ roleAdmissionOf programs role =
     columns i (_ :: xs) = MkColumn ("admitted" ++ show i) (TyBuiltin TBool) :: columns (S i) xs
 
 -- Every planned read and write of an installation lowered, every refusal gathered.
-lowerParts : (ls : LogicalSet) -> Codebook -> Spelling (SetRoster ls) -> SchemaObjects -> AdviceMode -> {0 ap : AccessProofs (SetRoster ls)} -> (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap)
+lowerParts : (ls : LogicalSet) -> PolicyViews (SetRoster ls) -> Codebook -> Spelling (SetRoster ls) -> SchemaObjects -> AdviceMode -> {0 ap : AccessProofs (SetRoster ls)} -> (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap)
           -> List (LoadSeeks (schemaOf ls) (catalogueIndexes pc)) -> Outcome Parts
-lowerParts ls cb sp objs advice pc loads =
+lowerParts ls views cb sp objs advice pc loads =
   let root = schemaRoot (envOf (schemaOf ls))
       ns = sp.catalogue.sqlNames
       env = wireEnvOfWith ns cb (schemaOf ls)
@@ -3183,7 +3190,7 @@ lowerParts ls cb sp objs advice pc loads =
       let rowId = rowTypeIdentIn rowCache env.speller ns in
       andThen (both (andThen (gatherAll (lowerRead {rp = plannedRobust pc} (schemaOf ls) readWires env ns rowId root sp.catalogue) (filter (not . isSnapshotBody) readsRewritten)) readSpecs)
               (both (gatherAll (lowerSnapshot {rp = plannedRobust pc} (schemaOf ls) readWires env ns rowId root sp.catalogue readsByAt) (admittedSnapshots (admittedOf ls)))
-                    (gatherAll (lowerWrite (schemaOf ls) writesByAt env ns rowId root sp.catalogue objs (catalogueIndexNames pc) loads rs advice (plannedRobust pc)) writesRewritten))) (\(reads, (snapshots, writes)) =>
+                    (gatherAll (lowerWrite (schemaOf ls) views writesByAt env ns rowId root sp.catalogue objs (catalogueIndexNames pc) loads rs advice (plannedRobust pc)) writesRewritten))) (\(reads, (snapshots, writes)) =>
       andThen (writeSpecs (map (\(s, _, _, _, _, _) => s) writes)) (\mergedWrites =>
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
         let bundleObjs : List (DbObject (installationEvidence (plannedRobust pc)))
@@ -4195,7 +4202,7 @@ lowerWithHistory idxHist priorSums installer advice i imports =
   planWith idxHist priorSums i imports (\plans, sp, proofs, spelling, pc, loads =>
   -- the installation's schema objects, once: its tables and domains, which a load's stages read, and its DDL
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
-  andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
+  andThen (lowerParts (installationLogical i) (proofViews proofs) cb spelling schema advice pc loads) (\ps =>
   andThen (objectsOf (installationLogical i) (installationWatches i) (proofViews proofs) (cataloguePrivileges pc) schema spelling.catalogue installer advice (releasedReadsOf pc) imports.contracts ps) (\os =>
   let (roleStmts, roleCopies) = roleStatementsOf ps.roles ps.programs in
   andThen (heldBy (inCreationOrder os ++ consumerReadBarrierGrants ps.root ps.roles imports.contracts) roleStmts roleCopies) (\_ =>

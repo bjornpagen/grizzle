@@ -2580,8 +2580,12 @@ claimsSource : {c : ClaimsDesc} -> At c -> At c.source
 claimsSource {c = MkClaims n a h s} = shapeStep claimsObj.shape (Here [a, n, h, s]) (InRecord (MThere (MThere (MThere MHere))))
 
 export
+policyAdmitsPredicate : {p : ExprDesc} -> At (PolicyAdmitsWrites p) -> At p
+policyAdmitsPredicate = shapeStep (Sum policyTuplesArms) (Here [p]) (InArm (ArmHere (MKind MHere)))
+
+export
 policyWherePredicate : {p : ExprDesc} -> At (PolicyWhere p) -> At p
-policyWherePredicate = shapeStep (Sum policyTuplesArms) (There (Here [p])) (InArm (ArmThere (ArmLast (MKind MHere))))
+policyWherePredicate = shapeStep (Sum policyTuplesArms) (There (There (Here [p]))) (InArm (ArmThere (ArmThere (ArmLast (MKind MHere)))))
 
 export
 policyPrincipal : {p : PolicyDesc} -> At p -> At p.principal

@@ -2250,8 +2250,12 @@ export interface RequestOf {
 
 const isRequest = (u: AnyProgram | RequestOf): u is RequestOf => "request" in u
 
-/** A policy's tuples: every tuple, or those meeting a predicate over the tuple, its joins and the claims. */
+/**
+ * What a policy states: every tuple, those meeting a predicate over the tuple, its joins and the claims, or a write
+ * admission, a predicate over the tuple and the claims that must hold of a standing tuple for any write to run.
+ */
 export type PolicyTuples<H extends Heading> =
+	| { readonly kind: "admitsWrites"; readonly predicate: (row: Row<H>) => Expr<Bool, never> }
 	| { readonly kind: "all" }
 	| {
 			readonly kind: "where"
@@ -2263,6 +2267,19 @@ export const tuplesWhere = <P>(
 	predicate: P
 ): { readonly kind: "where"; readonly predicate: P } => ({
 	kind: "where",
+	predicate
+})
+
+/**
+ * `g.policy(Staff, g.admitsWrites((s) => g.and(g.eq(s.id, Session.claim.staff), s.active)))`: every write of the
+ * principal is refused with `NotPermitted`, before its lock and any statement, unless `Staff` holds that tuple. The
+ * predicate is a conjunction of claim and constant equalities covering the relation's primary key. It reaches no tuple of
+ * the relation, and stands beside the principal's policy over it.
+ */
+export const admitsWrites = <P>(
+	predicate: P
+): { readonly kind: "admitsWrites"; readonly predicate: P } => ({
+	kind: "admitsWrites",
 	predicate
 })
 
@@ -2296,7 +2313,7 @@ export const policy = <H extends Heading>(
 			...foreignFields(predicate, r.row, span, `a policy over ${r.name}`),
 			...foreignOrigins([predicate], [], span, `a policy over ${r.name}`)
 		],
-		rows: (l) => ({ kind: "where", predicate: predicate.expr(l) })
+		rows: (l) => ({ kind: rows.kind, predicate: predicate.expr(l) })
 	}
 }
 

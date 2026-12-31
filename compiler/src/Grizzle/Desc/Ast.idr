@@ -1456,9 +1456,12 @@ record ClaimsDesc where
   shape : ClaimsShapeDesc
   source : ClaimsSourceDesc
 
-||| The tuples a policy admits: every one, or those meeting a predicate (leaves: `field`, `claim`; joins by semijoins).
+||| What a policy states of its relation: the tuples it admits, every one or those meeting a predicate (leaves: `field`,
+||| `claim`; joins by semijoins); or a write admission: the principal's writes are admitted while the relation holds the
+||| tuple the predicate names (a conjunction of claim and constant equalities covering the relation's primary key), and
+||| the relation's own tuples are reached no further by it.
 public export
-data PolicyTuplesDesc = PolicyAll | PolicyWhere ExprDesc
+data PolicyTuplesDesc = PolicyAdmitsWrites ExprDesc | PolicyAll | PolicyWhere ExprDesc
 
 ||| A policy: the rows of one relation one principal reaches. It states rows alone: which operations and attributes the
 ||| principal's roles hold on them is derived from the programs its logins serve.

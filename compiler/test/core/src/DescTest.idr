@@ -189,6 +189,7 @@ rRelation r = MkRelation r.name (def r.definition)
     def (DefinitionImported k s h) = DefinitionImported k s (revNE (mapNE rAttr h))
 
 rTuples : PolicyTuplesDesc -> PolicyTuplesDesc
+rTuples (PolicyAdmitsWrites p) = PolicyAdmitsWrites (rExpr p)
 rTuples (PolicyWhere p) = PolicyWhere (rExpr p)
 rTuples t = t
 
@@ -950,7 +951,8 @@ schema n bases =
     [ MkClaims (nm "C") heading ClaimsProduct (SourceToken AtPayload), MkClaims (nm "C2") heading (ClaimsSum (ne (MkClaimArm (nm "Both") (ne (nm "a") [nm "b"])) [MkClaimArm (nm "A") (ne (nm "a") [])])) (SourceToken (AtClaim (nm "org")))
     , MkClaims (nm "C3") heading ClaimsProduct SourceAttested ]
     [ MkPolicy (nm "P") (nm "B") (PolicyWhere pred)
-    , MkPolicy (nm "P") (nm "I") PolicyAll ]
+    , MkPolicy (nm "P") (nm "I") PolicyAll
+    , MkPolicy (nm "P") (nm "B") (PolicyAdmitsWrites pred) ]
     (zipWith (\i, b => MkQuery (nm ("Q" ++ show i)) (if i == 0 then One else if i == 2 then AtLeastOne else Many) params b (if i == 0 then [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText (pgText "x")))] else []) (if i == 1 then [nm "B", nm "A"] else []) (if i == 0 then PremiseHeld (nm "B") else PremiseNone)) [the Nat 0 .. 3] bodies)
     [MkSnapshot (nm "S") params (ne (MkSnapshotBody (nm "y") One body [nm "A", nm "B"]) [MkSnapshotBody (nm "x") Many body []])]
     [ MkUpdateProgram (nm "U") ModeCall params

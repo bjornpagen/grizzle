@@ -170,7 +170,9 @@ expandErasures : NonEmpty SchemaDesc -> NonEmpty SchemaDesc
 expandErasures ls =
   let all = neToList ls
       allAdds = concatMap (\s => concatMap (\g => case addedOf all g of { Found a => [a]; Missing => [] }) s.lockGroups) all
-      initialSeen = concatMap (\s => map (\p => (p.principal.text, p.relation.text)) s.policies) all
+      -- a write admission reaches no row of its relation, so it is no policy the eraser already holds over it
+      reaching = \s => filter (\p => case p.rows of { PolicyAdmitsWrites _ => False; _ => True }) s.policies
+      initialSeen = concatMap (\s => map (\p => (p.principal.text, p.relation.text)) (reaching s)) all
       MkNonEmpty s0 ss = ls
       (seen1, s0') = expandLayer all allAdds initialSeen s0 in
   MkNonEmpty s0' (expandRest all allAdds seen1 ss)

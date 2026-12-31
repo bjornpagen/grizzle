@@ -1545,6 +1545,8 @@ refusalDoc (PsqlReadClaimBound p r c field) =
     <+> ", and a psql login holds no verified claim, so no psql entry reads it; give the psql login a principal that reads whole relations"
 refusalDoc (PolicyRefused p r DeadPolicy) =
   declDoc p <+> " holds a policy over " <+> qual r <+> ", which no program its logins serve touches and no psql login of it reads, so it would grant nothing; delete the policy"
+refusalDoc (PolicyRefused p r AdmissionWithoutWrites) =
+  declDoc p <+> " admits its writes by a row of " <+> qual r <+> ", and calls no update program, so there is no write to admit; delete the admission"
 refusalDoc (PolicyRefused p r (BesideScope n)) =
   declDoc p <+> " holds a policy over " <+> qual r <+> ", which its scope rule over " <+> qual n <+> " already reaches (it holds an attribute of that refinement); delete the policy"
 refusalDoc (PolicyRefused p r (ScopeSourceNotKey m a)) =

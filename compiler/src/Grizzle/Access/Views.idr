@@ -427,6 +427,9 @@ record PrincipalViews (0 r : Roster) where
   relations : TotalMap QualName (RelationPolicy r)
   ||| The installation's imported relations: every principal reads them through its own barrier view, never by a policy.
   imports : TotalMap QualName ()
+  ||| The roster rows that must stand for any write of the principal to run: every one, read in each of its write
+  ||| functions before the lock (Lower.Program). They reach no row of a relation, so no grant above reads them.
+  writeAdmissions : List (RosterGate r)
 
 ||| Every declared principal's views, built only by `buildViews`.
 export
@@ -546,6 +549,13 @@ provedReleases views = gatherAll one (releasedReads views)
 export
 principalPolicies : (PolicyViews r) -> List (DeclPath, List (QualName, (RelationPolicy r)))
 principalPolicies v = map (\(p, pv) => (p, mapToList pv.relations)) (mapToList v.principals)
+
+||| A principal's write admissions: the roster rows every one of its write functions requires before its lock.
+export
+writeAdmissionsOf : (PolicyViews r) -> DeclPath -> List (RosterGate r)
+writeAdmissionsOf v p = case lookupMap p v.principals of
+  Found pv => pv.writeAdmissions
+  Missing => []
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Building
@@ -679,6 +689,31 @@ resolvePolicy eq notFloatBase basePKs hiddenByPrincipal derived bp =
       RosterBound _ _ _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived)
     else mapOutcome (\rows => BaseArm (bp.principal, bp.policyRelation, BaseRows rows)) resolved
 
+||| One write admission resolved: a base relation's row named by claim and constant equalities covering its primary key,
+||| at least one of them a claim's, so the caller's own row and no other decides. Any other predicate, and a derived
+||| relation, is refused at the admission's node.
+resolveWriteAdmission : RefinementEq r -> (ScalarTy r -> Bool) -> TotalMap QualName (NonEmpty AttrName) -> BuiltPolicy r
+                     -> Outcome (DeclPath, RosterGate r)
+resolveWriteAdmission eq notFloatBase basePKs bp =
+  andThen (resolveRows eq notFloatBase basePKs [] bp.principal bp.policyRelation bp.policyAt bp.rows) $ \rows =>
+  case (rows, lookupMap bp.policyRelation basePKs) of
+    (ClaimBound cs ks, Found pk) =>
+      let bound = map (.attribute) (neToList cs) ++ map (.attribute) ks in
+      if all (\a => elem a bound) (neToList pk) && all (\c => notFloatBase c.ty) (neToList cs)
+        then Done (bp.principal, MkRosterGate bp.policyRelation cs ks)
+        else notYet bp.policyAt PolicyOutsideClaimEqualities
+    _ => notYet bp.policyAt PolicyOutsideClaimEqualities
+
+||| Files one write admission under its principal.
+fileAdmission : TotalMap DeclPath (PrincipalViews r) -> (DeclPath, RosterGate r) -> Outcome (TotalMap DeclPath (PrincipalViews r))
+fileAdmission m (p, g) = case lookupMap p m of
+  Missing => Internal (MkIce InAccessViews (Missed (LookupDecl p)))
+  Found pv => Done (insertMap p ({ writeAdmissions $= (++ [g]) } pv) m)
+
+fileAdmissions : TotalMap DeclPath (PrincipalViews r) -> List (DeclPath, RosterGate r) -> Outcome (TotalMap DeclPath (PrincipalViews r))
+fileAdmissions m [] = Done m
+fileAdmissions m (x :: xs) = andThen (fileAdmission m x) (\m' => fileAdmissions m' xs)
+
 ||| Files one relation's policy. Two for one relation are the checker's bug (Check.Access refuses them as DeclaredTwice
 ||| or BesideScope, and an opened layer files only what nothing else reaches), an ICE: never silently overwritten.
 file : TotalMap DeclPath (PrincipalViews r) -> (DeclPath, QualName, RelationPolicy r) -> Outcome (TotalMap DeclPath (PrincipalViews r))
@@ -711,10 +746,12 @@ buildViews ls implied =
       imports = mapFromList (concatMap (\r => case definition (schemaOf ls) r of
                   ImportedFrom _ => [(declName (envOf (schemaOf ls)) r, ())]
                   _ => []) (declarations (envOf (schemaOf ls)) KRelation))
-      empty = mapFromList (map (\d => (declPath (envOf (schemaOf ls)) d, MkPrincipalViews (declPath (envOf (schemaOf ls)) d) emptyMap imports))
+      empty = mapFromList (map (\d => (declPath (envOf (schemaOf ls)) d, MkPrincipalViews (declPath (envOf (schemaOf ls)) d) emptyMap imports []))
                                (declarations (envOf (schemaOf ls)) KPrincipal)) in
   andThen (gatherAll (resolvePolicy eq notFloatBase basePKs hiddenByPrincipal derived) (builtPolicies ls)) $ \rs =>
-  andThen (fileAll empty (concatMap base rs)) $ \baseViews =>
+  andThen (gatherAll (resolveWriteAdmission eq notFloatBase basePKs) (builtWriteAdmissions ls)) $ \admits =>
+  andThen (fileAdmissions empty admits) $ \admitted =>
+  andThen (fileAll admitted (concatMap base rs)) $ \baseViews =>
   andThen (throughBodies (concatMap derivedRead rs) baseViews ordered) $ \read =>
   andThen (gatherAll (released read) releases) $ \rels =>
   mapOutcome MkPolicyViews (fileAll read rels)

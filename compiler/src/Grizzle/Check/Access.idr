@@ -152,18 +152,26 @@ record Opened (s : CheckedSchema) where
   layer : SchemaName
   at : JsonPath
 
-||| Every policy, scope rule and opened layer of s checked: at most one policy a (principal, relation) and one scope a
-||| (principal, refinement); no policy and no opened layer over a relation a scope of its principal covers.
+||| Every policy, write admission, scope rule and opened layer of s checked: at most one policy and one admission a
+||| (principal, relation) and one scope a (principal, refinement); no policy and no opened layer over a relation a scope
+||| of its principal covers. An admission reaches no row of its relation, so it stands beside any of the others.
 export
 record CheckedPolicies (s : CheckedSchema) where
   constructor MkCheckedPolicies
   all : List (SomePolicy s)
+  admissions : List (SomePolicy s)
   scopes : List (SomeScope s)
   opened : List (Opened s)
 
 export
 policies : CheckedPolicies s -> List (SomePolicy s)
 policies = (.all)
+
+||| Every principal's write admissions: the predicate each states names the row of its relation that must stand for any
+||| write of the principal to run.
+export
+writeAdmissions : CheckedPolicies s -> List (SomePolicy s)
+writeAdmissions = (.admissions)
 
 export
 scopeRules : CheckedPolicies s -> List (SomeScope s)
@@ -193,6 +201,7 @@ columnsOfRefinement s n r = filter (\c => columnType s c == TyRefinement n.declS
 -- one not declared, not held or lacking its field refused at its node.
 rowsOf : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (r : Decl (envOf s) KRelation)
       -> JsonPath -> PolicyTuplesDesc -> Outcome (CheckedRows s p r)
+rowsOf s nt p r at (PolicyAdmitsWrites e) = let here = at ++ [AtKey "predicate"] in mapOutcome (RowsWhere here e) (heldBy s nt p here e)
 rowsOf _ _ _ _ _ PolicyAll = Done EveryRow
 rowsOf s nt p r at (PolicyWhere e) = let here = at ++ [AtKey "predicate"] in mapOutcome (RowsWhere here e) (heldBy s nt p here e)
 
@@ -212,6 +221,18 @@ checkPolicy s nt (at, pol) =
     noPrincipal = refuseAt (at ++ [AtKey "principal"]) (UnknownDeclaration DeclPrincipal pol.principal.text NoNearest)
     noRelation : Refusal
     noRelation = refuseAt (at ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation pol.relation.text NoNearest)
+
+-- Whether a policy node states a write admission, no rows of its relation.
+isAdmission : (JsonPath, PolicyDesc) -> Bool
+isAdmission (_, pol) = case pol.rows of
+  PolicyAdmitsWrites _ => True
+  _ => False
+
+-- A write admission of a principal that calls no update program admits nothing: refused at its node.
+deadAdmission : (s : CheckedSchema) -> SomePolicy s -> List Refusal
+deadAdmission s a = case principalUpdates s a.principal of
+  [] => [refuseAt (policyAt a.policy) (PolicyRefused (declPath (envOf s) a.principal) (declName (envOf s) a.relation) AdmissionWithoutWrites)]
+  _ :: _ => []
 
 -- One scope rule of p checked: its refinement declared, its claim held by p; through a mapping, the mapping declared,
 -- its source its whole key and of the claim's type, its target of the refinement; directly, the claim of the refinement.
@@ -320,11 +341,12 @@ checkPolicies s adm =
                          map (\(j, x) => (p, (at ++ [AtKey "scopes", AtIndex j], x))) (numberedList d.scopes)
       openNodes = \p => let (at, d) = principalNode adm p in
                         map (\(j, x) => (p, (at ++ [AtKey "opens", AtIndex j], x))) (numberedList d.opens) in
-  andThen (gatherAll (checkPolicy s nt) (policyNodes adm)) $ \pols =>
+  andThen (gatherAll (checkPolicy s nt) (filter (not . isAdmission) (policyNodes adm))) $ \pols =>
+  andThen (gatherAll (checkPolicy s nt) (filter isAdmission (policyNodes adm))) $ \admits =>
   andThen (gatherAll (\(p, n) => checkScope s nt p n) (concatMap scopeNodes ps)) $ \scs =>
   andThen (gatherAll (\(p, n) => checkOpen s nt p n) (concatMap openNodes ps)) $ \ops =>
-  refused (twice s pols ++ twiceScoped s scs ++ concatMap (besideScope s scs) pols ++ concatMap (openBesideScope s scs) ops)
-    (Done (MkCheckedPolicies pols scs ops))
+  refused (twice s pols ++ twice s admits ++ concatMap (deadAdmission s) admits ++ twiceScoped s scs ++ concatMap (besideScope s scs) pols ++ concatMap (openBesideScope s scs) ops)
+    (Done (MkCheckedPolicies pols admits scs ops))
 
 
 -- ---------------------------------------------------------------------------------------------------------------

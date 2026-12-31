@@ -111,12 +111,14 @@ principal _ cl reads updates releases hidden =
         <**> gatherAll releaseDesc releases <**> gatherAll id (namesOf hidden))
       (namesUses reads <+> namesUses hidden))
 
-||| A policy's tuples: every tuple (`g.allTuples`), or those meeting a predicate over the tuple, its joins and the
-||| claims (`g.tuplesWhere`).
+||| What a policy states of its relation: every tuple (`g.allTuples`), or those meeting a predicate over the tuple, its
+||| joins and the claims (`g.tuplesWhere`); or that the principal's writes are admitted only while the relation holds the
+||| tuple the predicate names (`g.admitsWrites`).
 public export
 data PolicyTuples : (0 h : RelHeading) -> Type where
   AllTuples : PolicyTuples h
   TuplesWhere : (Row (InPolicy h) h -> Expr (InPolicy h) EBool) -> PolicyTuples h
+  AdmitsWrites : (Row (InPolicy h) h -> Expr (InPolicy h) EBool) -> PolicyTuples h
 
 export
 allTuples : PolicyTuples h
@@ -126,13 +128,21 @@ export
 tuplesWhere : (Row (InPolicy h) h -> Expr (InPolicy h) EBool) -> PolicyTuples h
 tuplesWhere = TuplesWhere
 
+||| `policy Staff StaffRoster (admitsWrites (\r => r.staffId = claim, r.active = true))`: every write of Staff is refused
+||| (NotPermitted) before its lock and any statement unless that row stands.
+export
+admitsWrites : (Row (InPolicy h) h -> Expr (InPolicy h) EBool) -> PolicyTuples h
+admitsWrites = AdmitsWrites
+
 policyTuplesDesc : DeclPath -> PolicyTuples h -> Outcome PolicyTuplesDesc
 policyTuplesDesc _ AllTuples = Done PolicyAll
 policyTuplesDesc at (TuplesWhere p) = mapOutcome PolicyWhere (exprDesc at (p PolicyRow))
+policyTuplesDesc at (AdmitsWrites p) = mapOutcome PolicyAdmitsWrites (exprDesc at (p PolicyRow))
 
 policyTuplesUses : PolicyTuples h -> Uses
 policyTuplesUses AllTuples = neutral
 policyTuplesUses (TuplesWhere p) = uses (built (p PolicyRow))
+policyTuplesUses (AdmitsWrites p) = uses (built (p PolicyRow))
 
 ||| A policy: the rows of one relation one principal reaches (`g.policy`), placed in its principal's layer.
 public export

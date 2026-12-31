@@ -2053,8 +2053,11 @@ claimsTs = descTs "Claims" ["A principal's typed claims: one tuple, its attribut
 public export
 policyTuplesTs : DescTsDecl
 policyTuplesTs = descTs "PolicyTuples"
-  [ "The tuples a policy admits: every tuple, or those meeting a predicate (leaves: `field`, `claim`; joins by"
-  , "semijoins)." ]
+  [ "What a policy states of its relation: the tuples it admits, every tuple or those meeting a predicate (leaves: `field`,"
+  , "`claim`; joins by semijoins); or a write admission, `admitsWrites`: every write of the principal is refused"
+  , "(NotPermitted), before its lock and any statement, unless the relation holds the tuple the predicate names, a"
+  , "conjunction of claim and constant equalities covering the relation's primary key. An admission reaches no tuple of the"
+  , "relation, and stands beside the principal's policy over it." ]
 
 public export
 policyTs : DescTsDecl
@@ -3151,20 +3154,24 @@ claimsObj =
     (\[a, n, h, s] => MkClaims n a h s) (\(MkClaims n a h s) => [a, n, h, s]) (\[_, _, _, _] => Refl) (\(MkClaims _ _ _ _) => Refl) Refl
 
 public export
-policyTuplesArms : Arms Outer PolicyTuplesDesc [[], [ExprDesc]]
-policyTuplesArms = ACons (arm "all" (kind none) (\[] => PolicyAll))
+policyTuplesArms : Arms Outer PolicyTuplesDesc [[ExprDesc], [], [ExprDesc]]
+policyTuplesArms = ACons (arm "admitsWrites" (kind $ member "predicate" (knot KExpr) none) (\[p] => PolicyAdmitsWrites p))
+                 $ ACons (arm "all" (kind none) (\[] => PolicyAll))
                  $ ALast (arm "where" (kind $ member "predicate" (knot KExpr) none) (\[p] => PolicyWhere p))
 
 public export
-policyTuplesFrom : PolicyTuplesDesc -> Choice [[], [ExprDesc]]
-policyTuplesFrom PolicyAll = Here []
-policyTuplesFrom (PolicyWhere p) = There (Here [p])
+policyTuplesFrom : PolicyTuplesDesc -> Choice [[ExprDesc], [], [ExprDesc]]
+policyTuplesFrom (PolicyAdmitsWrites p) = Here [p]
+policyTuplesFrom PolicyAll = There (Here [])
+policyTuplesFrom (PolicyWhere p) = There (There (Here [p]))
 
-0 policyTuplesInj : (c : Choice [[], [ExprDesc]]) -> policyTuplesFrom (injectArms policyTuplesArms c) = c
-policyTuplesInj (Here []) = Refl
-policyTuplesInj (There (Here [_])) = Refl
+0 policyTuplesInj : (c : Choice [[ExprDesc], [], [ExprDesc]]) -> policyTuplesFrom (injectArms policyTuplesArms c) = c
+policyTuplesInj (Here [_]) = Refl
+policyTuplesInj (There (Here [])) = Refl
+policyTuplesInj (There (There (Here [_]))) = Refl
 
 0 policyTuplesCovers : (x : PolicyTuplesDesc) -> injectArms policyTuplesArms (policyTuplesFrom x) = x
+policyTuplesCovers (PolicyAdmitsWrites _) = Refl
 policyTuplesCovers PolicyAll = Refl
 policyTuplesCovers (PolicyWhere _) = Refl
 
