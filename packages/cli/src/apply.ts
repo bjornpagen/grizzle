@@ -3604,24 +3604,45 @@ interface PendingOnlineFolder {
 	readonly earlier: ReadonlyArray<Folder>
 	readonly folder: Folder
 	readonly retiringSchemas: ReadonlySet<string>
+	readonly retiringSchemasAfter: ReadonlySet<string>
 }
 
 /**
- * Schemas present in `earlier`'s latest committed snapshot that are dropped by `f` (absent from `f`'s snapshot):
- * legitimately owned by this installation until `f`'s final transaction drops them.
+ * Schemas present in `earlier`'s latest committed snapshot that are dropped by `f` or by a later pending folder before
+ * `finalSchemas` (`(prev \ f) ∪ (prev \ finalSchemas)`): legitimately owned by this installation until dropped.
  */
 const retiringSchemasForFolder = (
 	earlier: ReadonlyArray<Folder>,
-	f: Folder
+	f: Folder,
+	finalSchemas: ReadonlyArray<string>
 ): ReadonlySet<string> => {
 	const prev = Arr.last(earlier)
 	if (prev._tag !== "Some") {
 		return new Set<string>()
 	}
 	const nextSchemas = new Set(f.stated.schemas)
+	const targetSchemas = new Set(finalSchemas)
 	const retiring = new Set<string>()
 	for (const s of prev.value.stated.schemas) {
-		if (!nextSchemas.has(s)) {
+		if (!nextSchemas.has(s) || !targetSchemas.has(s)) {
+			retiring.add(s)
+		}
+	}
+	return retiring
+}
+
+/**
+ * Schemas still present in `f`'s own committed snapshot that are absent from `finalSchemas`: still legitimately owned
+ * by this installation if `f` is already applied and a later consolidation folder has not yet dropped them.
+ */
+const retiringSchemasAfterFolder = (
+	f: Folder,
+	finalSchemas: ReadonlyArray<string>
+): ReadonlySet<string> => {
+	const targetSchemas = new Set(finalSchemas)
+	const retiring = new Set<string>()
+	for (const s of f.stated.schemas) {
+		if (!targetSchemas.has(s)) {
 			retiring.add(s)
 		}
 	}
@@ -5676,7 +5697,8 @@ const commitOnlineFolder = (
 	f: Folder,
 	finalTxFiles: ReadonlyArray<FolderFile>,
 	until: bigint,
-	retiringSchemas: ReadonlySet<string>
+	retiringSchemas: ReadonlySet<string>,
+	retiringSchemasAfter: ReadonlySet<string>
 ): Effect.Effect<"applied" | "alreadyApplied", CliError> => {
 	const db = metered.connection
 	const at = `migrations/${root}/${f.folder}`
@@ -5764,7 +5786,7 @@ const commitOnlineFolder = (
 					yield* verifyFencedRows(
 						root,
 						foreign.rows,
-						alreadyApplied ? new Set<string>() : retiringSchemas
+						alreadyApplied ? retiringSchemasAfter : retiringSchemas
 					)
 					if (alreadyApplied) {
 						return "alreadyApplied" as const
@@ -5889,7 +5911,8 @@ const applyOnlineFolder = (
 	earlier: ReadonlyArray<Folder>,
 	f: Folder,
 	until: bigint,
-	retiringSchemas: ReadonlySet<string>
+	retiringSchemas: ReadonlySet<string>,
+	retiringSchemasAfter: ReadonlySet<string>
 ): Effect.Effect<"applied" | "alreadyApplied", CliError> =>
 	Effect.gen(function* () {
 		const recordedRows = yield* acquireOnlineAdvisoryLock(metered, root, h, until)
@@ -5919,7 +5942,8 @@ const applyOnlineFolder = (
 			f,
 			finalTxFiles,
 			until,
-			retiringSchemas
+			retiringSchemas,
+			retiringSchemasAfter
 		)
 	}).pipe(Effect.scoped)
 
@@ -6609,12 +6633,23 @@ const migrateWithCrossingConfig = (
 									yield* flushPending()
 									const retiringSchemas = new Set<string>([
 										...retiringSchemasOfLocked(locked),
-										...retiringSchemasForFolder(earlier, f)
+										...retiringSchemasForFolder(earlier, f, l.finalSchemas)
+									])
+									const retiringSchemasAfter = new Set<string>([
+										...retiringSchemasOfLocked(locked),
+										...retiringSchemasAfterFolder(f, l.finalSchemas)
 									])
 									return {
 										kind: passMode === "v1Prefix" ? ("onlineV1" as const) : ("online" as const),
 										decided,
-										target: { root: l.root, admin: l.admin, earlier, folder: f, retiringSchemas }
+										target: {
+											root: l.root,
+											admin: l.admin,
+											earlier,
+											folder: f,
+											retiringSchemas,
+											retiringSchemasAfter
+										}
 									}
 								}
 								const retired = Arr.filter(
@@ -6779,12 +6814,23 @@ const migrateWithCrossingConfig = (
 								yield* flushPending()
 								const retiringSchemas = new Set<string>([
 									...retiringSchemasOfLocked(locked),
-									...retiringSchemasForFolder(earlier, f)
+									...retiringSchemasForFolder(earlier, f, l.finalSchemas)
+								])
+								const retiringSchemasAfter = new Set<string>([
+									...retiringSchemasOfLocked(locked),
+									...retiringSchemasAfterFolder(f, l.finalSchemas)
 								])
 								return {
 									kind: passMode === "v1Prefix" ? ("onlineV1" as const) : ("online" as const),
 									decided,
-									target: { root: l.root, admin: l.admin, earlier, folder: f, retiringSchemas }
+									target: {
+										root: l.root,
+										admin: l.admin,
+										earlier,
+										folder: f,
+										retiringSchemas,
+										retiringSchemasAfter
+									}
 								}
 							}
 							const retired = Arr.filter(
@@ -7130,7 +7176,8 @@ const migrateWithCrossingConfig = (
 								pass.target.earlier,
 								pass.target.folder,
 								until,
-								pass.target.retiringSchemas
+								pass.target.retiringSchemas,
+								pass.target.retiringSchemasAfter
 							)
 							if (status === "applied") {
 								appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)
@@ -7224,7 +7271,8 @@ const migrateWithCrossingConfig = (
 						pass.target.earlier,
 						pass.target.folder,
 						until,
-						pass.target.retiringSchemas
+						pass.target.retiringSchemas,
+						pass.target.retiringSchemasAfter
 					)
 					if (status === "applied") {
 						appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)
