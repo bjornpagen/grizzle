@@ -991,32 +991,37 @@ checkSplitServedRefused pg =
 -- Case 12: stored-relation maintenance `DeleteRemoved` pairs reached key attributes by attribute name
 -- (`Logical.Definitions.restrictToByName` via `pairByName`), never by zipping PK declaration order against sorted
 -- heading order: on `WorksReadyAgain` (PK `(root, task, attempt)`, heading `(attempt, root, task)`), the inner
--- `NOT EXISTS` binds `next = attempt`, `root = root`, and `task = task` (never `root = attempt`).
+-- `NOT EXISTS` inside the `MATERIALIZED` source CTE binds `next = attempt`, `root = root`, and `task = task`
+-- (never `root = attempt`).
 checkReadyAgainDeleteKeyPairing : (0 pg : Pg19Assumed) -> Either String ()
 checkReadyAgainDeleteKeyPairing pg = do
   ans <- runReq pg (migrateNewBytes denPolarityDesc)
   (_, sql, _) <- extractFolder "readyAgainDeleteKeyPairing" ans
-  case stmtFrom "DELETE FROM \"Polar\".\"WorksReadyAgain\" AS " sql of
+  case stmtContaining "DELETE FROM \"Polar\".\"WorksReadyAgain\" AS " sql of
     Nothing => Left "readyAgainDeleteKeyPairing: missing DELETE FROM \"Polar\".\"WorksReadyAgain\""
     Just stmt =>
       if isInfixOf ".\"root\" = g__3.\"attempt\"" stmt || isInfixOf ".\"root\" = g__0.\"attempt\"" stmt
         then Left ("readyAgainDeleteKeyPairing: swapped key pairing found in: " ++ stmt)
-        else if isInfixOf ".\"next\" = g__" stmt && isInfixOf ".\"attempt\"" stmt
+        else if isInfixOf " AS MATERIALIZED (" stmt
+                && isInfixOf "ORDER BY \"root\", \"task\", \"attempt\") DELETE FROM \"Polar\".\"WorksReadyAgain\" AS " stmt
+                && isInfixOf ".\"next\" = g__" stmt && isInfixOf ".\"attempt\"" stmt
                 && (isInfixOf ".\"root\" = g__3.\"root\"" stmt || isInfixOf ".\"root\" = g__0.\"root\"" stmt)
                 && (isInfixOf ".\"task\" = g__3.\"task\"" stmt || isInfixOf ".\"task\" = g__0.\"task\"" stmt)
                 && (isInfixOf ".\"next\" = g__3.\"attempt\"" stmt || isInfixOf ".\"next\" = g__0.\"attempt\"" stmt)
           then Right ()
-          else Left ("readyAgainDeleteKeyPairing: expected name-matched root/task/attempt in: " ++ stmt)
+          else Left ("readyAgainDeleteKeyPairing: expected MATERIALIZED key-ordered CTE with name-matched root/task/attempt in: " ++ stmt)
   where
-    stmtFromGo : List Char -> List Char -> Maybe String
-    stmtFromGo _ [] = Nothing
-    stmtFromGo ncs xs@(_ :: tl) =
-      if isPrefixOf ncs xs
-        then Just (pack (takeWhile (/= ';') xs))
-        else stmtFromGo ncs tl
-
-    stmtFrom : String -> String -> Maybe String
-    stmtFrom needle hay = stmtFromGo (unpack needle) (unpack hay)
+    stmtContaining : String -> String -> Maybe String
+    stmtContaining needle hay = go [] (unpack hay)
+      where
+        go : List Char -> List Char -> Maybe String
+        go acc [] =
+          let s = pack (reverse acc) in
+          if isInfixOf needle s then Just s else Nothing
+        go acc (';' :: rest) =
+          let s = pack (reverse acc) in
+          if isInfixOf needle s then Just s else go [] rest
+        go acc (c :: rest) = go (c :: acc) rest
 
 runAll : (0 pg : Pg19Assumed) -> List String
 runAll pg = concatMap one

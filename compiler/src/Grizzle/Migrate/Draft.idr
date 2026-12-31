@@ -1353,34 +1353,115 @@ keptAccessOf kept liveNames =
     keep : StoredObject -> Bool
     keep o = memberMap o.key kept && not (memberMap o.key liveNames) && all (\d => memberMap d liveNames) o.deps
 
+allFound : (a -> Lookup b) -> List a -> Lookup (List b)
+allFound _ [] = Found []
+allFound f (x :: xs) = case (f x, allFound f xs) of
+  (Found y, Found ys) => Found (y :: ys)
+  _ => Missing
+
+parseRoleIdent : CatalogName -> Lookup SqlIdent
+parseRoleIdent cn = case parse RoleSpace (catalogText cn) of
+  Found r => Found (spell r)
+  Missing => Missing
+
+-- Extract a stored function's `CREATE FUNCTION <qual>(<params>) [RETURNS ...]` signature prefix (everything up to
+-- ` LANGUAGE `), used to check whether PostgreSQL's `CREATE OR REPLACE FUNCTION` can replace the function in place.
+functionSigOf : StoredObject -> Lookup (List Char)
+functionSigOf o =
+  mapLookup (beforeLang [] . unpack) (findFirst (isPrefixOf "CREATE FUNCTION ") (neToList o.statements))
+  where
+    beforeLang : List Char -> List Char -> List Char
+    beforeLang _ [] = []
+    beforeLang acc cs@(c :: rest) =
+      if isPrefixOf (unpack " LANGUAGE ") cs
+        then reverse acc
+        else beforeLang (c :: acc) rest
+
+-- Whether `old` and `next` share a replaceable function definition under `CREATE OR REPLACE FUNCTION` (preserving owner
+-- and drop signature): identical `CREATE FUNCTION` text, or an `InternalsSchema` function whose signature and RETURNS
+-- clause match while its body/proconfig changes (e.g. toggling `planAdvice` or refreshing a moved-schema body reference).
+sameFunctionDef : QualCatalog -> StoredObject -> StoredObject -> Bool
+sameFunctionDef q old next =
+  let inInternals = case parse SchemaSpace (catalogText q.schema) of
+        Found (InternalsSchema _) => True
+        _ => False
+      sameSig = case (functionSigOf old, functionSigOf next) of
+        (Found s1, Found s2) => s1 == s2 && not (null s1)
+        _ => False in
+  old.drop == next.drop && case (createStmtOf old, createStmtOf next) of
+    (Found a, Found b) => a == b || (inInternals && sameSig)
+    _ => False
+  where
+    createStmtOf : StoredObject -> Lookup (List Char)
+    createStmtOf o = mapLookup unpack (findFirst (isPrefixOf "CREATE FUNCTION ") (neToList o.statements))
+
+-- During an open compatibility window (`goal.retained` non-empty), retain any still-live previous caller roles on a
+-- shared installed `KFunction` (e.g. `utf8_bytes`, `ks__g__*`, `cr__*`, `cw__*`, `gate`) whose key stands in `keptMap`
+-- and whose definition stays replaceable, so live predecessor generations never lose `EXECUTE` before `--contract`
+-- closes the window or retires that role. Preserves `oldCallers` order before newly added callers so a pure caller
+-- shrink leaves the stored function unchanged during expand-only.
+retainFunctionPair : TotalMap ObjKey () -> TotalMap ObjKey () -> TotalMap ObjKey StoredObject
+                  -> (DbObject ev, StoredObject) -> (DbObject ev, StoredObject)
+retainFunctionPair keptMap liveNames oldFns pair@(o@(DbFunction fn), next) =
+  let k = next.key in
+  if not (memberMap k keptMap) then pair
+  else case lookupMap k oldFns of
+    Found old@(MkStoredObject (FunctionKey q) KFunction _ _ _ (FunctionParts _ oldCallers) _ _ _) =>
+      if not (sameFunctionDef q old next) then pair
+      else
+        let liveOld = filter (\r => memberMap (RoleKey r) liveNames) oldCallers
+            missing = filter (\r => not (any (\c => catalogName c == r) (fnCallers fn))) liveOld in
+        case missing of
+          [] => pair
+          _ => case allFound parseRoleIdent liveOld of
+            Found liveOldIdents =>
+              let newOnly = filter (\c => not (any (== catalogName c) liveOld)) (fnCallers fn)
+                  o' = DbFunction (withCallers (liveOldIdents ++ newOnly) fn) in
+              (o', storedOf {ev} o')
+            Missing => pair
+    _ => pair
+retainFunctionPair _ _ _ pair = pair
+
+-- Effective target objects and stored post-migration catalog computed together so `draftWithNext` and `nextObjects`
+-- always agree by construction without recomputing `storedOf` for unchanged objects.
+planTargetState : History Snapshot -> Target ev -> (List (DbObject ev), List StoredObject)
+planTargetState prior goal =
+  let rawGoal = targetObjects goal
+      rawPairs = map (\o => (o, storedOf o)) rawGoal
+      rawNext = map snd rawPairs
+      olds0 = previousObjects prior
+      moves = detectSchemaMoves prior goal.expanded olds0 rawNext
+      olds = applySchemaMoves moves olds0
+      sources = keptSourcesFrom olds rawNext goal
+      pool = retainedFrom olds (rawNext ++ sources)
+      kept = keptRetained pool sources goal
+      keptPool = filter (\o => memberMap o.key kept) pool
+      rawBase = rawNext ++ sources ++ keptPool in
+  case goal.retained of
+    [] => (rawGoal, rawBase)
+    _ :: _ =>
+      let keptMap = mapFromList (map (\k => (k, ())) (keptKeys goal))
+          baseNames = mapFromList (map (\o => (o.key, ())) rawBase)
+          indexes = keptIndexesOf goal.adviceMode rawBase keptMap baseNames olds
+          roles = keptRolesOf keptMap baseNames olds
+          liveNames = foldl (\m, o => insertMap o.key () m) baseNames (indexes ++ roles)
+          oldFns = mapFromList (concatMap (\o => case o.kind of { KFunction => [(o.key, o)]; _ => [] }) olds)
+          effPairs = map (retainFunctionPair keptMap liveNames oldFns) rawPairs
+          effGoal = map fst effPairs
+          effBase = map snd effPairs ++ sources ++ keptPool
+          live = effBase ++ indexes ++ roles
+          access = keptAccessOf keptMap liveNames olds in
+      (effGoal, live ++ access)
+
 ||| The objects the installation holds after the migration: the target's, any previous published source views (and their
 ||| publisher support objects) that other installations' committed objects still depend on, the unnamed content-addressed
 ||| ones the window keeps (the committed generation's own, while it serves beside) and every content-addressed table,
 ||| plus — while an open compatibility window stays open (`goal.retained` non-empty) — the retained generation(s)'
-||| nominal indexes, roles, grants, RLS policies and role memberships whose dependencies remain live.
+||| nominal indexes, roles, grants, RLS policies, role memberships, and live shared-function callers whose dependencies
+||| remain live.
 export
 nextObjects : History Snapshot -> Target ev -> List StoredObject
-nextObjects prior goal =
-  let next = map storedOf (targetObjects goal)
-      olds0 = previousObjects prior
-      moves = detectSchemaMoves prior goal.expanded olds0 next
-      olds = applySchemaMoves moves olds0
-      sources = keptSourcesFrom olds next goal
-      pool = retainedFrom olds (next ++ sources)
-      kept = keptRetained pool sources goal
-      keptPool = filter (\o => memberMap o.key kept) pool
-      base = next ++ sources ++ keptPool in
-  case goal.retained of
-    [] => base
-    _ :: _ =>
-      let keptMap = mapFromList (map (\k => (k, ())) (keptKeys goal))
-          baseNames = mapFromList (map (\o => (o.key, ())) base)
-          indexes = keptIndexesOf goal.adviceMode base keptMap baseNames olds
-          roles = keptRolesOf keptMap baseNames olds
-          live = base ++ indexes ++ roles
-          liveNames = foldl (\m, o => insertMap o.key () m) baseNames (indexes ++ roles)
-          access = keptAccessOf keptMap liveNames olds in
-      live ++ access
+nextObjects prior goal = snd (planTargetState prior goal)
 
 ||| Whether a target's write functions may serve beside its committed generation's: a fresh installation has none; an
 ||| installed one's recorded generation (the locks its deployed write functions take, stored in its snapshot, never
@@ -1682,45 +1763,25 @@ loginAltered goalByKey old@(MkStoredObject k KRole _ _ _ (RoleParts (PsqlSession
     _ => Missing
 loginAltered _ _ = Missing
 
--- Extract a stored function's `CREATE FUNCTION <qual>(<params>) [RETURNS ...]` signature prefix (everything up to
--- ` LANGUAGE `), used to check whether PostgreSQL's `CREATE OR REPLACE FUNCTION` can replace the function in place.
-functionSigOf : StoredObject -> Lookup (List Char)
-functionSigOf o =
-  mapLookup (beforeLang [] . unpack) (findFirst (isPrefixOf "CREATE FUNCTION ") (neToList o.statements))
-  where
-    beforeLang : List Char -> List Char -> List Char
-    beforeLang _ [] = []
-    beforeLang acc cs@(c :: rest) =
-      if isPrefixOf (unpack " LANGUAGE ") cs
-        then reverse acc
-        else beforeLang (c :: acc) rest
-
 -- A function whose CREATE FUNCTION definition is identical (or an internals function whose signature and RETURNS clause
 -- match while its body/proconfig changes, e.g. toggling `planAdvice` or refreshing a moved-schema body reference)
--- and whose callers only grew: replaced in place (`CREATE OR REPLACE FUNCTION` + `GRANT EXECUTE`), never losing OID or
--- dependents. A `ReaderSchema` SRF or nominal `InternalsSchema` function whose signature or `RETURNS` clause changed
--- fails `sameBody` and falls through to `planFunctionChange`'s drop-and-recreate path (PostgreSQL refuses
--- `CREATE OR REPLACE` on changed return types, 42P13, and creates an overload on changed parameter types).
-functionAltered : TotalMap ObjKey (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
+-- and whose callers grew, shrank, or both: replaced in place (`CREATE OR REPLACE FUNCTION` + `GRANT EXECUTE`, followed
+-- by `REVOKE EXECUTE` for each removed caller role), never losing OID or dependents. A `ReaderSchema` SRF or nominal
+-- `InternalsSchema` function whose signature or `RETURNS` clause changed fails `sameFunctionDef` and falls through to
+-- `planFunctionChange`'s drop-and-recreate path (PostgreSQL refuses `CREATE OR REPLACE` on changed return types, 42P13,
+-- and creates an overload on changed parameter types).
+functionAltered : TotalMap ObjKey (DbObject ev) -> StoredObject -> Lookup (List (DdlChange ev))
 functionAltered goalByKey old@(MkStoredObject k@(FunctionKey q) KFunction _ _ _ (FunctionParts _ oldCallers) _ _ _) =
   case lookupMap k goalByKey of
     Found o@(DbFunction fn) =>
       let next = storedOf {ev} o
-          inInternals = case parse SchemaSpace (catalogText q.schema) of
-            Found (InternalsSchema _) => True
-            _ => False
-          sameSig = case (functionSigOf old, functionSigOf next) of
-            (Found s1, Found s2) => s1 == s2 && not (null s1)
-            _ => False
-          sameBody = case (createStmtOf old, createStmtOf next) of
-            (Found a, Found b) => a == b || (inInternals && sameSig)
-            _ => False
-          keepsCallers = all (\r => any (\c => catalogName c == r) (fnCallers fn)) oldCallers in
-      if sameBody && keepsCallers then Found (ReplaceFunction fn) else Missing
+          removed = nub (filter (\r => not (any (\c => catalogName c == r) (fnCallers fn))) oldCallers) in
+      if sameFunctionDef q old next
+        then case allFound parseRoleIdent removed of
+          Found revokes => Found (ReplaceFunction fn :: map (RevokeExecute fn) revokes)
+          Missing => Missing
+        else Missing
     _ => Missing
-  where
-    createStmtOf : StoredObject -> Lookup (List Char)
-    createStmtOf o = mapLookup unpack (findFirst (isPrefixOf "CREATE FUNCTION ") (neToList o.statements))
 functionAltered _ _ = Missing
 
 -- A column SELECT grant on a reader-schema view whose key and deps match while its statement/drop spelling transitions
@@ -1885,12 +1946,6 @@ parseIndexQual (MkQualCatalog sch nm) = case (parse SchemaSpace (catalogText sch
 parseDomainCheckIdent : IdentName -> StoredPart -> Lookup SqlIdent
 parseDomainCheckIdent dn part = case parse (TableConstraintSpace dn) (catalogText part.name) of
   Found o@(TableConstraint _ (DomainCheck _)) => Found (spell o)
-  _ => Missing
-
-allFound : (a -> Lookup b) -> List a -> Lookup (List b)
-allFound _ [] = Found []
-allFound f (x :: xs) = case (f x, allFound f xs) of
-  (Found y, Found ys) => Found (y :: ys)
   _ => Missing
 
 -- Whether a stored constraint is automatically dropped by PostgreSQL when any column in `droppedCols` is dropped.
@@ -2291,14 +2346,14 @@ planViewChange ix old@(MkStoredObject k KView ds _ _ _ _ _ _) =
     _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
 planViewChange _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
 
--- Classify one changed KFunction: identical body with growing callers or same-signature internals function
--- (ReplaceFunction), leaf ReaderSchema function (e.g. `bp__*` SRF whose RETURNS TABLE changed), or leaf nominal
--- InternalsSchema function whose signature changed (e.g. `watch_poll` or a future nominal internals function),
--- dropped before alters (under `actingFor` owner) and recreated after.
+-- Classify one changed KFunction: identical body with growing/shrinking callers or same-signature internals function
+-- (`ReplaceFunction` + `RevokeExecute` for removed callers), leaf ReaderSchema function (e.g. `bp__*` SRF whose
+-- RETURNS TABLE changed), or leaf nominal InternalsSchema function whose signature changed (e.g. `watch_poll` or a
+-- future nominal internals function), dropped before alters (under `actingFor` owner) and recreated after.
 planFunctionChange : AlterIndex ev -> StoredObject -> AlterPlan ev
 planFunctionChange ix old@(MkStoredObject k@(FunctionKey q) KFunction ds _ _ _ _ nm _) =
   case functionAltered ix.goalByKey old of
-    Found c => { inPlaceOthers := [c], protectedOldDeps := ds } emptyAlterPlan
+    Found cs => { inPlaceOthers := cs, protectedOldDeps := ds } emptyAlterPlan
     Missing => case parse SchemaSpace (catalogText q.schema) of
       Found (ReaderSchema _) =>
         case lookupMap k ix.goalByKey of
@@ -4129,10 +4184,12 @@ draftWithNext pg previous target auth =
     then Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
     else
   andThen (place previous target auth) (\(keeps, admitted) =>
-  let goalObjs = targetObjects target in
+  let Element (goalObjs, nextObjs) stateEq =
+        the (Subset (List (DbObject ev), List StoredObject) (\s => s = planTargetState previous target))
+            (Element (planTargetState previous target) Refl) in
   andThen (traverseO (stepCall target.description target.root goalObjs target.catalogue) auth.steps) (\steps =>
     mapOutcome (\(d, next) => MkPlaced admitted d next)
-      (draftWithNextBody pg previous target auth goalObjs keeps admitted steps (nextObjects previous target) Refl)))
+      (draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs (cong snd stateEq))))
 
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
 ||| installs, under the author's authorization, its data steps run after every creation and before every drop (a folder
