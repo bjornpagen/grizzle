@@ -28,6 +28,17 @@ export interface Declared {
 /** Whether `grizzle migrate` prints only its folder decisions (`default`) or also its wire round-trip summary (`report`). */
 export type MigrateOutput = { readonly kind: "default" } | { readonly kind: "report" }
 
+/** Whether `grizzle migrate` drains retired leases inside a retiring folder's cutover transaction: never (`none`), every blocked deployment (`all`), or explicitly named deployments (`named`). */
+export type MigrateDrain =
+	| { readonly kind: "none" }
+	| { readonly kind: "all" }
+	| { readonly kind: "named"; readonly deployments: Arr.NonEmptyReadonlyArray<string> }
+
+/** Which deployments `grizzle drain` ends leases for: every live deployment (`all`) or explicitly named ones (`named`). */
+export type DrainTarget =
+	| { readonly kind: "all" }
+	| { readonly kind: "named"; readonly deployments: Arr.NonEmptyReadonlyArray<string> }
+
 /** How `grizzle verify` reaches PostgreSQL: the process's `PG*` environment (`env`) or an explicit `--database-url` (`url`). */
 export type VerifyTarget =
 	| { readonly kind: "env" }
@@ -55,13 +66,14 @@ export type Command =
 			readonly config: string
 			readonly lockWait: LockWait
 			readonly output: MigrateOutput
+			readonly drain: MigrateDrain
 	  }
 	| { readonly kind: "ready"; readonly config: string }
 	| { readonly kind: "verify"; readonly config: string; readonly target: VerifyTarget }
 	| {
 			readonly kind: "drain"
 			readonly config: string
-			readonly deployments: Arr.NonEmptyReadonlyArray<string>
+			readonly target: DrainTarget
 	  }
 	| {
 			readonly kind: "migrateCross"
@@ -134,7 +146,7 @@ export const usage = `Usage:
       refused while that v1 login can still write a carried table, as any role it can act as (inherited, or SET
       ROLE to), printing the REVOKE statements to run at v1, which end all of its reach; a login that only reads
       keeps reading v1.
-  grizzle migrate <config> --lock-wait <seconds> [--report]
+  grizzle migrate <config> --lock-wait <seconds> [--report] [--drain-all | --drain <deployment>...]
       apply each installation's committed folders, in order, to the database PostgreSQL's environment
       names (PGHOST, PGDATABASE, ...): each folder in one transaction under the installation's history
       lock, waited for at most <seconds> (a positive whole number), pipelining single-transaction batches
@@ -155,6 +167,12 @@ export const usage = `Usage:
       pending v1-drafted single-transaction and online folders run across the bundle in apply order on v1
       internals before any installation upgrades to v2; a pending v1-drafted parallel crossing folder is
       refused before any write (GZ0917: finish it with the v1 grizzle or redraft it on v2).
+      Without --drain-all or --drain, a folder retiring a leased contract is refused (GZ0918). With
+      --drain-all (every blocked deployment) or --drain <deployment>... (repeatable; only the named
+      deployments, still failing closed GZ0918 if any other blocked deployment holds a lease), blocked
+      leases are drained on the same connection inside the retiring folder's cutover transaction right
+      after acquiring the retirement barrier so old servers keep serving until cutover and roll back
+      intact on any refusal, while leases admitted by the folder's accepted contracts stay untouched.
       With --report, also prints the measured post-startup PostgreSQL wire query/sync round-trip counts
       (main connection and parallel crossing workers separately, connection count) and local elapsed time
       so a rehearsal can estimate added post-startup network latency (mainRoundTrips * prodRttMs for one
@@ -175,17 +193,18 @@ export const usage = `Usage:
       plan_cache_mode = force_generic_plan for every statement, asserting every expected index/bitmap/tid/function
       scan appears and flagging any undeclared Seq Scan or plan divergence; prints a per-statement summary and
       exits 1 (GZ0942) on any divergence.
-  grizzle drain <config> <deployment>...
-      end every lease of each named deployment, in every installation the database holds, in one transaction:
-      run it once a deployment is gone, when grizzle migrate refuses a folder over its leases (GZ0918). Operates
-      on both v1 and v2 databases (refusing GZ0941 only during an incomplete v1 -> v2 upgrade before TX 2 drops
-      retired installation.state). Verifies
+  grizzle drain <config> (--all | <deployment>...)
+      end every lease of each named deployment, or with --all every standing deployment, in every installation
+      the database holds, in one connection and one transaction: run it once a deployment is gone, when grizzle
+      migrate refuses a folder over its leases (GZ0918). Operates on both v1 and v2 databases (refusing GZ0941
+      only during an incomplete v1 -> v2 upgrade before TX 2 drops retired installation.state). Verifies
       admin/<key>.ts against reports/<key>/build.json (closing lone admin edits and malformed reports while
-      accepting a stale self-consistent pair). Refused, and nothing drained, if a named deployment holds no lease
-      (the deployments that do are listed) or another session holds an installation's history lock (a migration
-      in flight). PostgreSQL records nothing that tells a deployment that still serves from one that is gone, so
-      naming one that still serves is not refused: its leases end, it leases again at its next cold start, and
-      once a folder retires its contract each of its calls is refused whole as stale.
+      accepting a stale self-consistent pair). With named deployments, refused and nothing drained if a named
+      deployment holds no lease (GZ0936, listing the deployments that do); with --all, succeeds as a no-op when
+      no deployment leases. Refused (GZ0916), draining nothing, if another session holds an installation's
+      history lock (a migration in flight). PostgreSQL records nothing that tells a deployment that still serves
+      from one that is gone, so naming one that still serves is not refused: its leases end, it leases again at
+      its next cold start, and once a folder retires its contract each of its calls is refused whole as stale.
 
 <config> is the configuration file, grizzle.config.ts by convention, absolute or relative to the directory
 grizzle runs in; its directory is the project root every path is read from.
@@ -382,13 +401,19 @@ export const argumentAt =
 	}
 
 /**
- * `--lock-wait <seconds>` (or `--lock-wait=<seconds>`), a positive whole number, and optional `--report` in either
- * order. Any argument list without `--report` / `--report=...` yields the exact refusal text of `--lock-wait` alone.
+ * `--lock-wait <seconds>` (or `--lock-wait=<seconds>`), a positive whole number, optional `--report`, and optional
+ * `--drain-all` or `--drain <deployment>...` (repeatable, or `--drain=<deployment>`) in any order. Any argument list
+ * without `--report` / `--drain*` yields the exact refusal text of `--lock-wait` alone.
  */
 const readMigrateFlags = (
 	args: ReadonlyArray<string>
 ):
-	| { readonly kind: "read"; readonly lockWait: LockWait; readonly output: MigrateOutput }
+	| {
+			readonly kind: "read"
+			readonly lockWait: LockWait
+			readonly output: MigrateOutput
+			readonly drain: MigrateDrain
+	  }
 	| Malformed => {
 	const refused = malformed(
 		"grizzle migrate takes its configuration file and --lock-wait <seconds>, a positive whole number"
@@ -397,6 +422,8 @@ const readMigrateFlags = (
 		kind: "none"
 	}
 	let output: MigrateOutput = { kind: "default" }
+	let drainAll = false
+	const drainNames: Array<string> = []
 	let left: ReadonlyArray<string> = args
 	while (Arr.isReadonlyArrayNonEmpty(left)) {
 		const [arg, ...after] = left
@@ -411,6 +438,62 @@ const readMigrateFlags = (
 		if (Str.startsWith("--report=")(arg)) {
 			return malformed("--report takes no value")
 		}
+		if (arg === "--drain-all") {
+			if (drainAll) {
+				return malformed("grizzle migrate takes --drain-all at most once")
+			}
+			if (drainNames.length > 0) {
+				return malformed("grizzle migrate takes either --drain-all or --drain, not both")
+			}
+			drainAll = true
+			left = after
+			continue
+		}
+		if (Str.startsWith("--drain-all=")(arg)) {
+			return malformed("--drain-all takes no value")
+		}
+		if (Str.startsWith("--drain=")(arg)) {
+			if (drainAll) {
+				return malformed("grizzle migrate takes either --drain-all or --drain, not both")
+			}
+			const value = Str.slice("--drain=".length)(arg)
+			if (value === "") {
+				return malformed("--drain takes at least one deployment name")
+			}
+			if (!isNfc(value)) {
+				return malformed(`--drain ${value}: names are NFC text`)
+			}
+			drainNames.push(value)
+			left = after
+			continue
+		}
+		if (arg === "--drain") {
+			if (drainAll) {
+				return malformed("grizzle migrate takes either --drain-all or --drain, not both")
+			}
+			let cursor: ReadonlyArray<string> = after
+			let count = 0
+			while (Arr.isReadonlyArrayNonEmpty(cursor)) {
+				const [next, ...more] = cursor
+				if (Str.startsWith("-")(next)) {
+					break
+				}
+				if (next === "") {
+					return malformed("--drain takes at least one deployment name")
+				}
+				if (!isNfc(next)) {
+					return malformed(`--drain ${next}: names are NFC text`)
+				}
+				drainNames.push(next)
+				count += 1
+				cursor = more
+			}
+			if (count === 0) {
+				return malformed("--drain takes at least one deployment name")
+			}
+			left = cursor
+			continue
+		}
 		if (lockWait.kind === "set") {
 			return malformed(`grizzle migrate takes nothing after --lock-wait: ${Arr.join(left, " ")}`)
 		}
@@ -423,7 +506,70 @@ const readMigrateFlags = (
 		lockWait = { kind: "set", value: { nanos: BigInt(value) * 1_000_000_000n } }
 		left = extra
 	}
-	return lockWait.kind === "none" ? refused : { kind: "read", lockWait: lockWait.value, output }
+	if (lockWait.kind === "none") {
+		return refused
+	}
+	const deduped = Arr.dedupe(drainNames)
+	const drain: MigrateDrain = drainAll
+		? { kind: "all" }
+		: Arr.isReadonlyArrayNonEmpty(deduped)
+			? { kind: "named", deployments: deduped }
+			: { kind: "none" }
+	return { kind: "read", lockWait: lockWait.value, output, drain }
+}
+
+/** Reads `grizzle drain`'s target after `<config>`: either `--all` alone or one or more non-empty NFC deployment names. */
+const readDrainTarget = (
+	args: ReadonlyArray<string>
+): { readonly kind: "read"; readonly target: DrainTarget } | Malformed => {
+	if (Arr.isReadonlyArrayEmpty(args)) {
+		return malformed(
+			"grizzle drain takes its configuration file and either --all or the deployments to drain, at least one"
+		)
+	}
+	let sawAll = false
+	const names: Array<string> = []
+	for (const arg of args) {
+		if (arg === "--all") {
+			if (sawAll) {
+				return malformed("grizzle drain takes --all at most once")
+			}
+			if (names.length > 0) {
+				return malformed("grizzle drain takes either --all alone or named deployments, not both")
+			}
+			sawAll = true
+			continue
+		}
+		if (Str.startsWith("--all=")(arg)) {
+			return malformed("--all takes no value")
+		}
+		if (Str.startsWith("--")(arg)) {
+			return malformed(
+				`grizzle drain takes --all or deployment names after its configuration, not ${jsonString(arg)}`
+			)
+		}
+		if (arg === "") {
+			return malformed(
+				"grizzle drain takes its configuration file and either --all or the deployments to drain, at least one"
+			)
+		}
+		if (sawAll) {
+			return malformed("grizzle drain takes either --all alone or named deployments, not both")
+		}
+		if (!isNfc(arg)) {
+			return malformed(`grizzle drain ${arg}: names are NFC text`)
+		}
+		names.push(arg)
+	}
+	if (sawAll) {
+		return { kind: "read", target: { kind: "all" } }
+	}
+	const deployments = Arr.dedupe(names)
+	return Arr.isReadonlyArrayNonEmpty(deployments)
+		? { kind: "read", target: { kind: "named", deployments } }
+		: malformed(
+				"grizzle drain takes its configuration file and either --all or the deployments to drain, at least one"
+			)
 }
 
 /** Reads optional `--database-url <url>` (or `--database-url=<url>`) for `grizzle verify`. */
@@ -553,18 +699,22 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 				? read
 				: {
 						kind: "command",
-						command: { kind: "migrate", config, lockWait: read.lockWait, output: read.output }
+						command: {
+							kind: "migrate",
+							config,
+							lockWait: read.lockWait,
+							output: read.output,
+							drain: read.drain
+						}
 					}
 		}
 		case "migrateCross":
 			return readCross(config, rest)
 		case "drain": {
-			const deployments = Arr.dedupe(rest)
-			return Arr.isReadonlyArrayNonEmpty(deployments) && !Arr.contains(deployments, "")
-				? { kind: "command", command: { kind: "drain", config, deployments } }
-				: malformed(
-						"grizzle drain takes its configuration file and the deployments to drain, at least one"
-					)
+			const read = readDrainTarget(rest)
+			return read.kind === "malformed"
+				? read
+				: { kind: "command", command: { kind: "drain", config, target: read.target } }
 		}
 		case "plan": {
 			const stepped = readSteps(rest)

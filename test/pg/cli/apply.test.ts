@@ -537,7 +537,7 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 				why: "A fenced upgrade cannot resume from MigratingCrossing."
 			},
 			{
-				file: "packages/cli/src/apply.ts",
+				file: "packages/cli/src/lease-drain.ts",
 				original:
 					"\t\t\tadmitted(login, hexOf(member)) ? Result.failVoid : Result.succeed(deployment)\n",
 				replacement: "\t\t\tResult.failVoid\n",

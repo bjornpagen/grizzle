@@ -53,6 +53,7 @@ import {
 	type Scope,
 	String as Str
 } from "effect"
+import type { MigrateDrain } from "#cli/command.ts"
 import {
 	Busy,
 	type CliError,
@@ -64,6 +65,7 @@ import {
 	OwnerBridges,
 	RetirementBusy
 } from "#cli/errors.ts"
+import { type MigrateDrained, planLeaseDrain } from "#cli/lease-drain.ts"
 
 /** Exact first line identifying a parallel crossing SQL file emitted by `Grizzle.Migrate.Crossing`. */
 export const parallelCrossingHeader = "-- grizzle-crossing-parallel: 1\n"
@@ -2448,8 +2450,15 @@ export const applyParallelCrossing = (
 		transaction: (lockTimeoutMillis: number) => Effect.Effect<A, CliError>
 	) => Effect.Effect<A, CliError>,
 	config: CrossingExecutionConfig,
-	openWorker: Effect.Effect<PipelinedConnection, CliError, Scope.Scope>
-): Effect.Effect<ParallelCrossingReport, CliError> =>
+	openWorker: Effect.Effect<PipelinedConnection, CliError, Scope.Scope>,
+	migrateDrain: MigrateDrain
+): Effect.Effect<
+	Readonly<{
+		readonly report: ParallelCrossingReport
+		readonly drained: ReadonlyArray<MigrateDrained>
+	}>,
+	CliError
+> =>
 	Effect.gen(function* () {
 		const at = `migrations/${root}/${folder.folder}`
 		const crossFile = Arr.findFirst(folder.files, (x) => x.file === "01-cross.sql")
@@ -2533,17 +2542,14 @@ export const applyParallelCrossing = (
 			}
 
 			const live = yield* runStatement(db, `${root}: reading the leases`, h.live.text, [])
-			const admitted = (login: string, member: string) =>
-				Arr.some(folder.stated.accepted, (c) =>
-					Arr.some(c.members, (m) => m.login === login && m.member === member)
-				)
-			const deployments = Arr.dedupe(
-				Arr.filterMap(live.rows, ([deployment = "", login = "", member = ""]) =>
-					admitted(login, hexOf(member)) ? Result.failVoid : Result.succeed(deployment)
-				)
-			)
-			if (Arr.isReadonlyArrayNonEmpty(deployments)) {
-				return yield* cliError(new Leased({ at, deployments }))
+			const leasePlan = planLeaseDrain(folder.stated.accepted, live.rows, migrateDrain)
+			if (leasePlan.kind === "refused") {
+				return yield* cliError(new Leased({ at, deployments: leasePlan.deployments }))
+			}
+			const drained: Array<MigrateDrained> = []
+			for (const d of leasePlan.toDrain) {
+				yield* runStatement(db, `${root}: draining ${d.deployment}`, h.drain.text, [d.deployment])
+				drained.push({ root, deployment: d.deployment, leases: d.leases })
 			}
 
 			yield* runStatement(db, `${root}: fencing ${folder.folder}`, h.fence.text, [])
@@ -2567,10 +2573,10 @@ export const applyParallelCrossing = (
 					})
 				)
 			}
-			return counts
+			return { counts, drained }
 		})
 
-		const beforeSourceWrites = yield* withLock((millis) =>
+		const { counts: beforeSourceWrites, drained } = yield* withLock((millis) =>
 			prepare(millis).pipe(Effect.tapError(() => rollback))
 		)
 		const report = yield* executePlanPhases(db, at, plan, config, openWorker)
@@ -2686,5 +2692,5 @@ export const applyParallelCrossing = (
 		})
 
 		yield* withLock((millis) => finalize(millis).pipe(Effect.tapError(() => rollback)))
-		return report
+		return { report, drained }
 	})

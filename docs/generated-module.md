@@ -362,11 +362,12 @@ the first call.
   destroyed after, so its prepared names never reach the pool.
 - **Lease.** The handshake registers the binding's lease (deployment, login, member) once per pool or isolate; a
   lease already standing is left as it is. A lease has no lifetime and is never renewed: it ends only when
-  `grizzle drain <config> <deployment>...` ends it, run once the deployment is gone. `grizzle migrate` refuses a
-  folder that retires a contract a leased binding holds (GZ0918), naming the deployments. PostgreSQL holds nothing
-  that tells a deployment that still serves from one that is gone, so `grizzle drain` does not refuse one that still
-  serves: drained, it leases again at its next handshake, and once a folder retires its contract each of its calls
-  is `Stale`.
+  `grizzle drain <config> (--all | <deployment>...)` ends it, or atomically inside a retiring folder's cutover
+  transaction when `grizzle migrate` is given `--drain-all` or `--drain <deployment>...`. Without those flags,
+  `grizzle migrate` refuses a folder that retires a contract a leased binding holds (GZ0918), naming the deployments.
+  PostgreSQL holds nothing that tells a deployment that still serves from one that is gone, so `grizzle drain` does
+  not refuse one that still serves: drained ahead of time, it leases again at its next handshake, and once a folder
+  retires its contract each of its calls is `Stale`.
 - **Fence.** On GZ001 / `grizzle_fence`, or a catalog-drift SQLSTATE (0A000, 26000, 42P05, 42883, 42P01, 42703,
   XX000, an unmapped 23xxx), the runtime discards the client and runs `fence.diagnose` once on a fresh one, as the
   login: `Stale { reason }` (3F000 or 42P01 from the diagnosis itself is `Behind`).

@@ -20,7 +20,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
-import { finite } from "@bjornpagen/testing/gen"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
@@ -65,8 +65,8 @@ export default {
 } satisfies gConfig.Config
 `
 
-/** `v1`: everything. `retired`: without `seed` and `migrator`. `dropped`: also without `Legacy` and `Code`. */
-type SchemaVersion = "v1" | "retired" | "dropped"
+/** `v1`: everything. `retired`: without `seed` and `migrator`. `dropped`: also without `Legacy` and `Code`. `droppedOnline`: `dropped` plus a lookup on `note` requiring `CREATE INDEX CONCURRENTLY`. */
+type SchemaVersion = "v1" | "retired" | "dropped" | "droppedOnline"
 
 const schemaText = (
 	version: SchemaVersion
@@ -74,7 +74,7 @@ const schemaText = (
 
 export const Item = g.relation("Item", { id: g.int4, note: g.str.bytes(64) }, (i) => [i.id])
 ${
-	version === "dropped"
+	version === "dropped" || version === "droppedOnline"
 		? `export const ${root} = g.schema("${root}", [Item], [])`
 		: `export const Code = g.refinement("Code", g.str.bytes(8))
 export const Legacy = g.relation("Legacy", { id: g.int4, code: Code }, (l) => [l.id])
@@ -90,12 +90,25 @@ export const mark = g.updateProgram(
 	[],
 	() => []
 )
+${
+	version === "droppedOnline"
+		? `
+export const byNote = g
+	.query("byNote", ${root})
+	.params({ note: g.str.bytes(64) })
+	.rule((r, p) => {
+		const { i } = r.vars({ i: Item })
+		return r.atom(Item, { id: i.id, note: i.note }).select(g.eq(i.note, p.note)).project({ id: i.id })
+	})
+`
+		: ""
+}
 
 export const writer = g.principal(
 	"writer",
 	${root},
 	[],
-	[],
+	${version === "droppedOnline" ? "[byNote]" : "[]"},
 	[mark],
 	[],
 	[],
@@ -143,16 +156,20 @@ const clientPrologue = (module: string, deployment: string): ReadonlyArray<strin
 	`const must = (label, r) => { if (r._tag !== "Success") throw new Error(label + ": " + JSON.stringify(r)); return r.success }`
 ]
 
-/** The `v1` deployment `drn-v1`: `mark` and `seed`, one row each. */
-const v1Client = (itemId: number, legacyId: number): string =>
+/** A `v1` deployment calling `mark` and `seed`, one row each. */
+const v1ClientNamed = (deployment: string, itemId: number, legacyId: number): string =>
 	Arr.join(
 		[
-			...clientPrologue("drn.v1.g.js", "drn-v1"),
-			`must("mark", await call(G.write(T.mark, { rows: [{ id: ${String(itemId)}, note: "v1" }] }, G.principal(T.app.roles.writer, {}))))`,
+			...clientPrologue("drn.v1.g.js", deployment),
+			`must("mark", await call(G.write(T.mark, { rows: [{ id: ${String(itemId)}, note: ${JSON.stringify(deployment)} }] }, G.principal(T.app.roles.writer, {}))))`,
 			`must("seed", await call(G.write(T.seed, { rows: [{ id: ${String(legacyId)}, code: "old" }] }, G.principal(T.app.roles.migrator, {}))))`
 		],
 		"\n"
 	)
+
+/** The `v1` deployment `drn-v1`: `mark` and `seed`, one row each. */
+const v1Client = (itemId: number, legacyId: number): string =>
+	v1ClientNamed("drn-v1", itemId, legacyId)
 
 /** A deployment of the current generated module: `mark`, one row. */
 const currentClient = (deployment: string, itemId: number): string =>
@@ -369,6 +386,380 @@ export const drainEndsANamedDeploymentsLeasesAndRefusesANameThatLeasesNothing = 
 			name: "apply.ts's drain and lease admission, Migrate.Admin's historyDrain, and the runtime's handshake on live PostgreSQL 19"
 		},
 		box: "v1 -> retire_seed -> drop_legacy (--contract --drop) refused GZ0918 -> drain refused (no lease; lock held) -> drained -> leased again -> drained -> applied -> stale, on PostgreSQL 19",
+		kept: [],
+		kills: []
+	}
+)
+
+const integratedDrainModes = ["drain-all", "drain-named", "online-drain-all"] as const
+type IntegratedDrainMode = (typeof integratedDrainModes)[number]
+
+const runIntegratedDrainLifecycle = (
+	checkoutRoot: string,
+	memberPg: PgMember,
+	database: string,
+	mode: IntegratedDrainMode
+) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const dir = yield* fs.makeTempDirectoryScoped({ prefix: `grizzle-drain-${mode}-` })
+			yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
+			yield* fs.writeFileString(`${dir}/grizzle.config.ts`, configText)
+
+			const run = (argv: ReadonlyArray<string>) =>
+				grizzle(checkoutRoot, dir, argv, memberPg, database, asSuperuser)
+			const ok = (argv: ReadonlyArray<string>) =>
+				Effect.map(run(argv), (r) => {
+					assert.equal(r.status, 0, `${Arr.join(argv, " ")}: ${Arr.join(r.lines, "; ")}`)
+					return r
+				})
+			const client = (label: string, program: string) =>
+				Effect.map(node(dir, program, [], memberPg, database, asSuperuser), (r) => {
+					assert.equal(r.status, 0, `${label}: ${Arr.join(r.lines, "; ")}`)
+					return r
+				})
+			const one = (sql: string) => rows(memberPg, database, sql)
+			const leasing = one(`SELECT deployment FROM ${internals}.binding_lease ORDER BY deployment`)
+			const legacyTables = one(
+				`SELECT count(*) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = '${root}' AND c.relname = 'Legacy'`
+			)
+
+			yield* fs.writeFileString(`${dir}/drn.schema.ts`, schemaText("v1"))
+			yield* ok(["migrate", "new", "grizzle.config.ts", "init"])
+			yield* ok(["generate", "grizzle.config.ts"])
+			yield* fs.copyFile(`${dir}/drn.schema.g.js`, `${dir}/drn.v1.g.js`)
+			yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+
+			if (mode === "drain-all") {
+				yield* client("dep-a leases", v1ClientNamed("dep-a", 101, 101))
+				yield* client("dep-b leases", v1ClientNamed("dep-b", 102, 102))
+				yield* client("dep-c leases", v1ClientNamed("dep-c", 103, 103))
+				assert.deepEqual(
+					yield* leasing,
+					["dep-a", "dep-b", "dep-c"],
+					"3 deployments stand before batch drain"
+				)
+				const batch = yield* ok(["drain", "grizzle.config.ts", "dep-c", "dep-a", "dep-b"])
+				assert.deepEqual(
+					batch.lines,
+					[
+						`${root} drained dep-c: leases ended 1`,
+						`${root} drained dep-a: leases ended 1`,
+						`${root} drained dep-b: leases ended 1`
+					],
+					"grizzle drain drains 3 named deployments in one command in the order named"
+				)
+				assert.deepEqual(yield* leasing, [], "all 3 deployments drained in one transaction")
+
+				yield* client("dep-x leases", v1ClientNamed("dep-x", 104, 104))
+				yield* client("dep-y leases", v1ClientNamed("dep-y", 105, 105))
+				yield* client("dep-z leases", v1ClientNamed("dep-z", 106, 106))
+				assert.deepEqual(
+					yield* leasing,
+					["dep-x", "dep-y", "dep-z"],
+					"3 deployments stand before --all"
+				)
+
+				const locker = yield* superuserClient(memberPg, database)
+				assert.equal(yield* stateOf(locker, "BEGIN"), "ok", "locker begins")
+				assert.equal(
+					yield* stateOf(
+						locker,
+						`LOCK TABLE ${internals}.binding_lease IN SHARE ROW EXCLUSIVE MODE NOWAIT`
+					),
+					"ok",
+					"locker holds history lease lock"
+				)
+				const busyAll = yield* run(["drain", "grizzle.config.ts", "--all"])
+				assert.equal(
+					busyAll.status,
+					1,
+					`drain --all while locked refuses GZ0916: ${Arr.join(busyAll.lines, "; ")}`
+				)
+				assert.ok(
+					Arr.some(busyAll.lines, Str.includes("GZ0916")),
+					`drain --all while locked reports GZ0916: ${Arr.join(busyAll.lines, "; ")}`
+				)
+				assert.equal(yield* stateOf(locker, "ROLLBACK"), "ok", "locker releases")
+				assert.deepEqual(
+					yield* leasing,
+					["dep-x", "dep-y", "dep-z"],
+					"busy drain --all drains nothing"
+				)
+
+				const drainedAll = yield* ok(["drain", "grizzle.config.ts", "--all"])
+				assert.deepEqual(
+					drainedAll.lines,
+					[
+						`${root} drained dep-x: leases ended 1`,
+						`${root} drained dep-y: leases ended 1`,
+						`${root} drained dep-z: leases ended 1`
+					],
+					"grizzle drain --all drains every live deployment in one command"
+				)
+				assert.deepEqual(yield* leasing, [], "all standing deployments drained by --all")
+
+				const emptyAll = yield* ok(["drain", "grizzle.config.ts", "--all"])
+				assert.deepEqual(
+					emptyAll.lines,
+					[],
+					"grizzle drain --all with no standing leases is an idempotent no-op"
+				)
+			}
+
+			yield* client("drn-v1a leases", v1ClientNamed("drn-v1a", 1, 1))
+			yield* client("drn-v1b leases", v1ClientNamed("drn-v1b", 2, 2))
+			yield* client("drn-v1c leases", v1ClientNamed("drn-v1c", 3, 3))
+
+			yield* fs.writeFileString(`${dir}/drn.schema.ts`, schemaText("retired"))
+			yield* ok(["migrate", "new", "grizzle.config.ts", "retire_seed"])
+			yield* ok(["generate", "grizzle.config.ts"])
+			yield* fs.copyFile(`${dir}/drn.schema.g.js`, `${dir}/drn.v2.g.js`)
+			yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+			yield* client(
+				"drn-v2 leases",
+				Arr.join(
+					[
+						...clientPrologue("drn.v2.g.js", "drn-v2"),
+						`must("mark", await call(G.write(T.mark, { rows: [{ id: 4, note: "drn-v2" }] }, G.principal(T.app.roles.writer, {}))))`
+					],
+					"\n"
+				)
+			)
+
+			yield* fs.writeFileString(
+				`${dir}/drn.schema.ts`,
+				schemaText(mode === "online-drain-all" ? "droppedOnline" : "dropped")
+			)
+			yield* ok([
+				"migrate",
+				"new",
+				"grizzle.config.ts",
+				"drop_legacy",
+				"--contract",
+				"--drop",
+				`${root}.Legacy`
+			])
+			yield* ok(["generate", "grizzle.config.ts"])
+
+			const expectedBefore = ["drn-v1a", "drn-v1b", "drn-v1c", "drn-v2"]
+			assert.deepEqual(
+				yield* leasing,
+				expectedBefore,
+				"3 retired v1 + 1 current v2 deployments lease"
+			)
+
+			const refusedNoFlag = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+			assert.equal(refusedNoFlag.status, 1, "migrate without drain flag refuses GZ0918")
+			assert.ok(
+				Arr.some(refusedNoFlag.lines, Str.includes("GZ0918")),
+				`migrate without drain flag reports GZ0918: ${Arr.join(refusedNoFlag.lines, "; ")}`
+			)
+			assert.deepEqual(yield* leasing, expectedBefore, "refused migrate drains nothing")
+			assert.deepEqual(yield* legacyTables, ["1"], "Legacy remains after refused migrate")
+
+			const refusedPartial = yield* run([
+				"migrate",
+				"grizzle.config.ts",
+				"--lock-wait",
+				"5",
+				"--drain",
+				"drn-v1a",
+				"drn-v1b"
+			])
+			assert.equal(refusedPartial.status, 1, "migrate with incomplete --drain refuses GZ0918")
+			assert.ok(
+				Arr.some(
+					refusedPartial.lines,
+					(l) => Str.includes("GZ0918")(l) && Str.includes("drn-v1c")(l)
+				),
+				`incomplete --drain names remaining drn-v1c: ${Arr.join(refusedPartial.lines, "; ")}`
+			)
+			assert.deepEqual(
+				yield* leasing,
+				expectedBefore,
+				"refused partial --drain rolls back completely and leaves drn-v1a/b leases intact"
+			)
+
+			if (mode === "online-drain-all") {
+				const folderEntries = yield* fs.readDirectory(`${dir}/migrations/${root}/3_drop_legacy`)
+				const sqlTexts = yield* Effect.forEach(
+					Arr.filter(folderEntries, Str.endsWith(".sql")),
+					(file) => fs.readFileString(`${dir}/migrations/${root}/3_drop_legacy/${file}`)
+				)
+				assert.ok(
+					Arr.some(sqlTexts, Str.startsWith("-- grizzle: no-transaction\n")),
+					"online-drain-all folder contains a -- grizzle: no-transaction file"
+				)
+				const noteIndexes = one(
+					`SELECT count(*) FROM pg_catalog.pg_index ix JOIN pg_catalog.pg_class tc ON tc.oid = ix.indrelid JOIN pg_catalog.pg_namespace tn ON tn.oid = tc.relnamespace WHERE tn.nspname = '${root}' AND tc.relname = 'Item' AND NOT ix.indisprimary`
+				)
+				assert.deepEqual(
+					yield* noteIndexes,
+					["0"],
+					"refused migrate without full drain authorization runs no concurrent index build"
+				)
+				yield* client(
+					"live v1 server keeps serving until migrate's own online cutover",
+					v1ClientNamed("drn-v1a", 5, 5)
+				)
+			} else {
+				const inFlight = yield* superuserClient(memberPg, database)
+				assert.equal(yield* stateOf(inFlight, "BEGIN"), "ok", "in-flight call opens")
+				assert.equal(
+					yield* stateOf(inFlight, `LOCK TABLE ${internals}.call_gate IN ACCESS SHARE MODE`),
+					"ok",
+					"in-flight call holds call_gate"
+				)
+				const gated = yield* run([
+					"migrate",
+					"grizzle.config.ts",
+					"--lock-wait",
+					"1",
+					"--drain-all"
+				])
+				assert.equal(
+					gated.status,
+					1,
+					`migrate --drain-all while call_gate held refuses GZ0931: ${Arr.join(gated.lines, "; ")}`
+				)
+				assert.ok(
+					Arr.some(gated.lines, Str.includes("GZ0931")),
+					`migrate --drain-all while call_gate held reports GZ0931: ${Arr.join(gated.lines, "; ")}`
+				)
+				assert.deepEqual(
+					yield* leasing,
+					expectedBefore,
+					"rolled-back migrate --drain-all leaves all live leases untouched"
+				)
+				yield* client(
+					"live v1 server keeps serving until migrate's own cutover",
+					v1ClientNamed("drn-v1a", 5, 5)
+				)
+				assert.equal(yield* stateOf(inFlight, "ROLLBACK"), "ok", "in-flight call finishes")
+			}
+
+			const cutoverArgv =
+				mode === "drain-named"
+					? [
+							"migrate",
+							"grizzle.config.ts",
+							"--lock-wait",
+							"5",
+							"--report",
+							"--drain",
+							"drn-v1c",
+							"drn-v1a",
+							"--drain",
+							"drn-v1b"
+						]
+					: ["migrate", "grizzle.config.ts", "--lock-wait", "5", "--report", "--drain-all"]
+			const cutover = yield* ok(cutoverArgv)
+			assert.ok(
+				Arr.some(cutover.lines, (l) => l === `migrations/${root}/3_drop_legacy applied`),
+				`integrated migrate applies 3_drop_legacy: ${Arr.join(cutover.lines, "; ")}`
+			)
+			assert.ok(
+				Arr.some(cutover.lines, Str.includes("connections=1")),
+				`integrated migrate runs on one connection: ${Arr.join(cutover.lines, "; ")}`
+			)
+			const expectedDrainedLines =
+				mode === "drain-named"
+					? [
+							`${root} drained drn-v1c: leases ended 1`,
+							`${root} drained drn-v1a: leases ended 1`,
+							`${root} drained drn-v1b: leases ended 1`
+						]
+					: [
+							`${root} drained drn-v1a: leases ended 1`,
+							`${root} drained drn-v1b: leases ended 1`,
+							`${root} drained drn-v1c: leases ended 1`
+						]
+			assert.deepEqual(
+				Arr.filter(cutover.lines, Str.startsWith(`${root} drained `)),
+				expectedDrainedLines,
+				"integrated migrate prints each drained deployment once in deterministic order"
+			)
+			assert.deepEqual(yield* legacyTables, ["0"], "Legacy is dropped by integrated cutover")
+			if (mode === "online-drain-all") {
+				const validNoteIndexes = one(
+					`SELECT count(*) FROM pg_catalog.pg_index ix JOIN pg_catalog.pg_class tc ON tc.oid = ix.indrelid JOIN pg_catalog.pg_namespace tn ON tn.oid = tc.relnamespace WHERE tn.nspname = '${root}' AND tc.relname = 'Item' AND NOT ix.indisprimary AND ix.indisvalid`
+				)
+				assert.deepEqual(
+					yield* validNoteIndexes,
+					["1"],
+					"online cutover built valid concurrent index on Item.note"
+				)
+			}
+			assert.deepEqual(
+				yield* leasing,
+				["drn-v2"],
+				"retired v1 leases ended atomically while admitted live drn-v2 lease is preserved"
+			)
+
+			yield* client(
+				"drn-v2 keeps serving after cutover",
+				Arr.join(
+					[
+						...clientPrologue("drn.v2.g.js", "drn-v2"),
+						`must("mark", await call(G.write(T.mark, { rows: [{ id: 6, note: "drn-v2-after" }] }, G.principal(T.app.roles.writer, {}))))`
+					],
+					"\n"
+				)
+			)
+			const late = yield* node(dir, v1Verdict(7), [], memberPg, database, asSuperuser)
+			assert.deepEqual(
+				[String(late.status), ...late.lines],
+				["0", "Stale:Migrated"],
+				"late v1 process after integrated cutover is refused whole"
+			)
+
+			const rerun = yield* ok(cutoverArgv)
+			assert.ok(
+				Arr.some(rerun.lines, (l) => l === `migrations/${root}/3_drop_legacy already applied`) &&
+					Arr.isReadonlyArrayEmpty(Arr.filter(rerun.lines, Str.startsWith(`${root} drained `))),
+				`re-running integrated migrate is an idempotent no-op: ${Arr.join(rerun.lines, "; ")}`
+			)
+			assert.deepEqual(
+				yield* leasing,
+				["drn-v2"],
+				"idempotent rerun preserves admitted drn-v2 lease"
+			)
+			yield* client("drn-v3 serves on new generation", currentClient("drn-v3", 8))
+			assert.deepEqual(yield* leasing, ["drn-v2", "drn-v3"], "drn-v3 leases beside drn-v2")
+		})
+	)
+
+/**
+ * `grizzle drain --all` and `grizzle migrate (--drain-all | --drain <dep>...)` drain standing retired leases in one
+ * command and one cutover transaction while keeping live servers serving until migrate's own cutover and failing closed
+ * without explicit authorization.
+ */
+export const drainAllAndMigrateIntegratedDrainCutOverAtomically = property.exhaust(
+	finite<IntegratedDrainMode>((source) => source.draw(element(integratedDrainModes))),
+	{
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		situations: [],
+		check:
+			({ db, checkout }) =>
+			(mode) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
+						const clone = yield* db
+						const drop = dropRoles(clone.member, clone.name, root)
+						yield* drop
+						yield* runIntegratedDrainLifecycle(checkoutRoot, clone.member, clone.name, mode).pipe(
+							Effect.ensuring(drop)
+						)
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "apply.ts drain (--all) and migrate (--drain-all / --drain) single-tx and online cutover on live PostgreSQL 19"
+		},
+		box: "mode: drain-all | drain-named | online-drain-all on PostgreSQL 19",
 		kept: [],
 		kills: []
 	}

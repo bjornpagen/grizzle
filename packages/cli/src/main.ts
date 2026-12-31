@@ -120,7 +120,7 @@ export const runCliWith = <R>(
 				)
 				break
 			case "migrate": {
-				const report = yield* migrate(project, command.lockWait)
+				const report = yield* migrate(project, command.lockWait, command.drain)
 				if (command.output.kind === "report") {
 					yield* Console.log(formatMigrateReport(report))
 				}
@@ -137,7 +137,7 @@ export const runCliWith = <R>(
 				break
 			}
 			case "drain":
-				yield* drain(project, command.deployments)
+				yield* drain(project, command.target)
 		}
 		return done
 	}).pipe(

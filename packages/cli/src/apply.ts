@@ -26,7 +26,6 @@ import { registerHooks } from "node:module"
 import {
 	type Admin,
 	type AdminHistory,
-	adminConnection,
 	type Answer,
 	type Failure,
 	meteredAdminConnection,
@@ -55,7 +54,7 @@ import {
 	String as Str
 } from "effect"
 import { verifyAdminBytesAgainstBuildReport } from "#cli/build-report.ts"
-import type { LockWait } from "#cli/command.ts"
+import type { DrainTarget, LockWait, MigrateDrain } from "#cli/command.ts"
 import {
 	adminConnectionError,
 	AdminUnloaded,
@@ -100,6 +99,7 @@ import {
 	isHex32,
 	textOrder
 } from "#cli/installations.ts"
+import { type MigrateDrained, planLeaseDrain } from "#cli/lease-drain.ts"
 import {
 	applyParallelCrossing,
 	type CrossingExecutionConfig,
@@ -461,6 +461,7 @@ export interface MigrateFolderDecision {
  */
 export interface MigrateReport {
 	readonly folders: ReadonlyArray<MigrateFolderDecision>
+	readonly drained: ReadonlyArray<MigrateDrained>
 	readonly mainRoundTrips: number
 	readonly workerRoundTrips: number
 	readonly connections: number
@@ -1402,26 +1403,6 @@ const verifyStatedFrom = (
 		yield* verifyMembersRows(membersRows, at, stated)
 		return state === "migrating_crossing" ? h.serveRetry : h.serveFromReady
 	})
-
-/** Refuses `Leased` if any live binding lease is not admitted by `stated.accepted`. */
-const verifyLeasesFrom = (
-	at: string,
-	stated: Stated,
-	liveRows: ReadonlyArray<ReadonlyArray<string>>
-): Effect.Effect<void, CliError> => {
-	const admitted = (login: string, member: string) =>
-		Arr.some(stated.accepted, (c) =>
-			Arr.some(c.members, (m) => m.login === login && m.member === member)
-		)
-	const deployments = Arr.dedupe(
-		Arr.filterMap(liveRows, ([deployment = "", login = "", member = ""]) =>
-			admitted(login, hexOf(member)) ? Result.failVoid : Result.succeed(deployment)
-		)
-	)
-	return Arr.isReadonlyArrayNonEmpty(deployments)
-		? new Leased({ at, deployments }).pipe(cliError, Effect.fail)
-		: Effect.void
-}
 
 /** Whether the migrating role holds GRANT OPTION on CONNECT for the current database. */
 type ConnectGrantability = "Grantable" | "NotGrantable"
@@ -3694,20 +3675,27 @@ interface PendingParallelCrossing {
  * right before a pending folder containing `-- grizzle: no-transaction` statements.
  */
 type DecidePass =
-	| { readonly kind: "done"; readonly decided: Decided }
+	| {
+			readonly kind: "done"
+			readonly decided: Decided
+			readonly drained: ReadonlyArray<MigrateDrained>
+	  }
 	| {
 			readonly kind: "crossing"
 			readonly decided: Decided
+			readonly drained: ReadonlyArray<MigrateDrained>
 			readonly target: PendingParallelCrossing
 	  }
 	| {
 			readonly kind: "online"
 			readonly decided: Decided
+			readonly drained: ReadonlyArray<MigrateDrained>
 			readonly target: PendingOnlineFolder
 	  }
 	| {
 			readonly kind: "onlineV1"
 			readonly decided: Decided
+			readonly drained: ReadonlyArray<MigrateDrained>
 			readonly target: PendingOnlineFolder
 	  }
 
@@ -5689,6 +5677,10 @@ const runNoTransactionFile = (
 		}
 	})
 
+type OnlineFolderResult =
+	| { readonly kind: "applied"; readonly drained: ReadonlyArray<MigrateDrained> }
+	| { readonly kind: "alreadyApplied" }
+
 const commitOnlineFolder = (
 	metered: MeteredConnection,
 	root: string,
@@ -5698,12 +5690,13 @@ const commitOnlineFolder = (
 	finalTxFiles: ReadonlyArray<FolderFile>,
 	until: bigint,
 	retiringSchemas: ReadonlySet<string>,
-	retiringSchemasAfter: ReadonlySet<string>
-): Effect.Effect<"applied" | "alreadyApplied", CliError> => {
+	retiringSchemasAfter: ReadonlySet<string>,
+	migrateDrain: MigrateDrain
+): Effect.Effect<OnlineFolderResult, CliError> => {
 	const db = metered.connection
 	const at = `migrations/${root}/${f.folder}`
 	const rollback = Effect.ignore(utility(db, "rolling back the migration", "ROLLBACK"))
-	const run = (refusals: number): Effect.Effect<"applied" | "alreadyApplied", CliError> =>
+	const run = (refusals: number): Effect.Effect<OnlineFolderResult, CliError> =>
 		Effect.gen(function* () {
 			const remainingMillis = attemptLockTimeoutMillis(until - (yield* Clock.monotonicTimeNanos))
 			const entered = yield* executeFlight(metered, (fl) => ({
@@ -5789,7 +5782,7 @@ const commitOnlineFolder = (
 						alreadyApplied ? retiringSchemasAfter : retiringSchemas
 					)
 					if (alreadyApplied) {
-						return "alreadyApplied" as const
+						return { kind: "alreadyApplied" as const }
 					}
 					if (!sameStringList(folders, names)) {
 						return yield* cliError(
@@ -5846,8 +5839,20 @@ const commitOnlineFolder = (
 					if (grantableAns.rows[0]?.[0] !== "t") {
 						return yield* cliError(new ConnectNotGrantable({ at }))
 					}
-					yield* verifyLeasesFrom(at, stated, liveRows)
+					const leasePlan = planLeaseDrain(stated.accepted, liveRows, migrateDrain)
+					if (leasePlan.kind === "refused") {
+						return yield* cliError(new Leased({ at, deployments: leasePlan.deployments }))
+					}
 					const writeSteps: Array<JudgedStep> = []
+					const drained: Array<MigrateDrained> = []
+					for (const d of leasePlan.toDrain) {
+						writeSteps.push(
+							uncheckedStep(
+								statementStep(`${root}: draining ${d.deployment}`, h.drain.text, [d.deployment])
+							)
+						)
+						drained.push({ root, deployment: d.deployment, leases: d.leases })
+					}
 					appendFolderWriteSteps(
 						writeSteps,
 						root,
@@ -5862,7 +5867,7 @@ const commitOnlineFolder = (
 						]
 					)
 					yield* runJudgedSteps(metered, writeSteps)
-					return "applied" as const
+					return { kind: "applied" as const, drained }
 				}).pipe(Effect.tapError(() => rollback))
 			)
 			if (Result.isFailure(outcome)) {
@@ -5879,9 +5884,9 @@ const commitOnlineFolder = (
 				}
 				return yield* err
 			}
-			if (outcome.success === "alreadyApplied") {
+			if (outcome.success.kind === "alreadyApplied") {
 				yield* utility(db, "ending a no-op", "ROLLBACK")
-				return "alreadyApplied" as const
+				return { kind: "alreadyApplied" as const }
 			}
 			const committed = yield* utility(db, "committing the migration", "COMMIT")
 			if (committed.command !== "COMMIT") {
@@ -5891,7 +5896,7 @@ const commitOnlineFolder = (
 					})
 				)
 			}
-			return "applied" as const
+			return outcome.success
 		})
 	return run(0)
 }
@@ -5912,8 +5917,9 @@ const applyOnlineFolder = (
 	f: Folder,
 	until: bigint,
 	retiringSchemas: ReadonlySet<string>,
-	retiringSchemasAfter: ReadonlySet<string>
-): Effect.Effect<"applied" | "alreadyApplied", CliError> =>
+	retiringSchemasAfter: ReadonlySet<string>,
+	migrateDrain: MigrateDrain
+): Effect.Effect<OnlineFolderResult, CliError> =>
 	Effect.gen(function* () {
 		const recordedRows = yield* acquireOnlineAdvisoryLock(metered, root, h, until)
 		const folders = Arr.map(recordedRows, ([, folder = ""]) => folder)
@@ -5922,7 +5928,7 @@ const applyOnlineFolder = (
 			folders.length >= through.length &&
 			Arr.every(Arr.zip(Arr.take(folders, through.length), through), ([x, y]) => x === y)
 		) {
-			return "alreadyApplied" as const
+			return { kind: "alreadyApplied" as const }
 		}
 		const at = `migrations/${root}/${f.folder}`
 		yield* verifyOnlineFolderResumable(at, f.files)
@@ -5943,7 +5949,8 @@ const applyOnlineFolder = (
 			finalTxFiles,
 			until,
 			retiringSchemas,
-			retiringSchemasAfter
+			retiringSchemasAfter,
+			migrateDrain
 		)
 	}).pipe(Effect.scoped)
 
@@ -6394,6 +6401,7 @@ const enterTransaction = (
 const migrateWithCrossingConfig = (
 	project: Project,
 	lockWait: LockWait,
+	migrateDrain: MigrateDrain,
 	crossingConfig: CrossingExecutionConfig
 ): Effect.Effect<MigrateReport, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
@@ -6421,6 +6429,7 @@ const migrateWithCrossingConfig = (
 		let workerRoundTrips = 0
 		let connections = 0
 		let peakBufferedBytes = 0
+		const allDrained: Array<MigrateDrained> = []
 		const finalDecided = yield* Effect.gen(function* () {
 			const metered = yield* Effect.mapError(meteredAdminConnection, (u) =>
 				adminConnectionError(u, "connecting")
@@ -6440,6 +6449,7 @@ const migrateWithCrossingConfig = (
 			): Effect.Effect<DecidePass, CliError> =>
 				Effect.gen(function* () {
 					const decided: Array<Readonly<{ at: string; decision: Decision }>> = []
+					const drained: Array<MigrateDrained> = []
 					const pendingSteps: Array<JudgedStep> = []
 					let lockSavepoint: LockSavepointState = initialLockSavepoint
 
@@ -6622,6 +6632,7 @@ const migrateWithCrossingConfig = (
 									return {
 										kind: "crossing" as const,
 										decided,
+										drained,
 										target: { root: l.root, admin: l.admin, earlier, folder: f }
 									}
 								}
@@ -6629,7 +6640,10 @@ const migrateWithCrossingConfig = (
 									if (rootState.connectGrantability === "NotGrantable") {
 										return yield* refuseReason(new ConnectNotGrantable({ at }))
 									}
-									yield* judge(verifyLeasesFrom(at, stated, rootState.live))
+									const prePlan = planLeaseDrain(stated.accepted, rootState.live, migrateDrain)
+									if (prePlan.kind === "refused") {
+										return yield* refuseReason(new Leased({ at, deployments: prePlan.deployments }))
+									}
 									yield* flushPending()
 									const retiringSchemas = new Set<string>([
 										...retiringSchemasOfLocked(locked),
@@ -6642,6 +6656,7 @@ const migrateWithCrossingConfig = (
 									return {
 										kind: passMode === "v1Prefix" ? ("onlineV1" as const) : ("online" as const),
 										decided,
+										drained,
 										target: {
 											root: l.root,
 											admin: l.admin,
@@ -6662,8 +6677,22 @@ const migrateWithCrossingConfig = (
 								if (rootState.connectGrantability === "NotGrantable") {
 									return yield* refuseReason(new ConnectNotGrantable({ at }))
 								}
-								yield* judge(verifyLeasesFrom(at, stated, rootState.live))
+								const leasePlan = planLeaseDrain(stated.accepted, rootState.live, migrateDrain)
+								if (leasePlan.kind === "refused") {
+									return yield* refuseReason(new Leased({ at, deployments: leasePlan.deployments }))
+								}
 								addSavepointCleanup(pendingSteps)
+								for (const d of leasePlan.toDrain) {
+									pendingSteps.push(
+										uncheckedStep(
+											statementStep(`${l.root}: draining ${d.deployment}`, h.drain.text, [
+												d.deployment
+											])
+										)
+									)
+									drained.push({ root: l.root, deployment: d.deployment, leases: d.leases })
+								}
+								rootState.live = leasePlan.remainingLive
 								appendFolderWriteSteps(
 									pendingSteps,
 									l.root,
@@ -6782,6 +6811,7 @@ const migrateWithCrossingConfig = (
 								return {
 									kind: "crossing" as const,
 									decided,
+									drained,
 									target: { root: l.root, admin: l.admin, earlier, folder: f }
 								}
 							}
@@ -6810,7 +6840,10 @@ const migrateWithCrossingConfig = (
 								if (snap.connectGrantability === "NotGrantable") {
 									return yield* refuseReason(new ConnectNotGrantable({ at }))
 								}
-								yield* judge(verifyLeasesFrom(at, stated, rootState.live))
+								const prePlan = planLeaseDrain(stated.accepted, rootState.live, migrateDrain)
+								if (prePlan.kind === "refused") {
+									return yield* refuseReason(new Leased({ at, deployments: prePlan.deployments }))
+								}
 								yield* flushPending()
 								const retiringSchemas = new Set<string>([
 									...retiringSchemasOfLocked(locked),
@@ -6823,6 +6856,7 @@ const migrateWithCrossingConfig = (
 								return {
 									kind: passMode === "v1Prefix" ? ("onlineV1" as const) : ("online" as const),
 									decided,
+									drained,
 									target: {
 										root: l.root,
 										admin: l.admin,
@@ -6843,8 +6877,22 @@ const migrateWithCrossingConfig = (
 							if (snap.connectGrantability === "NotGrantable") {
 								return yield* refuseReason(new ConnectNotGrantable({ at }))
 							}
-							yield* judge(verifyLeasesFrom(at, stated, rootState.live))
+							const leasePlan = planLeaseDrain(stated.accepted, rootState.live, migrateDrain)
+							if (leasePlan.kind === "refused") {
+								return yield* refuseReason(new Leased({ at, deployments: leasePlan.deployments }))
+							}
 							addSavepointCleanup(pendingSteps)
+							for (const d of leasePlan.toDrain) {
+								pendingSteps.push(
+									uncheckedStep(
+										statementStep(`${l.root}: draining ${d.deployment}`, h.drain.text, [
+											d.deployment
+										])
+									)
+								)
+								drained.push({ root: l.root, deployment: d.deployment, leases: d.leases })
+							}
+							rootState.live = leasePlan.remainingLive
 							appendFolderWriteSteps(
 								pendingSteps,
 								l.root,
@@ -6872,7 +6920,7 @@ const migrateWithCrossingConfig = (
 						}
 					}
 					yield* flushPending()
-					return { kind: "done" as const, decided }
+					return { kind: "done" as const, decided, drained }
 				})
 
 			const attemptFor = (
@@ -7154,6 +7202,9 @@ const migrateWithCrossingConfig = (
 					}
 					for (;;) {
 						const pass = yield* attemptFor(v1Targets, v1FreshRoots, "v1Prefix", 0)
+						for (const d of pass.drained) {
+							allDrained.push(d)
+						}
 						for (const d of pass.decided) {
 							if (d.decision !== "pending") {
 								continue
@@ -7169,7 +7220,7 @@ const migrateWithCrossingConfig = (
 							break
 						}
 						if (pass.kind === "onlineV1" || pass.kind === "online") {
-							const status = yield* applyOnlineFolder(
+							const applied = yield* applyOnlineFolder(
 								metered,
 								pass.target.root,
 								v1HistoryOf(pass.target.admin),
@@ -7177,9 +7228,13 @@ const migrateWithCrossingConfig = (
 								pass.target.folder,
 								until,
 								pass.target.retiringSchemas,
-								pass.target.retiringSchemasAfter
+								pass.target.retiringSchemasAfter,
+								migrateDrain
 							)
-							if (status === "applied") {
+							if (applied.kind === "applied") {
+								for (const d of applied.drained) {
+									allDrained.push(d)
+								}
 								appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)
 								freshRoots.delete(pass.target.root)
 								v1FreshRoots.delete(pass.target.root)
@@ -7252,6 +7307,9 @@ const migrateWithCrossingConfig = (
 			let decidedAll: Decided = []
 			for (;;) {
 				const pass = yield* attemptFor(byRoot, freshRoots, "v2", 0)
+				for (const d of pass.drained) {
+					allDrained.push(d)
+				}
 				for (const d of pass.decided) {
 					if (d.decision === "pending") {
 						appliedAts.add(d.at)
@@ -7264,7 +7322,7 @@ const migrateWithCrossingConfig = (
 					break
 				}
 				if (pass.kind === "online" || pass.kind === "onlineV1") {
-					const status = yield* applyOnlineFolder(
+					const applied = yield* applyOnlineFolder(
 						metered,
 						pass.target.root,
 						pass.target.admin.history,
@@ -7272,15 +7330,19 @@ const migrateWithCrossingConfig = (
 						pass.target.folder,
 						until,
 						pass.target.retiringSchemas,
-						pass.target.retiringSchemasAfter
+						pass.target.retiringSchemasAfter,
+						migrateDrain
 					)
-					if (status === "applied") {
+					if (applied.kind === "applied") {
+						for (const d of applied.drained) {
+							allDrained.push(d)
+						}
 						appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)
 						freshRoots.delete(pass.target.root)
 					}
 					continue
 				}
-				yield* applyParallelCrossing(
+				const crossed = yield* applyParallelCrossing(
 					db,
 					pass.target.root,
 					pass.target.admin.history,
@@ -7288,8 +7350,12 @@ const migrateWithCrossingConfig = (
 					pass.target.folder,
 					withCrossingLock(until),
 					crossingConfig,
-					openWorker
+					openWorker,
+					migrateDrain
 				)
+				for (const d of crossed.drained) {
+					allDrained.push(d)
+				}
 				appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)
 				freshRoots.delete(pass.target.root)
 			}
@@ -7297,6 +7363,9 @@ const migrateWithCrossingConfig = (
 			const mainPeak = metered.peakBufferedBytes()
 			if (mainPeak > peakBufferedBytes) {
 				peakBufferedBytes = mainPeak
+			}
+			for (const d of allDrained) {
+				yield* Console.log(`${d.root} drained ${d.deployment}: leases ended ${String(d.leases)}`)
 			}
 			for (const d of decidedAll) {
 				yield* Console.log(`${d.at} ${d.decision === "applied" ? "already applied" : "applied"}`)
@@ -7311,6 +7380,7 @@ const migrateWithCrossingConfig = (
 				at: d.at,
 				decision: d.decision === "applied" ? "already applied" : "applied"
 			})),
+			drained: allDrained,
 			mainRoundTrips,
 			workerRoundTrips,
 			connections,
@@ -7322,13 +7392,15 @@ const migrateWithCrossingConfig = (
 /**
  * `grizzle migrate`: every installation's committed folders applied in ONE transaction with pipelined segments
  * (and parallel crossing / online folders running through their executors), publishers before their readers,
+ * optionally draining blocked leases atomically inside each retiring folder's cutover transaction (`migrateDrain`),
  * returning the measured post-startup wire round-trip counts per connection and elapsed duration for honest rehearsals.
  */
 export const migrate = (
 	project: Project,
-	lockWait: LockWait
+	lockWait: LockWait,
+	migrateDrain: MigrateDrain
 ): Effect.Effect<MigrateReport, CliError, FileSystem.FileSystem | Path.Path> =>
-	migrateWithCrossingConfig(project, lockWait, defaultCrossingExecutionConfig)
+	migrateWithCrossingConfig(project, lockWait, migrateDrain, defaultCrossingExecutionConfig)
 
 /** One deployment's leases in one installation, as `grizzle drain` read them under the installation's history lock. */
 interface Drained {
@@ -7339,14 +7411,16 @@ interface Drained {
 }
 
 /**
- * `grizzle drain <config> <deployment>...`: every lease of each of `deployments` ended, in every installation the
- * database holds, in ONE transaction, by each installation's one drain statement (`history.drain`, keyed by the
- * deployment). Each installation's history lock is asked NOWAIT first, as a migration asks it: held by another session
- * (a migration in flight) the drain is refused at once (DrainBusy), and under it no lease is registered, so the leases
- * read are every lease there is; an installation whose internals are not there yet holds none. A named deployment that
- * holds no lease in any installation refuses the whole drain by name (NotLeased, with the deployments that do lease),
- * so a mistyped id is never reported as drained. Each (installation, deployment) drained prints one line, in the
- * installations' order and the order the deployments were named.
+ * `grizzle drain <config> (--all | <deployment>...)`: every lease of each named deployment, or with `--all` every
+ * standing deployment, ended in every installation the database holds, in ONE connection and ONE transaction, by each
+ * installation's one drain statement (`history.drain`, keyed by the deployment), pipelining all deletes in one wire
+ * flight. Each installation's history lock is asked NOWAIT first, as a migration asks it: held by another session (a
+ * migration in flight) the drain is refused at once (DrainBusy), and under it no lease is registered, so the leases
+ * read are every lease there is; an installation whose internals are not there yet holds none. With named deployments,
+ * a deployment that holds no lease in any installation refuses the whole drain by name (NotLeased, with the
+ * deployments that do lease), so a mistyped id is never reported as drained; with `--all`, zero standing leases is an
+ * idempotent no-op. Each (installation, deployment) drained prints one line, in the installations' order and the order
+ * the deployments were named (or `textOrder` under `--all`).
  *
  * PostgreSQL holds nothing that tells a deployment that still serves from one that is gone: a lease is its row, never
  * dated and never renewed, and a session is known by its login, which every deployment of that login shares. So a
@@ -7356,7 +7430,7 @@ interface Drained {
  */
 export const drain = (
 	project: Project,
-	deployments: Arr.NonEmptyReadonlyArray<string>
+	target: DrainTarget
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
@@ -7374,9 +7448,10 @@ export const drain = (
 			Order.mapInput(textOrder, (a: { readonly root: string }) => a.root)
 		)
 		const drained = yield* Effect.gen(function* () {
-			const db = yield* Effect.mapError(adminConnection, (u) =>
+			const metered = yield* Effect.mapError(meteredAdminConnection, (u) =>
 				adminConnectionError(u, "connecting")
 			)
+			const db = metered.connection
 			const observedFormats = yield* assertInternalsV2(db, project.configFile, "drain", byRoot)
 			const rollback = Effect.ignore(utility(db, "rolling back the drain", "ROLLBACK"))
 			const within = Effect.gen(function* () {
@@ -7423,38 +7498,56 @@ export const drain = (
 					for (const lessee of lessees) {
 						leasing.push(lessee)
 					}
-					for (const deployment of deployments) {
+					const names =
+						target.kind === "all" ? Arr.sort(Arr.dedupe(lessees), textOrder) : target.deployments
+					for (const deployment of names) {
 						const leases = Arr.filter(lessees, (d) => d === deployment).length
 						if (leases > 0) {
 							held.push({ root: a.root, history: a.history, deployment, leases })
 						}
 					}
 				}
-				const absent = Arr.filter(deployments, (d) => !Arr.some(held, (h) => h.deployment === d))
-				if (Arr.isReadonlyArrayNonEmpty(absent)) {
-					return yield* cliError(
-						new NotLeased({
-							deployments: absent,
-							leasing: Arr.sort(Arr.dedupe(leasing), textOrder)
-						})
+				if (target.kind === "named") {
+					const absent = Arr.filter(
+						target.deployments,
+						(d) => !Arr.some(held, (h) => h.deployment === d)
 					)
+					if (Arr.isReadonlyArrayNonEmpty(absent)) {
+						return yield* cliError(
+							new NotLeased({
+								deployments: absent,
+								leasing: Arr.sort(Arr.dedupe(leasing), textOrder)
+							})
+						)
+					}
 				}
-				for (const h of held) {
-					yield* statement(db, `${h.root}: draining ${h.deployment}`, h.history.drain.text, [
-						h.deployment
-					])
+				if (Arr.isReadonlyArrayNonEmpty(held)) {
+					const deleteHandles = yield* executeFlight(metered, (f) =>
+						Arr.map(held, (h) =>
+							f.statement(`${h.root}: draining ${h.deployment}`, h.history.drain.text, [
+								h.deployment
+							])
+						)
+					)
+					for (const handle of deleteHandles) {
+						yield* handle.answer
+					}
 				}
 				return held
 			})
 			yield* utility(db, "beginning the drain", "BEGIN ISOLATION LEVEL READ COMMITTED")
 			const held = yield* within.pipe(Effect.tapError(() => rollback))
-			const committed = yield* utility(db, "committing the drain", "COMMIT")
-			if (committed.command !== "COMMIT") {
-				return yield* cliError(
-					new DatabaseFault({
-						detail: `committing the drain: COMMIT answered ${committed.command}`
-					})
-				)
+			if (Arr.isReadonlyArrayNonEmpty(held)) {
+				const committed = yield* utility(db, "committing the drain", "COMMIT")
+				if (committed.command !== "COMMIT") {
+					return yield* cliError(
+						new DatabaseFault({
+							detail: `committing the drain: COMMIT answered ${committed.command}`
+						})
+					)
+				}
+			} else {
+				yield* utility(db, "ending a no-op drain", "ROLLBACK")
 			}
 			return held
 		}).pipe(Effect.scoped)

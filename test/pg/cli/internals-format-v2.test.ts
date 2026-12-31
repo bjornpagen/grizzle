@@ -2203,7 +2203,7 @@ export const formatMigrationConcurrencyKillBoundariesAndMultiInstallation = prop
 							const holder = yield* pgClient(target.member, target.name)
 							yield* queryRows(holder, "BEGIN")
 							yield* queryRows(holder, `LOCK TABLE ${internals}.call_gate IN ACCESS SHARE MODE`)
-							const blocked = yield* migrate(gateProject, { nanos: 1n }).pipe(
+							const blocked = yield* migrate(gateProject, { nanos: 1n }, { kind: "none" }).pipe(
 								Effect.provideService(AdminConnectionConfig, gateConn),
 								Effect.result
 							)
@@ -2354,7 +2354,11 @@ for await (const line of rl) {
 										{ kind: "fast" },
 										{ kind: "observe" }
 									)
-									const ran = yield* migrate(v4Project, { nanos: 60_000_000_000n }).pipe(
+									const ran = yield* migrate(
+										v4Project,
+										{ nanos: 60_000_000_000n },
+										{ kind: "none" }
+									).pipe(
 										Effect.provideService(AdminConnectionConfig, {
 											tag: "Explicit",
 											reach: {
@@ -2492,7 +2496,11 @@ for await (const line of rl) {
 											{ kind: "fast" },
 											{ kind: "severOnQueryIndex", targetIndex: absIdx }
 										)
-										return yield* migrate(v4Project, { nanos: 60_000_000_000n }).pipe(
+										return yield* migrate(
+											v4Project,
+											{ nanos: 60_000_000_000n },
+											{ kind: "none" }
+										).pipe(
 											Effect.provideService(AdminConnectionConfig, {
 												tag: "Explicit",
 												reach: {
@@ -2544,10 +2552,11 @@ for await (const line of rl) {
 										`cut AT TX 2 COMMIT at index ${String(absIdx)} must leave DB at v2DrainingState (true|true) or v2 (false|true), got ${stateCheck[0] ?? ""}`
 									)
 								}
-								const rerunExit = yield* migrate(v4Project, { nanos: 60_000_000_000n }).pipe(
-									Effect.provideService(AdminConnectionConfig, directConn),
-									Effect.exit
-								)
+								const rerunExit = yield* migrate(
+									v4Project,
+									{ nanos: 60_000_000_000n },
+									{ kind: "none" }
+								).pipe(Effect.provideService(AdminConnectionConfig, directConn), Effect.exit)
 								assert.ok(
 									Exit.isSuccess(rerunExit),
 									`rerun after cut at index ${String(absIdx)} ("${Str.slice(0, 40)(matchSql)}") failed: ${Exit.isFailure(rerunExit) ? String(rerunExit.cause) : ""}`
@@ -2594,9 +2603,11 @@ for await (const line of rl) {
 								loadProject(`${v4Dir}/grizzle.config.ts`)
 							)
 							yield* setupV1
-							const cleanPendingExit = yield* migrate(v4WithPendingProject, {
-								nanos: 60_000_000_000n
-							}).pipe(Effect.provideService(AdminConnectionConfig, directConn), Effect.exit)
+							const cleanPendingExit = yield* migrate(
+								v4WithPendingProject,
+								{ nanos: 60_000_000_000n },
+								{ kind: "none" }
+							).pipe(Effect.provideService(AdminConnectionConfig, directConn), Effect.exit)
 							assert.ok(
 								Exit.isSuccess(cleanPendingExit),
 								`clean upgrade with pending v1 folder failed: ${Exit.isFailure(cleanPendingExit) ? String(cleanPendingExit.cause) : ""}`
@@ -2624,9 +2635,11 @@ for await (const line of rl) {
 											{ kind: "fast" },
 											{ kind: "severOnQuery", matchSql: cutSql }
 										)
-										return yield* migrate(v4WithPendingProject, {
-											nanos: 60_000_000_000n
-										}).pipe(
+										return yield* migrate(
+											v4WithPendingProject,
+											{ nanos: 60_000_000_000n },
+											{ kind: "none" }
+										).pipe(
 											Effect.provideService(AdminConnectionConfig, {
 												tag: "Explicit",
 												reach: {
@@ -2644,9 +2657,11 @@ for await (const line of rl) {
 								)
 								assert.ok(Exit.isFailure(pendingCutExit), `cut on ${cutSql} with pending v1 folder`)
 								yield* waitNoOtherBackends(target.member, target.name)
-								const pendRerun = yield* migrate(v4WithPendingProject, {
-									nanos: 60_000_000_000n
-								}).pipe(Effect.provideService(AdminConnectionConfig, directConn), Effect.exit)
+								const pendRerun = yield* migrate(
+									v4WithPendingProject,
+									{ nanos: 60_000_000_000n },
+									{ kind: "none" }
+								).pipe(Effect.provideService(AdminConnectionConfig, directConn), Effect.exit)
 								assert.ok(
 									Exit.isSuccess(pendRerun),
 									`rerun with pending v1 folder after cut on ${cutSql} failed: ${Exit.isFailure(pendRerun) ? String(pendRerun.cause) : ""}`
@@ -3550,6 +3565,29 @@ export const compatibilityMatrixHoldsAgainstRealOldCli = property.exhaust(
 									`SELECT state FROM ${internals}.installation`
 								)
 								assert.deepEqual(stillV1, ["ready"], "drain leaves v1 database at v1")
+								yield* rows(
+									target.member,
+									target.name,
+									`INSERT INTO ${internals}.binding_lease (deployment, login, member) VALUES ('dep-v1-a', '${projV1.reader}', decode('${mHex}', 'hex')), ('dep-v1-b', '${projV1.reader}', decode('${mHex}', 'hex'))`
+								)
+								const ranAll = yield* runBinDirect(
+									checkoutRoot,
+									dir,
+									["drain", "grizzle.config.ts", "--all"],
+									target.member,
+									target.name
+								)
+								assert.equal(
+									ranAll.status,
+									0,
+									`new drain --all operates on v1 via v1Lock: ${Arr.join(ranAll.lines, "; ")}`
+								)
+								const leftAll = yield* rows(
+									target.member,
+									target.name,
+									`SELECT count(*)::text FROM ${internals}.binding_lease`
+								)
+								assert.deepEqual(leftAll, ["0"], "drain --all removes all v1 leases cleanly")
 								return
 							}
 							case "newCliDrainOnV2DrainingState": {
@@ -5442,7 +5480,7 @@ setInterval(() => {}, 1000)
 								)
 								const migState = { done: false }
 								const migFiber = yield* Effect.forkChild(
-									migrate(drainProject, { nanos: 600_000_000_000n }).pipe(
+									migrate(drainProject, { nanos: 600_000_000_000n }, { kind: "none" }).pipe(
 										Effect.provideService(AdminConnectionConfig, {
 											tag: "Explicit",
 											reach: {
@@ -5581,7 +5619,11 @@ setInterval(() => {}, 1000)
 									{ kind: "fast" },
 									{ kind: "severOnQuery", matchSql: "DROP COLUMN state" }
 								)
-								return yield* migrate(drainProject, { nanos: 60_000_000_000n }).pipe(
+								return yield* migrate(
+									drainProject,
+									{ nanos: 60_000_000_000n },
+									{ kind: "none" }
+								).pipe(
 									Effect.provideService(AdminConnectionConfig, {
 										tag: "Explicit",
 										reach: {
@@ -5609,7 +5651,11 @@ setInterval(() => {}, 1000)
 								yield* queryRows(loginConn, "BEGIN")
 								yield* queryRows(loginConn, "SELECT 1")
 
-								const expiredOutcome = yield* migrate(drainProject, { nanos: 1n }).pipe(
+								const expiredOutcome = yield* migrate(
+									drainProject,
+									{ nanos: 1n },
+									{ kind: "none" }
+								).pipe(
 									Effect.provideService(AdminConnectionConfig, {
 										tag: "Explicit",
 										reach: {
@@ -5650,7 +5696,11 @@ setInterval(() => {}, 1000)
 								yield* queryRows(loginConn, "COMMIT")
 							})
 						)
-						const afterCommit = yield* migrate(drainProject, { nanos: 60_000_000_000n }).pipe(
+						const afterCommit = yield* migrate(
+							drainProject,
+							{ nanos: 60_000_000_000n },
+							{ kind: "none" }
+						).pipe(
 							Effect.provideService(AdminConnectionConfig, {
 								tag: "Explicit",
 								reach: {
@@ -7063,17 +7113,43 @@ export const multiRootV1PrefixPreflightResumeAndStandardsProdReplay = property.e
 						)
 						assert.deepEqual(stillV1AfterDrain, ["ready"], "drain leaves database at v1")
 
-						const migAfterDrain = yield* runBinDirect(
+						yield* rows(
+							target.member,
+							target.name,
+							`INSERT INTO ${inst.internals}.binding_lease (deployment, login, member) VALUES ('dep-v1-live-a', '${inst.reader}', decode('${oldMemberHex}', 'hex')), ('dep-v1-live-b', '${inst.reader}', decode('${oldMemberHex}', 'hex'))`
+						)
+						const migWithIntegratedDrain = yield* runBinDirect(
 							checkoutRoot,
 							dir,
-							["migrate", "grizzle.config.ts", "--lock-wait", "60"],
+							["migrate", "grizzle.config.ts", "--lock-wait", "60", "--drain-all"],
 							target.member,
 							target.name
 						)
 						assert.equal(
-							migAfterDrain.status,
+							migWithIntegratedDrain.status,
 							0,
-							`migrate after draining v1 lease must apply retiring v1 folder and upgrade to v2: ${Arr.join(migAfterDrain.lines, "; ")}`
+							`migrate --drain-all must drain v1 leases inside the retiring v1 folder cutover and upgrade to v2: ${Arr.join(migWithIntegratedDrain.lines, "; ")}`
+						)
+						assert.ok(
+							Arr.some(
+								migWithIntegratedDrain.lines,
+								(l) => l === `${root} drained dep-v1-live-a: leases ended 1`
+							) &&
+								Arr.some(
+									migWithIntegratedDrain.lines,
+									(l) => l === `${root} drained dep-v1-live-b: leases ended 1`
+								),
+							`migrate --drain-all prints each v1 deployment drained during cutover: ${Arr.join(migWithIntegratedDrain.lines, "; ")}`
+						)
+						const leftAfterUpgrade = yield* rows(
+							target.member,
+							target.name,
+							`SELECT count(*)::text FROM ${inst.internals}.binding_lease`
+						)
+						assert.deepEqual(
+							leftAfterUpgrade,
+							["0"],
+							"all retired v1 leases ended during v1 -> v2 migrate --drain-all"
 						)
 						const finalSt = yield* rows(
 							target.member,
