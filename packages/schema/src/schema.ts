@@ -129,11 +129,16 @@ export const immutable: Volatility = { volatility: "immutable" }
 export const stable: Volatility = { volatility: "stable" }
 export const volatile: Volatility = { volatility: "volatile" }
 
-export interface Refinement<N extends string, B extends Ty, V>
-	extends FieldType<readonly ["refinement", N, B]>, Decl {
+export interface Refinement<
+	N extends string,
+	B extends Ty,
+	V,
+	T extends readonly ["refinement", N, B] = readonly ["refinement", N, B]
+>
+	extends FieldType<T>, Decl {
 	readonly name: N
 	/** The literal of `value`, of the refinement type: `V` is its base's literal type (a pattern's inferred text type). */
-	readonly of: (value: V) => Valued<readonly ["refinement", N, B]>
+	readonly of: (value: V) => Valued<T>
 }
 
 export interface Enumeration<N extends string, Vs extends string, O extends Order> extends Decl {
@@ -248,14 +253,21 @@ export interface Sum<N extends string, G extends TagTy, A extends Readonly<Recor
 	) => SumFieldTerm<A[K][F]["ty"]>
 }
 
-const refinementOf = <const N extends string, B extends Ty, V, W extends object>(
+const refinementOf = <
+	const N extends string,
+	B extends Ty,
+	V,
+	W extends object,
+	T extends readonly ["refinement", N, B]
+>(
 	span: SourceSpan,
 	name: N,
 	base: FieldType<B> & Literals<B, V> & W,
+	ty: T,
 	check:
 		| { readonly kind: "none" }
 		| { readonly kind: "check"; readonly predicate: Expr<Bool, never> }
-): Refinement<N, B, V> & WithinOf<W> => {
+): Refinement<N, B, V, T> & WithinOf<W> => {
 	const decl = declInfo(
 		"refinement",
 		typeLocus,
@@ -278,8 +290,7 @@ const refinementOf = <const N extends string, B extends Ty, V, W extends object>
 		}))
 	)
 	const ref: Decl = { decl }
-	const ty: readonly ["refinement", N, B] = ["refinement", name, base.ty]
-	const refined: Refinement<N, B, V> = {
+	const refined: Refinement<N, B, V, T> = {
 		name,
 		decl,
 		refusals: [],
@@ -310,7 +321,8 @@ export const refinement = <
 >(
 	name: N,
 	base: FieldType<B> & Literals<B, V> & W
-): Refinement<N, B, V> & WithinOf<W> => refinementOf(here(), name, base, { kind: "none" })
+): Refinement<N, B, V> & WithinOf<W> =>
+	refinementOf(here(), name, base, ["refinement", name, base.ty], { kind: "none" })
 
 /** A refinement whose values also meet `check`, a predicate over the value, a term of its base's type. */
 export const checkedRefinement = <
@@ -322,11 +334,15 @@ export const checkedRefinement = <
 	name: N,
 	base: FieldType<B> & Literals<B, V> & W,
 	check: (value: Expr<B, never>) => Expr<Bool, never>
-): Refinement<N, B, V> & WithinOf<W> =>
-	refinementOf(here(), name, base, {
+): Refinement<N, B, V, readonly ["refinement", N, B] & { readonly checked: true }> &
+	WithinOf<W> => {
+	const baseTuple: readonly ["refinement", N, B] = ["refinement", name, base.ty]
+	const checkedTy = Object.assign(baseTuple, { checked: true } as const)
+	return refinementOf(here(), name, base, checkedTy, {
 		kind: "check",
 		predicate: check(leaf(base.ty, { kind: "value" }))
 	})
+}
 
 const enumerationOf = <const N extends string, const Vs extends string, O extends Order>(
 	span: SourceSpan,
@@ -1659,10 +1675,18 @@ export interface ShiftedTerm<T extends Ty> {
 	readonly ty: T
 }
 
-/** `g.pred(r.at)`: a natural attribute's value less one, defined only above zero. */
-export const pred = <K extends string>(
-	field: Field<readonly ["prim", "natural"], K>
-): ShiftedTerm<readonly ["prim", "natural"]> => ({ shift: "pred", field, ty: field.ty })
+/** Types supporting `g.pred` and caller-written `g.denseSequence`: `natural`, any refinement over `natural`, or a checked refinement over `int2`/`int4`/`int8` (non-negativity verified by the compiler). */
+type PredTy =
+	| Prim<"natural">
+	| Refined<Prim<"natural">>
+	| (Refined<Prim<"int2" | "int4" | "int8">> & { readonly checked: true })
+
+/** `g.pred(r.at)`: a natural attribute's (or checked non-negative integer refinement's) value less one, defined only above zero. */
+export const pred = <T extends PredTy, K extends string>(field: Field<T, K>): ShiftedTerm<T> => ({
+	shift: "pred",
+	field,
+	ty: field.ty
+})
 
 /**
  * The final range of a temporal key or inclusion dependency. A key requires disjoint ranges within
@@ -1987,14 +2011,14 @@ const writingRefusals = (
 ): ReadonlyArray<Refusal> => attributesNamed(row, w.fields, span, what).refusals
 
 /**
- * A dense sequence: an attribute numbering its relation's tuples 0, 1, 2, ... with no gap, a natural or a refinement
- * over one (its domain kept: metis's publication numbers are their own type).
+ * A dense sequence: an attribute numbering its relation's tuples 0, 1, 2, ... with no gap, a natural or a checked
+ * non-negative integer refinement (its domain kept: metis's publication numbers are their own type).
  */
 export const denseSequence = <H extends Heading>(
 	name: string,
 	disclosure: Disclosure,
 	target: Relation<string, H, "insertOnly" | "mutable">,
-	attribute: (row: Row<H>) => Field<Prim<"natural"> | Refined<Prim<"natural">>, keyof H & string>,
+	attribute: (row: Row<H>) => Field<PredTy, keyof H & string>,
 	writing: (row: Row<H>) => SequenceWriting
 ): Constraint => {
 	const span = here()

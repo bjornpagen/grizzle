@@ -206,9 +206,25 @@ data IntervalShape = IsInterval (NonEmpty IntervalBound) | NotInterval
 -- A number literal, or a term that is none.
 data NumberText = IsNumber BoundLiteral | NotNumber
 
+isNumericTypeDesc : TypeDesc -> Bool
+isNumericTypeDesc (TypeScalar ScalarInt2) = True
+isNumericTypeDesc (TypeScalar ScalarInt4) = True
+isNumericTypeDesc (TypeScalar ScalarInt8) = True
+isNumericTypeDesc (TypeScalar ScalarNatural) = True
+isNumericTypeDesc (TypeNumeric _) = True
+isNumericTypeDesc _ = False
+
 numberText : ExprDesc -> NumberText
 numberText (ExprLiteral (ValueInteger i)) = IsNumber (BoundInteger i)
 numberText (ExprLiteral (ValueDecimal d)) = IsNumber (BoundDecimal d)
+numberText (ExprLiteral (ValueTyped ty s)) =
+  if isNumericTypeDesc ty then
+    case checkBool (isIntegerText s) of
+      IsTrue ok => IsNumber (BoundInteger (MkIntegerText s ok))
+      IsFalse _ => case checkBool (isDecimalText s) of
+        IsTrue ok => IsNumber (BoundDecimal (MkDecimalText s ok))
+        IsFalse _ => NotNumber
+  else NotNumber
 numberText _ = NotNumber
 
 -- `value op c`: the bound it states against an integer or decimal literal.
@@ -248,23 +264,35 @@ intervalOf (ExprAnd (MkNonEmpty x xs)) = conjunction (intervalOf x) xs
     conjunction acc (y :: ys) = conjunction (bothBounds acc (intervalOf y)) ys
 intervalOf _ = NotInterval
 
--- An interval shape's integer interval over an integral base's: each bound narrows the base's interval, a decimal
--- bound leaves no interval stated.
+-- An interval shape's integer interval over an exact-integer base's: each bound narrows the lower/upper ends (even
+-- starting from `Unbounded`, e.g. `TyNumeric NumericIntegral`), a decimal bound leaves no interval stated, and a
+-- contradictory interval (`lo > hi`) is rejected as Missing.
 export
 integerInterval : Scalar.Interval.Interval -> NonEmpty IntervalBound -> Lookup Scalar.Interval.Interval
-integerInterval base (MkNonEmpty b bs) = foldl step (one base b) bs
+integerInterval base (MkNonEmpty b bs) =
+  let (lo0, hi0) = case Interval.bounds base of
+        Found (a, z) => (Found a, Found z)
+        Missing => (Missing, Missing) in
+  case foldl step (narrow lo0 hi0 b) bs of
+    Found (Found l, Found h) => if l <= h then Found (between l h) else Missing
+    Found _ => Found unbounded
+    Missing => Missing
   where
-    narrow : IntervalBound -> Scalar.Interval.Interval -> Lookup Scalar.Interval.Interval
-    narrow (AtLeast (BoundInteger c)) i = Found (narrowAtLeast (cast c.text) i)
-    narrow (Above (BoundInteger c)) i = Found (narrowAtLeast (cast c.text + 1) i)
-    narrow (AtMost (BoundInteger c)) i = Found (narrowAtMost (cast c.text) i)
-    narrow (Below (BoundInteger c)) i = Found (narrowAtMost (cast c.text - 1) i)
-    narrow (Exactly (BoundInteger c)) i = Found (narrowExactly (cast c.text) i)
-    narrow _ _ = Missing
-    one : Scalar.Interval.Interval -> IntervalBound -> Lookup Scalar.Interval.Interval
-    one i x = narrow x i
-    step : Lookup Scalar.Interval.Interval -> IntervalBound -> Lookup Scalar.Interval.Interval
-    step (Found i) x = narrow x i
+    maxL : Lookup Integer -> Integer -> Lookup Integer
+    maxL Missing k = Found k
+    maxL (Found a) k = Found (if k > a then k else a)
+    minL : Lookup Integer -> Integer -> Lookup Integer
+    minL Missing k = Found k
+    minL (Found z) k = Found (if k < z then k else z)
+    narrow : Lookup Integer -> Lookup Integer -> IntervalBound -> Lookup (Lookup Integer, Lookup Integer)
+    narrow lo hi (AtLeast (BoundInteger c)) = Found (maxL lo (cast c.text), hi)
+    narrow lo hi (Above (BoundInteger c)) = Found (maxL lo (cast c.text + 1), hi)
+    narrow lo hi (AtMost (BoundInteger c)) = Found (lo, minL hi (cast c.text))
+    narrow lo hi (Below (BoundInteger c)) = Found (lo, minL hi (cast c.text - 1))
+    narrow lo hi (Exactly (BoundInteger c)) = let k = cast c.text in Found (maxL lo k, minL hi k)
+    narrow _ _ _ = Missing
+    step : Lookup (Lookup Integer, Lookup Integer) -> IntervalBound -> Lookup (Lookup Integer, Lookup Integer)
+    step (Found (lo, hi)) x = narrow lo hi x
     step Missing _ = Missing
 
 -- Combine guaranteed contiguous ASCII alphanumeric (`[0-9A-Za-z]`) run bounds across all patterns of a text type:
@@ -309,7 +337,7 @@ refinedFactsOf b (CheckPredicate p) = MkRefinementFacts values False
     values : RefinedValues
     values = case b.ty of
       TyText => patternAlnumBound b.facts
-      _ => case (Interval.integral b.ty, intervalOf p) of
+      _ => case (Interval.exactInteger b.ty, intervalOf p) of
         (True, IsInterval bs) => case integerInterval (tyInterval b.ty) bs of
           Found i => case Interval.bounds i of
             Found (l, h) => if l <= h then ValuesWithin l h else ValuesOfBase
@@ -4281,6 +4309,32 @@ plainColumns rel r p as =
                          Missing => declinedAt (p ++ [AtKey "terms", AtIndex j]) (UnknownAttribute (OfDecl rel) a.text NoNearest))
                      (neIndexedNe as))
 
+-- Whether a type is a non-negative fixed-width integer that admits predecessor (`g.pred`, caller-written
+-- `denseSequence`): `natural`, any refinement over `natural`, or a checked refinement over `int2`/`int4`/`int8` whose
+-- interval predicate proves every value `>= 0`.
+isNonNegativePredType : List RefinementDesc -> TypeDesc -> Bool
+isNonNegativePredType _ (TypeScalar ScalarNatural) = True
+isNonNegativePredType refs (TypeRefinement n) =
+  case findFirst (\rf => rf.name.text == n.text) refs of
+    Found rf => case rf.base of
+      TypeScalar ScalarNatural => True
+      TypeScalar ScalarInt2 => checkedNonNeg (tyInterval {r = EmptyRoster} TyInt2) rf.check
+      TypeScalar ScalarInt4 => checkedNonNeg (tyInterval {r = EmptyRoster} TyInt4) rf.check
+      TypeScalar ScalarInt8 => checkedNonNeg (tyInterval {r = EmptyRoster} TyInt8) rf.check
+      _ => False
+    Missing => False
+  where
+    checkedNonNeg : Scalar.Interval.Interval -> CheckDesc -> Bool
+    checkedNonNeg _ CheckNone = False
+    checkedNonNeg baseIv (CheckPredicate p) = case intervalOf p of
+      IsInterval bs => case integerInterval baseIv bs of
+        Found i => case Interval.bounds i of
+          Found (lo, hi) => lo >= 0 && lo <= hi
+          Missing => False
+        Missing => False
+      NotInterval => False
+isNonNegativePredType _ _ = False
+
 -- A side: its relation, then its selection (Side), then its terms (attributes here; predecessor terms by Predecessor,
 -- overlap terms by Temporal).
 sideCheck : DeclaredNames -> List (Nat, SchemaDesc) -> QualName -> JsonPath -> SideDesc -> SideCheck
@@ -4292,6 +4346,7 @@ sideCheck declared layers c p s = case relationIn layers s.relation of
                  (w :: ws) => case checkSelection declared c rel r (p ++ [AtKey "where"]) (MkNonEmpty w ws) of
                    Accepted sel => Accepted (SelectedRows sel)
                    Declined rs => Declined rs
+        visibleRefs = concatMap (\(_, sc) => sc.refinements) layers
     in case rows of
          Declined rs => SideRefused rs
          Accepted rows' => case attributeTerms s.terms of
@@ -4303,7 +4358,7 @@ sideCheck declared layers c p s = case relationIn layers s.relation of
                Accepted t => SideOk (MkResolvedSide rel r (neMap sumFieldColumnOf t.columns) rows' (WithSumFields t))
                Declined rs => SideRefused rs
              else if readsPredecessor s.terms
-             then case checkPredecessorTerms rel r (p ++ [AtKey "terms"]) s.terms of
+             then case checkPredecessorTerms (isNonNegativePredType visibleRefs) rel r (p ++ [AtKey "terms"]) s.terms of
                Accepted t => SideOk (MkResolvedSide rel r (neMap columnOf t.columns) rows' (WithPredecessor t))
                Declined rs => SideRefused rs
              else case checkTemporalTerms rel r (p ++ [AtKey "terms"]) s.terms of
@@ -4596,14 +4651,10 @@ nativeInclusion kl refs keyed rp f t aligned =
        (x :: xs) => Refused (MkNonEmpty x xs)
 
 -- Whether a dense sequence its caller writes may number by an attribute of this writing and type: one its caller
--- writes, a natural or a refinement over natural (its predecessor compared at its base, Plan.Catalogue's atNatural).
+-- writes, a natural or a checked non-negative integer refinement (its predecessor compared at its base, Plan.Catalogue's
+-- predBase).
 numbersByCaller : List RefinementDesc -> WritingDesc -> TypeDesc -> Bool
-numbersByCaller _ WritingCaller (TypeScalar ScalarNatural) = True
-numbersByCaller refs WritingCaller (TypeRefinement n) = any (\rf => andB (rf.name.text == n.text) (overNatural rf.base)) refs
-  where
-    overNatural : TypeDesc -> Bool
-    overNatural (TypeScalar ScalarNatural) = True
-    overNatural _ = False
+numbersByCaller refs WritingCaller ty = isNonNegativePredType refs ty
 numbersByCaller _ _ _ = False
 
 -- Whether a base attribute is a natural its caller writes.
@@ -4851,7 +4902,7 @@ checkConstraint kl isErasable sc lGroups allCons keys declared layers refs keyed
                    let pos = the Bits32 (cast j)
                        number = MkSideColumn a.text pos b.type
                        child = MkResolvedSide rel rd (MkNonEmpty number []) AllRows
-                                 (WithPredecessor (MkPredecessorSide (MkNonEmpty (ReadsPredecessor a.text pos) []) Refl))
+                                 (WithPredecessor (MkPredecessorSide (MkNonEmpty (ReadsPredecessor a.text pos b.type) []) Refl))
                        parent = MkResolvedSide rel rd (MkNonEmpty number []) AllRows AttributesOnly
                    in case checkSetWise kl isErasable (MkDeclPath DeclConstraint c) SoleLaw refs rp child parent of
                         Accepted sw => Done (DSetWise rel rel sw)

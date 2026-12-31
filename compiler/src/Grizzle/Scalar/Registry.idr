@@ -68,17 +68,6 @@ netScalarTy : NetTy -> (ScalarTy r)
 netScalarTy NetInet = TyInet
 netScalarTy NetCidr = TyCidr
 
-||| Ranges: their bounds, width, membership and Allen's relations (a mask of the 13), and the range [lo, hi) of two
-||| endpoints (`Make`), never empty: its typing proves lo below hi where it stands (Logical.Typing's EndsOrdered).
-public export
-data RangeOp = Lower | Upper | Width | PointIn | Allen | Make
-
-
-||| Time: a timestamptz's wall-clock reading in UTC, its whole milliseconds or microseconds since the Unix epoch (floored),
-||| days since 1970-01-01, and back.
-public export
-data TimeOp = Wall | Epoch Resolution | EpochDay | DateOfEpochDay | PlusMillis | UtcHour
-
 ||| Whether every character of a refined text value is proven ASCII alphanumeric (`[0-9A-Za-z]`), or whether
 ||| non-alphanumeric characters may occur.
 public export
@@ -92,6 +81,18 @@ data RefinedValues
   = ValuesWithin Integer Integer
   | TextAlnumBound TextAlnumKind Integer Integer Integer
   | ValuesOfBase
+
+||| Ranges: their bounds, width (carrying the refined endpoint's declared values when over a refinement, so `Interval`
+||| proves bounded widths total), membership and Allen's relations (a mask of the 13), and the range [lo, hi) of two
+||| endpoints (`Make`), never empty: its typing proves lo below hi where it stands (Logical.Typing's EndsOrdered).
+public export
+data RangeOp = Lower | Upper | Width RefinedValues | PointIn | Allen | Make
+
+
+||| Time: a timestamptz's wall-clock reading in UTC, its whole milliseconds or microseconds since the Unix epoch (floored),
+||| days since 1970-01-01, and back.
+public export
+data TimeOp = Wall | Epoch Resolution | EpochDay | DateOfEpochDay | PlusMillis | UtcHour
 
 ||| How an HMAC's key or message reaches its bytes: a bytea and a sha256 as themselves, a text as its UTF-8.
 public export
@@ -293,7 +294,7 @@ fnDefined sp (FnLeast t) = isOrderedTy sp t
 fnDefined sp (FnGreatest t) = isOrderedTy sp t
 fnDefined sp (FnArith op t) = arithDefined op t
 -- a timestamp range's width is an interval, no int8
-fnDefined sp (FnRange Width o) = rangeBase o /= RangeTimestamp
+fnDefined sp (FnRange (Width _) o) = rangeBase o /= RangeTimestamp
 fnDefined sp (FnCosineDistance _ _) = True
 -- an int4 count of at least 1
 fnDefined _ _ = True
@@ -482,7 +483,7 @@ public export
 rangeArity : RangeOp -> Nat
 rangeArity Lower = 1
 rangeArity Upper = 1
-rangeArity Width = 1
+rangeArity (Width _) = 1
 rangeArity PointIn = 2
 rangeArity Allen = 3
 rangeArity Make = 2
@@ -671,7 +672,7 @@ public export
 rangeSig : (op : RangeOp) -> (RangeTy r) -> (ScalarSig r) (rangeArity op)
 rangeSig Lower e = MkScalarSig [TyRange e] (rangeElemTy e)
 rangeSig Upper e = MkScalarSig [TyRange e] (rangeElemTy e)
-rangeSig Width e = MkScalarSig [TyRange e] (widthTy e)
+rangeSig (Width _) e = MkScalarSig [TyRange e] (widthTy e)
 rangeSig PointIn e = MkScalarSig [rangeElemTy e, TyRange e] TyBool
 rangeSig Allen e = MkScalarSig [TyRange e, TyInt4, TyRange e] TyBool
 rangeSig Make e = MkScalarSig [rangeElemTy e, rangeElemTy e] (TyRange e)
@@ -768,6 +769,10 @@ arithPre Neg t = overflowAt Neg t
 arithPre Abs t = overflowAt Abs t
 arithPre Div t = NonZeroDivisor 1 :: overflowOn t
 arithPre Mod _ = [NonZeroDivisor 1]
+-- `quot` prints `pg_catalog.div(a, b)::int8` on numeric (no typmod overflow; fitting int8 implies fitting numeric)
+-- and `(a / b)::int8` on fixed-width integers (where `a / b` is evaluated at `t` before the int8 cast).
+arithPre Quot (TyNumeric _) = [NonZeroDivisor 1, NoOverflow TyInt8]
+arithPre Quot TyInt8 = [NonZeroDivisor 1, NoOverflow TyInt8]
 arithPre Quot t = NonZeroDivisor 1 :: NoOverflow TyInt8 :: overflowOn t
 arithPre Round t = IntLiteralArg 1 :: overflowOn t
 arithPre Trunc t = IntLiteralArg 1 :: overflowOn t
@@ -793,7 +798,7 @@ rangePre : RangeOp -> (RangeTy r) -> List (Precondition r)
 -- upper and their difference are always values: none of them has a precondition on the range.
 rangePre Lower _ = []
 rangePre Upper _ = []
-rangePre Width e = overflowOn (widthTy e)
+rangePre (Width _) e = overflowOn (widthTy e)
 rangePre Allen _ = [IntLiteralArg 1]
 -- lo below hi is the typing's proof (EndsOrdered), never a precondition left to a row
 rangePre Make _ = []
@@ -1174,7 +1179,7 @@ netTyKey NetCidr = "cidr"
 rangeKey : RangeOp -> String
 rangeKey Lower = "lower"
 rangeKey Upper = "upper"
-rangeKey Width = "width"
+rangeKey (Width _) = "width"
 rangeKey PointIn = "pointIn"
 rangeKey Allen = "allen"
 rangeKey Make = "make"
@@ -1310,7 +1315,7 @@ netTyRank NetCidr = 1
 rangeRank : RangeOp -> Nat
 rangeRank Lower = 0
 rangeRank Upper = 1
-rangeRank Width = 2
+rangeRank (Width _) = 2
 rangeRank PointIn = 3
 rangeRank Allen = 4
 rangeRank Make = 5

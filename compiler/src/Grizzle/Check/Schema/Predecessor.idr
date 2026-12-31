@@ -64,30 +64,30 @@ readsSumField ts = any isSF (neToList ts)
     isSF (TermSumField _ _ _) = True
     isSF _ = False
 
-||| One column of a predecessor side: read as itself, or as its predecessor, which only a natural column can be (a
-||| refinement over natural is no natural: its predecessor need not be of its type, so its predecessor term is refused).
+||| One column of a predecessor side: read as itself, or as its predecessor, admitted for `natural` and checked
+||| non-negative integer refinements (preserving the column's declared type so inclusion sides align).
 public export
 data PredecessorColumn : Type where
   ReadsItself : SideColumn -> PredecessorColumn
-  ReadsPredecessor : (attribute : String) -> (position : Bits32) -> PredecessorColumn
+  ReadsPredecessor : (attribute : String) -> (position : Bits32) -> (type : TypeDesc) -> PredecessorColumn
 
 ||| Whether a column reads its predecessor.
 public export
 isPredecessor : PredecessorColumn -> Bool
-isPredecessor (ReadsPredecessor _ _) = True
+isPredecessor (ReadsPredecessor _ _ _) = True
 isPredecessor (ReadsItself _) = False
 
 ||| A column as the side names it: its attribute, position and type, whichever way it is read.
 public export
 columnOf : PredecessorColumn -> SideColumn
 columnOf (ReadsItself c) = c
-columnOf (ReadsPredecessor a i) = MkSideColumn a i (TypeScalar ScalarNatural)
+columnOf (ReadsPredecessor a i ty) = MkSideColumn a i ty
 
 ||| How a column of a predecessor side is read.
 export
 columnRead : PredecessorColumn -> SideRead
 columnRead (ReadsItself _) = AsValue
-columnRead (ReadsPredecessor _ _) = AsPredecessor
+columnRead (ReadsPredecessor _ _ _) = AsPredecessor
 
 ||| An admitted side with predecessor terms: its columns in the side's order, some reading their predecessor.
 public export
@@ -120,17 +120,18 @@ headingOf r = case r.definition of
   DefinitionImported _ _ heading => map (\a => (a.name, a.type)) (neToList heading)
 
 -- One term resolved to its column.
-termColumn : QualName -> List (Name, TypeDesc) -> JsonPath -> (Nat, TermDesc)
+termColumn : (TypeDesc -> Bool) -> QualName -> List (Name, TypeDesc) -> JsonPath -> (Nat, TermDesc)
           -> Verdict PredecessorColumn
-termColumn rel hd p (k, t) =
+termColumn admitsPred rel hd p (k, t) =
   let at = p ++ [AtIndex k] in
   case t of
     TermAttribute a => case positionIn hd a of
       Found (i, ty) => Accepted (ReadsItself (MkSideColumn a.text i ty))
       Missing => declinedAt at (UnknownAttribute (OfDecl rel) a.text NoNearest)
     TermPred a => case positionIn hd a of
-      Found (i, TypeScalar ScalarNatural) => Accepted (ReadsPredecessor a.text i)
-      Found _ => declinedAt at (PredecessorNotNatural rel a.text)
+      Found (i, ty) =>
+        if admitsPred ty then Accepted (ReadsPredecessor a.text i ty)
+        else declinedAt at (PredecessorNotNatural rel a.text)
       Missing => declinedAt at (UnknownAttribute (OfDecl rel) a.text NoNearest)
     TermOverlap _ => declinedAt at (NotImplemented OverlapBesidePredecessor)
     TermSumField _ _ _ => declinedAt at (NotImplemented OverlapBesidePredecessor)
@@ -148,13 +149,13 @@ withPredecessor cols with (any Predecessor.isPredecessor (neToList cols)) proof 
   _ | True = Found (MkPredecessorSide cols reads)
   _ | False = Missing
 
-||| Resolves a side's terms when one reads a predecessor: each attribute known, each predecessor's type natural, refused at
-||| its term otherwise.
+||| Resolves a side's terms when one reads a predecessor: each attribute known, each predecessor's type admitted by
+||| `admitsPred` (natural or a checked non-negative integer refinement), refused at its term otherwise.
 export
-checkPredecessorTerms : (relation : QualName) -> RelationDesc -> (at : JsonPath)
+checkPredecessorTerms : (admitsPred : TypeDesc -> Bool) -> (relation : QualName) -> RelationDesc -> (at : JsonPath)
                      -> NonEmpty TermDesc -> Verdict PredecessorSide
-checkPredecessorTerms rel r at ts =
-  case allAccepted (neMap (termColumn rel (headingOf r) at) (indexedNe ts)) of
+checkPredecessorTerms admitsPred rel r at ts =
+  case allAccepted (neMap (termColumn admitsPred rel (headingOf r) at) (indexedNe ts)) of
     Declined rs => Declined rs
     Accepted cols => case withPredecessor cols of
       Found side => Accepted side

@@ -1740,20 +1740,27 @@ BaseOf r = Slot r KRefinement -> ScalarTy r
 refinementBase : (s : CheckedSchema) -> BaseOf (rosterOf (envOf s))
 refinementBase s q = refinementBaseTy s (MkDecl q)
 
-||| A column a predecessor reads, as a natural: a natural as itself, a refinement over natural at its base (FnAtBase, a
-||| refinement only narrowing its base, so its value is the same number and its predecessor the base's), Missing for any
-||| other type (Check.Schema admits a predecessor over these alone). The base is read as the base's every value
-||| (ValuesOfBase): the probe compares numbers, and no interval of the refinement is asked of it.
-atNatural : BaseOf r -> AnyExpr {r} ctx -> Lookup (Expr {r} ctx TyNatural)
-atNatural baseOf e@(MkAnyExpr TyNatural x) = Found x
-atNatural baseOf e@(MkAnyExpr (TyRefinement q) _) = case baseOf q of
-  TyNatural => case applyFn (FnAtBase q TyNatural ValuesOfBase) [e] of
-    Found b => case asTyped TyNatural b of
-      IsTyped x => Found x
-      NotTyped _ => Missing
-    Missing => Missing
+||| A column a predecessor reads, at its non-negative integer base: `natural` as itself, or a refinement over
+||| `natural`/`int2`/`int4`/`int8` read at its base (`FnAtBase`, a refinement only narrowing its base, so its value is
+||| the same integer and its predecessor the base's), `Missing` for any other type (Check.Schema admits a predecessor
+||| over non-negative integer types alone). The base is read as `ValuesOfBase`: the probe compares integers, and no
+||| interval of the refinement is asked of it.
+predBase : BaseOf r -> AnyExpr {r} ctx -> Lookup (t : ScalarTy r ** Expr {r} ctx t)
+predBase _ (MkAnyExpr TyNatural x) = Found (TyNatural ** x)
+predBase baseOf e@(MkAnyExpr (TyRefinement q) _) = case baseOf q of
+  TyNatural => unwrap TyNatural
+  TyInt2 => unwrap TyInt2
+  TyInt4 => unwrap TyInt4
+  TyInt8 => unwrap TyInt8
   _ => Missing
-atNatural _ _ = Missing
+  where
+    unwrap : (bt : ScalarTy r) -> Lookup (t : ScalarTy r ** Expr {r} ctx t)
+    unwrap bt = case applyFn (FnAtBase q bt ValuesOfBase) [e] of
+      Found b => case asTyped bt b of
+        IsTyped x => Found (bt ** x)
+        NotTyped _ => Missing
+      Missing => Missing
+predBase _ _ = Missing
 
 -- Look up the scalar type of one arm field of a sum-typed column in the checked schema.
 sumFieldTy : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> Name -> Name -> Lookup (ScalarTy (rosterOf (envOf s)))
@@ -1794,15 +1801,43 @@ readPaired cs ph ch pps = mapLookup concat (everyFound pair pps)
         IsTyped b => Found b
         NotTyped _ => Missing
       Missing => Missing
-    -- the child's value less one, as a natural (the child is above zero where it is read)
-    lessOne : Expr {r = rosterOf (envOf cs)} [ph, ch] TyNatural -> Lookup (AnyExpr {r = rosterOf (envOf cs)} [ph, ch])
-    lessOne c = case applyFn (FnArith Sub TyNatural) [MkAnyExpr TyNatural c, MkAnyExpr TyNatural naturalOne] of
-      Found d => applyFn (FnCast TyInt8 TyNatural) [d]
+    castNat8 : Expr {r = rosterOf (envOf cs)} [ph, ch] TyNatural -> Lookup (Expr {r = rosterOf (envOf cs)} [ph, ch] TyInt8)
+    castNat8 e = case applyFn (FnCast TyNatural TyInt8) [MkAnyExpr TyNatural e] of
+      Found e8 => case asTyped TyInt8 e8 of
+        IsTyped x => Found x
+        NotTyped _ => Missing
       Missing => Missing
-    -- the parent at the natural `v` gives
-    parentAt : AnyExpr {r = rosterOf (envOf cs)} [ph, ch] -> Lookup (AnyExpr {r = rosterOf (envOf cs)} [ph, ch])
-            -> Lookup (Expr {r = rosterOf (envOf cs)} [ph, ch] TyBool)
-    parentAt parent v = andThenLookup (atNatural baseOf parent) (\p => andThenLookup v (equalAs TyNatural (MkAnyExpr TyNatural p)))
+    -- parent = child - 1 (when subOne = True) or parent = child + 1 (when subOne = False), at their common integer base.
+    shiftedPair : Bool -> AnyExpr {r = rosterOf (envOf cs)} [ph, ch] -> AnyExpr {r = rosterOf (envOf cs)} [ph, ch]
+               -> Lookup (Expr {r = rosterOf (envOf cs)} [ph, ch] TyBool)
+    shiftedPair subOne parent child =
+      andThenLookup (predBase baseOf parent) (\(tp ** p) =>
+      andThenLookup (predBase baseOf child) (\(tc ** c) =>
+        case decEq tp tc of
+          Yes Refl => shiftAt tp p c
+          No _ => shiftMixed tp p tc c))
+      where
+        subOneAt : (t : ScalarTy (rosterOf (envOf cs))) -> Expr {r = rosterOf (envOf cs)} [ph, ch] t
+                -> Lookup (AnyExpr {r = rosterOf (envOf cs)} [ph, ch])
+        subOneAt TyNatural c = case applyFn (FnArith Sub TyNatural) [MkAnyExpr TyNatural c, MkAnyExpr TyNatural naturalOne] of
+          Found d => applyFn (FnCast TyInt8 TyNatural) [d]
+          Missing => Missing
+        subOneAt t c = applyFn (FnArith Sub t) [MkAnyExpr t c, MkAnyExpr t (ELit t (LitInteger 1))]
+
+        shiftAt : (t : ScalarTy (rosterOf (envOf cs))) -> Expr {r = rosterOf (envOf cs)} [ph, ch] t
+               -> Expr {r = rosterOf (envOf cs)} [ph, ch] t -> Lookup (Expr {r = rosterOf (envOf cs)} [ph, ch] TyBool)
+        shiftAt t p c =
+          let shifted = if subOne
+                then subOneAt t c
+                else applyFn (FnArith Add t) [MkAnyExpr t c, MkAnyExpr t (ELit t (LitInteger 1))]
+          in andThenLookup shifted (equalAs t (MkAnyExpr t p))
+
+        shiftMixed : (tp : ScalarTy (rosterOf (envOf cs))) -> Expr {r = rosterOf (envOf cs)} [ph, ch] tp
+                  -> (tc : ScalarTy (rosterOf (envOf cs))) -> Expr {r = rosterOf (envOf cs)} [ph, ch] tc
+                  -> Lookup (Expr {r = rosterOf (envOf cs)} [ph, ch] TyBool)
+        shiftMixed TyInt8 p TyNatural c = andThenLookup (castNat8 c) (\c8 => shiftAt TyInt8 p c8)
+        shiftMixed TyNatural p TyInt8 c = andThenLookup (castNat8 p) (\p8 => shiftAt TyInt8 p8 c)
+        shiftMixed _ _ _ _ = Missing
     sumExtract : {tp : ScalarTy (rosterOf (envOf cs))} -> Expr {r = rosterOf (envOf cs)} [ph, ch] tp -> Name -> Name
               -> Lookup (AnyExpr {r = rosterOf (envOf cs)} [ph, ch])
     sumExtract e tg fl = mapLookup (\ft => MkAnyExpr ft (ESumField e tg fl ft)) (sumFieldTy cs tp tg fl)
@@ -1815,10 +1850,16 @@ readPaired cs ph ch pps = mapLookup concat (everyFound pair pps)
             child = MkAnyExpr tc cExpr
         in case (pp.childRead, pp.parentRead) of
              (AsValue, AsValue) => mapLookup (\e => [e]) (equalAs tp parent child)
-             (AsPredecessor, AsPredecessor) => mapLookup (\e => [e]) (equalAs tp parent child)
-             (AsPredecessor, AsValue) => mapLookup (\e => [e]) (andThenLookup (atNatural baseOf child) (\c => parentAt parent (lessOne c)))
-             (AsValue, AsPredecessor) => mapLookup (\e => [e]) (andThenLookup (atNatural baseOf child) (\c =>
-               parentAt parent (applyFn (FnArith Add TyNatural) [MkAnyExpr TyNatural c, MkAnyExpr TyNatural naturalOne])))
+             (AsPredecessor, AsPredecessor) =>
+               case equalAs tp parent child of
+                 Found e => Found [e]
+                 Missing => andThenLookup (predBase baseOf parent) (\(t1 ** p) =>
+                            andThenLookup (predBase baseOf child) (\(t2 ** c) =>
+                              case decEq t1 t2 of
+                                Yes Refl => mapLookup (\e => [e]) (equalAs t1 (MkAnyExpr t1 p) (MkAnyExpr t1 c))
+                                No _ => Missing))
+             (AsPredecessor, AsValue) => mapLookup (\e => [e]) (shiftedPair True parent child)
+             (AsValue, AsPredecessor) => mapLookup (\e => [e]) (shiftedPair False parent child)
              (AsSumField ctg cfl, AsValue) =>
                andThenLookup (sumExtract cExpr ctg cfl) (\cv => mapLookup (\e => [e]) (equalAs tp parent cv))
              (AsValue, AsSumField ptg pfl) =>
@@ -1832,13 +1873,11 @@ readPaired cs ph ch pps = mapLookup concat (everyFound pair pps)
                  mapLookup (\e => [pg, e]) (equalAs pt (MkAnyExpr pt pv) cv))))
              (AsSumField ctg cfl, AsPredecessor) =>
                andThenLookup (sumExtract cExpr ctg cfl) (\cv =>
-               andThenLookup (atNatural baseOf cv) (\c =>
-                 mapLookup (\e => [e]) (parentAt parent (applyFn (FnArith Add TyNatural) [MkAnyExpr TyNatural c, MkAnyExpr TyNatural naturalOne]))))
+                 mapLookup (\e => [e]) (shiftedPair False parent cv))
              (AsPredecessor, AsSumField ptg pfl) =>
                andThenLookup (sumTagGuard cs pExpr ptg) (\pg =>
                andThenLookup (sumExtract pExpr ptg pfl) (\pv =>
-               andThenLookup (atNatural baseOf child) (\c =>
-                 mapLookup (\e => [pg, e]) (parentAt pv (lessOne c)))))
+                 mapLookup (\e => [pg, e]) (shiftedPair True pv child)))
       _ => Missing
 
 -- The arrivals a non-plain read of the child admits: each child column read as its predecessor above zero (a row whose
@@ -1853,8 +1892,8 @@ readGuards cs ch pps = everyFound guard (filter childGuarded pps)
     childGuarded pp = case pp.childRead of { AsValue => False; AsPredecessor => True; AsSumField _ _ => True }
     guard : ProbePair -> Lookup (Expr {r = rosterOf (envOf cs)} [ch] TyBool)
     guard pp = case (pp.childRead, lookupColAt ch pp.childAt) of
-      (AsPredecessor, ColFound t cc) => case atNatural baseOf (MkAnyExpr t (ECol (MkRowIx 0 Refl) cc)) of
-        Found c => case applyFn (FnCompare CmpGt TyNatural) [MkAnyExpr TyNatural c, MkAnyExpr TyNatural (ELit TyNatural (LitInteger 0))] of
+      (AsPredecessor, ColFound t cc) => case predBase baseOf (MkAnyExpr t (ECol (MkRowIx 0 Refl) cc)) of
+        Found (bt ** c) => case applyFn (FnCompare CmpGt bt) [MkAnyExpr bt c, MkAnyExpr bt (ELit bt (LitInteger 0))] of
           Found gt => case asTyped TyBool gt of
             IsTyped b => Found b
             NotTyped _ => Missing

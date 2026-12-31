@@ -437,7 +437,7 @@ rangeElemBuiltin RangeTimestamp = TTimestamptz
 rangeSql : {0 r : Roster} -> {0 ar : Nat} -> (op : RangeOp) -> RangeTy r -> Vect (rangeArity op) (SqlExpr ar NotNull) -> Rendered r ar
 rangeSql Lower _ [r] = done (cat FnLowerBound [r])
 rangeSql Upper _ [r] = done (cat FnUpperBound [r])
-rangeSql Width _ [r] = done (EBinOp OpSub (cat FnUpperBound [r]) (cat FnLowerBound [r]))
+rangeSql (Width _) _ [r] = done (EBinOp OpSub (cat FnUpperBound [r]) (cat FnLowerBound [r]))
 -- PostgreSQL's `@>(anyrange, anyelement)` does not downcast a domain to its base type, so widen a refined point to its
 -- range's base element type after the parameter's own domain cast has checked it.
 rangeSql PointIn (RangeBuiltin _) [p, r] = done (EBinOp OpContains r p)

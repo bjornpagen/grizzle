@@ -3854,7 +3854,7 @@ hoistLeakproofFn eq f = case fnLeakproof eq f of
 hoistPreconditionTracked : ScalarFn r -> Bool
 hoistPreconditionTracked (FnArith _ _) = True
 hoistPreconditionTracked (FnCast _ _) = True
-hoistPreconditionTracked (FnRange Width _) = True
+hoistPreconditionTracked (FnRange (Width _) _) = True
 hoistPreconditionTracked (FnTime _) = True
 hoistPreconditionTracked _ = False
 

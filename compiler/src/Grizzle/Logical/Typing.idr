@@ -272,7 +272,7 @@ candidate sums fn args =
     Desc.Ast.FnGreatest => case first of { Found t => Found (Scalar.Registry.FnGreatest t); Missing => Missing }
     FnLower => range Lower
     FnUpper => range Upper
-    FnWidth => range Width
+    FnWidth => range (Width ValuesOfBase)
     FnPointIn => range PointIn
     FnAllen => range Allen
     -- a range of two endpoints is typed by its own rule (inferRaw's rangeOf), which proves it never empty: no type list
@@ -1734,12 +1734,19 @@ mutual
         Missing => Missing
       joined _ = Missing
 
+      attachRangeBounds : ScalarFn r -> ScalarFn r
+      attachRangeBounds (FnRange (Width _) e@(RangeRefined q _ _)) =
+        case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
+          Found (RefinementType _ _ _ _ facts) => FnRange (Width facts.values) e
+          _ => FnRange (Width ValuesOfBase) e
+      attachRangeBounds f = f
+
       computeOf : List (Term {r} ctx) -> Outcome (Term ctx)
       computeOf ts = case resolveCompute env.resolver.spell env.resolver.sumLayout fn (argTypes (env.resolver) ts) of
-        Found f => applied f ts
+        Found f => applied (attachRangeBounds f) ts
         Missing => andThen (gatherAll (atBase env) ts) (\bs =>
           case resolveCompute env.resolver.spell env.resolver.sumLayout fn (argTypes (env.resolver) bs) of
-            Found f => applied f bs
+            Found f => applied (attachRangeBounds f) bs
             Missing => case joined bs of
               Found (f, oxs) => andThen oxs (applied f)
               Missing => refuse env (ComputeAtTypes (wireWord computeWords fn) (map (spellIn env.resolver.spell) (argTypes (env.resolver) ts))))

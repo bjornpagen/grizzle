@@ -96,6 +96,54 @@ fixedLiteral p s text = "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"t
 rangeStretch : String
 rangeStretch = "{\"description\":{\"root\":\"Sittings\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Sittings\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[{\"base\":{\"kind\":\"int8\"},\"check\":{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"253402300800000000\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}},\"name\":\"Moment\"},{\"base\":{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":20,\"scale\":0}},\"check\":{\"kind\":\"none\"},\"name\":\"Micros\"}],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"before\",\"type\":{\"kind\":\"refinement\",\"name\":\"Micros\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"during\",\"type\":{\"endpoint\":{\"kind\":\"refinement\",\"name\":\"Moment\"},\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"end\",\"type\":{\"kind\":\"refinement\",\"name\":\"Moment\"},\"writing\":{\"expr\":{\"args\":[{\"attribute\":\"during\",\"kind\":\"field\"}],\"fn\":\"upper\",\"kind\":\"compute\"},\"kind\":\"computed\"}},{\"name\":\"from\",\"type\":{\"kind\":\"refinement\",\"name\":\"Moment\"},\"writing\":{\"expr\":{\"args\":[{\"attribute\":\"during\",\"kind\":\"field\"}],\"fn\":\"lower\",\"kind\":\"compute\"},\"kind\":\"computed\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"reached\",\"type\":{\"kind\":\"refinement\",\"name\":\"Micros\"},\"writing\":{\"expr\":{\"kind\":\"cond\",\"pred\":{\"arg\":{\"args\":[{\"attribute\":\"before\",\"kind\":\"field\"},{\"arg\":{\"args\":[{\"args\":[{\"args\":[{\"attribute\":\"during\",\"kind\":\"field\"}],\"fn\":\"upper\",\"kind\":\"compute\"},{\"args\":[{\"attribute\":\"during\",\"kind\":\"field\"}],\"fn\":\"lower\",\"kind\":\"compute\"}],\"fn\":\"sub\",\"kind\":\"compute\"},{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}}],\"fn\":\"sub\",\"kind\":\"compute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":20,\"scale\":0}}}],\"fn\":\"add\",\"kind\":\"compute\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"10000000000000000000\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"-10000000000000000000\",\"kind\":\"integer\"}}},\"whenFalse\":{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"0\",\"type\":{\"kind\":\"refinement\",\"name\":\"Micros\"}}},\"whenTrue\":{\"arg\":{\"arg\":{\"args\":[{\"attribute\":\"before\",\"kind\":\"field\"},{\"arg\":{\"args\":[{\"args\":[{\"args\":[{\"attribute\":\"during\",\"kind\":\"field\"}],\"fn\":\"upper\",\"kind\":\"compute\"},{\"args\":[{\"attribute\":\"during\",\"kind\":\"field\"}],\"fn\":\"lower\",\"kind\":\"compute\"}],\"fn\":\"sub\",\"kind\":\"compute\"},{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}}],\"fn\":\"sub\",\"kind\":\"compute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":20,\"scale\":0}}}],\"fn\":\"add\",\"kind\":\"compute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":20,\"scale\":0}}},\"kind\":\"cast\",\"to\":{\"kind\":\"refinement\",\"name\":\"Micros\"}}},\"kind\":\"computed\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"PartStretch\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 
+-- Standalone single-relation schema builder for G1 totality checks (g.quot/g.div, range width, guarded refinements).
+-- `refinements` is a comma-joined list of refinement JSON objects (in name order); `attrs` is a comma-joined list of
+-- caller attribute JSON objects before `out` (or after `id`, kept in name order: `id`, `out`, `x`, `y`).
+g1Schema : String -> String -> String -> String -> String -> String
+g1Schema refinements xTy yTy outTy outExpr =
+  "{\"description\":{\"root\":\"G1\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"G1\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":["
+  ++ refinements
+  ++ "],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"out\",\"type\":"
+  ++ outTy
+  ++ ",\"writing\":{\"expr\":"
+  ++ outExpr
+  ++ ",\"kind\":\"computed\"}},{\"name\":\"x\",\"type\":"
+  ++ xTy
+  ++ ",\"writing\":{\"kind\":\"caller\"}},{\"name\":\"y\",\"type\":"
+  ++ yTy
+  ++ ",\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"R\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+refChecked : String -> String -> String -> String
+refChecked name base pred =
+  "{\"base\":" ++ base ++ ",\"check\":{\"kind\":\"check\",\"predicate\":" ++ pred ++ "},\"name\":\"" ++ name ++ "\"}"
+
+refUnchecked : String -> String -> String
+refUnchecked name base =
+  "{\"base\":" ++ base ++ ",\"check\":{\"kind\":\"none\"},\"name\":\"" ++ name ++ "\"}"
+
+refBetween : String -> String -> String -> String -> String
+refBetween name base lo hi =
+  refChecked name base
+    ("{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"" ++ hi ++ "\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"" ++ lo ++ "\",\"kind\":\"integer\"}}}")
+
+refTy : String -> String
+refTy name = "{\"kind\":\"refinement\",\"name\":\"" ++ name ++ "\"}"
+
+fld : String -> String
+fld n = "{\"attribute\":\"" ++ n ++ "\",\"kind\":\"field\"}"
+
+intLit : String -> String
+intLit n = "{\"kind\":\"literal\",\"value\":{\"integer\":\"" ++ n ++ "\",\"kind\":\"integer\"}}"
+
+typedLit : String -> String -> String
+typedLit ty s = "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"" ++ s ++ "\",\"type\":" ++ ty ++ "}}"
+
+comp : String -> List String -> String
+comp fn args = "{\"args\":[" ++ joinBy "," args ++ "],\"fn\":\"" ++ fn ++ "\",\"kind\":\"compute\"}"
+
+castTo : String -> String -> String
+castTo ty arg = "{\"arg\":" ++ arg ++ ",\"kind\":\"cast\",\"to\":" ++ ty ++ "}"
+
 covering
 main : IO ()
 main = do
@@ -215,7 +263,157 @@ main = do
             (answer pg) (replaceFirst "{\"args\":[{\"attribute\":\"during\",\"kind\":\"field\"}],\"fn\":\"upper\",\"kind\":\"compute\"}"
                                       "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"-1\",\"type\":{\"kind\":\"refinement\",\"name\":\"Moment\"}}}" rangeStretch), "GZ0206")
         , ("negative control: PartStretch over unchecked Moment range may overflow int8 on upper(during) - lower(during): refused GZ0520",
-            oneCode ((answer pg) (replaceFirst "\"check\":{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"253402300800000000\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}}" "\"check\":{\"kind\":\"none\"}" rangeStretch)), "GZ0520") ]
+            oneCode ((answer pg) (replaceFirst "\"check\":{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"253402300800000000\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}}" "\"check\":{\"kind\":\"none\"}" rangeStretch)), "GZ0520")
+        -- G1: g.quot and division over bounded values (NumericIntegral, fixed numeric, checked refinements, guarded refinements)
+        , ("G1: quot over guarded NumericIntegral in [0, 10^15] by 1000 fits int8: admitted",
+            (answer pg) (g1Schema "" "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"integral\"}}" "{\"kind\":\"int4\"}" "{\"kind\":\"int8\"}"
+              (condOf (between (fld "x") (intLit "0") (intLit "1000000000000000"))
+                      (comp "quot" [fld "x", intLit "1000"])
+                      (intLit "0"))), "admitted")
+        , ("G1 negative control: quot over guarded NumericIntegral in [0, 10^25] by 1000 exceeds int8: refused GZ0520",
+            oneCode ((answer pg) (g1Schema "" "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"integral\"}}" "{\"kind\":\"int4\"}" "{\"kind\":\"int8\"}"
+              (condOf (between (fld "x") (intLit "0") (intLit "10000000000000000000000000"))
+                      (comp "quot" [fld "x", intLit "1000"])
+                      (intLit "0")))), "GZ0520")
+        , ("G1: quot over PartClockMicros (numeric(20, 0) >= numeric(20, 0).of(0)) by 1000 fits int8: admitted",
+            (answer pg) (g1Schema
+              (refChecked "PartClockMicros" (fixed "20" "0") (cmp "{\"kind\":\"value\"}" "ge" (fixedLiteral "20" "0" "0")))
+              (refTy "PartClockMicros") "{\"kind\":\"int4\"}" "{\"kind\":\"int8\"}"
+              (comp "quot" [fld "x", fixedLiteral "20" "0" "1000"])), "admitted")
+        , ("G1: cast(natural, quot(PartClockMicros, 1000)) proves typed-literal >= 0 refinement bound: admitted",
+            (answer pg) (g1Schema
+              (refChecked "PartClockMicros" (fixed "20" "0") (cmp "{\"kind\":\"value\"}" "ge" (fixedLiteral "20" "0" "0")))
+              (refTy "PartClockMicros") "{\"kind\":\"int4\"}" "{\"kind\":\"natural\"}"
+              (castTo "{\"kind\":\"natural\"}" (comp "quot" [fld "x", fixedLiteral "20" "0" "1000"]))), "admitted")
+        , ("G1 negative control: quot over PartClockMicros by 1 may exceed int8: refused GZ0520",
+            oneCode ((answer pg) (g1Schema
+              (refChecked "PartClockMicros" (fixed "20" "0") (cmp "{\"kind\":\"value\"}" "ge" (fixedLiteral "20" "0" "0")))
+              (refTy "PartClockMicros") "{\"kind\":\"int4\"}" "{\"kind\":\"int8\"}"
+              (comp "quot" [fld "x", fixedLiteral "20" "0" "1"]))), "GZ0520")
+        , ("G1: div over guarded NumericIntegral in [0, 10^15] by 2 into numeric(any): admitted",
+            (answer pg) (g1Schema "" "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"integral\"}}" "{\"kind\":\"int4\"}" "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"any\"}}"
+              (condOf (between (fld "x") (intLit "0") (intLit "1000000000000000"))
+                      (comp "div" [fld "x", intLit "2"])
+                      (typedLit "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"any\"}}" "0"))), "admitted")
+        , ("G1 negative control: div over unguarded NumericIntegral by 2 may overflow numeric: refused GZ0520",
+            oneCode ((answer pg) (g1Schema "" "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"integral\"}}" "{\"kind\":\"int4\"}" "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"any\"}}"
+              (comp "div" [fld "x", intLit "2"]))), "GZ0520")
+        , ("G1: div over numeric(10, 0) by non-zero literal 2 into numeric(any): admitted",
+            (answer pg) (g1Schema "" (fixed "10" "0") "{\"kind\":\"int4\"}" "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"any\"}}"
+              (comp "div" [fld "x", fixedLiteral "10" "0" "2"])), "admitted")
+        , ("G1 negative control: div over numeric(10, 0) by 2 is fractional NumericAny, never CastTotal to numeric(10, 0): refused GZ0520",
+            oneCode ((answer pg) (g1Schema "" (fixed "10" "0") "{\"kind\":\"int4\"}" (fixed "10" "0")
+              (castTo (fixed "10" "0") (comp "div" [fld "x", fixedLiteral "10" "0" "2"])))), "GZ0520")
+        , ("G1 negative control: div over numeric(10, 0) by 0: refused GZ0520",
+            oneCode ((answer pg) (g1Schema "" (fixed "10" "0") "{\"kind\":\"int4\"}" "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"any\"}}"
+              (comp "div" [fld "x", fixedLiteral "10" "0" "0"]))), "GZ0520")
+        , ("G1: div(int4, Int32Pos) proves non-zero and no int4 overflow: admitted",
+            (answer pg) (g1Schema (refBetween "Int32Pos" "{\"kind\":\"int4\"}" "1" "2147483647")
+              "{\"kind\":\"int4\"}" (refTy "Int32Pos") "{\"kind\":\"int4\"}"
+              (comp "div" [fld "x", fld "y"])), "admitted")
+        , ("G1: cond(y > 0, div(x, y), 0) on checked Int32NonNeg divisor narrows refinement guard: admitted",
+            (answer pg) (g1Schema (refBetween "Int32NonNeg" "{\"kind\":\"int4\"}" "0" "2147483647")
+              "{\"kind\":\"int4\"}" (refTy "Int32NonNeg") "{\"kind\":\"int4\"}"
+              (condOf (cmp (fld "y") "gt" (intLit "0"))
+                      (comp "div" [fld "x", fld "y"])
+                      (intLit "0"))), "admitted")
+        , ("G1: cond(y > Int32NonNeg.of(0), quot(x, y), 0) on checked Int32NonNeg divisor: admitted",
+            (answer pg) (g1Schema (refBetween "Int32NonNeg" "{\"kind\":\"int4\"}" "0" "2147483647")
+              "{\"kind\":\"int4\"}" (refTy "Int32NonNeg") "{\"kind\":\"int8\"}"
+              (condOf (cmp (fld "y") "gt" (typedLit (refTy "Int32NonNeg") "0"))
+                      (comp "quot" [fld "x", fld "y"])
+                      (intLit "0"))), "admitted")
+        , ("G1: div(Int32NonNeg, -1) cannot be INT4_MIN / -1: admitted",
+            (answer pg) (g1Schema (refBetween "Int32NonNeg" "{\"kind\":\"int4\"}" "0" "2147483647")
+              (refTy "Int32NonNeg") "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}"
+              (comp "div" [fld "x", intLit "-1"])), "admitted")
+        , ("G1 negative control: div(int4, -1) may overflow INT4_MIN / -1: refused GZ0520",
+            oneCode ((answer pg) (g1Schema "" "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}"
+              (comp "div" [fld "x", intLit "-1"]))), "GZ0520")
+        , ("G1 negative control: div(int4, Int32NonNeg) unguarded may divide by zero: refused GZ0520",
+            oneCode ((answer pg) (g1Schema (refBetween "Int32NonNeg" "{\"kind\":\"int4\"}" "0" "2147483647")
+              "{\"kind\":\"int4\"}" (refTy "Int32NonNeg") "{\"kind\":\"int4\"}"
+              (comp "div" [fld "x", fld "y"]))), "GZ0520")
+        -- G1: range width over bounded values
+        , ("G1: width(range(MinuteOfDay)) where MinuteOfDay is [0, 1440]: admitted",
+            (answer pg) (g1Schema (refBetween "MinuteOfDay" "{\"kind\":\"int4\"}" "0" "1440")
+              (rangeOver (refTy "MinuteOfDay")) "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}"
+              (comp "width" [fld "x"])), "admitted")
+        , ("G1: div(width(range(MinuteOfDay)), 60) composes range width and division: admitted",
+            (answer pg) (g1Schema (refBetween "MinuteOfDay" "{\"kind\":\"int4\"}" "0" "1440")
+              (rangeOver (refTy "MinuteOfDay")) "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}"
+              (comp "div" [comp "width" [fld "x"], intLit "60"])), "admitted")
+        , ("G1: cast(Int32Pos, width(range(MinuteOfDay))) proves width in [1, 1441] <= INT4_MAX: admitted",
+            (answer pg) (g1Schema (joinBy "," [refBetween "MinuteOfDay" "{\"kind\":\"int4\"}" "0" "1440", refBetween "Int32Pos" "{\"kind\":\"int4\"}" "1" "2147483647"])
+              (rangeOver (refTy "MinuteOfDay")) "{\"kind\":\"int4\"}" (refTy "Int32Pos")
+              (castTo (refTy "Int32Pos") (comp "width" [fld "x"]))), "admitted")
+        , ("G1 negative control: cast(MinuteOfDay, width(range(MinuteOfDay))) refuses width 1441 > 1440: refused GZ0520",
+            oneCode ((answer pg) (g1Schema (refBetween "MinuteOfDay" "{\"kind\":\"int4\"}" "0" "1440")
+              (rangeOver (refTy "MinuteOfDay")) "{\"kind\":\"int4\"}" (refTy "MinuteOfDay")
+              (castTo (refTy "MinuteOfDay") (comp "width" [fld "x"])))), "GZ0520")
+        , ("G1: quot(width(range(EpochMicros)), 1000) over bounded int8 refinement [0, 4e15]: admitted",
+            (answer pg) (g1Schema (refBetween "EpochMicros" "{\"kind\":\"int8\"}" "0" "4000000000000000")
+              (rangeOver (refTy "EpochMicros")) "{\"kind\":\"int4\"}" "{\"kind\":\"int8\"}"
+              (comp "quot" [comp "width" [fld "x"], intLit "1000"])), "admitted")
+        , ("G1: width(range(Int32NonNeg)) has max min(INT4_MAX+1, INT4_MAX) - 0 = INT4_MAX: admitted",
+            (answer pg) (g1Schema (refBetween "Int32NonNeg" "{\"kind\":\"int4\"}" "0" "2147483647")
+              (rangeOver (refTy "Int32NonNeg")) "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}"
+              (comp "width" [fld "x"])), "admitted")
+        , ("G1: width(range(date)) fits int4 for every finite PG daterange (<= 2147483493 days): admitted",
+            (answer pg) (g1Schema "" (rangeOver "{\"kind\":\"date\"}") "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}"
+              (comp "width" [fld "x"])), "admitted")
+        , ("G1 negative control: width(range(int4)) may overflow int4: refused GZ0520",
+            oneCode ((answer pg) (g1Schema "" (rangeOver "{\"kind\":\"int4\"}") "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}"
+              (comp "width" [fld "x"]))), "GZ0520")
+        , ("G1 negative control: width(range(UncheckedInt4)) may overflow int4: refused GZ0520",
+            oneCode ((answer pg) (g1Schema (refUnchecked "UncheckedInt4" "{\"kind\":\"int4\"}")
+              (rangeOver (refTy "UncheckedInt4")) "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}"
+              (comp "width" [fld "x"]))), "GZ0520")
+        , ("G1 negative control: width(range(WideInt4 [-1, INT4_MAX])) may overflow 2147483647 - (-1): refused GZ0520",
+            oneCode ((answer pg) (g1Schema (refBetween "WideInt4" "{\"kind\":\"int4\"}" "-1" "2147483647")
+              (rangeOver (refTy "WideInt4")) "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}"
+              (comp "width" [fld "x"]))), "GZ0520")
+        , ("G1 negative control: width(range(AllNegInt4 [INT4_MIN, -1])) canonical upper=0 overflows 0 - INT4_MIN: refused GZ0520",
+            oneCode ((answer pg) (g1Schema (refBetween "AllNegInt4" "{\"kind\":\"int4\"}" "-2147483648" "-1")
+              (rangeOver (refTy "AllNegInt4")) "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}"
+              (comp "width" [fld "x"]))), "GZ0520")
+        -- G1: checked-refinement predecessor expressions (no GZ0520 underflow or partial cast)
+        , ("G1: cast(Int32NonNeg, cond(x > 0, x - 1, 0)) over checked Int32NonNeg: admitted",
+            (answer pg) (g1Schema (refBetween "Int32NonNeg" "{\"kind\":\"int4\"}" "0" "2147483647")
+              (refTy "Int32NonNeg") "{\"kind\":\"int4\"}" (refTy "Int32NonNeg")
+              (castTo (refTy "Int32NonNeg")
+                (condOf (cmp (fld "x") "gt" (intLit "0"))
+                        (comp "sub" [fld "x", intLit "1"])
+                        (intLit "0")))), "admitted")
+        , ("G1: cond(x > Int32NonNeg.of(0), cast(Int32NonNeg, x - 1), Int32NonNeg.of(0)): admitted",
+            (answer pg) (g1Schema (refBetween "Int32NonNeg" "{\"kind\":\"int4\"}" "0" "2147483647")
+              (refTy "Int32NonNeg") "{\"kind\":\"int4\"}" (refTy "Int32NonNeg")
+              (condOf (cmp (fld "x") "gt" (typedLit (refTy "Int32NonNeg") "0"))
+                      (castTo (refTy "Int32NonNeg") (comp "sub" [fld "x", intLit "1"]))
+                      (typedLit (refTy "Int32NonNeg") "0"))), "admitted")
+        , ("G1: cast(Int32NonNeg, greatest(x - 1, 0)) over checked Int32NonNeg: admitted",
+            (answer pg) (g1Schema (refBetween "Int32NonNeg" "{\"kind\":\"int4\"}" "0" "2147483647")
+              (refTy "Int32NonNeg") "{\"kind\":\"int4\"}" (refTy "Int32NonNeg")
+              (castTo (refTy "Int32NonNeg") (comp "greatest" [comp "sub" [fld "x", intLit "1"], intLit "0"]))), "admitted")
+        , ("G1: x - 1 over checked GradeRank [-2, 20] proves no int4 underflow (lo > INT4_MIN): admitted",
+            (answer pg) (g1Schema (refBetween "GradeRank" "{\"kind\":\"int4\"}" "-2" "20")
+              (refTy "GradeRank") "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}"
+              (comp "sub" [fld "x", intLit "1"])), "admitted")
+        , ("G1: cast(Int32NonNeg, x - 1) over checked Int32Pos [1, INT4_MAX]: admitted",
+            (answer pg) (g1Schema (joinBy "," [refBetween "Int32NonNeg" "{\"kind\":\"int4\"}" "0" "2147483647", refBetween "Int32Pos" "{\"kind\":\"int4\"}" "1" "2147483647"])
+              (refTy "Int32Pos") "{\"kind\":\"int4\"}" (refTy "Int32NonNeg")
+              (castTo (refTy "Int32NonNeg") (comp "sub" [fld "x", intLit "1"]))), "admitted")
+        , ("G1 negative control: cast(Int32NonNeg, cond(x > 0, x - 2, 0)) may be -1 at x=1: refused GZ0520",
+            oneCode ((answer pg) (g1Schema (refBetween "Int32NonNeg" "{\"kind\":\"int4\"}" "0" "2147483647")
+              (refTy "Int32NonNeg") "{\"kind\":\"int4\"}" (refTy "Int32NonNeg")
+              (castTo (refTy "Int32NonNeg")
+                (condOf (cmp (fld "x") "gt" (intLit "0"))
+                        (comp "sub" [fld "x", intLit "2"])
+                        (intLit "0"))))), "GZ0520")
+        , ("G1 negative control: x - 1 over upper-only BoundedTop (<= 100, lo = INT4_MIN) may underflow: refused GZ0520",
+            oneCode ((answer pg) (g1Schema (refChecked "BoundedTop" "{\"kind\":\"int4\"}" (cmp "{\"kind\":\"value\"}" "le" (intLit "100")))
+              (refTy "BoundedTop") "{\"kind\":\"int4\"}" "{\"kind\":\"int4\"}"
+              (comp "sub" [fld "x", intLit "1"]))), "GZ0520") ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))
