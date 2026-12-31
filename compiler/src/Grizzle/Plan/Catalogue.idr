@@ -1559,12 +1559,14 @@ givenOf (f :: fs) (AssignKept rest) = (attributeName f, NotGiven) :: givenOf fs 
 
 ||| A computed column's term spelled over a statement's row, each stored column given by the caller
 ||| (Check.Schema.Computed.computedSqlOver).
+public export
 record SpellOver (0 r : Roster) where
   constructor MkSpellOver
   spellOver : {0 a : Nat} -> (CatalogRender r) -> (SqlIdent -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
 
 -- A relation's computed attributes, each its term over the stored row (the catalogue's Computed role) and its spelling: none, the
 -- stored row its whole heading, or the stored row's heading and each.
+export
 computedTerms : (cs : CheckedSchema) -> Decl (envOf cs) KRelation -> (th : (Heading (rosterOf (envOf cs)))) -> (sh ** List (IdentName, AnyExpr {r = rosterOf (envOf cs)} [sh], (SpellOver (rosterOf (envOf cs)))))
 computedTerms cs rg th = case concatMap computedOf (neToList (columns cs rg)) of
     [] => (th ** [])
@@ -1614,6 +1616,7 @@ mutual
 
 ||| Each accumulator of a relation that is a family's owner's (a sequence's count, a fold's end), at the identity of its
 ||| monoid: what an insert of the owner writes, the value over no member (Check.Catalogue.accumulatorAt).
+export
 ownerStarts : (cs : CheckedSchema) -> {0 ctx : List (Heading (rosterOf (envOf cs)))} -> Decl (envOf cs) KRelation -> List (IdentName, AnyExpr {r = rosterOf (envOf cs)} ctx)
 ownerStarts cs rg = concatMap start (neToList (columns cs rg))
   where
@@ -2052,6 +2055,7 @@ record FamilyAppend (cs : CheckedSchema) where
   ends : List1 (EndSpell cs)
 
 -- A fold's step as the advance aggregates it, and every member column its step or filter reads (none for an unfiltered count).
+export
 stepSpellOf : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> FoldStep s rg m -> StepSpell s
 stepSpellOf _ StepOneEach = StepCounted
 stepSpellOf s (StepOf _ v) = StepValued (columnName s v)
@@ -4114,19 +4118,64 @@ mutual
 arrivalLetsOf : Rel {r} [] [] h -> Lookup (List (ArrivalLets {r} h))
 arrivalLetsOf t = peelArrivals [] id (fuseLets (asBag t))
 
+||| All column positions of `rg` that are `Accumulated`, plus any computed column of `rg` reading one.
+export
+accumulatedColumnsOf : (cs : CheckedSchema) -> Decl (envOf cs) KRelation -> List Nat
+accumulatedColumnsOf cs rg =
+  nub (concatMap (\c => case columnRole cs c of
+         Accumulated => neToList (affectedColumnDeps cs rg (columnPos c))
+         _ => []) (neToList (columns cs rg)))
+
+-- Refresh `ir.arrivals` by joining against the live table `rg` on its primary key when `bodyDemands` reads an
+-- accumulated column (or a computed column reading one) of `ir.target`, so commit-time arrival probes observe
+-- post-advance totals and pre-existing totals on identical PK replays rather than static monoid identities.
+liveInsertArrivals : (cs : CheckedSchema) -> Lookup (TotalMap QualName ColDemand)
+                  -> (ir : InsertReady {r = rosterOf (envOf cs)} cs)
+                  -> Rel {r = rosterOf (envOf cs)} [] [] ir.head
+liveInsertArrivals cs bodyDemands ir = case ir.arrivals of
+  Join _ atoms sel proj _ _ =>
+    if readsTable ir.target atoms then ir.arrivals
+    else case relationNamed cs ir.target of
+      Missing => ir.arrivals
+      Found rg =>
+        let accs = accumulatedColumnsOf cs rg in
+        if isNil accs || not (demandsTouchColumns bodyDemands ir.target accs) then ir.arrivals
+        else case decEq (heading (envOf cs) rg) ir.head of
+          No _ => ir.arrivals
+          Yes eq =>
+            let pkPairs = map (\k => (k, k)) (neToList (keyPositions cs rg).neHead) in
+            case pairedWith CmpEq (heading (envOf cs) rg) ir.head pkPairs of
+              Missing => ir.arrivals
+              Found eqs =>
+                replace {p = \h => Rel {r = rosterOf (envOf cs)} [] [] h} eq $
+                  mkJoin (heading (envOf cs) rg) (AtomsSnoc atoms (AtomRel (relRef cs rg)))
+                    (map (thinExpr (Drop ThinId)) sel ++ map (substExpr (SubstKeep (throughHead atoms proj))) eqs)
+                    (identityProj (heading (envOf cs) rg)) BagHead
+  _ => ir.arrivals
+  where
+    readsTable : {0 rv, cv, out : List (Heading (rosterOf (envOf cs)))} -> QualName -> Atoms {r = rosterOf (envOf cs)} rv cv out -> Bool
+    readsTable _ AtomsNil = False
+    readsTable q (AtomsSnoc rest (AtomRel (MkRelRef q' _ _ _))) = q == q' || readsTable q rest
+    readsTable q (AtomsSnoc rest _) = readsTable q rest
+    readsTable q (AtomsBuiltin rest _ _) = readsTable q rest
+
 ||| The rows an insert makes arrive in a derived relation `q` (heading `h`): each term of its definition's arrivals
 ||| (Logical.Definitions.arrivalsThrough, one per positive read of the inserted relation, a union's arm by arm), fused
 ||| into one match region under its existence tests (Opt.Rules.Region.regionFusion) and read as a bag, any lets no
 ||| fusion sets into their reader kept around it (arrivalLetsOf). A term none of that holds (a grouping, an order, a
 ||| lateral join) is refused, never read whole.
-definedArrivalsOf : JsonPath -> Definitions r -> (q : QualName) -> (h : Heading r) -> InsertReady {r} s -> Outcome (List (ArrivalLets {r} h))
-definedArrivalsOf at d q h ir =
+definedArrivalsOf : (cs : CheckedSchema) -> JsonPath -> Definitions (rosterOf (envOf cs)) -> (q : QualName)
+                 -> (h : Heading (rosterOf (envOf cs))) -> InsertReady {r = rosterOf (envOf cs)} cs
+                 -> Outcome (List (ArrivalLets {r = rosterOf (envOf cs)} h))
+definedArrivalsOf cs at d q h ir =
   andThen (definitionAt d q h) $ \body =>
+  let bodyDemands = transitiveTableDemands d allSetDemand body
+      arrs = liveInsertArrivals cs bodyDemands ir in
   mapOutcome concat $
   gatherAll (\t => case arrivalLetsOf t of
                      Found als => Done als
                      Missing => refuseAt at (NotImplemented ProbeUnfusedDerivedArrivals))
-            (arrivalsThrough d ir.target ir.head ir.arrivals body)
+            (arrivalsThrough d ir.target ir.head arrs body)
 
 ||| The probe of a tuple constraint over a derived relation (Logical.DerivedCheck) for a write's inserts: for each insert
 ||| into a relation the definition reads positively, each term of the relation's arrivals (definedArrivalsOf), the rows
@@ -4142,7 +4191,7 @@ tupleArrivals deps ls facts w irs c =
       ref = ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))
       rejects = exprNot (tupleCheckPred (tupleCheckOf c))
       positive = \t => any (\(x, how) => andB (x == t) (how == ReadsPositively)) (sideReadsOf d q)
-  in andThen (gatherAll (definedArrivalsOf w.at d q (heading (envOf (schemaOf ls)) (tupleCheckRelation c))) (filter (\ir => positive ir.target) irs)) $ \arrivals =>
+  in andThen (gatherAll (definedArrivalsOf (schemaOf ls) w.at d q (heading (envOf (schemaOf ls)) (tupleCheckRelation c))) (filter (\ir => positive ir.target) irs)) $ \arrivals =>
      case keyHeadOf (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (neToList key) of
        Found (kh ** proj) =>
          gatherAll (\a => let term = readyTerm d $ a.wrap (probeOn a.core (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead)) in
@@ -4481,11 +4530,12 @@ keyArrivals deps ls facts w irs c =
       q = declName (envOf (schemaOf ls)) (keyCheckRelation c)
       positive = \t => any (\(x, how) => andB (x == t) (how == ReadsPositively)) (sideReadsOf d q)
   in andThen (definitionAt d q h) $ \body =>
+     let bodyDemands = transitiveTableDemands d allSetDemand body in
      andThen (mapOutcome concat $
               gatherAll (\t => case arrivalSidesOf h t of
                                  Found ss => Done ss
                                  Missing => refuseAt w.at (NotImplemented ProbeUnfusedDerivedArrivals))
-                        (concatMap (\ir => arrivalsThrough d ir.target ir.head ir.arrivals body) (filter (\ir => positive ir.target) irs))) $ \arrivals =>
+                        (concatMap (\ir => arrivalsThrough d ir.target ir.head (liveInsertArrivals (schemaOf ls) bodyDemands ir) body) (filter (\ir => positive ir.target) irs))) $ \arrivals =>
      planKeyPairs deps ls facts w c h body arrivals
 
 -- A column at a position of a heading, by its name.
@@ -4913,7 +4963,7 @@ definedArrivals deps ls facts w irs k =
       Missing => case decEq ir.head ch of
         Yes Refl => Done [ownArrivals ir.arrivals]
         No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation child))))
-      Found _ => definedArrivalsOf w.at d child ch ir
+      Found _ => definedArrivalsOf (schemaOf ls) w.at d child ch ir
 
 ||| How a leaver source pins a column of the parent: to a column of its rows, or to the literal the arm projects there.
 data LeaverPin : (0 r : Roster) -> Type where
@@ -6829,13 +6879,14 @@ denialArrivals deps ls facts w irs dc =
       cq = declName (envOf (schemaOf ls)) dc.denialDecl
       ref = ConstraintDecl cq
       reads = readsOf d dc.denialBody
+      bodyDemands = transitiveTableDemands d allSetDemand dc.denialBody
       positive = \t => any (\(x, how) => andB (x == t) (how == ReadsPositively)) reads in
   andThen (mapOutcome concat $
            gatherAll (\ir => mapOutcome concat $
              gatherAll (\t => case arrivalLetsOf t of
                Found als => Done als
                Missing => refuseAt w.at (NotImplemented ProbeUnfusedDerivedArrivals))
-               (arrivalsThrough d ir.target ir.head ir.arrivals dc.denialBody))
+               (arrivalsThrough d ir.target ir.head (liveInsertArrivals (schemaOf ls) bodyDemands ir) dc.denialBody))
              (filter (\ir => positive ir.target) irs)) $ \arrivals =>
   gatherAll (\a =>
     let term = readyTerm d $ a.wrap (asBag a.core) in
@@ -8609,24 +8660,44 @@ loadArmsOf d h body =
 |||   the relation's key (or the denial's violation heading);
 ||| - a derived relation's probed key: each arriving row another row of the relation agrees with on the key and differs
 |||   from at `others`, named by the key.
+||| Which touched rows trigger an accumulator-aware commit-time load probe (`ProbeAccRejects`):
+||| - `TriggerDirectOnly`: rows of a directly-inserted base relation (`DenialProbe`/`DerivedTupleProbe RowsArrive`),
+|||   evaluated with exact post-advance accumulator values;
+||| - `TriggerAdvancedOnly`: owner rows advanced by staged family member inserts (`DenialProbe`/`DerivedTupleProbe
+|||   RowsGainedOtherwise` from accumulator advances);
+||| - `TriggerBoth`: both directly-inserted owners and member-advanced owners (`AccumulatedTupleProbe`).
+public export
+data AccTrigger = TriggerDirectOnly | TriggerAdvancedOnly | TriggerBoth
+
+public export
+Eq AccTrigger where
+  TriggerDirectOnly == TriggerDirectOnly = True
+  TriggerAdvancedOnly == TriggerAdvancedOnly = True
+  TriggerBoth == TriggerBoth = True
+  _ == _ = False
+
 public export
 data LoadProbe : (0 r : Roster) -> Type where
   ProbeIncludes : (ref : ConstraintRef) -> (ch : Heading r) -> (child : List1 (LoadArm {r} ch)) -> (childKey : NonEmpty Nat)
                -> (ph : Heading r) -> (parent : List1 (LoadArm {r} ph)) -> (pairs : NonEmpty (Nat, Nat)) -> LoadProbe r
   ProbeRejects : (ref : ConstraintRef) -> (dh : Heading r) -> (arms : List1 (LoadArm {r} dh)) -> (key : NonEmpty Nat)
               -> (rejects : Expr {r} [dh] TyBool) -> LoadProbe r
+  ProbeAccRejects : (ref : ConstraintRef) -> (dh : Heading r) -> (arms : List1 (LoadArm {r} dh)) -> (key : NonEmpty Nat)
+                 -> (rejects : Expr {r} [dh] TyBool) -> (trigger : AccTrigger) -> LoadProbe r
   ProbeKeyHeld : (ref : ConstraintRef) -> (dh : Heading r) -> (arms : List1 (LoadArm {r} dh)) -> (key : NonEmpty Nat)
               -> (others : List Nat) -> LoadProbe r
 
 ||| A load's commit-time probes, in the order the per-call write runs them (commitProbesOf over the same checks; a load
 ||| founds no write-once key, so none is proved empty by a founding), each
 ||| over the arms the per-call probe tests: a table side its own rows (its selection kept), a derived side or denial
-||| constraint its conjunctive base-table arms (with joins, semijoins and non-nested antijoins, `loadArmsOf`). What a
-||| load does not judge here (a selected derived side, an aggregating/recursive arm, a probe of leavers or of rows gained
-||| otherwise) is refused NotImplemented (LoadWrite) at the program's node. A probe of relations no insert over a relation
-||| input touches (`staged`, those inserts' relations; a derived relation touched through any relation its definition
-||| reads) is the write function's alone, which runs it at commit as a call's: a load writes those relations once
-||| (Plan.Catalogue's OnceALoad), and a violation fails the whole load as it fails a call.
+||| constraint its conjunctive base-table arms (with joins, semijoins and non-nested antijoins, `loadArmsOf`), and
+||| accumulator-aware probes (`ProbeAccRejects`) for `AccumulatedTupleProbe` and `DenialProbe`/`DerivedTupleProbe` over
+||| counted/folded owner accumulators. What a load does not judge here (a selected derived side, an aggregating/recursive
+||| arm, a probe of leavers or of non-accumulator rows gained otherwise) is refused NotImplemented (LoadWrite) at the
+||| program's node. A probe of relations no insert over a relation input touches (`staged`, those inserts' relations; a
+||| derived relation touched through any relation its definition reads; an owner touched through any member relation of
+||| a family it owns) is the write function's alone, which runs it at commit as a call's: a load writes those relations
+||| once (Plan.Catalogue's OnceALoad), and a violation fails the whole load as it fails a call.
 export
 loadProbesOf : (ls : LogicalSet) -> (staged : List QualName) -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (List (LoadProbe (SetRoster ls)))
 loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProbesOf (definitionsOf ls) checks (denialsIR ls) [] w))
@@ -8647,6 +8718,38 @@ loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProb
         [] => andThen (definitionAt (definitionsOf ls) q h) $ \body => case loadArmsOf (definitionsOf ls) h body of
           Found (a :: as) => Done (a ::: as)
           _ => refused
+
+    -- Whether `body` reads at least one accumulated column (or computed column reading one) of any base relation.
+    bodyReadsAccumulated : {0 h : Heading R} -> Rel {r = R} [] [] h -> Bool
+    bodyReadsAccumulated body =
+      let dem = transitiveTableDemands (definitionsOf ls) allSetDemand body
+          rels = nub (map fst (readsOf (definitionsOf ls) body)) in
+      any (\q => case relationNamed (schemaOf ls) q of
+            Found rg =>
+              let accs = accumulatedColumnsOf (schemaOf ls) rg in
+              not (isNil accs) && demandsTouchColumns dem q accs
+            Missing => False) rels
+
+    -- Whether a `RowsGainedOtherwise` probe over `body` is strictly due to accumulator advances on positively-read
+    -- owners (every change in `w` is an insert refusing conflicts, `body` has no opaque reads, and no negatively-read
+    -- relation has an advanced column read by `body`).
+    onlyAccumulatorAdvanceGain : {0 h : Heading R} -> Rel {r = R} [] [] h -> Bool
+    onlyAccumulatorAdvanceGain body =
+      let d = definitionsOf ls
+          reads = readsOf d body
+          dem = transitiveTableDemands d allSetDemand body
+          advMap = advancedOwnerColumns (schemaOf ls)
+          allInsertOnly = all (\ch => case ch.op of { InsertOp _ => True; _ => False }) (writeChanges w)
+          advancedOwners = nub (concatMap (\ch =>
+            if movesMembersOp ch.op
+              then concatMap (\(o, cols) => if demandsTouchColumns dem o (neToList cols) then [o] else [])
+                             (entriesAt (relRefName ch.target) advMap)
+              else []) (writeChanges w))
+          noOpaqueOrNegAdv = all (\(q, how) => case how of
+            ReadsPositively => True
+            ReadsNegatively => not (elem q advancedOwners)
+            ReadsOpaquely => False) reads
+      in allInsertOnly && not (isNil advancedOwners) && noOpaqueOrNegAdv
 
     -- an inclusion of child into parent: the arriving child rows sought in the parent's arms
     includes : SetWiseCheck (schemaOf ls) -> (ch : Heading R) -> (ph : Heading R) -> Outcome (LoadProbe R)
@@ -8676,18 +8779,56 @@ loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProb
     one (MkCommitProbe k SeekParentOfArrivals) = includes k (heading (envOf (schemaOf ls)) (checkChild k)) (heading (envOf (schemaOf ls)) (checkParent k))
     one (MkCommitProbe _ SeekChildrenOfLeavers) = refused
     one (DerivedLeavers _ _) = refused
-    one (DerivedTupleProbe c RowsArrive _) = rejecting (tupleCheckRelation c) (ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))) (tupleCheckOf c)
-    one (DerivedTupleProbe _ RowsGainedOtherwise _) = refused
+    one (DerivedTupleProbe c RowsArrive _) =
+      let q = declName (envOf (schemaOf ls)) (tupleCheckRelation c)
+          ref = ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c)) in
+      case lookupMap q (definitionsOf ls) of
+        Found _ =>
+          andThen (definitionAt (definitionsOf ls) q (heading (envOf (schemaOf ls)) (tupleCheckRelation c))) $ \body =>
+          if bodyReadsAccumulated body
+            then mapOutcome (\arms => ProbeAccRejects ref (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) arms (keyPositions (schemaOf ls) (tupleCheckRelation c)).neHead (exprNot (tupleCheckPred (tupleCheckOf c))) TriggerDirectOnly)
+                   (sideArms q (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) [])
+            else rejecting (tupleCheckRelation c) ref (tupleCheckOf c)
+        Missing => rejecting (tupleCheckRelation c) ref (tupleCheckOf c)
+    one (DerivedTupleProbe c RowsGainedOtherwise _) =
+      let q = declName (envOf (schemaOf ls)) (tupleCheckRelation c)
+          ref = ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c)) in
+      case lookupMap q (definitionsOf ls) of
+        Found _ =>
+          andThen (definitionAt (definitionsOf ls) q (heading (envOf (schemaOf ls)) (tupleCheckRelation c))) $ \body =>
+          if onlyAccumulatorAdvanceGain body
+            then mapOutcome (\arms => ProbeAccRejects ref (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) arms (keyPositions (schemaOf ls) (tupleCheckRelation c)).neHead (exprNot (tupleCheckPred (tupleCheckOf c))) TriggerAdvancedOnly)
+                   (sideArms q (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) [])
+            else refused
+        Missing => refused
     one (DenialProbe dc RowsArrive _) = case (loadArmsOf (definitionsOf ls) dc.denialHeading dc.denialBody, positionsOf dc.denialHeading) of
       (Found (a :: as), p0 :: ps) =>
-        Done (ProbeRejects (ConstraintDecl (declName (envOf (schemaOf ls)) dc.denialDecl)) dc.denialHeading (a ::: as) (MkNonEmpty p0 ps) (ELit TyBool (LitBool True)))
+        let ref = ConstraintDecl (declName (envOf (schemaOf ls)) dc.denialDecl) in
+        if bodyReadsAccumulated dc.denialBody
+          then Done (ProbeAccRejects ref dc.denialHeading (a ::: as) (MkNonEmpty p0 ps) (ELit TyBool (LitBool True)) TriggerDirectOnly)
+          else Done (ProbeRejects ref dc.denialHeading (a ::: as) (MkNonEmpty p0 ps) (ELit TyBool (LitBool True)))
       _ => refused
-    one (DenialProbe _ RowsGainedOtherwise _) = refused
+    one (DenialProbe dc RowsGainedOtherwise _) =
+      if onlyAccumulatorAdvanceGain dc.denialBody
+        then case (loadArmsOf (definitionsOf ls) dc.denialHeading dc.denialBody, positionsOf dc.denialHeading) of
+          (Found (a :: as), p0 :: ps) =>
+            Done (ProbeAccRejects (ConstraintDecl (declName (envOf (schemaOf ls)) dc.denialDecl)) dc.denialHeading (a ::: as) (MkNonEmpty p0 ps) (ELit TyBool (LitBool True)) TriggerAdvancedOnly)
+          _ => refused
+        else refused
     one (AccumulatedTupleProbe c) =
-      let members = map fst (familiesOwnedBy (schemaOf ls) (accTupleRelation c)) in
-      if any (\ch => andB (movesMembersOp ch.op) (elem (relRefName ch.target) members)) (writeChanges w)
-        then refused
-        else rejecting (accTupleRelation c) (ConstraintDecl (declName (envOf (schemaOf ls)) (accTuplePath c))) (accTupleCheckOf c)
+      let ownerName = declName (envOf (schemaOf ls)) (accTupleRelation c)
+          members = map fst (familiesOwnedBy (schemaOf ls) (accTupleRelation c))
+          touched = ownerName :: members
+          allInsertOnly = all (\ch => not (elem (relRefName ch.target) touched)
+                                   || (case ch.op of { InsertOp _ => True; _ => False })) (writeChanges w) in
+      if allInsertOnly
+        then Done (ProbeAccRejects (ConstraintDecl (declName (envOf (schemaOf ls)) (accTuplePath c)))
+                     (heading (envOf (schemaOf ls)) (accTupleRelation c))
+                     (SingleArm ownerName (heading (envOf (schemaOf ls)) (accTupleRelation c)) [] (identityProj {ctx = []} (heading (envOf (schemaOf ls)) (accTupleRelation c))) ::: [])
+                     (keyPositions (schemaOf ls) (accTupleRelation c)).neHead
+                     (exprNot (tupleCheckPred (accTupleCheckOf c)))
+                     TriggerBoth)
+        else refused
     one (DerivedKeyProbe c RowsArrive _) = keyHeld c
     one (DerivedKeyProbe _ RowsGainedOtherwise _) = refused
 
@@ -8701,11 +8842,17 @@ loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProb
           Done body => q :: map fst (readsOf (definitionsOf ls) body)
           _ => [q]
 
+    withOwnedMembers : List QualName -> List QualName
+    withOwnedMembers qs =
+      nub (qs ++ concatMap (\q => case relationNamed (schemaOf ls) q of
+        Found rg => map fst (familiesOwnedBy (schemaOf ls) rg)
+        Missing => []) qs)
+
     probed : CommitProbe (schemaOf ls) -> List QualName
     probed (MkCommitProbe k _) = involved (checkChild k) ++ involved (checkParent k)
     probed (DerivedLeavers k _) = involved (checkChild k) ++ involved (checkParent k)
-    probed (DerivedTupleProbe c _ _) = involved (tupleCheckRelation c)
-    probed (DenialProbe dc _ _) = map fst (readsOf (definitionsOf ls) dc.denialBody)
+    probed (DerivedTupleProbe c _ _) = withOwnedMembers (involved (tupleCheckRelation c))
+    probed (DenialProbe dc _ _) = withOwnedMembers (map fst (readsOf (definitionsOf ls) dc.denialBody))
     probed (AccumulatedTupleProbe c) =
       let rg = accTupleRelation c in
       declName (envOf (schemaOf ls)) rg :: map fst (familiesOwnedBy (schemaOf ls) rg)

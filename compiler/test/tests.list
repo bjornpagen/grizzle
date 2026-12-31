@@ -68,6 +68,7 @@ lower run grizzle-lower-latent LatentLowerTest
 lower run grizzle-lower-load-codecs LoadCodecsTest
 lower run grizzle-lower-lawcheck LawCheckTest
 lower run grizzle-lower-load-accel LoadAccelerationTest
+lower run grizzle-lower-load-g9 LoadG9Test
 lower run grizzle-lower-locks LockSwapTest ProgramControl AdviceControl
 lower run grizzle-lower-login-verify LoginVerifyTest
 lower run grizzle-lower-outcomes OutcomeLowerTest
