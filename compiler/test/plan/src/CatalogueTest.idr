@@ -1911,15 +1911,17 @@ currentCountsChecks (MkPlannedReads rs names ws) =
         Just sts =>
           let appends = filter (isPrefixOf "append ") sts
               locks = filter (isInfixOf "FOR NO KEY UPDATE OF ") appends
-              advances = filter (\s => isInfixOf "UPDATE \"checks_core\".\"Pull\"" s && not (isInfixOf "FOR NO KEY UPDATE OF " s)) appends
-              noopUpd = filter (\s => isInfixOf "UPDATE \"checks_core\".\"Pull\"" s && not (isInfixOf " + " s) && not (isInfixOf " - " s)) appends in
+              advances = filter (\s => isInfixOf "UPDATE \"checks_core\"." s && not (isInfixOf "FOR NO KEY UPDATE OF " s)) appends
+              noopUpd = filter (\s => isInfixOf "UPDATE \"checks_core\"." s && not (isInfixOf " + " s) && not (isInfixOf " - " s)) appends in
           (if isNil locks then ["loadPullPage does not lock owners with FOR NO KEY UPDATE: " ++ show appends] else [])
           ++ (if length locks == length advances then [] else ["loadPullPage owner lock count (" ++ show (length locks) ++ ") differs from advance count (" ++ show (length advances) ++ ")"])
           ++ (if isNil noopUpd then [] else ["loadPullPage emits a no-op UPDATE to lock owners: " ++ show noopUpd])
           ++ concatMap (\s =>
                (if isInfixOf "AS MATERIALIZED (SELECT 1 FROM (SELECT DISTINCT " s && isInfixOf "ORDER BY g__" s && not (isInfixOf "UPDATE \"" s) then []
                 else ["loadPullPage owner lock has unexpected SQL shape: " ++ s])
-               ++ (if isInfixOf "JOIN_ORDER(" s && isInfixOf "NESTED_LOOP_PLAIN(" s && isInfixOf "INDEX_SCAN(" s && isInfixOf "\"checks_core\".\"Pull__pkey\"" s && isInfixOf "NO_GATHER(" s
+               ++ (if isInfixOf "JOIN_ORDER(" s && isInfixOf "NESTED_LOOP_PLAIN(" s && isInfixOf "INDEX_SCAN(" s
+                     && (isInfixOf "\"checks_core\".\"Pull__pkey\"" s || isInfixOf "\"checks_core\".\"Subject__pkey\"" s)
+                     && isInfixOf "NO_GATHER(" s
                      then [] else ["loadPullPage owner lock missing PK index-scan advice: " ++ s])) locks)
   where
     -- the work law at `tested`: every term of each tested fence's work (Plan.Node.Work) counts in at most one size, so

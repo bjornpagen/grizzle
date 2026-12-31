@@ -6027,6 +6027,28 @@ modifiedPositions ch = go Z ch.assignment
     go i (AssignNow _ rest) = (if elem i key then [] else [i]) ++ go (S i) rest
     go i (AssignKept rest) = go (S i) rest
 
+-- Exact modified non-key column positions of a change: for `UpdateOp`, only directly written non-key columns plus
+-- `Computed` columns reading them (`AC.effectiveUpdatePositions`, falling back to `modifiedPositions` on missing
+-- relation); for other operations, `modifiedPositions`.
+effectiveModifiedPositions : (s : CheckedSchema) -> Change (rosterOf (envOf s)) [] -> List Nat
+effectiveModifiedPositions s ch = case ch.op of
+  UpdateOp => case relationNamed s (relRefName ch.target) of
+    Found trg => AC.effectiveUpdatePositions s trg ch
+    Missing => modifiedPositions ch
+  _ => modifiedPositions ch
+
+-- Whether an `UpdateOp` modifies columns provably disjoint from every column demanded by a predicate `touches`
+-- (fail-closed: `False` for non-`UpdateOp`, missing relation, or `Missing` demands).
+isDisjointUpdateWith : (s : CheckedSchema) -> (QualName -> List Nat -> Bool) -> Change (rosterOf (envOf s)) [] -> Bool
+isDisjointUpdateWith s touches ch = case ch.op of
+  UpdateOp => case relationNamed s (relRefName ch.target) of
+    Found trg => not (touches (relRefName ch.target) (AC.effectiveUpdatePositions s trg ch))
+    Missing => False
+  _ => False
+
+isDisjointUpdate : (s : CheckedSchema) -> Lookup (TotalMap QualName ColDemand) -> Change (rosterOf (envOf s)) [] -> Bool
+isDisjointUpdate s bodyDemands = isDisjointUpdateWith s (demandsTouchColumns bodyDemands)
+
 -- Map an unchanged column position `tc` of target heading `th` to its position in input heading `ih`, by attribute name.
 inputColMap : Heading r -> Heading r -> List Nat -> Nat -> Lookup Nat
 inputColMap th ih mods tc =
@@ -6619,19 +6641,20 @@ tupleGainsBody : ProbeSchemaCache -> Dependencies -> (ls : LogicalSet) -> OptFac
 tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects reads body =
   let d = definitionsOf ls
       activePaired = filter (\(_, ch) => not (memberMap (relRefName ch.target) pcache.emptyRelSet)) paired
-  in if any (refusedGain reads) activePaired
+      bodyDemands = transitiveTableDemands d allSetDemand body
+  in if any (refusedGain bodyDemands reads) activePaired
        then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
        else
-         let hasOpaqueChanges = any (\(_, ch) => any (\(r', how) => andB (r' == relRefName ch.target) (how == ReadsOpaquely)) reads) activePaired
-             anyAdvances = any (\(_, ch) => not (isNil (advancedOwnersFor pcache ch))) activePaired
-             bodyDemands = if anyAdvances then transitiveTableDemands d allSetDemand body else Found emptyMap in
+         let hasOpaqueChanges = any (\(_, ch) =>
+               not (isDisjointUpdate (schemaOf ls) bodyDemands ch)
+               && any (\(r', how) => andB (r' == relRefName ch.target) (how == ReadsOpaquely)) reads) activePaired in
          andThen (if hasOpaqueChanges
                     then mapOutcome flatten (gatherAll (armProbes d qh kh proj rejects) (unionArms body))
                     else Done []) $ \opaqueTerms =>
          if andB hasOpaqueChanges (isNil opaqueTerms)
            then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
            else
-             andThen (mapOutcome concat (gatherAll (nonOpaqueFor d qh kh proj rejects reads body) activePaired)) $ \nonOpqResults =>
+             andThen (mapOutcome concat (gatherAll (nonOpaqueFor d bodyDemands qh kh proj rejects reads body) activePaired)) $ \nonOpqResults =>
              andThen (gatherAll (ownerGains d qh body bodyDemands reads) activePaired) $ \ownerResults =>
              let handledOwner = any fst ownerResults
                  postRows = concatMap snd ownerResults in
@@ -6651,10 +6674,11 @@ tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects re
     flatten [] = []
     flatten (xs :: xss) = xs ++ flatten xss
 
-    refusedGain : List (QualName, ReadHow) -> (Change R [], Change R []) -> Bool
-    refusedGain reads (_, ch) = case ch.op of
+    refusedGain : Lookup (TotalMap QualName ColDemand) -> List (QualName, ReadHow) -> (Change R [], Change R []) -> Bool
+    refusedGain bodyDemands reads (_, ch) = case ch.op of
       InsertOp _ => False
-      _ => any (\(r', how) => andB (r' == relRefName ch.target) (how == ReadsOpaquely)) reads
+      _ => if isDisjointUpdate (schemaOf ls) bodyDemands ch then False
+           else any (\(r', how) => andB (r' == relRefName ch.target) (how == ReadsOpaquely)) reads
 
     -- A family insert advances its owner before the probes run. Seek each new owner by all
     -- columns of the group's key, retaining the owner row after every change of this write.
@@ -6713,62 +6737,65 @@ tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects re
       Missing => refuseAt w.at (NotImplemented ProbeUnfusedDerivedArrivals)
 
     -- Handle non-opaque positive/negative gains from one change `(orig, ch)`. Returns `(handled, probeTerms)`.
-    nonOpaqueFor : Definitions R -> (qh : Heading R) -> (kh : Heading R) -> Proj {r = R} [qh] (attributes kh)
+    nonOpaqueFor : Definitions R -> Lookup (TotalMap QualName ColDemand) -> (qh : Heading R) -> (kh : Heading R) -> Proj {r = R} [qh] (attributes kh)
                 -> List (Expr {r = R} [qh] TyBool) -> List (QualName, ReadHow) -> Rel {r = R} [] [] qh
                 -> (Change R [], Change R []) -> Outcome (List (Bool, List (Rel {r = R} [] [] kh)))
-    nonOpaqueFor d qh kh proj rejects reads body (orig, ch) =
+    nonOpaqueFor d bodyDemands qh kh proj rejects reads body (orig, ch) =
       let t = relRefName ch.target
           hasPos = any (\(r', how) => andB (r' == t) (how == ReadsPositively)) reads
           hasNeg = any (\(r', how) => andB (r' == t) (how == ReadsNegatively)) reads
-          posOut : Outcome (List (Bool, List (Rel {r = R} [] [] kh)))
-          posOut = if not hasPos then Done [] else case ch.op of
-            InsertOp _ => Done []
-            PutOp => Done [(True, [])]
-            UpdateOp => case relationNamed (schemaOf ls) t of
-              Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation t))))
-              Found trg =>
-                andThen (updateArrivals (schemaOf ls) trg w.at w.path orig ch) $ \postRows =>
-                let arrTerms = arrivalsThrough d t (heading (envOf (schemaOf ls)) trg) postRows body in
-                mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) arrTerms)
-            DeleteOp => Done []
-            DeleteUnderOp _ => Done []
-          negOut : Outcome (List (Bool, List (Rel {r = R} [] [] kh)))
-          negOut = if not hasNeg then Done [] else case ch.op of
-            InsertOp _ => Done []
-            PutOp => case orig.guards of
-              (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-              [] =>
-                let mods = modifiedPositions ch
-                    tColToX = \tc => if elem tc mods then Missing else Found tc
-                    matching = filter (\ir => ir.target == t) irs in
-                andThen (mapOutcome concat $
-                         gatherAll (\ir => case mapLookup concat (everyFound (unblockArmTerms d qh t ir.head ir.arrivals tColToX (DeltaChanges mods)) (unionArms body)) of
-                                             Found ts => Done ts
-                                             Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)) matching) $ \gained =>
-                mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
-            UpdateOp => case orig.guards of
-              (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-              [] =>
-                let mods = modifiedPositions ch
-                    tColToX = inputColMap ch.targetHeading ch.inputHeading mods in
-                case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX (DeltaChanges mods)) (unionArms body)) of
-                  Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-                  Found gained => mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
-            DeleteOp => case orig.guards of
-              (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-              [] =>
-                let tColToX = inputColMap ch.targetHeading ch.inputHeading [] in
-                case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX DeltaLeaves) (unionArms body)) of
-                  Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-                  Found gained => mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
-            DeleteUnderOp _ => case orig.guards of
-              (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-              [] =>
-                let tColToX = inputColMap ch.targetHeading ch.inputHeading [] in
-                case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX DeltaLeaves) (unionArms body)) of
-                  Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-                  Found gained => mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
-      in andThen posOut (\ps => mapOutcome (ps ++) negOut)
+      in if isDisjointUpdate (schemaOf ls) bodyDemands ch
+           then Done (if orB hasPos hasNeg then [(True, [])] else [])
+           else
+             let posOut : Outcome (List (Bool, List (Rel {r = R} [] [] kh)))
+                 posOut = if not hasPos then Done [] else case ch.op of
+                   InsertOp _ => Done []
+                   PutOp => Done [(True, [])]
+                   UpdateOp => case relationNamed (schemaOf ls) t of
+                     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation t))))
+                     Found trg =>
+                       andThen (updateArrivals (schemaOf ls) trg w.at w.path orig ch) $ \postRows =>
+                       let arrTerms = arrivalsThrough d t (heading (envOf (schemaOf ls)) trg) postRows body in
+                       mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) arrTerms)
+                   DeleteOp => Done []
+                   DeleteUnderOp _ => Done []
+                 negOut : Outcome (List (Bool, List (Rel {r = R} [] [] kh)))
+                 negOut = if not hasNeg then Done [] else case ch.op of
+                   InsertOp _ => Done []
+                   PutOp => case orig.guards of
+                     (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                     [] =>
+                       let mods = modifiedPositions ch
+                           tColToX = \tc => if elem tc mods then Missing else Found tc
+                           matching = filter (\ir => ir.target == t) irs in
+                       andThen (mapOutcome concat $
+                                gatherAll (\ir => case mapLookup concat (everyFound (unblockArmTerms d qh t ir.head ir.arrivals tColToX (DeltaChanges mods)) (unionArms body)) of
+                                                    Found ts => Done ts
+                                                    Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)) matching) $ \gained =>
+                       mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
+                   UpdateOp => case orig.guards of
+                     (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                     [] =>
+                       let mods = effectiveModifiedPositions (schemaOf ls) ch
+                           tColToX = inputColMap ch.targetHeading ch.inputHeading mods in
+                       case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX (DeltaChanges mods)) (unionArms body)) of
+                         Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                         Found gained => mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
+                   DeleteOp => case orig.guards of
+                     (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                     [] =>
+                       let tColToX = inputColMap ch.targetHeading ch.inputHeading [] in
+                       case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX DeltaLeaves) (unionArms body)) of
+                         Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                         Found gained => mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
+                   DeleteUnderOp _ => case orig.guards of
+                     (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                     [] =>
+                       let tColToX = inputColMap ch.targetHeading ch.inputHeading [] in
+                       case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX DeltaLeaves) (unionArms body)) of
+                         Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                         Found gained => mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
+             in andThen posOut (\ps => mapOutcome (ps ++) negOut)
 
     -- Whether every `KindLet j` row in `coreAtoms` is mutually equated on every `outCol` in `sourcePairs`.
     selfJoinEquated : Nat -> List (Nat, Nat) -> List (Nat, ProbeAtomKind) -> List ((Nat, Nat), (Nat, Nat)) -> Bool
@@ -6973,12 +7000,11 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
       q = declName (envOf (schemaOf ls)) (keyCheckRelation c)
       reads = sideReadsOf d q
       activePaired = filter (\(_, ch) => not (memberMap (relRefName ch.target) pcache.emptyRelSet)) paired
-      anyAdvances = any (\(_, ch) => not (isNil (advancedOwnersFor pcache ch))) activePaired
   in andThen (definitionAt d q h) $ \body =>
-     let bodyDemands = if anyAdvances then transitiveTableDemands d allSetDemand body else Found emptyMap in
+     let bodyDemands = transitiveTableDemands d allSetDemand body in
      if any (refusedGain bodyDemands reads) activePaired
        then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-       else andThen (mapOutcome concat (gatherAll (gainedFor d h reads body) activePaired)) $ \gainedTerms =>
+       else andThen (mapOutcome concat (gatherAll (gainedFor d bodyDemands h reads body) activePaired)) $ \gainedTerms =>
             andThen (mapOutcome concat $
                      gatherAll (\t => case arrivalSidesOf h t of
                                         Found ss => Done ss
@@ -6996,12 +7022,14 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
           advancesRead = any (\(o, cols) => demandsTouchColumns bodyDemands o (neToList cols)) (advancedOwnersFor pcache ch)
           opaque = case ch.op of
             InsertOp _ => False
-            _ => any (\(r', how) => andB (r' == t) (how == ReadsOpaquely)) reads
+            _ => if isDisjointUpdate (schemaOf ls) bodyDemands ch then False
+                 else any (\(r', how) => andB (r' == t) (how == ReadsOpaquely)) reads
       in orB advancesRead opaque
 
-    gainedFor : Definitions R -> (h : Heading R) -> List (QualName, ReadHow) -> Rel {r = R} [] [] h
+    gainedFor : Definitions R -> Lookup (TotalMap QualName ColDemand) -> (h : Heading R) -> List (QualName, ReadHow) -> Rel {r = R} [] [] h
              -> (Change R [], Change R []) -> Outcome (List (Rel {r = R} [] [] h))
-    gainedFor d h reads body (orig, ch) =
+    gainedFor d bodyDemands h reads body (orig, ch) =
+      if isDisjointUpdate (schemaOf ls) bodyDemands ch then Done [] else
       let t = relRefName ch.target
           hasPos = any (\(r', how) => andB (r' == t) (how == ReadsPositively)) reads
           hasNeg = any (\(r', how) => andB (r' == t) (how == ReadsNegatively)) reads
@@ -7039,7 +7067,7 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
             UpdateOp => case orig.guards of
               (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
               [] =>
-                let mods = modifiedPositions ch
+                let mods = effectiveModifiedPositions (schemaOf ls) ch
                     tColToX = inputColMap ch.targetHeading ch.inputHeading mods in
                 case mapLookup concat (everyFound (unblockArmTerms d h t ch.inputHeading ch.input tColToX (DeltaChanges mods)) (unionArms body)) of
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
@@ -7079,9 +7107,10 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
       parentReads = sideReadsOf d parent
       activePaired = filter (\(_, c) => not (memberMap (relRefName c.target) pcache.emptyRelSet)) paired
       anyAdvances = any (\(_, c) => not (isNil (advancedOwnersFor pcache c))) activePaired
+      anyUpdate = any (\(_, c) => case c.op of { UpdateOp => True; _ => False }) activePaired
       sideTouches : QualName -> List Nat -> QualName -> List Nat -> Bool
       sideTouches side baseCols =
-        if not anyAdvances then \_, _ => False
+        if not (orB anyAdvances anyUpdate) then \_, _ => False
         else case lookupMap side d of
           Found def =>
             let dem = transitiveTableDemands d allSetDemand def.defBody
@@ -7092,8 +7121,8 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
   in if any (advancesAny childTouches parentTouches) activePaired
        then refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
        else andThen (childArmsOf d child) $ \cArms =>
-            andThen (mapOutcome concat (gatherAll (childGainsOf d child childReads) activePaired)) $ \gainedChildren =>
-            andThen (mapOutcome concat (gatherAll (parentLeaversOf d parent ph pairs parentReads) activePaired)) $ \leaverSrcs =>
+            andThen (mapOutcome concat (gatherAll (childGainsOf d childTouches child childReads) activePaired)) $ \gainedChildren =>
+            andThen (mapOutcome concat (gatherAll (parentLeaversOf d parentTouches parent ph pairs parentReads) activePaired)) $ \leaverSrcs =>
             andThen (mapOutcome concat $
                      gatherAll (\(src, a) => case childAtPins src.xh (childPins pairs src.pins) a of
                                                Found at => case arrivalLetsOf (mkLet src.delta at) of
@@ -7130,9 +7159,10 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
       Found als => Done als
       Missing => refuseAt w.at (NotImplemented ProbeUnfusedDerivedArrivals)
 
-    childGainsOf : Definitions R -> QualName -> List (QualName, ReadHow)
+    childGainsOf : Definitions R -> (QualName -> List Nat -> Bool) -> QualName -> List (QualName, ReadHow)
                 -> (Change R [], Change R []) -> Outcome (List (ArrivalLets {r = R} CH))
-    childGainsOf d child cReads (orig, c) =
+    childGainsOf d childTouches child cReads (orig, c) =
+      if isDisjointUpdateWith (schemaOf ls) childTouches c then Done [] else
       let t = relRefName c.target in
       case lookupMap child d of
         Missing =>
@@ -7183,7 +7213,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                      UpdateOp => case orig.guards of
                        (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                        [] =>
-                         let mods = modifiedPositions c
+                         let mods = effectiveModifiedPositions (schemaOf ls) c
                              tColToX = inputColMap c.targetHeading c.inputHeading mods in
                          case mapLookup concat (everyFound (unblockArmTerms d CH t c.inputHeading c.input tColToX (DeltaChanges mods)) (unionArms cBody)) of
                            Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
@@ -7204,9 +7234,10 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                            Found ts => mapOutcome concat (gatherAll (toArrivalLets CH) ts)
                in andThen posOut (\ps => mapOutcome (ps ++) negOut)
 
-    parentLeaversOf : Definitions R -> QualName -> (ph : Heading R) -> List (Nat, Nat) -> List (QualName, ReadHow)
+    parentLeaversOf : Definitions R -> (QualName -> List Nat -> Bool) -> QualName -> (ph : Heading R) -> List (Nat, Nat) -> List (QualName, ReadHow)
                    -> (Change R [], Change R []) -> Outcome (List (LeaverSource {r = R}))
-    parentLeaversOf d parent ph pairs pReads (orig, c) =
+    parentLeaversOf d parentTouches parent ph pairs pReads (orig, c) =
+      if isDisjointUpdateWith (schemaOf ls) parentTouches c then Done [] else
       let t = relRefName c.target
           pCols = map snd pairs in
       case lookupMap parent d of
@@ -7224,7 +7255,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
             UpdateOp => case orig.guards of
               (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
               [] =>
-                let mods = modifiedPositions c
+                let mods = effectiveModifiedPositions (schemaOf ls) c
                     tColToX = inputColMap c.targetHeading c.inputHeading mods
                     pins = filterMapLookup (\p => mapLookup (\xc => (p, PinColumn xc)) (tColToX p)) pCols in
                 case pins of
@@ -7267,7 +7298,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                      UpdateOp => case orig.guards of
                        (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                        [] =>
-                         let mods = modifiedPositions c
+                         let mods = effectiveModifiedPositions (schemaOf ls) c
                              tColToX = inputColMap c.targetHeading c.inputHeading mods in
                          case positiveLeaverSources d ph pCols t c.inputHeading c.input tColToX pBody of
                            Found ss => Done ss
@@ -7308,7 +7339,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                      UpdateOp => case relationNamed (schemaOf ls) t of
                        Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation t))))
                        Found trg =>
-                         let mods = modifiedPositions c in
+                         let mods = effectiveModifiedPositions (schemaOf ls) c in
                          andThen (updateArrivals (schemaOf ls) trg w.at w.path orig c) $ \postRows =>
                          case leaverSourcesWith d ph pCols t (heading (envOf (schemaOf ls)) trg) postRows Found True (DeltaChanges mods) pBody of
                            Found ss => Done ss
@@ -7406,7 +7437,7 @@ accumulatedTupleProbes deps ls facts w irs paired c =
     directUpdate : (kh : Heading R) -> QualName -> List Nat
                 -> (Change R [], Change R []) -> Outcome (List (Rel {r = R} [] [] kh))
     directUpdate kh q depsPos (orig, ch) = case ch.op of
-      UpdateOp => if relRefName ch.target /= q || not (any (\p => elem p depsPos) (modifiedPositions ch)) then Done [] else
+      UpdateOp => if relRefName ch.target /= q || not (any (\p => elem p depsPos) (effectiveModifiedPositions (schemaOf ls) ch)) then Done [] else
         case orig.guards of
           (_ :: _) => refuseAt w.at (NotImplemented PlanGuardedUpdateOrDelete)
           [] =>
