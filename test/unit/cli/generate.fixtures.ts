@@ -17,7 +17,8 @@ import {
 	Effect,
 	FileSystem,
 	Option,
-	type PlatformError,
+	Path,
+	PlatformError,
 	pipe,
 	type Scope,
 	String as Str
@@ -1122,5 +1123,432 @@ export const checkEngineIdentityAgreement = (
 					return
 				}
 			}
+		})
+	)
+
+const atomicGenerateCases = [
+	"refusal-leaves-existing-outputs-untouched",
+	"atomic-sibling-rename-and-stale-deleted-last",
+	"write-failure-cleans-up-temps-and-preserves-existing-files",
+	"rename-failure-cleans-up-remaining-temps-and-skips-stale-deletes"
+] as const
+
+export type AtomicGenerateSituation = (typeof atomicGenerateCases)[number]
+
+export const atomicGenerateSpace: Gen<AtomicGenerateSituation> = (s) =>
+	s.draw(element(atomicGenerateCases))
+
+type FsOp =
+	| { readonly kind: "compile" }
+	| { readonly kind: "write"; readonly path: string }
+	| { readonly kind: "rename"; readonly from: string; readonly to: string }
+	| { readonly kind: "remove"; readonly path: string }
+
+/** Recursively lists every file path currently inside `dir` (including hidden sibling temp files). */
+const listTreeFiles = (
+	fs: FileSystem.FileSystem,
+	dir: string
+): Effect.Effect<ReadonlyArray<string>, PlatformError.PlatformError> =>
+	Effect.gen(function* () {
+		const present = yield* fs.exists(dir)
+		if (!present) {
+			return []
+		}
+		const entries = yield* fs.readDirectory(dir)
+		const found: Array<string> = []
+		for (const name of entries) {
+			if (name === "node_modules") {
+				continue
+			}
+			const full = joinPath(dir, name)
+			const info = yield* fs.lstat(full)
+			if (info.type === "Directory") {
+				for (const child of yield* listTreeFiles(fs, full)) {
+					found.push(child)
+				}
+			} else {
+				found.push(full)
+			}
+		}
+		return found
+	})
+
+/**
+ * Stand-in engine whose generated answer embeds `versionTag` into every output category (`.g.js`, `.g.d.ts`, `admin/`,
+ * `clients/`, `mcp/`, `publications/`, `reports/`), recording a `compile` event on exchange.
+ */
+const versionedEngine = (versionTag: string, onExchange: () => void): Engine => ({
+	executable: process.execPath,
+	args: [standIn, `build-report:${idAlpha}`],
+	exchange: (request) =>
+		Effect.suspend(() => {
+			onExchange()
+			const raw = Str.trimEnd(answerTo(request, `build-report:${idAlpha}`))
+			const answer = readAnswer(raw)
+			if (answer.kind === "malformed" || answer.value.kind !== "generated") {
+				return new EngineFault({ detail: "versioned stand-in expected generated answer" }).pipe(
+					cliError,
+					Effect.fail
+				)
+			}
+			const g = answer.value
+			return Effect.succeed({
+				...g,
+				modules: Arr.map(g.modules, (m) => ({
+					...m,
+					js: `// ${versionTag}\n${m.js}`,
+					dts: `// ${versionTag}\n${m.dts}`
+				})),
+				admin: Arr.map(g.admin, (a) => ({ ...a, text: `// ${versionTag}\n${a.text}` })),
+				clients: Arr.map(g.clients, (cl) => ({ ...cl, text: `// ${versionTag}\n${cl.text}` })),
+				documents: Arr.map(g.documents, (d) => ({
+					...d,
+					text: Str.replace("}", `,"v":"${versionTag}"}`)(d.text)
+				})),
+				publications: Arr.map(g.publications, (p) => ({
+					...p,
+					text: Str.replace('"version":1', `"version":1,"tag":"${versionTag}"`)(p.text)
+				})),
+				reports: Arr.map(g.reports, (r) => ({
+					...r,
+					text: Str.replace(idAlpha, versionTag === "v1" ? idAlpha : idBeta)(r.text)
+				}))
+			})
+		})
+})
+
+/**
+ * Verifies atomic `grizzle generate` semantics (G11):
+ * - compilation runs BEFORE touching any existing generated file on disk; any refusal/fault leaves all outputs intact;
+ * - on success, every output file is staged to a unique sibling temporary file in the same directory and atomically
+ *   renamed over its target, followed by atomic manifest rename, and stale files (project + beside) are deleted ONLY
+ *   at the very end;
+ * - write or rename failures clean up all unrenamed temporary files and never delete stale files or leave partial writes.
+ */
+export const checkAtomicGenerate = (
+	mode: AtomicGenerateSituation,
+	c: Case<AtomicGenerateSituation>
+) =>
+	inScratch((base) =>
+		Effect.gen(function* () {
+			const realFs = yield* FileSystem.FileSystem
+			const path = yield* Path.Path
+			c.note(mode)
+
+			const app = joinPath(base.root, "app")
+			const lib = joinPath(base.root, "lib")
+			yield* realFs.makeDirectory(joinPath(app, "node_modules/@t"), { recursive: true })
+			yield* realFs.makeDirectory(lib, { recursive: true })
+			yield* copyFile(realFs, joinPath(base.root, "app.schema.ts"), joinPath(app, "app.schema.ts"))
+			yield* realFs.writeFileString(joinPath(lib, "pkg.schema.ts"), rootSchemaModule("Pkg", 64))
+			yield* realFs.writeFileString(joinPath(lib, "idle.schema.ts"), "export const unused = 1\n")
+			yield* realFs.writeFileString(
+				joinPath(lib, "package.json"),
+				'{"name":"@t/lib","type":"module","exports":{"./pkg":"./pkg.schema.ts","./idle":"./idle.schema.ts"}}'
+			)
+			yield* realFs.symlink(lib, joinPath(app, "node_modules/@t/lib"))
+			const config = joinPath(app, "grizzle.config.ts")
+			yield* realFs.writeFileString(
+				config,
+				'export default { modules: ["app.schema.ts", "@t/lib/pkg", "@t/lib/idle"], planAdvice: "off", installer: "bootstrapSuperuser", retirements: [] }\n'
+			)
+			const project = yield* loadProject(config)
+			const noopExchange = (): void => undefined
+			yield* generate(project, versionedEngine("v1", noopExchange), absentEngine)
+
+			const staleProjectRel = "a-stale.schema.g.js"
+			const staleProjectAbs = joinPath(app, staleProjectRel)
+			const staleBesideAbs = joinPath(lib, "idle.schema.g.js")
+			const manifestAbs = joinPath(app, "grizzle.generated.json")
+			const v1ManifestRaw = yield* realFs.readFileString(manifestAbs)
+			const manifestWithStale = Str.replace(
+				'"files":[',
+				`"files":["${staleProjectRel}",`
+			)(v1ManifestRaw)
+			yield* realFs.writeFileString(manifestAbs, manifestWithStale)
+			yield* realFs.writeFileString(staleProjectAbs, "// stale project output\n")
+			yield* realFs.writeFileString(staleBesideAbs, "// stale beside output\n")
+
+			const trackedFiles = [
+				joinPath(app, "admin/Pkg.ts"),
+				joinPath(app, "admin/Shop.ts"),
+				joinPath(app, "app.schema.g.d.ts"),
+				joinPath(app, "app.schema.g.js"),
+				joinPath(app, "clients/Pkg/web.client.g.ts"),
+				joinPath(app, "clients/Shop/web.client.g.ts"),
+				joinPath(app, "mcp/Pkg/web.json"),
+				joinPath(app, "mcp/Shop/web.json"),
+				joinPath(app, "publications/Pkg.json"),
+				joinPath(app, "publications/Shop.json"),
+				joinPath(app, "reports/Pkg/build.json"),
+				joinPath(app, "reports/Shop/build.json"),
+				joinPath(lib, "pkg.schema.g.d.ts"),
+				joinPath(lib, "pkg.schema.g.js")
+			] as const
+			const allSnapshotted = [
+				...trackedFiles,
+				manifestAbs,
+				staleProjectAbs,
+				staleBesideAbs
+			] as const
+			const snapshotBefore = new Map<string, string>()
+			for (const file of allSnapshotted) {
+				snapshotBefore.set(file, yield* realFs.readFileString(file))
+			}
+
+			const assertZeroTempFiles = Effect.gen(function* () {
+				const appFiles = yield* listTreeFiles(realFs, app)
+				const libFiles = yield* listTreeFiles(realFs, lib)
+				const temps = Arr.filter(
+					[...appFiles, ...libFiles],
+					(f) => Str.includes(".grizzle-tmp-")(f) || Str.includes(".grizzle-write")(f)
+				)
+				assert.deepEqual(temps, [], "no temporary sibling files may remain on disk")
+			})
+
+			const assertAllSnapshottedUnchanged = (reason: string) =>
+				Effect.gen(function* () {
+					for (const file of allSnapshotted) {
+						const expected = snapshotBefore.get(file)
+						assert.ok(expected !== undefined, `snapshot captured ${file}`)
+						assert.equal(yield* realFs.exists(file), true, `${reason}: ${file} must still exist`)
+						assert.equal(
+							yield* realFs.readFileString(file),
+							expected,
+							`${reason}: ${file} contents must be byte-identical`
+						)
+					}
+				})
+
+			const ops: Array<FsOp> = []
+			type SpyMode =
+				| { readonly kind: "observe"; readonly checkTargetsPresent: boolean }
+				| { readonly kind: "failWrite"; readonly at: number }
+				| { readonly kind: "failRename"; readonly at: number }
+			const makeSpyFs = (spyMode: SpyMode): FileSystem.FileSystem => {
+				let writeCount = 0
+				let renameCount = 0
+				const verifyTargetsLive = Effect.gen(function* () {
+					if (spyMode.kind !== "observe" || !spyMode.checkTargetsPresent) {
+						return
+					}
+					for (const target of [...trackedFiles, manifestAbs]) {
+						const exists = yield* realFs.exists(target)
+						assert.equal(exists, true, `reader must never observe missing generated file ${target}`)
+						const body = yield* realFs.readFileString(target)
+						assert.ok(body.length > 0, `reader must never observe empty/truncated file ${target}`)
+					}
+				})
+				return {
+					...realFs,
+					writeFileString: (filePath, data, options) =>
+						Effect.gen(function* () {
+							yield* verifyTargetsLive
+							writeCount += 1
+							ops.push({ kind: "write", path: filePath })
+							if (spyMode.kind === "failWrite" && spyMode.at === writeCount) {
+								return yield* PlatformError.systemError({
+									_tag: "Unknown",
+									module: "FileSystem",
+									method: "writeFileString",
+									pathOrDescriptor: filePath,
+									syscall: "write"
+								})
+							}
+							return yield* realFs.writeFileString(filePath, data, options)
+						}),
+					rename: (from, to) =>
+						Effect.gen(function* () {
+							yield* verifyTargetsLive
+							renameCount += 1
+							ops.push({ kind: "rename", from, to })
+							if (spyMode.kind === "failRename" && spyMode.at === renameCount) {
+								return yield* PlatformError.systemError({
+									_tag: "Unknown",
+									module: "FileSystem",
+									method: "rename",
+									pathOrDescriptor: to,
+									syscall: "rename"
+								})
+							}
+							return yield* realFs.rename(from, to)
+						}),
+					remove: (filePath, options) =>
+						Effect.gen(function* () {
+							ops.push({ kind: "remove", path: filePath })
+							return yield* realFs.remove(filePath, options)
+						})
+				}
+			}
+
+			if (mode === "refusal-leaves-existing-outputs-untouched") {
+				const spyFs = makeSpyFs({ kind: "observe", checkTargetsPresent: false })
+				const refused = yield* Effect.flip(
+					generate(project, engine("refuse:Entry"), absentEngine).pipe(
+						Effect.provideService(FileSystem.FileSystem, spyFs)
+					)
+				)
+				assert.equal(refused.reason._tag, "Refused", "refused compile fails Refused")
+				const faulted = yield* Effect.flip(
+					generate(project, engine("ice"), absentEngine).pipe(
+						Effect.provideService(FileSystem.FileSystem, spyFs)
+					)
+				)
+				assert.equal(faulted.reason._tag, "EngineFault", "ICE compile fails EngineFault")
+				assert.deepEqual(
+					ops,
+					[],
+					"refused/faulted generate must perform zero writes, renames, or removes"
+				)
+				yield* assertAllSnapshottedUnchanged("after refused/faulted compile")
+				yield* assertZeroTempFiles
+				return
+			}
+
+			if (mode === "atomic-sibling-rename-and-stale-deleted-last") {
+				const spyFs = makeSpyFs({ kind: "observe", checkTargetsPresent: true })
+				yield* generate(
+					project,
+					versionedEngine("v2", () => {
+						ops.push({ kind: "compile" })
+					}),
+					absentEngine
+				).pipe(Effect.provideService(FileSystem.FileSystem, spyFs))
+
+				const compileIdx = Arr.findFirstIndex(ops, (o) => o.kind === "compile")
+				assert.ok(Option.isSome(compileIdx), "engine compile ran")
+				const firstMutationIdx = Arr.findFirstIndex(ops, (o) => o.kind !== "compile")
+				assert.ok(Option.isSome(firstMutationIdx), "mutations ran after compile")
+				assert.ok(
+					compileIdx.value < firstMutationIdx.value,
+					"compile must complete before any filesystem write, rename, or delete"
+				)
+
+				const finalTargets = new Set<string>([...trackedFiles, manifestAbs])
+				const writtenPaths = new Set<string>()
+				let lastWriteIdx = -1
+				let firstRenameIdx = Number.POSITIVE_INFINITY
+				let lastOutputRenameIdx = -1
+				let manifestRenameIdx = -1
+				let firstRemoveIdx = Number.POSITIVE_INFINITY
+
+				for (const [i, op] of ops.entries()) {
+					if (op.kind === "write") {
+						assert.equal(
+							finalTargets.has(op.path),
+							false,
+							`must never write directly to target path ${op.path}`
+						)
+						assert.equal(
+							writtenPaths.has(op.path),
+							false,
+							`every sibling temp path must be unique: ${op.path}`
+						)
+						writtenPaths.add(op.path)
+						lastWriteIdx = i
+					} else if (op.kind === "rename") {
+						assert.equal(
+							path.dirname(op.from),
+							path.dirname(op.to),
+							`temp ${op.from} must be a sibling in the same directory as target ${op.to}`
+						)
+						assert.ok(
+							writtenPaths.has(op.from),
+							`renamed temp ${op.from} must have been written first`
+						)
+						if (i < firstRenameIdx) {
+							firstRenameIdx = i
+						}
+						if (op.to === manifestAbs) {
+							manifestRenameIdx = i
+						} else {
+							lastOutputRenameIdx = i
+						}
+					} else if (op.kind === "remove") {
+						assert.equal(
+							finalTargets.has(op.path),
+							false,
+							`must never remove an active generated output ${op.path}`
+						)
+						if (i < firstRemoveIdx) {
+							firstRemoveIdx = i
+						}
+					}
+				}
+
+				assert.ok(
+					lastWriteIdx < firstRenameIdx,
+					`all sibling temp writes (${String(lastWriteIdx)}) must finish before any target rename (${String(firstRenameIdx)})`
+				)
+				assert.ok(
+					lastOutputRenameIdx < manifestRenameIdx,
+					`all output file renames (${String(lastOutputRenameIdx)}) must complete before manifest rename (${String(manifestRenameIdx)})`
+				)
+				assert.ok(
+					manifestRenameIdx < firstRemoveIdx,
+					`stale file deletions (${String(firstRemoveIdx)}) must run strictly after manifest rename (${String(manifestRenameIdx)})`
+				)
+
+				const removedPaths = Arr.map(
+					Arr.filter(ops, (o) => o.kind === "remove"),
+					(o) => o.path
+				)
+				assert.deepEqual(
+					removedPaths,
+					[staleBesideAbs, staleProjectAbs],
+					"only genuinely stale beside and project files are deleted at the end"
+				)
+				for (const target of trackedFiles) {
+					const before = snapshotBefore.get(target)
+					assert.ok(before !== undefined, `snapshot captured ${target}`)
+					const updated = yield* realFs.readFileString(target)
+					assert.notEqual(updated, before, `${target} was updated to v2`)
+				}
+				assert.equal(yield* realFs.exists(staleProjectAbs), false, "stale project file removed")
+				assert.equal(yield* realFs.exists(staleBesideAbs), false, "stale beside file removed")
+				yield* assertZeroTempFiles
+				return
+			}
+
+			if (mode === "write-failure-cleans-up-temps-and-preserves-existing-files") {
+				const spyFs = makeSpyFs({ kind: "failWrite", at: 3 })
+				const failed = yield* Effect.flip(
+					generate(project, versionedEngine("v2", noopExchange), absentEngine).pipe(
+						Effect.provideService(FileSystem.FileSystem, spyFs)
+					)
+				)
+				assert.equal(failed.reason._tag, "FileFault", "write failure surfaces FileFault")
+				const renames = Arr.filter(ops, (o) => o.kind === "rename")
+				assert.deepEqual(renames, [], "write failure during staging must rename zero target files")
+				yield* assertAllSnapshottedUnchanged("after staging write failure")
+				yield* assertZeroTempFiles
+				return
+			}
+
+			const spyFs = makeSpyFs({ kind: "failRename", at: 5 })
+			const failed = yield* Effect.flip(
+				generate(project, versionedEngine("v2", noopExchange), absentEngine).pipe(
+					Effect.provideService(FileSystem.FileSystem, spyFs)
+				)
+			)
+			assert.equal(failed.reason._tag, "FileFault", "rename failure surfaces FileFault")
+			assert.equal(
+				yield* realFs.exists(staleProjectAbs),
+				true,
+				"rename failure must never delete stale project files"
+			)
+			assert.equal(
+				yield* realFs.exists(staleBesideAbs),
+				true,
+				"rename failure must never delete stale beside files"
+			)
+			const manifestBefore = snapshotBefore.get(manifestAbs)
+			assert.ok(manifestBefore !== undefined, "snapshot captured manifest")
+			assert.equal(
+				yield* realFs.readFileString(manifestAbs),
+				manifestBefore,
+				"rename failure must leave grizzle.generated.json unchanged"
+			)
+			yield* assertZeroTempFiles
 		})
 	)

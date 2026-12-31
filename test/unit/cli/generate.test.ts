@@ -19,7 +19,10 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import {
+	type AtomicGenerateSituation,
+	atomicGenerateSpace,
 	type Committed,
+	checkAtomicGenerate,
 	checkedOverCommitted,
 	checkEngineIdentityAgreement,
 	checkRefusesUndrafted,
@@ -353,6 +356,64 @@ export const compileRefusesBuildReportEngineIdentityMismatch = property.exhaust(
 				replacement:
 					'\t\t\tcase "check": {\n\t\t\t\tconst e = yield* engine.engine\n\t\t\t\tyield* check(project, e, { kind: "absent" })\n\t\t\t\tbreak\n\t\t\t}',
 				why: "Ignoring engine.identity in runCliWith check disables manifest vs build.engine agreement."
+			}
+		]
+	}
+)
+
+/**
+ * `grizzle generate` compiles before touching disk, stages every output into a unique sibling temporary file,
+ * atomically renames outputs and then `grizzle.generated.json`, deletes genuinely stale files strictly at the end,
+ * and cleans up temporary files on any failure without leaving missing outputs or premature deletions (G11).
+ */
+export const generateCompilesFirstReplacesAtomicallyAndDeletesStaleAtEnd = property.exhaust(
+	finite(atomicGenerateSpace),
+	{
+		needs: {},
+		situations: [
+			"refusal-leaves-existing-outputs-untouched",
+			"atomic-sibling-rename-and-stale-deleted-last",
+			"write-failure-cleans-up-temps-and-preserves-existing-files",
+			"rename-failure-cleans-up-remaining-temps-and-skips-stale-deletes"
+		] satisfies ReadonlyArray<Reached<AtomicGenerateSituation>>,
+		check: (_, c) => (mode) => checkAtomicGenerate(mode, c),
+		oracle: {
+			kind: "specification",
+			name: "packages/cli/src/generate.ts generate: compile-first, atomic sibling temp + rename, manifest cutover, stale deletes strictly last, temp cleanup on error"
+		},
+		box: "refused/faulted compile over existing outputs, full update with stale project & beside files, staging write failure, and mid-rename failure (4 cases)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/cli/src/generate.ts",
+				original:
+					"\t\tyield* commitStagedWrites(\n\t\t\tmanifestWrite === undefined ? outputWrites : [...outputWrites, manifestWrite]\n\t\t)\n\t\tfor (const d of staleDeletes) {\n\t\t\tyield* removeAbsolute(d.abs, d.shown)\n\t\t}",
+				replacement:
+					"\t\tfor (const d of staleDeletes) {\n\t\t\tyield* removeAbsolute(d.abs, d.shown)\n\t\t}\n\t\tyield* commitStagedWrites(\n\t\t\tmanifestWrite === undefined ? outputWrites : [...outputWrites, manifestWrite]\n\t\t)",
+				why: "Deleting stale files before staging and renaming outputs breaks concurrent readers and leaves deleted files missing if a write fails."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original:
+					"\t\tyield* commitStagedWrites(\n\t\t\tmanifestWrite === undefined ? outputWrites : [...outputWrites, manifestWrite]\n\t\t)",
+				replacement:
+					"\t\tyield* commitStagedWrites(\n\t\t\tmanifestWrite === undefined ? outputWrites : [manifestWrite, ...outputWrites]\n\t\t)",
+				why: "Renaming grizzle.generated.json before all output files land exposes a manifest naming files not yet updated on disk."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original:
+					"\t\t\t\tyield* fs.writeFileString(temporary, w.text).pipe(Effect.mapError(fileFault(w.shown)))\n\t\t\t\tstaged.push({ temporary, abs: w.abs, shown: w.shown })\n\t\t\t}\n\t\t\tfor (const s of staged) {\n\t\t\t\tyield* fs.rename(s.temporary, s.abs).pipe(Effect.mapError(fileFault(s.shown)))\n\t\t\t\tunrenamed.delete(s.temporary)\n\t\t\t}",
+				replacement:
+					"\t\t\t\tyield* fs.writeFileString(temporary, w.text).pipe(Effect.mapError(fileFault(w.shown)))\n\t\t\t\tyield* fs.rename(temporary, w.abs).pipe(Effect.mapError(fileFault(w.shown)))\n\t\t\t\tunrenamed.delete(temporary)\n\t\t\t}\n\t\t\tvoid staged",
+				why: "Renaming each output inline before staging remaining writes leaves a partially updated tree when a later write fails."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original:
+					"\t\t\tEffect.onError(() =>\n\t\t\t\tEffect.forEach(\n\t\t\t\t\tArr.fromIterable(unrenamed),\n\t\t\t\t\t(temporary) => Effect.ignore(fs.remove(temporary, { force: true })),\n\t\t\t\t\t{ discard: true }\n\t\t\t\t)\n\t\t\t)",
+				replacement: "\t\t\tEffect.onError(() => Effect.void)",
+				why: "Skipping temporary file cleanup on write or rename failure leaves untracked sibling temp files behind on disk."
 			}
 		]
 	}

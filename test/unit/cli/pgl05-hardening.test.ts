@@ -514,9 +514,9 @@ export const generateHardeningBlocksPartialBesideWritesAndDanglingSymlinks = pro
 			{
 				file: "packages/cli/src/generate.ts",
 				original:
-					'\t\tconst drifted = yield* drift(project, files)\n\t\tconst besideDrifted = yield* besideDrift(besides, unanswered)\n\t\tfor (const d of besideDrifted) {\n\t\t\tif (d.kind === "write") {\n\t\t\t\tyield* writeAbsolute(d.beside.file, d.beside.shown, d.beside.text)\n\t\t\t} else {\n\t\t\t\tyield* removeAbsolute(d.file, d.shown)\n\t\t\t}\n\t\t}',
+					"\t\tconst drifted = yield* drift(project, files)\n\t\tconst besideDrifted = yield* besideDrift(besides, unanswered)\n\t\tif (drifted.length === 0 && besideDrifted.length === 0) {",
 				replacement:
-					'\t\tfor (const d of yield* besideDrift(besides, unanswered)) {\n\t\t\tif (d.kind === "write") {\n\t\t\t\tyield* writeAbsolute(d.beside.file, d.beside.shown, d.beside.text)\n\t\t\t} else {\n\t\t\t\tyield* removeAbsolute(d.file, d.shown)\n\t\t\t}\n\t\t}\n\t\tconst drifted = yield* drift(project, files)',
+					'\t\tconst besideDrifted = yield* besideDrift(besides, unanswered)\n\t\tyield* commitStagedWrites(\n\t\t\tArr.map(\n\t\t\t\tArr.filter(besideDrifted, (d) => d.kind === "write"),\n\t\t\t\t(d) => ({ abs: d.beside.file, shown: d.beside.shown, text: d.beside.text })\n\t\t\t)\n\t\t)\n\t\tconst drifted = yield* drift(project, files)\n\t\tif (drifted.length === 0 && besideDrifted.length === 0) {',
 				why: "Writing besides before drift() mutates sibling packages before refusing a malformed manifest."
 			},
 			{

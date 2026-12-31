@@ -3,10 +3,12 @@
  * schema modules to their compile inputs, send the engine one request holding every installation's, and hold its whole
  * answer to the files it may name. Ownership is explicit: generate lists every file it writes in
  * `grizzle.generated.json` beside the configuration, and owns exactly the files that record names, so a vendored copy or
- * another tool's output is never touched, wherever it lies. `generate` writes each answered file whose bytes changed
- * (atomically, by a rename), deletes each recorded file the answer no longer names, and rewrites the record, which
- * owns the union of both while it works, so an interrupted run leaves nothing on disk unowned; `check`
- * writes nothing and refuses every such file. Both read committed snapshots and leave `migrations/` unchanged. A
+ * another tool's output is never touched, wherever it lies. `generate` compiles first and verifies ownership and
+ * symlink confinement before touching disk (leaving every existing output untouched on any refusal or fault), stages
+ * every changed or new output and the updated manifest into unique hidden sibling temporary files in their target
+ * directories, atomically renames each output over its target, atomically renames `grizzle.generated.json`, and deletes
+ * genuinely stale previously-owned files strictly at the end; `check` writes nothing and refuses every such file. Both
+ * read committed snapshots and leave `migrations/` unchanged. A
  * listed package module's generated pair is written beside its `*.schema.ts` in the package that owns it (its runtime
  * imports it relatively), outside the manifest: the configuration's `modules` list is the closed set of those files,
  * and generate never writes a package module the list does not name.
@@ -655,7 +657,32 @@ export const check = (
 		yield* verifyDrafted(project, engine, installations)
 	})
 
-/** `grizzle generate`: writes each missing or differing file by a rename over it, and deletes each unanswered one. */
+/** One file queued to be written atomically via a unique hidden sibling temporary file and `rename`. */
+interface PendingWrite {
+	readonly abs: string
+	readonly shown: string
+	readonly text: string
+}
+
+/** One staged hidden sibling temporary file ready to rename atomically over `abs`. */
+interface StagedWrite {
+	readonly temporary: string
+	readonly abs: string
+	readonly shown: string
+}
+
+/** One stale previously-owned file queued for removal strictly after all writes and the manifest have landed. */
+interface PendingDelete {
+	readonly abs: string
+	readonly shown: string
+}
+
+/**
+ * `grizzle generate`: compiles first and verifies drift/ownership/symlinks before touching disk, stages every missing
+ * or differing output (and the updated `grizzle.generated.json` manifest) to unique sibling temporary files beside
+ * their targets, atomically renames every output over its target and then renames `grizzle.generated.json`, and
+ * deletes genuinely stale previously-owned files strictly at the end.
+ */
 export const generate = (
 	project: Project,
 	engine: Engine,
@@ -666,69 +693,83 @@ export const generate = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
-		const { files, inventory, besides, unanswered } = yield* compile(
-			project,
-			engine,
-			expectedEngine
-		)
+		const path = yield* Path.Path
+		const { files, besides, unanswered } = yield* compile(project, engine, expectedEngine)
 		const drifted = yield* drift(project, files)
 		const besideDrifted = yield* besideDrift(besides, unanswered)
-		for (const d of besideDrifted) {
-			if (d.kind === "write") {
-				yield* writeAbsolute(d.beside.file, d.beside.shown, d.beside.text)
-			} else {
-				yield* removeAbsolute(d.file, d.shown)
-			}
-		}
-		if (drifted.length === 0) {
+		if (drifted.length === 0 && besideDrifted.length === 0) {
 			return
 		}
-		const recorded = yield* owned(project)
-		const answered = manifestPathsOf(inventory)
-		yield* writeFile(project, {
-			path: manifestFile,
-			text: manifestText(Arr.dedupe([...recorded, ...answered]))
-		})
-		for (const d of drifted) {
-			switch (d.kind) {
-				case "delete":
-					yield* removeFile(project, d.path)
-					break
-				case "write":
-					if (d.path !== manifestFile) {
-						yield* writeFile(project, d)
-					}
+		const outputWrites: Array<PendingWrite> = []
+		const staleDeletes: Array<PendingDelete> = []
+		let manifestWrite: PendingWrite | undefined
+		for (const d of besideDrifted) {
+			if (d.kind === "write") {
+				outputWrites.push({ abs: d.beside.file, shown: d.beside.shown, text: d.beside.text })
+			} else {
+				staleDeletes.push({ abs: d.file, shown: d.shown })
 			}
 		}
-		yield* writeFile(project, { path: manifestFile, text: manifestText(answered) })
+		for (const d of drifted) {
+			if (d.kind === "delete") {
+				staleDeletes.push({ abs: path.join(project.root, d.path), shown: d.path })
+			} else if (d.path === manifestFile) {
+				manifestWrite = { abs: path.join(project.root, d.path), shown: d.path, text: d.text }
+			} else {
+				outputWrites.push({ abs: path.join(project.root, d.path), shown: d.path, text: d.text })
+			}
+		}
+		yield* commitStagedWrites(
+			manifestWrite === undefined ? outputWrites : [...outputWrites, manifestWrite]
+		)
+		for (const d of staleDeletes) {
+			yield* removeAbsolute(d.abs, d.shown)
+		}
 	})
 
-/** Writes one file of the project atomically (writeAbsolute). */
-const writeFile = (
-	project: Project,
-	f: OutputFile
-): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
-	Effect.flatMap(Path.Path, (path) =>
-		writeAbsolute(path.join(project.root, f.path), f.path, f.text)
-	)
-
-/** Writes one file atomically, `shown` naming it in a fault: its text to a hidden sibling, renamed over it. */
-const writeAbsolute = (
-	abs: string,
-	shown: string,
-	text: string
+/**
+ * Stages every file in `writes` to a unique hidden sibling temporary file in the target's directory, then atomically
+ * renames each staged temporary file over its target in order. Any failure or interruption removes every unrenamed
+ * temporary file so none are left behind; a staging failure leaves every existing target on disk untouched.
+ */
+const commitStagedWrites = (
+	writes: ReadonlyArray<PendingWrite>
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
+		if (writes.length === 0) {
+			return
+		}
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const directory = path.dirname(abs)
-		const nonce = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
-		const temporary = path.join(directory, `.${path.basename(abs)}.${String(nonce)}.grizzle-write`)
-		yield* fs.makeDirectory(directory, { recursive: true }).pipe(Effect.mapError(fileFault(shown)))
-		yield* fs.writeFileString(temporary, text).pipe(
-			Effect.andThen(fs.rename(temporary, abs)),
-			Effect.onError(() => Effect.ignore(fs.remove(temporary, { force: true }))),
-			Effect.mapError(fileFault(shown))
+		const unrenamed = new Set<string>()
+		const staged: Array<StagedWrite> = []
+		yield* Effect.gen(function* () {
+			for (const [index, w] of writes.entries()) {
+				const directory = path.dirname(w.abs)
+				const nonce = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
+				const temporary = path.join(
+					directory,
+					`.${path.basename(w.abs)}.grizzle-tmp-${String(index)}-${String(nonce)}`
+				)
+				yield* fs
+					.makeDirectory(directory, { recursive: true })
+					.pipe(Effect.mapError(fileFault(w.shown)))
+				unrenamed.add(temporary)
+				yield* fs.writeFileString(temporary, w.text).pipe(Effect.mapError(fileFault(w.shown)))
+				staged.push({ temporary, abs: w.abs, shown: w.shown })
+			}
+			for (const s of staged) {
+				yield* fs.rename(s.temporary, s.abs).pipe(Effect.mapError(fileFault(s.shown)))
+				unrenamed.delete(s.temporary)
+			}
+		}).pipe(
+			Effect.onError(() =>
+				Effect.forEach(
+					Arr.fromIterable(unrenamed),
+					(temporary) => Effect.ignore(fs.remove(temporary, { force: true })),
+					{ discard: true }
+				)
+			)
 		)
 	})
 
@@ -780,15 +821,3 @@ const removeAbsolute = (
 	Effect.flatMap(FileSystem.FileSystem, (fs) =>
 		fs.remove(abs, { force: true }).pipe(Effect.mapError(fileFault(shown)))
 	)
-
-const removeFile = (
-	project: Project,
-	p: string
-): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		yield* fs
-			.remove(path.join(project.root, p), { force: true })
-			.pipe(Effect.mapError(fileFault(p)))
-	})
