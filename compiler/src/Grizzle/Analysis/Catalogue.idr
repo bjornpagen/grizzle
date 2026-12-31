@@ -1030,6 +1030,7 @@ readReach : Json -> Lookup UpdateReach
 readReach (JString "nonKey") = Found NonKeyColumns
 readReach (JString "groupKey") = Found GroupKeyColumns
 readReach (JString "key") = Found KeyColumns
+readReach (JString "secondaryUnique") = Found KeyColumns
 readReach _ = Missing
 
 readLocking : Json -> Lookup LockingRead
@@ -1119,16 +1120,28 @@ readBody j = readThen (field "kind" Found j) pick
         split x =
           readThen feeds (\f =>
           readThen (field "reads" (readNonEmpty readReadAccess) x) (\rs =>
-          mapLookup (MkSplitRead f rs) (field "binds" (readEach readBindEntry) x)))
+          mapLookup (MkSplitRead f rs) readBindsField))
           where
             feeds : Lookup SplitFeeds
             feeds = case field "change" readNat x of
               Found c => Found (FeedsChange c)
               Missing => mapLookup FillsLet (field "let" readNat x)
+            mergeBind : List (RelRef, List GroupBinding) -> (RelRef, List GroupBinding) -> List (RelRef, List GroupBinding)
+            mergeBind [] pair = [pair]
+            mergeBind ((r', bs') :: rest) (r, bs) =
+              if r' == r then (r', bs' ++ bs) :: rest else (r', bs') :: mergeBind rest (r, bs)
             readBindEntry : Json -> Lookup (RelRef, List GroupBinding)
             readBindEntry e =
               readThen (field "relation" readRel e) (\r =>
-              mapLookup (\bs => (r, bs)) (field "binds" (readEach readBinding) e))
+                case field "binds" (readEach readBinding) e of
+                  Found bs => Found (r, bs)
+                  Missing => mapLookup (\b => (r, [b])) (field "binding" readBinding e))
+            readBindsField : Lookup (List (RelRef, List GroupBinding))
+            readBindsField = case x of
+              JObject ms => case member "binds" ms of
+                Missing => Found []
+                Found v => mapLookup (foldl mergeBind []) (readEach readBindEntry v)
+              _ => Missing
         stratum : Json -> Lookup StratumBody
         stratum x = readThen (field "splitReads" (readEach split) x) (\rs =>
           mapLookup (MkStratumBody rs) (field "statements" (readNonEmpty statement) x))
