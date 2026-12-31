@@ -771,7 +771,8 @@ export const grizzleSubprocess = (
 		parsed.command.kind === "help" ||
 		parsed.command.kind === "migrate" ||
 		parsed.command.kind === "ready" ||
-		parsed.command.kind === "drain"
+		parsed.command.kind === "drain" ||
+		parsed.command.kind === "grantOffer"
 	if (!runBinDirectly) {
 		return node(dir, subprocessCompileDriver(checkoutRoot), argv, member, database, runner)
 	}

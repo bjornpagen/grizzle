@@ -20,6 +20,7 @@ import {
 } from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
 import { migrateNew, plan } from "#cli/migrate.ts"
+import { grantOffer } from "#cli/offer.ts"
 import { loadProject, type Project } from "#cli/project.ts"
 import { ready } from "#cli/ready.ts"
 import { verify } from "#cli/verify.ts"
@@ -138,6 +139,10 @@ export const runCliWith = <R>(
 			}
 			case "drain":
 				yield* drain(project, command.target)
+				break
+			case "grantOffer":
+				yield* grantOffer(project, command.consumer, command.grantee)
+				break
 		}
 		return done
 	}).pipe(

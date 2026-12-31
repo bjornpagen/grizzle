@@ -8,10 +8,12 @@
  *    - a per-consumer NOLOGIN offer role `o__IndPub__IndCon` holding `USAGE WITH GRANT OPTION` on
  *      `__grizzle__IndPub__published`, `SELECT (<cols>) WITH GRANT OPTION` on offered source views, and
  *      `USAGE` + `REFERENCES ("standardId")` on the closed base table `IndPub.Standard` alone.
- * 2. After the cluster operator grants `GRANT "o__IndPub__IndCon" TO "<conAdmin>" WITH INHERIT TRUE, SET FALSE`, an
- *    independent consumer (`IndCon`) compiles from `externalCatalogs` pinned by SHA-256 and `g.externalPublication` +
- *    `g.pinnedDigest` (zero imports of publisher TypeScript schema modules), migrates under its own independent
- *    `managedAdministrator` role (zero `actingFor IndPub__publisher`, passing `GZ0924`), enforces:
+ * 2. After `pubAdmin` (non-superuser!) runs `grizzle grant-offer grizzle.config.ts IndCon <conAdmin>` (granting
+ *    `o__IndPub__IndCon` to `<conAdmin>` with `INHERIT TRUE, SET FALSE` using `pubAdmin`'s `ADMIN OPTION` on the
+ *    offer role it created — zero superuser), an independent consumer (`IndCon`) compiles from `externalCatalogs`
+ *    pinned by SHA-256 and `g.externalPublication` + `g.pinnedDigest` (zero imports of publisher TypeScript schema
+ *    modules), migrates under its own independent `managedAdministrator` role (zero `actingFor IndPub__publisher`,
+ *    passing `GZ0924` and zero `GZ0922`), enforces:
  *    - native cross-installation FK (`23503`) onto `IndPub.Standard`;
  *    - commit-time set-wise inclusion and denial constraint over monotone derived publication `ActiveStandard` through
  *      its `LawBarrierView` (`pb__*`);
@@ -42,6 +44,7 @@ import {
 	asSuperuser,
 	dropRoles,
 	grizzle,
+	grizzleSubprocess,
 	node,
 	type Runner,
 	rows
@@ -800,10 +803,107 @@ export const independentPublisherAndConsumerMigrateAndEnforceLawsUnderSeparateMa
 							assert.equal(cntPub.closedLaw, false)
 							assert.equal(cntPub.backing.kind, "derived")
 
-							yield* rows(
+							const unknownOffer = yield* grizzle(
+								checkoutRoot,
+								pubDir,
+								["grant-offer", "grizzle.config.ts", "UnknownConsumer", conAdmin],
 								clone.member,
 								clone.name,
-								`GRANT "o__IndPub__IndCon" TO "${conAdmin}" WITH INHERIT TRUE, SET FALSE`
+								pubRunner
+							)
+							assert.equal(unknownOffer.status, 1, "unknown consumer is refused with exit 1")
+							assert.ok(
+								Arr.some(unknownOffer.lines, Str.includes("GZ0943")),
+								`unknown consumer must report GZ0943: ${Arr.join(unknownOffer.lines, "\n")}`
+							)
+
+							const wrongCallerOffer = yield* grizzle(
+								checkoutRoot,
+								pubDir,
+								["grant-offer", "grizzle.config.ts", "IndCon", conAdmin],
+								clone.member,
+								clone.name,
+								conRunner
+							)
+							assert.equal(
+								wrongCallerOffer.status,
+								70,
+								"consumer admin lacking ADMIN OPTION on o__IndPub__IndCon is refused by PostgreSQL"
+							)
+							assert.ok(
+								Arr.some(wrongCallerOffer.lines, Str.includes("42501")),
+								`wrong caller must report 42501: ${Arr.join(wrongCallerOffer.lines, "\n")}`
+							)
+
+							const grantOfferFirst = yield* grizzleSubprocess(
+								checkoutRoot,
+								pubDir,
+								["grant-offer", "grizzle.config.ts", "IndCon", conAdmin],
+								clone.member,
+								clone.name,
+								pubRunner
+							)
+							assert.equal(
+								grantOfferFirst.status,
+								0,
+								`pubAdmin grant-offer (subprocess, zero superuser): ${Arr.join(grantOfferFirst.lines, "\n")}`
+							)
+							assert.ok(
+								Arr.some(
+									grantOfferFirst.lines,
+									(l) => l === `granted o__IndPub__IndCon to ${conAdmin} (INHERIT TRUE, SET FALSE)`
+								),
+								`grant-offer prints exact status line: ${Arr.join(grantOfferFirst.lines, "\n")}`
+							)
+
+							const grantOfferRepeat = yield* grizzle(
+								checkoutRoot,
+								pubDir,
+								["grant-offer", "grizzle.config.ts", "IndCon", conAdmin],
+								clone.member,
+								clone.name,
+								pubRunner
+							)
+							assert.equal(
+								grantOfferRepeat.status,
+								0,
+								`pubAdmin repeat grant-offer is idempotent: ${Arr.join(grantOfferRepeat.lines, "\n")}`
+							)
+							assert.ok(
+								Arr.some(
+									grantOfferRepeat.lines,
+									(l) => l === `granted o__IndPub__IndCon to ${conAdmin} (INHERIT TRUE, SET FALSE)`
+								),
+								`repeat grant-offer prints exact status line: ${Arr.join(grantOfferRepeat.lines, "\n")}`
+							)
+
+							const membershipRows = yield* rows(
+								clone.member,
+								clone.name,
+								`SELECT g.rolname, m.admin_option, m.inherit_option, m.set_option
+								FROM pg_catalog.pg_auth_members m
+								JOIN pg_catalog.pg_roles r ON r.oid = m.roleid
+								JOIN pg_catalog.pg_roles u ON u.oid = m.member
+								JOIN pg_catalog.pg_roles g ON g.oid = m.grantor
+								WHERE r.rolname = 'o__IndPub__IndCon' AND u.rolname = '${conAdmin}'`
+							)
+							assert.deepEqual(
+								membershipRows,
+								[`${pubAdmin}|f|t|f`],
+								"pubAdmin granted o__IndPub__IndCon to conAdmin with ADMIN FALSE, INHERIT TRUE, SET FALSE"
+							)
+
+							const setOfferState = yield* sqlStateAs(
+								clone.member,
+								clone.name,
+								conAdmin,
+								"installer",
+								'SET ROLE "o__IndPub__IndCon"'
+							)
+							assert.equal(
+								setOfferState,
+								"42501",
+								"conAdmin cannot SET ROLE into o__IndPub__IndCon because SET FALSE"
 							)
 
 							const relIface = "../pub/migrations/IndPub/1_init/interface.json"

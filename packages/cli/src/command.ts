@@ -76,6 +76,12 @@ export type Command =
 			readonly target: DrainTarget
 	  }
 	| {
+			readonly kind: "grantOffer"
+			readonly config: string
+			readonly consumer: string
+			readonly grantee: string
+	  }
+	| {
 			readonly kind: "migrateCross"
 			readonly config: string
 			readonly root: string
@@ -205,6 +211,12 @@ export const usage = `Usage:
       history lock (a migration in flight). PostgreSQL records nothing that tells a deployment that still serves
       from one that is gone, so naming one that still serves is not refused: its leases end, it leases again at
       its next cold start, and once a folder retires its contract each of its calls is refused whole as stale.
+  grizzle grant-offer <config> <consumer-root> <consumer-installer>
+      grant each declared external offer role o__<publisher>__<consumer-root> of <config>'s committed
+      installations to <consumer-installer> with INHERIT TRUE, SET FALSE, connecting as the publisher's
+      installer from PostgreSQL's environment (PGHOST, PGDATABASE, ...): no superuser is needed because the
+      publisher's installer created each offer role and holds ADMIN OPTION on it. Idempotent; refuses (GZ0943)
+      if no committed installation of <config> declares an offer role for <consumer-root>.
 
 <config> is the configuration file, grizzle.config.ts by convention, absolute or relative to the directory
 grizzle runs in; its directory is the project root every path is read from.
@@ -242,6 +254,80 @@ const splitAt = (text: string, sep: string): Split => {
 }
 
 const isLowerWordChar = (c: string): boolean => (c >= "a" && c <= "z") || (c >= "0" && c <= "9")
+
+const isAsciiLetter = (c: string): boolean => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
+
+const isAsciiAlnum = (c: string): boolean => isAsciiLetter(c) || (c >= "0" && c <= "9")
+
+const isPgRoleLeadChar = (c: string): boolean => isAsciiAlnum(c) || c === "_"
+
+const isPgRoleChar = (c: string): boolean =>
+	isPgRoleLeadChar(c) || c === "." || c === "$" || c === "@" || c === "-"
+
+/**
+ * Maximum UTF-8 byte length PostgreSQL keeps for an identifier (`NAMEDATALEN - 1`).
+ *
+ * @limitKind published
+ * @owner PostgreSQL 19, src/include/pg_config_manual.h NAMEDATALEN
+ * @unit bytes
+ * @scope one PostgreSQL role or installation root identifier validated by `grizzle grant-offer`
+ * @constraint hard quota
+ * @source https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-IDENTIFIERS
+ * @quote By default, NAMEDATALEN is 64 so the maximum identifier length is 63 bytes.
+ * @verified 2026-12-30
+ */
+const maxPgIdentifierBytes = 63
+
+/**
+ * A Grizzle installation root name matching `Grizzle.UserName`: `[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*`, at most
+ * `maxPgIdentifierBytes` ASCII bytes.
+ */
+export const isConsumerRootName = (name: string): boolean => {
+	if (name === "" || name.length > maxPgIdentifierBytes || !isNfc(name)) {
+		return false
+	}
+	const first = name[0]
+	if (first === undefined || !isAsciiLetter(first)) {
+		return false
+	}
+	let previous = first
+	for (let i = 1; i < name.length; i += 1) {
+		const c = name[i]
+		if (c === undefined) {
+			return false
+		}
+		if (c === "_") {
+			if (previous === "_") {
+				return false
+			}
+		} else if (!isAsciiAlnum(c)) {
+			return false
+		}
+		previous = c
+	}
+	return previous !== "_"
+}
+
+/**
+ * A valid non-empty PostgreSQL role identifier for `grizzle grant-offer`: 1..63 ASCII bytes, leading letter/digit/`_`,
+ * remaining characters in `[A-Za-z0-9_.$@-]`, rejecting blank/whitespace, control characters, quotes, and flag prefixes.
+ */
+export const isPgRoleName = (name: string): boolean => {
+	if (name === "" || name.length > maxPgIdentifierBytes || !isNfc(name)) {
+		return false
+	}
+	const first = name[0]
+	if (first === undefined || !isPgRoleLeadChar(first)) {
+		return false
+	}
+	for (let i = 1; i < name.length; i += 1) {
+		const c = name[i]
+		if (c === undefined || !isPgRoleChar(c)) {
+			return false
+		}
+	}
+	return true
+}
 
 /** A migration's name: lowercase letters and digits in words joined by `_` or `-`. */
 export const isMigrationName = (name: string): boolean => {
@@ -622,6 +708,8 @@ const namedOf = (name: string, after: ReadonlyArray<string>): Named => {
 		case "verify":
 		case "ready":
 			return { kind: "named", sub: name, words: name, args: after }
+		case "grant-offer":
+			return { kind: "named", sub: "grantOffer", words: "grant-offer", args: after }
 		case "migrate": {
 			const [next, ...rest] = after
 			return next === "cross"
@@ -716,6 +804,8 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 				? read
 				: { kind: "command", command: { kind: "drain", config, target: read.target } }
 		}
+		case "grantOffer":
+			return readGrantOffer(config, rest)
 		case "plan": {
 			const stepped = readSteps(rest)
 			if (stepped.kind === "malformed") {
@@ -730,6 +820,37 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 					}
 		}
 	}
+}
+
+/** `grant-offer`'s arguments after the configuration: `<consumer-root>` and `<consumer-installer>`. */
+const readGrantOffer = (config: string, args: ReadonlyArray<string>): Parsed => {
+	const refused = malformed(
+		"grizzle grant-offer takes its configuration file, <consumer-root>, and <consumer-installer>"
+	)
+	if (args.length !== 2) {
+		return refused
+	}
+	const [consumer, grantee] = args
+	if (consumer === undefined || grantee === undefined) {
+		return refused
+	}
+	if (!isNfc(consumer)) {
+		return malformed(`grizzle grant-offer ${consumer}: names are NFC text`)
+	}
+	if (!isConsumerRootName(consumer)) {
+		return malformed(
+			`grizzle grant-offer ${jsonString(consumer)}: consumer root must be a valid Grizzle installation root identifier`
+		)
+	}
+	if (!isNfc(grantee)) {
+		return malformed(`grizzle grant-offer ${grantee}: names are NFC text`)
+	}
+	if (!isPgRoleName(grantee)) {
+		return malformed(
+			`grizzle grant-offer ${jsonString(grantee)}: consumer installer must be a valid non-empty PostgreSQL role identifier`
+		)
+	}
+	return { kind: "command", command: { kind: "grantOffer", config, consumer, grantee } }
 }
 
 /** `migrate cross`'s arguments after the configuration: the installation's key, `--from <dir>`, then renames, replaced logins, empty targets and derived pairs. */

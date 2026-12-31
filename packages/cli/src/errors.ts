@@ -493,6 +493,17 @@ export class PlanDiverged extends Data.TaggedError("PlanDiverged")<{
 	readonly divergences: Arr.NonEmptyReadonlyArray<DivergedPlan>
 }> {}
 
+/**
+ * grant-offer: no committed installation in the project declares an external offer role
+ * `o__<publisher>__<consumer>` for the named consumer root; nothing was granted (GZ0943).
+ */
+export class OfferNotDeclared extends Data.TaggedError("OfferNotDeclared")<{
+	readonly configFile: string
+	readonly consumer: string
+	readonly publishers: Arr.NonEmptyReadonlyArray<string>
+	readonly offeredConsumers: ReadonlyArray<string>
+}> {}
+
 /** The database refused a statement, or the connection failed (GZ0922). */
 export class DatabaseFault extends Data.TaggedError("DatabaseFault")<{ readonly detail: string }> {}
 
@@ -545,6 +556,7 @@ export type CliReason =
 	| InternalsFormatOutdated
 	| ExternalCatalogUnfit
 	| PlanDiverged
+	| OfferNotDeclared
 	| DatabaseFault
 
 /** What a reason prints, one line each, and the exit status it ends the process with. */
@@ -662,7 +674,8 @@ const notReadyLine = (configFile: string, u: UnreadyInstallation): string => {
  * documents, or publications), or a generated schema module does not load or lacks a matching login role binding (1);
  * GZ0941 ready / drain / migrate cross: one or more installations have not completed the internals format v1 -> v2
  * upgrade (v1 for ready/cross, or incomplete v2DrainingState for drain/cross); run grizzle migrate first (1);
- * GZ0942 verify: one or more statements diverged from their compiled expected plan (1).
+ * GZ0942 verify: one or more statements diverged from their compiled expected plan (1);
+ * GZ0943 grant-offer: no committed installation in the project declares an external offer role for the named consumer root (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -937,6 +950,17 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 					reason.divergences,
 					(d) => `${d.root} GZ0942 ${d.login} ${d.statement}: ${d.detail}`
 				),
+				status: 1
+			}
+		case "OfferNotDeclared":
+			return {
+				lines: [
+					`${reason.configFile} GZ0943 no committed installation (${Arr.join(reason.publishers, ", ")}) declares an external offer role for consumer ${jsonString(reason.consumer)}; ${
+						Arr.isReadonlyArrayNonEmpty(reason.offeredConsumers)
+							? `declared external consumers: ${Arr.join(reason.offeredConsumers, ", ")}`
+							: "no external offer roles are declared in the latest committed snapshots"
+					}`
+				],
 				status: 1
 			}
 		case "DatabaseFault":
