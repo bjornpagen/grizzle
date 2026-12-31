@@ -1386,7 +1386,7 @@ fkSatisfiedBySplitRead mutatedParents postLockFills nc =
     _ => False
   where
     exprText : SqlExpr ar NotNull -> String
-    exprText = render . exprSql bare
+    exprText e = printSelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr e DerivedLabel ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset)
 
     sameExpr : SqlExpr ar NotNull -> SqlExpr ar NotNull -> Bool
     sameExpr a b = exprText a == exprText b
