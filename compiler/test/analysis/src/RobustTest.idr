@@ -473,6 +473,32 @@ secondaryUnique = MkCatalogue
   [ writer "importUsers" (stmt (inGroup "org" "org" (acc "user" (Ins KeyOrder WithSecondaryUnique))) []) [] ]
   []
 
+||| Two batch inserts into a relation whose secondary unique / overlap exclusion indexes all include its declared lock
+||| group's lead: calls on distinct group keys never wait on each other in the secondary index, while unlocked multi-row
+||| calls on the same key can still deadlock, so the declared lock group serializes them with zero whole-relation lock.
+groupScopedSecondaryUnique : Catalogue
+groupScopedSecondaryUnique = MkCatalogue
+  [ writer "importSeats" (stmt (inGroup "student" "student" (acc "seat" (Ins KeyOrder GroupScopedUnique))) []) [] ]
+  []
+
+||| A batch update touching a group-scoped secondary unique column (`GroupKeyColumns`) stays serialized by the declared
+||| lock group while still requiring serialization against concurrent calls on the same key.
+groupScopedKeyUpdate : Catalogue
+groupScopedKeyUpdate = MkCatalogue
+  [ writer "moveSeats" (stmt (inGroup "student" "student" (acc "seat" (KeyUpd KeyOrder GroupKeyColumns key v))) []) [] ]
+  []
+
+||| A write whose leading SplitRead binds its declared lock group stays keyed at lock point 0 (zero whole-relation lock).
+splitReadKeyed : Catalogue
+splitReadKeyed = MkCatalogue
+  [ MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch (userNameLit "saveAnswer")))
+      (WriteBody (MkNonEmpty (MkStratumBody
+        [ MkSplitRead (FeedsChange 0)
+            (MkNonEmpty (MkReadAccess (rel "sitting") (PredRead v v)) [])
+            [(rel "sitting", [MkGroupBinding (Declared (grp "student")) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "student" :& KNil))])] ]
+        (MkNonEmpty (stmt (inGroup "student" "student" (acc "sitting" (KeyUpd OneRow NonKeyColumns noAttrs v))) []) [])) []) []) ]
+  []
+
 ||| A child insert's foreign key check (`FOR KEY SHARE` on the parent, PostgreSQL's own) is out of the summary
 ||| graph but its row lock counts: against a program deleting the parent then the children in the other order,
 ||| the row order cycles until one relation is serialized.
@@ -571,6 +597,8 @@ recordedCases : List Outcome
 recordedCases =
   [ roundTrip "recorded: transfer reads back as itself" transfer
   , roundTrip "recorded: a key read from a split read reads back as itself" factIdentityFromRead
+  , roundTrip "recorded: keyed split read reads back as itself" splitReadKeyed
+  , roundTrip "recorded: group-scoped secondary unique reads back as itself" groupScopedSecondaryUnique
   , MkOutcome "recorded: a lock point past the programs is refused on reading"
       (case recordedGenerationFromJson (pointPast counter) of { Left (NotItsPlan _) => True; _ => False }) "" ]
   where
@@ -763,6 +791,12 @@ cases =
   ++ expectUnlockedRefused "derived parent, keyed" derivedParentKeyed
   ++ expectPlan "secondary unique" secondaryUnique [(0, "relation user")]
   ++ expectUnlockedRefused "secondary unique" secondaryUnique
+  ++ expectPlan "group-scoped secondary unique" groupScopedSecondaryUnique [(0, "group student[1]")]
+  ++ expectUnlockedRefused "group-scoped secondary unique" groupScopedSecondaryUnique
+  ++ expectPlan "group-scoped key update" groupScopedKeyUpdate [(0, "group student[1]")]
+  ++ expectUnlockedRefused "group-scoped key update" groupScopedKeyUpdate
+  ++ expectPlan "split read keyed" splitReadKeyed [(0, "group student[1]")]
+  ++ expectUnlockedRefused "split read keyed" splitReadKeyed
   ++ expectUnlockedRefused "native foreign key" nativeForeignKey
   ++ expectPlan "fact identity from a read" factIdentityFromRead [(0, "group factIdentity[1]"), (1, "group factIdentity[1]")]
   ++ expectUnlockedRefused "fact identity from a read" factIdentityFromRead

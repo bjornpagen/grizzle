@@ -233,7 +233,7 @@ relationNeeds : Context -> RelRef -> List LockNeed
 relationNeeds ctx r =
   let lockers = lockersOf ctx.lockers r
       byGroup = if any (\c => entersSecondaryUnique c.sample.op) lockers then Missing
-                else commonGroup (if any (\c => opInserts c.sample.op) lockers then declaredOnly else groupsOf) lockers
+                else commonGroup (if any (\c => orB (opInserts c.sample.op) (entersGroupScopedUnique c.sample.op)) lockers then declaredOnly else groupsOf) lockers
    in foldl (\acc, c => foldl (\a, n => addNeed n a) acc (needOf byGroup c)) [] lockers
   where
     -- The class's lockable groups, read off its targets (never its sample's bindings: a binding whose key is not
@@ -795,10 +795,10 @@ latePoints cat = go 0 cat.programs emptyMap
     go _ [] m = m
     go i (p :: ps) m = let lp = lateLockPoint p in go (S i) ps (if lp > 0 then insertMap i lp m else m)
 
-planCounted : (cat : Catalogue) -> (Outcome (RobustPlan cat), PlanWork)
-planCounted cat =
+planFromPoints : (cat : Catalogue) -> TotalMap Nat Nat -> (Outcome (RobustPlan cat), PlanWork)
+planFromPoints cat startLps =
   let coord = decideCoordination cat
-   in go coord (S (length cat.programs)) (latePoints cat) (MkPlanWork 0 0 0 0 0 0)
+   in go coord (S (length cat.programs)) startLps (MkPlanWork 0 0 0 0 0 0)
   where
     add : PlanWork -> PlanWork -> PlanWork
     add a b = MkPlanWork (max a.graphSize b.graphSize) (a.needs + b.needs) (a.searchPasses + b.searchPasses)
@@ -826,6 +826,9 @@ planCounted cat =
               [] => (Internal (MkIce InAnalysisRobust (faultOf (the (PlanCheck cat plan) (NotRobust c)))), w')
               early => go coord' fuel' (foldl (\m, p => deleteMap p m) lps' early) w'
           fault => (Internal (MkIce InAnalysisRobust (faultOf fault)), w')
+
+planCounted : (cat : Catalogue) -> (Outcome (RobustPlan cat), PlanWork)
+planCounted cat = planFromPoints cat (latePoints cat)
 
 ||| The plan of a catalogue: serve the dangerous cycles' counterflow links, rank or serialize the row locks, prune
 ||| to an inclusion-minimal plan, and check it. A write function whose keys need a read takes its locks after that
@@ -893,16 +896,16 @@ syncSourceLocks rels match rp =
           Missing => False
           Found es => any (\e => andB (e.pos < lp) (memberMap e.access.rel sourceMap)) es.effects
       moved = filter prePoint (mapKeys lps0)
-      (ctx, baseHoldings) = case moved of
-        [] => (ctx0, planHoldings rp.plan)
-        _ => let lps1 = foldl (\m, p => deleteMap p m) lps0 moved
-                 (replanned, _) = planWith cat lps1 in
-             (contextOf cat lps1, planHoldings replanned)
-      allWrites = filter (\es => not es.snapshotRead) (map snd (mapToList ctx.effects))
-      plan = finish ctx (foldl (syncSource ctx match allWrites) baseHoldings sources) in
-  case checkPlan cat plan of
-    PlanHolds r d => Done (MkRobustPlan plan r d)
-    fault => Internal (MkIce InAnalysisRobust (faultOf fault))
+      baseOutcome = case moved of
+        [] => Done rp
+        _ => fst (planFromPoints cat (foldl (\m, p => deleteMap p m) lps0 moved)) in
+  andThen baseOutcome (\rpBase =>
+    let ctx = contextOf cat (planPoints rpBase.plan)
+        allWrites = filter (\es => not es.snapshotRead) (map snd (mapToList ctx.effects))
+        plan = finish ctx (foldl (syncSource ctx match allWrites) (planHoldings rpBase.plan) sources) in
+    case checkPlan cat plan of
+      PlanHolds r d => Done (MkRobustPlan plan r d)
+      fault => Internal (MkIce InAnalysisRobust (faultOf fault)))
 
 ||| A guard and the writers of its source synchronize even when the graph needs no lock for serializability alone.
 ||| Any write program with a late lock point that reads a guard source before its lock point is moved to lock point 0

@@ -36,11 +36,11 @@ rowLockOf (KeySel _) = NoRowLock
 rowLockOf (PredSel _ _) = NoRowLock
 rowLockOf (Ins o _) = TakesRows InsertKeyRow o
 rowLockOf (KeyUpd o NonKeyColumns _ _) = TakesRows NoKeyUpdateRow o
+rowLockOf (KeyUpd o GroupKeyColumns _ _) = TakesRows UpdateRow o
 rowLockOf (KeyUpd o KeyColumns _ _) = TakesRows UpdateRow o
-rowLockOf (KeyUpd o SecondaryUniqueColumns _ _) = TakesRows UpdateRow o
 rowLockOf (PredUpd o NonKeyColumns _ _ _) = TakesRows NoKeyUpdateRow o
+rowLockOf (PredUpd o GroupKeyColumns _ _ _) = TakesRows UpdateRow o
 rowLockOf (PredUpd o KeyColumns _ _ _) = TakesRows UpdateRow o
-rowLockOf (PredUpd o SecondaryUniqueColumns _ _ _) = TakesRows UpdateRow o
 rowLockOf (KeyDel o) = TakesRows UpdateRow o
 rowLockOf (PredDel o _) = TakesRows UpdateRow o
 rowLockOf (KeyLock o ForKeyShare _) = TakesRows KeyShareRow o
@@ -65,19 +65,20 @@ rowLockMode e = case rowLockOf e.access.op of
   NoRowLock => Missing
   TakesRows m o => Found (m, o)
 
-||| Whether an access waits in a cross-group secondary unique or overlap exclusion index: an insert entering one, or
-||| an update writing a column of one (`SecondaryUniqueColumns`). Such a wait crosses lock-group keys, so only the
-||| relation's own lock serializes it, and its index order need not match primary-key order. An update touching only
-||| primary/FK/group-partitioned key columns (`KeyColumns`) takes `FOR UPDATE` on the heap row without crossing groups.
+||| Whether an access waits in a cross-group secondary unique index: an insert entering a secondary unique/exclusion
+||| index that does not cover the relation's declared lock group's lead, or an update writing a column of one. Such a
+||| wait can cross lock-group keys, so only the relation's own lock serializes it, and its index order is not the
+||| order the statement takes rows in.
 export
 entersSecondaryUnique : AccessOp -> Bool
 entersSecondaryUnique (Ins _ WithSecondaryUnique) = True
-entersSecondaryUnique (KeyUpd _ SecondaryUniqueColumns _ _) = True
-entersSecondaryUnique (PredUpd _ SecondaryUniqueColumns _ _ _) = True
-entersSecondaryUnique (KeyUpd _ KeyColumns _ _) = False
-entersSecondaryUnique (PredUpd _ KeyColumns _ _ _) = False
+entersSecondaryUnique (KeyUpd _ KeyColumns _ _) = True
+entersSecondaryUnique (PredUpd _ KeyColumns _ _ _) = True
+entersSecondaryUnique (Ins _ GroupScopedUnique) = False
 entersSecondaryUnique (Ins _ KeySlotOnly) = False
+entersSecondaryUnique (KeyUpd _ GroupKeyColumns _ _) = False
 entersSecondaryUnique (KeyUpd _ NonKeyColumns _ _) = False
+entersSecondaryUnique (PredUpd _ GroupKeyColumns _ _ _) = False
 entersSecondaryUnique (PredUpd _ NonKeyColumns _ _ _) = False
 entersSecondaryUnique (KeySel _) = False
 entersSecondaryUnique (PredSel _ _) = False
@@ -85,6 +86,17 @@ entersSecondaryUnique (KeyDel _) = False
 entersSecondaryUnique (PredDel _ _) = False
 entersSecondaryUnique (KeyLock _ _ _) = False
 entersSecondaryUnique (PredLock _ _ _) = False
+
+||| Whether an access waits in a secondary unique/exclusion index whose equality columns all include the relation's
+||| declared lock group's lead: two calls holding different keys of the declared lock group (or its grain) can never
+||| collide in the index, so the declared lock group serializes it, though an unlocked multi-row statement can still
+||| deadlock within a single group key because the secondary index order differs from primary-key order.
+export
+entersGroupScopedUnique : AccessOp -> Bool
+entersGroupScopedUnique (Ins _ GroupScopedUnique) = True
+entersGroupScopedUnique (KeyUpd _ GroupKeyColumns _ _) = True
+entersGroupScopedUnique (PredUpd _ GroupKeyColumns _ _ _) = True
+entersGroupScopedUnique _ = False
 
 takesRows : AccessOp -> Bool
 takesRows op = case rowLockOf op of
@@ -130,8 +142,10 @@ rowLinkOf c d = case (rowModeOf c.sample.op, rowModeOf d.sample.op) of
     else
       let ss = if orB (entersSecondaryUnique c.sample.op) (entersSecondaryUnique d.sample.op)
                  then serializerOfLocks c d (RelationLock c.sample.rel) (RelationLock d.sample.rel)
-                 else concatMap (\s => let (tc, td) = serializerTargets s in serializerOfLocks c d tc td)
-                        (filter (keyWaitServes (orB (inserts mc) (inserts md))) (neToList (serializersOf c.sample d.sample)))
+                 else let needsDeclared = orB (orB (inserts mc) (inserts md))
+                                              (orB (entersGroupScopedUnique c.sample.op) (entersGroupScopedUnique d.sample.op))
+                       in concatMap (\s => let (tc, td) = serializerTargets s in serializerOfLocks c d tc td)
+                            (filter (keyWaitServes needsDeclared) (neToList (serializersOf c.sample d.sample)))
        in [MkRowLink c.classId d.classId ss]
   _ => []
 
@@ -197,7 +211,7 @@ exposedOf set es = filter (\e => memberMap (es.program, e.pos, e.sub) set) es.ef
 unordered : Effect -> Bool
 unordered e = case rowLockMode e of
   Found (_, ScanOrder) => True
-  Found (_, KeyOrder) => entersSecondaryUnique e.access.op
+  Found (_, KeyOrder) => orB (entersSecondaryUnique e.access.op) (entersGroupScopedUnique e.access.op)
   Found (_, OneRow) => False
   Missing => False
 
