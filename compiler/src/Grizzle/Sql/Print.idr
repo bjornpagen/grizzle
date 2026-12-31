@@ -1732,6 +1732,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
         share : SharedRowLock -> Sql
         share KeyShareRows = kws [KFor, KKey, KShare]
         share ShareRows = kws [KFor, KShare]
+        share LockNoKeyUpdate = kws [KFor, KNo, KKey, KUpdate]
 
     ctes : List (Cte p) -> List Sql
     ctes [] = []
@@ -2201,8 +2202,10 @@ mutual
   stmtLines mode _ isLocal _ _ fillGroup pr (PlCheck g c) = checkLines mode isLocal fillGroup pr g c
   stmtLines _ _ _ _ _ _ pr (PlJudgeCheck g st c call) =
     applyCheckGuard pr g (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c)
-  stmtLines mode _ _ _ _ _ pr (PlKeyed b a r ks c []) = keyedLines mode pr (adviceOf a) b r ks c
-  stmtLines mode _ _ _ _ _ pr (PlKeyed b a r ks c (r0 :: rs)) = nativeLines mode pr (keyedLines mode pr (adviceOf a) b r ks c) (r0 ::: rs)
+  stmtLines mode _ _ _ _ fillGroup pr (PlKeyed b a r ks c []) =
+    guardedBy pr (keyedNonEmptyGuard fillGroup b) (keyedLines mode pr (adviceOf a) b r ks c)
+  stmtLines mode _ _ _ _ fillGroup pr (PlKeyed b a r ks c (r0 :: rs)) =
+    guardedBy pr (keyedNonEmptyGuard fillGroup b) (nativeLines mode pr (keyedLines mode pr (adviceOf a) b r ks c) (r0 ::: rs))
   stmtLines mode inLoop _ isTextLocal _ fillGroup pr (PlFill f) = fillLines mode inLoop isTextLocal fillGroup pr f
   stmtLines mode _ isLocal isTextLocal isTextIdent fillGroup pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
     line (kw KLoop)

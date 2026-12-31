@@ -845,9 +845,11 @@ fillGroupOf before stmts = lookupGroup (map (.into) (before ++ stmtFills stmts))
     lookupGroup [] _ _ = Nothing
     lookupGroup (g :: gs) idx k = if elem k (forget g) then Just idx else lookupGroup gs (S idx) k
 
--- Whether a `SelectStmt` contains any side-effecting CTE (`BodyInsert`, `BodyUpdate`, `BodyDelete`, or `MkLockCte`)
--- at any nesting depth: a statement carrying a DML or row-lock CTE has side effects and must never be skipped by an
--- empty-delta guard.
+-- Whether a `SelectStmt` contains any DML CTE (`BodyInsert`, `BodyUpdate`, `BodyDelete`) at any nesting depth: a
+-- statement carrying a DML CTE has unconditional side effects and must never be skipped by `stmtNonEmptyGuard`.
+-- Lock CTEs (`MkLockCte`) are NOT unconditionally side-effecting here because `ctesGuard` requires every `MkLockCte`'s
+-- `FROM` clause itself to be empty-guarded (and unions those guard arrays into the statement's guard), so when all
+-- returned arrays are empty the lock CTE reads 0 rows and acquires 0 row locks.
 mutual
   stmtHasSideEffectCte : SelectStmt ar -> Bool
   stmtHasSideEffectCte (MkSelectStmt cs body _ _ _) = ctesHaveSideEffect cs || bodyHasSideEffect body
@@ -857,7 +859,7 @@ mutual
   ctesHaveSideEffect (MkCte _ _ _ (BodySelect sq) :: rest) = stmtHasSideEffectCte sq || ctesHaveSideEffect rest
   ctesHaveSideEffect (MkCte _ _ _ _ :: _) = True
   ctesHaveSideEffect (MkRecursiveCte _ _ b s :: rest) = coreHasSideEffect b || coreHasSideEffect s || ctesHaveSideEffect rest
-  ctesHaveSideEffect (MkLockCte _ _ _ _ _ _ _ :: _) = True
+  ctesHaveSideEffect (MkLockCte _ _ from _ _ _ _ :: rest) = fromsHaveSideEffect from || ctesHaveSideEffect rest
 
   bodyHasSideEffect : SelectBody ar -> Bool
   bodyHasSideEffect (BodySingle c) = coreHasSideEffect c
@@ -879,10 +881,18 @@ mutual
   fromHasSideEffect (FromJoin _ l r) = fromHasSideEffect l || fromHasSideEffect r
   fromHasSideEffect _ = False
 
+-- Unwrap a parameter reference through any outer `ECast` (e.g. `Plan.Project.throughText`'s `p__k::text[]` cast on
+-- composite/sum arrays), so empty-delta and single-unnest guards work identically on sum-column tables (`NEW-2`).
+unwrapParam : SqlExpr ar NotNull -> Maybe (Fin ar)
+unwrapParam (EParam k) = Just k
+unwrapParam (ECast e _) = unwrapParam e
+unwrapParam _ = Nothing
+
 ||| Syntactic empty-delta guard for a check query: returns a non-empty list `[k1, k2, ...]` of local array parameters
 ||| satisfying `isLocal` whenever `cardinality(p__k1) = 0 AND cardinality(p__k2) = 0 AND ...` mathematically guarantees
-||| `stmt` produces 0 rows and performs no row-lock or DML side effects (no DML or lock CTE anywhere, every `FromUnnest`
-||| checked across all its arrays — collapsing to one representative only when `fillGroup` proves every array shares one
+||| `stmt` produces 0 rows and performs no row-lock or DML side effects (no DML CTE anywhere, every `MkLockCte`'s `FROM`
+||| clause empty-guarded and merged into the guard, every `FromUnnest` checked across all its arrays — unwrapping
+||| `ECast (EParam k) _` and collapsing to one representative only when `fillGroup` proves every array shares one
 ||| `SplitFill`, else ORing all local arrays, or omitting the guard if any array is non-local — and every union arm
 ||| having non-empty `GROUP BY` or aggregate-free ungrouped selects). Returns `[]` otherwise.
 export
@@ -892,34 +902,40 @@ stmtNonEmptyGuard isLocal fillGroup stmt =
   where
     allLocalParams : List (SqlExpr ar NotNull) -> Maybe (List (Fin ar))
     allLocalParams [] = Just []
-    allLocalParams (EParam k :: rest) =
-      if isLocal k then map (k ::) (allLocalParams rest) else Nothing
-    allLocalParams (_ :: _) = Nothing
+    allLocalParams (e :: rest) = case unwrapParam e of
+      Just k => if isLocal k then map (k ::) (allLocalParams rest) else Nothing
+      Nothing => Nothing
 
     unnestGuard : List1 (SqlExpr ar NotNull) -> Maybe (List1 (Fin ar))
-    unnestGuard (EParam k0 ::: rest) =
-      if not (isLocal k0) then Nothing
-      else case allLocalParams rest of
-        Nothing => Nothing
-        Just ks => case fillGroup k0 of
-          Just g => if all (\k => fillGroup k == Just g) ks
-                      then Just (k0 ::: [])
-                      else Just (nubList1Fin (k0 ::: ks))
-          Nothing => Just (nubList1Fin (k0 ::: ks))
-    unnestGuard _ = Nothing
+    unnestGuard (e0 ::: rest) = case unwrapParam e0 of
+      Nothing => Nothing
+      Just k0 =>
+        if not (isLocal k0) then Nothing
+        else case allLocalParams rest of
+          Nothing => Nothing
+          Just ks => case fillGroup k0 of
+            Just g => if all (\k => fillGroup k == Just g) ks
+                        then Just (k0 ::: [])
+                        else Just (nubList1Fin (k0 ::: ks))
+            Nothing => Just (nubList1Fin (k0 ::: ks))
 
     mutual
       stmtGuard : List (SqlIdent, List1 (Fin ar)) -> SelectStmt ar -> Maybe (List1 (Fin ar))
-      stmtGuard ctes (MkSelectStmt cs body _ _ _) = case ctesGuard ctes cs of
+      stmtGuard ctes (MkSelectStmt cs body _ _ _) = case ctesGuard ctes [] cs of
         Nothing => Nothing
-        Just ctes' => bodyGuard ctes' body
+        Just (ctes', lockGs) => case bodyGuard ctes' body of
+          Nothing => Nothing
+          Just bg => Just (nubList1Fin (bg.head ::: (bg.tail ++ lockGs)))
 
-      ctesGuard : List (SqlIdent, List1 (Fin ar)) -> List (Cte ar) -> Maybe (List (SqlIdent, List1 (Fin ar)))
-      ctesGuard acc [] = Just acc
-      ctesGuard acc (MkCte nm _ _ (BodySelect sq) :: rest) =
+      ctesGuard : List (SqlIdent, List1 (Fin ar)) -> List (Fin ar) -> List (Cte ar) -> Maybe (List (SqlIdent, List1 (Fin ar)), List (Fin ar))
+      ctesGuard acc lockGs [] = Just (acc, lockGs)
+      ctesGuard acc lockGs (MkCte nm _ _ (BodySelect sq) :: rest) =
         let acc' = case stmtGuard acc sq of { Just gs => (nm, gs) :: acc; Nothing => acc } in
-        ctesGuard acc' rest
-      ctesGuard _ (_ :: _) = Nothing
+        ctesGuard acc' lockGs rest
+      ctesGuard acc lockGs (MkLockCte nm _ from _ _ _ _ :: rest) = case fromListGuard acc from of
+        Nothing => Nothing
+        Just gs => ctesGuard ((nm, gs) :: acc) (forget gs ++ lockGs) rest
+      ctesGuard _ _ (_ :: _) = Nothing
 
       bodyGuard : List (SqlIdent, List1 (Fin ar)) -> SelectBody ar -> Maybe (List1 (Fin ar))
       bodyGuard ctes (BodySingle core) = coreGuard ctes core
@@ -962,19 +978,30 @@ bodyNonEmptyGuard fillGroup (BodyInsert (MkInsertStmt [] _ _ _ (InsertSelect q) 
   stmtNonEmptyGuard (const True) fillGroup q
 bodyNonEmptyGuard _ _ = []
 
+||| Array parameters guarding a `PlKeyed` (`DmlKeyed`) `UPDATE`/`DELETE` statement whose leading input CTE `q_s`
+||| (`MkCte _ _ _ (BodySelect sq)`) feeds every downstream CTE (`q_t`, watch append, `unheld`, `twice`): when all
+||| returned parameters are empty, `q_s` produces 0 rows, 0 target rows are modified, and 0 violations can occur (`NEW-4`).
+export
+keyedNonEmptyGuard : {0 ar : Nat} -> (Fin ar -> Maybe Nat) -> SqlBody ar -> List (Fin ar)
+keyedNonEmptyGuard fillGroup (BodySelect (MkSelectStmt (MkCte _ _ _ (BodySelect sq) :: _) _ _ _ _)) =
+  stmtNonEmptyGuard (const True) fillGroup sq
+keyedNonEmptyGuard _ _ = []
+
 ||| Single-unnest `GROUP BY ... HAVING count(*) > 1` duplicate-key check over an array whose row count equals
 ||| `cardinality(k)`: a 0- or 1-row array can never satisfy `count(*) > 1`, so `IF cardinality(k) > 1 THEN` suffices.
 export
 singleUnnestGroupDup : {0 ar : Nat} -> (Fin ar -> Maybe Nat) -> SelectStmt ar -> Maybe (Fin ar)
 singleUnnestGroupDup fillGroup
-  (MkSelectStmt [] (BodySingle (MkSelectCore _ _ [FromUnnest (EParam k ::: rest) _ _] NoWhere (_ :: _) (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1)))))) _ _ _) =
-    if sameWidth rest then Just k else Nothing
+  (MkSelectStmt [] (BodySingle (MkSelectCore _ _ [FromUnnest (e0 ::: rest) _ _] NoWhere (_ :: _) (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1)))))) _ _ _) =
+    case unwrapParam e0 of
+      Nothing => Nothing
+      Just k => if sameWidth k rest then Just k else Nothing
   where
-    sameWidth : List (SqlExpr ar NotNull) -> Bool
-    sameWidth [] = True
-    sameWidth xs = case fillGroup k of
+    sameWidth : Fin ar -> List (SqlExpr ar NotNull) -> Bool
+    sameWidth _ [] = True
+    sameWidth k xs = case fillGroup k of
       Nothing => False
-      Just g => all (\e => case e of { EParam k' => fillGroup k' == Just g; _ => False }) xs
+      Just g => all (\e => case unwrapParam e of { Just k' => fillGroup k' == Just g; Nothing => False }) xs
 singleUnnestGroupDup _ _ = Nothing
 
 ||| Lead array parameter `k` of a pure single-unnest `INSERT ... SELECT` source (optionally wrapped in one non-lateral
@@ -989,11 +1016,13 @@ singleUnnestInsertLead fillGroup stmt =
     sameWidth _ [] = True
     sameWidth k xs = case fillGroup k of
       Nothing => False
-      Just g => all (\e => case e of { EParam k' => fillGroup k' == Just g; _ => False }) xs
+      Just g => all (\e => case unwrapParam e of { Just k' => fillGroup k' == Just g; Nothing => False }) xs
 
     unwrapCore : SelectCore ar -> Maybe (Fin ar)
-    unwrapCore (MkSelectCore _ _ [FromUnnest (EParam k ::: rest) _ _] _ [] NoHaving) =
-      if sameWidth k rest then Just k else Nothing
+    unwrapCore (MkSelectCore _ _ [FromUnnest (e0 ::: rest) _ _] _ [] NoHaving) =
+      case unwrapParam e0 of
+        Nothing => Nothing
+        Just k => if sameWidth k rest then Just k else Nothing
     unwrapCore _ = Nothing
 
     unwrap : SelectStmt ar -> Maybe (Fin ar)

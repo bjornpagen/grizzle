@@ -837,51 +837,54 @@ export
 planLocks : (cat : Catalogue) -> Outcome (RobustPlan cat)
 planLocks cat = fst (planCounted cat)
 
-||| A guard and the writers of its source synchronize even when the graph needs no lock for
-||| serializability alone. Any write program with a late lock point that reads a guard source before its
-||| lock point is moved to lock point 0 and replanned so the guard lock precedes every read of the guard
-||| source; then every planned hold is kept, guard source locks are added, and the whole plan is rechecked.
-export
-guardLocks : {cat : Catalogue} -> List RelRef -> RobustPlan cat -> Outcome (RobustPlan cat)
-guardLocks [] rp = Done rp
-guardLocks rels rp =
-  let sources = mapFromList (map (\r => (r, ())) rels)
-      lps0 = planPoints rp.plan
-      ctx0 = contextOf cat lps0
-      prePoint = \p => case lookupMap p lps0 of
-        Missing => False
-        Found lp => case lookupMap p ctx0.effects of
-          Missing => False
-          Found es => any (\e => andB (e.pos < lp) (memberMap e.access.rel sources)) es.effects
-      moved = filter prePoint (mapKeys lps0)
-      (ctx, baseHoldings) = case moved of
-        [] => (ctx0, planHoldings rp.plan)
-        _ => let lps1 = foldl (\m, p => deleteMap p m) lps0 moved
-                 (replanned, _) = planWith cat lps1 in
-             (contextOf cat lps1, planHoldings replanned)
-      takeFor = \h, es => if es.snapshotRead then h else
-        foldl (\acc, e => if memberMap e.access.rel sources
-                            then hold ctx es.program (RelationLock e.access.rel) acc
-                            else acc) h es.effects
-      plan = finish ctx (foldl takeFor baseHoldings (map snd (mapToList ctx.effects))) in
-  case checkPlan cat plan of
-    PlanHolds r d => Done (MkRobustPlan plan r d)
-    fault => Internal (MkIce InAnalysisRobust (faultOf fault))
+lockPointAt : Context -> Nat -> Nat
+lockPointAt ctx p = case lookupMap p ctx.graph.lockPoints of
+  Found lp => lp
+  Missing => 0
 
-||| Pre-state outcome arms and writers of the relations those arms read synchronize even when the summary graph needs no
-||| lock for serializability alone, so a pre-state arm's decision stays valid until commit. Whenever every write-side
-||| access to a pre-state arm's source relation binds a common declared keyed lock group (`Declared g`), every touching
-||| write takes that keyed lock (shared for readers, exclusive for writers) instead of degrading to a whole-relation
-||| lock; otherwise it falls back to `RelationLock`.
-export
-preStateLocks : {cat : Catalogue} -> List (DeclPath, List RelRef) -> RobustPlan cat -> Outcome (RobustPlan cat)
-preStateLocks [] rp = Done rp
-preStateLocks entries rp =
-  let sources = nub (concatMap snd entries)
+usableDeclaredBindings : Context -> Nat -> Access -> List GroupBinding
+usableDeclaredBindings ctx p a =
+  let lp = lockPointAt ctx p in
+  filter (\b => case b.bindGroup of
+                  Declared _ => keyNeedsRead b.bindKey <= lp
+                  _ => False) a.binds
+
+||| The smallest declared keyed lock group bound (and usable at each program's lock point) by every
+||| write-side effect matching `match` on `src`, if any.
+commonDeclared : Context -> (Nat -> RelRef -> Effect -> Bool) -> List EffectSet -> RelRef -> Lookup GroupId
+commonDeclared ctx match allWrites src =
+  let touches = concatMap (\es => map (\e => (es.program, e)) (filter (match es.program src) es.effects)) allWrites in
+  case touches of
+    [] => Missing
+    ((p0, e0) :: more) =>
+      let gs0 = map (.bindGroup) (usableDeclaredBindings ctx p0 e0.access) in
+      headLookup (sort (filter (\g => all (\(p, e) => any (\b => b.bindGroup == g) (usableDeclaredBindings ctx p e.access)) more) gs0))
+
+||| Synchronize every write-side effect matching `match` on `src`: by their common declared keyed lock group
+||| when one covers every matching effect at its program's lock point, else by `RelationLock src`.
+syncSource : Context -> (Nat -> RelRef -> Effect -> Bool) -> List EffectSet -> Holdings -> RelRef -> Holdings
+syncSource ctx match allWrites h src = case commonDeclared ctx match allWrites src of
+  Found g =>
+    foldl (\acc, es =>
+      foldl (\acc', e =>
+        if match es.program src e
+          then case filter (\b => b.bindGroup == g) (usableDeclaredBindings ctx es.program e.access) of
+                 [] => hold ctx es.program (RelationLock src) acc'
+                 bs => foldl (\a, b => hold ctx es.program (GroupAt b.bindGroup b.bindKey) a) acc' bs
+          else acc') acc es.effects) h allWrites
+  Missing =>
+    foldl (\acc, es =>
+      foldl (\acc', e =>
+        if match es.program src e then hold ctx es.program (RelationLock src) acc' else acc') acc es.effects) h allWrites
+
+||| Move any write program with a late lock point that reads a source relation before its lock point to lock
+||| point 0 and replan, then synchronize every write-side effect matching `match` on each source relation and
+||| recheck the resulting plan.
+syncSourceLocks : {cat : Catalogue} -> List RelRef -> (Nat -> RelRef -> Effect -> Bool) -> RobustPlan cat -> Outcome (RobustPlan cat)
+syncSourceLocks [] _ rp = Done rp
+syncSourceLocks rels match rp =
+  let sources = nub rels
       sourceMap = mapFromList (map (\r => (r, ())) sources)
-      prePaths = mapFromList (map (\(p, _) => (p, ())) entries)
-      preProgIdx = foldl (\m, (i, pf) => if memberMap pf.path prePaths then insertMap i () m else m)
-                         emptyMap (zip [0 .. length cat.programs] cat.programs)
       lps0 = planPoints rp.plan
       ctx0 = contextOf cat lps0
       prePoint = \p => case lookupMap p lps0 of
@@ -896,42 +899,36 @@ preStateLocks entries rp =
                  (replanned, _) = planWith cat lps1 in
              (contextOf cat lps1, planHoldings replanned)
       allWrites = filter (\es => not es.snapshotRead) (map snd (mapToList ctx.effects))
-      plan = finish ctx (foldl (syncSource ctx preProgIdx allWrites) baseHoldings sources) in
+      plan = finish ctx (foldl (syncSource ctx match allWrites) baseHoldings sources) in
   case checkPlan cat plan of
     PlanHolds r d => Done (MkRobustPlan plan r d)
     fault => Internal (MkIce InAnalysisRobust (faultOf fault))
-  where
-    syncEffect : TotalMap Nat () -> Nat -> RelRef -> Effect -> Bool
-    syncEffect preProgIdx prog src e =
-      andB (e.access.rel == src)
-           (orB (opWrites e.access.op) (andB (e.pos == 0) (memberMap prog preProgIdx)))
 
-    declaredGroups : Access -> List GroupId
-    declaredGroups a = map (.bindGroup) (filter (\b => case b.bindGroup of { Declared _ => True; _ => False }) a.binds)
+||| A guard and the writers of its source synchronize even when the graph needs no lock for serializability alone.
+||| Any write program with a late lock point that reads a guard source before its lock point is moved to lock point 0
+||| and replanned so the guard lock precedes every read of the guard source; whenever every write-side access touching
+||| a guard source binds a common declared keyed lock group (`Declared g`) usable at its program's lock point, every
+||| touching write takes that keyed lock (shared for readers, exclusive for writers), falling back to `RelationLock`
+||| otherwise.
+export
+guardLocks : {cat : Catalogue} -> List RelRef -> RobustPlan cat -> Outcome (RobustPlan cat)
+guardLocks rels rp = syncSourceLocks rels (\_, src, e => e.access.rel == src) rp
 
-    commonDeclared : TotalMap Nat () -> List EffectSet -> RelRef -> Lookup GroupId
-    commonDeclared preProgIdx allWrites src =
-      let touches = concatMap (\es => filter (syncEffect preProgIdx es.program src) es.effects) allWrites in
-      case touches of
-        [] => Missing
-        (e0 :: more) =>
-          let gs0 = declaredGroups e0.access in
-          headLookup (sort (filter (\g => all (\e => elem g (declaredGroups e.access)) more) gs0))
-
-    syncSource : Context -> TotalMap Nat () -> List EffectSet -> Holdings -> RelRef -> Holdings
-    syncSource ctx preProgIdx allWrites h src = case commonDeclared preProgIdx allWrites src of
-      Found g =>
-        foldl (\acc, es =>
-          foldl (\acc', e =>
-            if syncEffect preProgIdx es.program src e
-              then case findFirst (\b => b.bindGroup == g) e.access.binds of
-                     Found b => hold ctx es.program (GroupAt b.bindGroup b.bindKey) acc'
-                     Missing => hold ctx es.program (RelationLock src) acc'
-              else acc') acc es.effects) h allWrites
-      Missing =>
-        foldl (\acc, es =>
-          foldl (\acc', e =>
-            if syncEffect preProgIdx es.program src e then hold ctx es.program (RelationLock src) acc' else acc') acc es.effects) h allWrites
+||| Pre-state outcome arms and writers of the relations those arms read synchronize even when the summary graph needs no
+||| lock for serializability alone, so a pre-state arm's decision stays valid until commit. Whenever every write-side
+||| access to a pre-state arm's source relation binds a common declared keyed lock group (`Declared g`) usable at its
+||| program's lock point, every touching write takes that keyed lock (shared for readers, exclusive for writers),
+||| falling back to `RelationLock` otherwise.
+export
+preStateLocks : {cat : Catalogue} -> List (DeclPath, List RelRef) -> RobustPlan cat -> Outcome (RobustPlan cat)
+preStateLocks [] rp = Done rp
+preStateLocks entries rp =
+  let prePaths = mapFromList (map (\(p, _) => (p, ())) entries)
+      preProgIdx = foldl (\m, (i, pf) => if memberMap pf.path prePaths then insertMap i () m else m)
+                         emptyMap (zip [0 .. length cat.programs] cat.programs) in
+  syncSourceLocks (concatMap snd entries)
+    (\prog, src, e => andB (e.access.rel == src) (orB (opWrites e.access.op) (andB (e.pos == 0) (memberMap prog preProgIdx))))
+    rp
 
 ||| What planning a catalogue costs, in the terms of its bound (`PlanWork`), summed over its rounds of lock points.
 export

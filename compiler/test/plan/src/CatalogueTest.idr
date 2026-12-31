@@ -388,7 +388,7 @@ stmtText names (ChangeStmt _ access st checks) =
     computedText : WriteAccess {r} p ar -> String
     computedText (InsertRows _ _ _ ccs _) = concatMap (\cc => " computed-check " ++ identText cc.violation.name ++ " " ++ printBody cc.probe.sql) ccs
     computedText _ = ""
-stmtText _ (AppendRun _ st) = "append " ++ printBody st.sql
+stmtText _ (AppendRun _ st) = "append " ++ printBody st.sql ++ " advice " ++ printAdvice st.advice
 stmtText _ (AppendCheck _ _ st) = "append check " ++ printBody st.sql
 stmtText _ (MaintainCall rel st) = "maintain " ++ rel.name.userNameText ++ " " ++ printBody st.sql
 stmtText _ (UniqueCheck _ pr) = "unique check " ++ printBody pr.probe.sql
@@ -1890,7 +1890,7 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
 -- of the work (Plan.Node.leastPlan): held by that law (`keyedAt`), never by one join order, the counts and then the
 -- plans' printed order breaking the tie deterministically; the outer order starts with the walk of g__0.
 currentCountsChecks : Planned -> List String
-currentCountsChecks (MkPlannedReads rs names _) =
+currentCountsChecks (MkPlannedReads rs names ws) =
   one "currentPassCounts" ["q__15", "q__16"]
       [ "SEQ_SCAN(g__0@q__17)"
       , "INDEX_ONLY_SCAN(g__1@q__17 \"checks_core\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__14@q__17 \"checks_core\".\"Refusal__pkey\")"
@@ -1906,6 +1906,21 @@ currentCountsChecks (MkPlannedReads rs names _) =
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
   ++ keyedAt "currentRefusedCounts" "q__19" ["q__16", "q__18"] ["g__5@q__16", "g__3@q__16", "g__4@q__16", "g__13@q__18", "g__11@q__18"]
   ++ oneFanOut "currentRefusedCounts" ["q__16", "q__18"]
+  ++ (case lookup "loadPullPage" ws of
+        Nothing => ["loadPullPage was not planned"]
+        Just sts =>
+          let appends = filter (isPrefixOf "append ") sts
+              locks = filter (isInfixOf "FOR NO KEY UPDATE OF ") appends
+              advances = filter (\s => isInfixOf "UPDATE \"checks_core\".\"Pull\"" s && not (isInfixOf "FOR NO KEY UPDATE OF " s)) appends
+              noopUpd = filter (\s => isInfixOf "UPDATE \"checks_core\".\"Pull\"" s && not (isInfixOf " + " s) && not (isInfixOf " - " s)) appends in
+          (if isNil locks then ["loadPullPage does not lock owners with FOR NO KEY UPDATE: " ++ show appends] else [])
+          ++ (if length locks == length advances then [] else ["loadPullPage owner lock count (" ++ show (length locks) ++ ") differs from advance count (" ++ show (length advances) ++ ")"])
+          ++ (if isNil noopUpd then [] else ["loadPullPage emits a no-op UPDATE to lock owners: " ++ show noopUpd])
+          ++ concatMap (\s =>
+               (if isInfixOf "AS MATERIALIZED (SELECT 1 FROM (SELECT DISTINCT " s && isInfixOf "ORDER BY g__" s && not (isInfixOf "UPDATE \"" s) then []
+                else ["loadPullPage owner lock has unexpected SQL shape: " ++ s])
+               ++ (if isInfixOf "JOIN_ORDER(" s && isInfixOf "NESTED_LOOP_PLAIN(" s && isInfixOf "INDEX_SCAN(" s && isInfixOf "\"checks_core\".\"Pull__pkey\"" s && isInfixOf "NO_GATHER(" s
+                     then [] else ["loadPullPage owner lock missing PK index-scan advice: " ++ s])) locks)
   where
     -- the work law at `tested`: every term of each tested fence's work (Plan.Node.Work) counts in at most one size, so
     -- the rows its scans visit for one outer row grow with one fan-out, never with one nested in another

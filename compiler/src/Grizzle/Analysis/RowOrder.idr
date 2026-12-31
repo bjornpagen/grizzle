@@ -37,8 +37,10 @@ rowLockOf (PredSel _ _) = NoRowLock
 rowLockOf (Ins o _) = TakesRows InsertKeyRow o
 rowLockOf (KeyUpd o NonKeyColumns _ _) = TakesRows NoKeyUpdateRow o
 rowLockOf (KeyUpd o KeyColumns _ _) = TakesRows UpdateRow o
+rowLockOf (KeyUpd o SecondaryUniqueColumns _ _) = TakesRows UpdateRow o
 rowLockOf (PredUpd o NonKeyColumns _ _ _) = TakesRows NoKeyUpdateRow o
 rowLockOf (PredUpd o KeyColumns _ _ _) = TakesRows UpdateRow o
+rowLockOf (PredUpd o SecondaryUniqueColumns _ _ _) = TakesRows UpdateRow o
 rowLockOf (KeyDel o) = TakesRows UpdateRow o
 rowLockOf (PredDel o _) = TakesRows UpdateRow o
 rowLockOf (KeyLock o ForKeyShare _) = TakesRows KeyShareRow o
@@ -63,14 +65,17 @@ rowLockMode e = case rowLockOf e.access.op of
   NoRowLock => Missing
   TakesRows m o => Found (m, o)
 
-||| Whether an access waits in a secondary unique index: an insert entering one, an update writing a unique
-||| key's column. Such a wait is on a key value, not on a row of any lock group's instance, so only the relation's
-||| own lock serializes it, and its index order is not the order the statement takes rows in.
+||| Whether an access waits in a cross-group secondary unique or overlap exclusion index: an insert entering one, or
+||| an update writing a column of one (`SecondaryUniqueColumns`). Such a wait crosses lock-group keys, so only the
+||| relation's own lock serializes it, and its index order need not match primary-key order. An update touching only
+||| primary/FK/group-partitioned key columns (`KeyColumns`) takes `FOR UPDATE` on the heap row without crossing groups.
 export
 entersSecondaryUnique : AccessOp -> Bool
 entersSecondaryUnique (Ins _ WithSecondaryUnique) = True
-entersSecondaryUnique (KeyUpd _ KeyColumns _ _) = True
-entersSecondaryUnique (PredUpd _ KeyColumns _ _ _) = True
+entersSecondaryUnique (KeyUpd _ SecondaryUniqueColumns _ _) = True
+entersSecondaryUnique (PredUpd _ SecondaryUniqueColumns _ _ _) = True
+entersSecondaryUnique (KeyUpd _ KeyColumns _ _) = False
+entersSecondaryUnique (PredUpd _ KeyColumns _ _ _) = False
 entersSecondaryUnique (Ins _ KeySlotOnly) = False
 entersSecondaryUnique (KeyUpd _ NonKeyColumns _ _) = False
 entersSecondaryUnique (PredUpd _ NonKeyColumns _ _ _) = False

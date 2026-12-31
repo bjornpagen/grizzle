@@ -381,12 +381,13 @@ data RowOrder : Type where
   KeyOrder : RowOrder
   ScanOrder : RowOrder
 
-||| Which columns an update's new versions change, which fixes PostgreSQL's row lock mode: `FOR UPDATE` where a
-||| key column (one a unique index or a foreign key reads) changes, `FOR NO KEY UPDATE` otherwise.
+||| Which columns an update's new versions change, which fixes PostgreSQL's row lock mode (`FOR UPDATE` vs
+||| `FOR NO KEY UPDATE`) and whether the update enters a cross-group secondary unique or overlap exclusion index.
 public export
 data UpdateReach : Type where
   NonKeyColumns : UpdateReach
   KeyColumns : UpdateReach
+  SecondaryUniqueColumns : UpdateReach
 
 ||| Which unique indexes an insert enters: the relation's key alone (whose key leads with the relation's lock
 ||| group, so a conflict there is a conflict on a row of the group's instance), or a secondary unique key as well,
@@ -578,6 +579,7 @@ record SplitRead where
   constructor MkSplitRead
   feeds : SplitFeeds
   splitAccesses : NonEmpty ReadAccess
+  splitBinds : List (QualName, GroupBinding)
 
 ||| One stratum of a write function as it runs: its split reads, then its changes' statements, so its changes read the
 ||| state the strata before it left (the first stratum's split reads run before any other statement of the function).
@@ -615,9 +617,17 @@ programStatements p = case p.body of
   where
     readStatement : NonEmpty ReadAccess -> Statement
     readStatement (MkNonEmpty r rs) = MkStatement (MkNonEmpty (readAccess r) (map readAccess rs))
+    boundRead : List (QualName, GroupBinding) -> ReadAccess -> Access
+    boundRead bs ra =
+      let a = readAccess ra
+          matched = map snd (filter (\(q, _) => q == ra.readRel.relName) bs) in
+      { binds := matched } a
+    splitStatement : SplitRead -> Statement
+    splitStatement sr = case sr.splitAccesses of
+      MkNonEmpty r rs => MkStatement (MkNonEmpty (boundRead sr.splitBinds r) (map (boundRead sr.splitBinds) rs))
     -- a stratum's split reads, then its own statements
     stratumStatements : StratumBody -> NonEmpty Statement
-    stratumStatements b = case map (\r => readStatement r.splitAccesses) b.splitReads of
+    stratumStatements b = case map splitStatement b.splitReads of
       [] => b.statements
       (r :: more) => MkNonEmpty r (more ++ neToList b.statements)
 
@@ -776,6 +786,7 @@ rowsJson ScanOrder = JString "scan"
 reachJson : UpdateReach -> Json
 reachJson NonKeyColumns = JString "nonKey"
 reachJson KeyColumns = JString "key"
+reachJson SecondaryUniqueColumns = JString "secondaryUnique"
 
 lockingJson : LockingRead -> Json
 lockingJson ForKeyShare = JString "forKeyShare"
@@ -818,11 +829,17 @@ readAccessJson r = JObject [("op", readOpJson r.readOp), ("relation", relJson r.
 
 splitReadJson : SplitRead -> Json
 splitReadJson r = case r.feeds of
-  FeedsChange c => JObject [("change", natJson c), ("reads", reads)]
-  FillsLet l => JObject [("let", natJson l), ("reads", reads)]
+  FeedsChange c => JObject (bindsField ++ [("change", natJson c), ("reads", reads)])
+  FillsLet l => JObject (bindsField ++ [("let", natJson l), ("reads", reads)])
   where
     reads : Json
     reads = JArray (map readAccessJson (neToList r.splitAccesses))
+    bindPairJson : (QualName, GroupBinding) -> Json
+    bindPairJson (q, b) = JObject [("binding", bindingJson b), ("relation", qualJson q)]
+    bindsField : List (String, Json)
+    bindsField = case r.splitBinds of
+      [] => []
+      bs => [("binds", JArray (map bindPairJson bs))]
 
 bodyJson : ProgramBody -> Json
 bodyJson (SnapshotRead rs) = tagged "snapshotRead" [("reads", JArray (map readAccessJson (neToList rs)))]
@@ -1006,6 +1023,7 @@ readRows _ = Missing
 readReach : Json -> Lookup UpdateReach
 readReach (JString "nonKey") = Found NonKeyColumns
 readReach (JString "key") = Found KeyColumns
+readReach (JString "secondaryUnique") = Found SecondaryUniqueColumns
 readReach _ = Missing
 
 readLocking : Json -> Lookup LockingRead
@@ -1091,8 +1109,13 @@ readBody j = readThen (field "kind" Found j) pick
         statement : Json -> Lookup Statement
         statement x = mapLookup MkStatement (readNonEmpty decodeAccess x)
         split : Json -> Lookup SplitRead
-        split x = readThen feeds (\f => mapLookup (MkSplitRead f) (field "reads" (readNonEmpty readReadAccess) x))
+        split x = readThen feeds (\f =>
+          readThen (field "reads" (readNonEmpty readReadAccess) x) (\rs =>
+            let bs = case field "binds" (readEach readBindPair) x of { Found xs => xs; Missing => [] } in
+            Found (MkSplitRead f rs bs)))
           where
+            readBindPair : Json -> Lookup (QualName, GroupBinding)
+            readBindPair p = readThen (field "relation" readQual p) (\q => mapLookup (\b => (q, b)) (field "binding" readBinding p))
             feeds : Lookup SplitFeeds
             feeds = case field "change" readNat x of
               Found c => Found (FeedsChange c)
@@ -1539,14 +1562,20 @@ assignedAt (AssignKept rest) (S n) prf = assignedAt rest n prf
 -- How a change finds the input row a key term reads: by the input itself, or by its split read.
 data InputRows = ByInput LetRows | BySplitRead Nat
 
--- The key term a target column is written from.
+-- The key term a target column is written from. When a change has a split read (`BySplitRead n`), preserve lock-point-0
+-- provenance (`KeyParam`, `KeyClaim`, `KeyBatchField`) whenever `c.input` projects that column directly without needing
+-- the split read's output, falling back to `KeyFromRead n` only for columns genuinely produced by the split read (`NEW-1`).
 keyTermAt : {0 k : TypeSpelling} -> InputRows -> (c : Write.Change r ls) -> ColIx {r} c.targetHeading tp -> Lookup (KeyTerm k)
 keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
   SourceParam p => Found (KeyParam p)
   SourceClaim cl => Found (claimKey cl)
-  SourceCol r col => case rows of
-    BySplitRead n => Found (KeyFromRead n (attrNameText (attributeName (colAttribute c.inputHeading (onlyRowCol r col)))))
-    ByInput lets => inputTerm lets c.input (onlyRowCol r col)
+  SourceCol r col =>
+    let colIx = onlyRowCol r col in
+    case rows of
+      BySplitRead n => case inputTerm LetsUnread c.input colIx of
+        Found t => Found t
+        Missing => Found (KeyFromRead n (attrNameText (attributeName (colAttribute c.inputHeading colIx))))
+      ByInput lets => inputTerm lets c.input colIx
   SourceOther => Missing
 
 -- A key as a change writes it: the terms its target's columns at `positions` (in order) are written from, at the
@@ -1912,18 +1941,53 @@ setPositions c = go Z c.assignment
     go i (AssignNow _ rest) = (if elem i key then [] else [i]) ++ go (S i) rest
     go i (AssignKept rest) = go (S i) rest
 
--- Whether a relation holds any unique or exclusion index beside its primary key (excluding reference-implied
--- supersets of the primary key, which can never induce a secondary-index deadlock under PK-ordered inserts):
--- a declared secondary UNIQUE, a partial unique index (including a hierarchy's slots), or a WITHOUT OVERLAPS GiST key.
-hasSecondaryUnique : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Bool
-hasSecondaryUnique s r = any isSecondary (uniqueIndexesOf s r) || not (isNil (overlapKeys s r))
+-- Lead column positions of `r`'s declared `ByKey` lock group (if any). Two calls holding distinct `Declared g` locks
+-- have disjoint values on these columns, so any secondary unique or overlap exclusion index whose plain equality columns
+-- cover all of `byKeyLeadPos s r` cannot induce cross-group index contention (`NEW-1`).
+byKeyLeadPos : (s : CheckedSchema) -> Decl (envOf s) KRelation -> List Nat
+byKeyLeadPos s r = case definition s r of
+  BaseMutable g lead => case (lockGroupEntry s g).locking of
+    ByKey => map columnPos (neToList lead)
+    ByGrain _ => []
+  BaseInsertOnly (ClockedUnder g lead) => case (lockGroupEntry s g).locking of
+    ByKey => map columnPos (neToList lead)
+    ByGrain _ => []
+  _ => []
+
+uniquePlainCols : UniqueIndex s r -> List Nat
+uniquePlainCols ix = concatMap (\kt => case kt of { KeyCol col => [columnPos col]; KeySumField _ _ _ => [] }) (neToList ix.terms)
+
+-- Whether a unique index beside the primary key can cross `ByKey` lock-group boundaries.
+isCrossGroupUnique : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UniqueIndex s r -> Bool
+isCrossGroupUnique s r ix = case ix.origin of
+  UniquePrimary => False
+  UniqueImplied _ => False
+  UniqueDeclared _ _ => notPartitioned
+  UniqueSelected _ => notPartitioned
   where
-    isSecondary : UniqueIndex s r -> Bool
-    isSecondary ix = case ix.origin of
-      UniquePrimary => False
-      UniqueImplied _ => False
-      UniqueDeclared _ _ => True
-      UniqueSelected _ => True
+    notPartitioned : Bool
+    notPartitioned =
+      let lead = byKeyLeadPos s r
+          cols = uniquePlainCols ix in
+      isNil lead || not (all (\p => elem p cols) lead)
+
+-- Whether an overlap exclusion key can cross `ByKey` lock-group boundaries.
+isCrossGroupOverlap : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> OverlapKeyEntry s r -> Bool
+isCrossGroupOverlap s r k =
+  let lead = byKeyLeadPos s r
+      eqCols = map columnPos k.equal in
+  isNil lead || not (all (\p => elem p eqCols) lead)
+
+-- Whether a relation holds any cross-group unique or exclusion index beside its primary key (excluding reference-implied
+-- supersets of the primary key and indexes whose plain equality columns cover the relation's `ByKey` lock-group lead).
+hasSecondaryUnique : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Bool
+hasSecondaryUnique s r = any (isCrossGroupUnique s r) (uniqueIndexesOf s r) || any (isCrossGroupOverlap s r) (overlapKeys s r)
+
+-- Column positions touched by any cross-group secondary unique or overlap exclusion index on `r`.
+crossGroupSecondaryCols : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List Nat
+crossGroupSecondaryCols s r =
+  concatMap (uniqueTouchPositions s r) (filter (isCrossGroupUnique s r) (uniqueIndexesOf s r))
+    ++ concatMap (overlapTouchPositions s r) (filter (isCrossGroupOverlap s r) (overlapKeys s r))
 
 -- The positions of a relation a unique index, exclusion index, or reference reads: every primary/secondary/partial
 -- unique index's columns (and partial-index predicate columns, expanded through computed inputs), every overlap key's
@@ -1945,7 +2009,7 @@ keyColumns s checks r =
       No _ => []
 
 -- An upsert is an insert and a key update in one statement; a first-writer-wins insert reads the stored row back.
--- Its relation's secondary unique, partial unique, and overlap exclusion keys are indexes an insert also takes a slot in.
+-- Its relation's cross-group secondary unique, partial unique, and overlap exclusion keys are indexes an insert also takes a slot in.
 targetAccesses : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation) -> List GroupBinding -> Write.Change (rosterOf (envOf s)) ls
               -> NonEmpty Access
 targetAccesses s checks r bs c =
@@ -1955,7 +2019,11 @@ targetAccesses s checks r bs c =
       set = case c.op of
         UpdateOp => effectiveUpdatePositions s r c
         _ => setPositions c
-      reach = if any (\p => elem p (keyColumns s checks r)) set then KeyColumns else NonKeyColumns
+      reach = if any (\p => elem p (crossGroupSecondaryCols s r)) set
+                then SecondaryUniqueColumns
+                else if any (\p => elem p (keyColumns s checks r)) set
+                  then KeyColumns
+                  else NonKeyColumns
       slots = if hasSecondaryUnique s r then WithSecondaryUnique else KeySlotOnly
       one = \op => MkAccess q op bs ProgramAccess
   in case c.op of
@@ -3094,9 +3162,10 @@ derivedLeaversStatement d leaving k =
 probeStatement : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> (bound : ConstraintRef -> QualName -> List GroupBinding)
               -> (leaving : ConstraintRef -> List GroupBinding)
               -> (lockedArrive : ConstraintRef -> List GroupBinding)
-              -> (lockedLeave : ConstraintRef -> (List GroupBinding, List GroupBinding)) -> CommitProbe s
+              -> (lockedLeave : ConstraintRef -> (List GroupBinding, List GroupBinding))
+              -> (denialBound : Decl (envOf s) KConstraint -> List GroupBinding) -> CommitProbe s
               -> List Statement
-probeStatement d bound _ lockedArrive lockedLeave (MkCommitProbe k p) = case (checkObligation k, p) of
+probeStatement d bound _ lockedArrive lockedLeave _ (MkCommitProbe k p) = case (checkObligation k, p) of
   (ProbeThroughDefinitions, SeekParentOfArrivals) =>
     let child = declName (envOf s) (checkChild k)
         childReads = case lookupMap child d of
@@ -3118,13 +3187,13 @@ probeStatement d bound _ lockedArrive lockedLeave (MkCommitProbe k p) = case (ch
       [] => []
     boundBy : List GroupBinding -> Access -> Access
     boundBy bs a = { binds $= (bs ++) } a
-probeStatement d _ leaving _ _ (DerivedLeavers k _) = derivedLeaversStatement d (leaving (setWiseRef k)) k
-probeStatement _ _ _ _ _ (DerivedTupleProbe c _ reads) = [definedStatement (ConstraintDecl (declName (envOf s) (tupleCheckPath c))) (\_ => []) reads]
-probeStatement _ _ _ _ _ (DenialProbe dc _ reads) = [definedStatement (ConstraintDecl (declName (envOf s) dc.denialDecl)) (\_ => []) reads]
-probeStatement _ _ _ _ _ (AccumulatedTupleProbe c) =
+probeStatement d _ leaving _ _ _ (DerivedLeavers k _) = derivedLeaversStatement d (leaving (setWiseRef k)) k
+probeStatement _ _ _ _ _ _ (DerivedTupleProbe c _ reads) = [definedStatement (ConstraintDecl (declName (envOf s) (tupleCheckPath c))) (\_ => []) reads]
+probeStatement _ _ _ _ _ denialBound (DenialProbe dc _ reads) = [definedStatement (ConstraintDecl (declName (envOf s) dc.denialDecl)) (\_ => denialBound dc.denialDecl) reads]
+probeStatement _ _ _ _ _ _ (AccumulatedTupleProbe c) =
   let cols = attrsAt (heading (envOf s) (accTupleRelation c)) (tupleCheckDeps s (accTupleRelation c) (accTupleCheckOf c))
   in [MkStatement (MkNonEmpty (MkAccess (sideRel s (accTupleRelation c)) (KeySel cols) [] (CheckAccess (declaredRef s (accTuplePath c)) ViolationRead)) [])]
-probeStatement _ _ _ _ _ (DerivedKeyProbe c _ reads) = [definedStatement (keyCheckRef c) (\_ => []) reads]
+probeStatement _ _ _ _ _ _ (DerivedKeyProbe c _ reads) = [definedStatement (keyCheckRef c) (\_ => []) reads]
 
 -- The child column position matching parent column position `pPos` in a native inclusion.
 nativePairAt : ResolvedInclusion s -> Nat -> Lookup Nat
@@ -3193,134 +3262,197 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
   andThen preStateStatement (\preSt =>
   andThen (gatherAll letFill lets) (\fills =>
   andThen (gatherAll changeReads changes) (\readsPer =>
-  let (MkNumbering letNums changeNums) = numberSplits 0 0 0 [] [] (strata w) (map (not . null) readsPer)
+  let (MkNumbering letNums changeNums) = numberSplits 0 0 0 [] [] (strata w) (map (not . null . fst) readsPer)
       rowsOf = \i => case lookupAssoc i changeNums of
                        Found n => BySplitRead n
-                       Missing => ByInput (LetsAsReads (reverse letNums)) in
+                       Missing => ByInput (LetsAsReads (reverse letNums))
+      changeRows = zip (map rowsOf [0 .. length changes]) changes in
   andThen (gatherAll (\(i, c) => changeStatements (rowsOf i) c) (zip [0 .. length changes] changes)) (\stmts =>
   andThen maintenanceSchedule (\(interMaint, closingMaint) =>
   andThen outcomeArmStatements (\armSts =>
   andThen readBackStatement (\rb =>
-  andThen (gatherAll (childKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\childKeys =>
-  andThen (gatherAll (leaverKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\leaverKeys =>
-  andThen (gatherAll (probeBinds (zip (map rowsOf [0 .. length changes]) changes)) lockeds) (\lockedBinds =>
+  andThen (gatherAll (childKey changeRows) keyings) (\childKeys =>
+  andThen (gatherAll (leaverKey changeRows) keyings) (\leaverKeys =>
+  andThen (gatherAll (probeBinds changeRows) lockeds) (\lockedBinds =>
+  andThen (gatherAll (denialBindFor changeRows) denials) (\denialBinds =>
   andThen eraseGuardStatements (\guardLeads =>
-    let probes = concatMap (probeStatement defs (readerBinds (concat childKeys)) (leaverBinds (concat leaverKeys)) (lockedArriveOf lockedBinds) (lockedLeaveOf lockedBinds)) (commitProbesWith cache defs denials (foundedBy s w) w)
+    let probes = concatMap (probeStatement defs (readerBinds (concat childKeys)) (leaverBinds (concat leaverKeys)) (lockedArriveOf lockedBinds) (lockedLeaveOf lockedBinds) (denialBindOf (concat denialBinds))) (commitProbesWith cache defs denials (foundedBy s w) w)
         splits = zip [0 .. length changes] readsPer
         preBodies = map (\st => MkStratumBody [] (MkNonEmpty st [])) preSt in
-    andThen (loadLawStatements (zip (map rowsOf [0 .. length changes]) changes) probes) (\rawLoadLeads =>
+    andThen (loadLawStatements changeRows probes) (\rawLoadLeads =>
     let loadLeads = guardLeads ++ rawLoadLeads in
     case preBodies ++ bodiesOf 0 0 fills splits loadLeads interMaint stmts (strata w) of
       (b :: bs) => Done (MkProgramFacts w.path (WriteBody (MkNonEmpty b bs) (closingOf (closingMaint ++ probes) armSts rb)))
-      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path)))))))))))))))
+      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path))))))))))))))))
   where
+    data KeyPin = PinParam String | PinClaim (ClaimSpec (rosterOf (envOf s)))
+
+    keyTermOfPin : {0 t : TypeSpelling} -> KeyPin -> KeyTerm t
+    keyTermOfPin (PinParam p) = KeyParam p
+    keyTermOfPin (PinClaim cl) = claimKey cl
+
+    pinOf : Expr {r = rosterOf (envOf s)} ctx tp -> Lookup KeyPin
+    pinOf (EParam p _) = Found (PinParam p)
+    pinOf (EClaim cl) = Found (PinClaim cl)
+    pinOf _ = Missing
+
+    mutual
+      exprPins : Expr {r = rosterOf (envOf s)} ctx TyBool -> List ((Nat, Nat), KeyPin)
+      exprPins (EAnd a b cs) = exprPins a ++ exprPins b ++ exprPinsList cs
+      exprPins e = case equalityRead e of
+        EqualityOf l r => case (l, r) of
+          (ECol row col, other) => case pinOf other of
+            Found pin => [((rowPos row, colPos col), pin)]
+            Missing => []
+          (other, ECol row col) => case pinOf other of
+            Found pin => [((rowPos row, colPos col), pin)]
+            Missing => []
+          _ => []
+        NotAnEquality => []
+
+      exprPinsList : List (Expr {r = rosterOf (envOf s)} ctx TyBool) -> List ((Nat, Nat), KeyPin)
+      exprPinsList [] = []
+      exprPinsList (x :: xs) = exprPins x ++ exprPinsList xs
+
+    mutual
+      exprColEqs : Expr {r = rosterOf (envOf s)} ctx TyBool -> List ((Nat, Nat), (Nat, Nat))
+      exprColEqs (EAnd a b cs) = exprColEqs a ++ exprColEqs b ++ exprColEqsList cs
+      exprColEqs e = case equalityRead e of
+        EqualityOf (ECol r1 c1) (ECol r2 c2) => [((rowPos r1, colPos c1), (rowPos r2, colPos c2))]
+        _ => []
+
+      exprColEqsList : List (Expr {r = rosterOf (envOf s)} ctx TyBool) -> List ((Nat, Nat), (Nat, Nat))
+      exprColEqsList [] = []
+      exprColEqsList (x :: xs) = exprColEqs x ++ exprColEqsList xs
+
+    propagatePins : Nat -> List ((Nat, Nat), (Nat, Nat)) -> List ((Nat, Nat), KeyPin) -> List ((Nat, Nat), KeyPin)
+    propagatePins Z _ pins = pins
+    propagatePins (S fuel) eqs pins =
+      let added = concatMap step eqs in
+      case added of
+        [] => pins
+        _ => propagatePins fuel eqs (added ++ pins)
+      where
+        step : ((Nat, Nat), (Nat, Nat)) -> List ((Nat, Nat), KeyPin)
+        step (a, b) = case (lookupAssoc a pins, lookupAssoc b pins) of
+          (Found pa, Missing) => [(b, pa)]
+          (Missing, Found pb) => [(a, pb)]
+          _ => []
+
+    projPins : List ((Nat, Nat), KeyPin) -> Nat -> Proj {r = rosterOf (envOf s)} ctx fs -> List (Nat, KeyPin)
+    projPins _ _ ProjNil = []
+    projPins pins i (ProjCons e rest) =
+      let here = case pinOf e of
+            Found pin => [(i, pin)]
+            Missing => case e of
+              ECol row col => case lookupAssoc (rowPos row, colPos col) pins of
+                Found pin => [(i, pin)]
+                Missing => []
+              _ => [] in
+      here ++ projPins pins (S i) rest
+
+    tuplePins : List ((Nat, Nat), KeyPin) -> Nat -> (tys : List TypeSpelling) -> List Nat -> Lookup (KeyTuple tys)
+    tuplePins _ _ [] [] = Found KNil
+    tuplePins pins row (k :: ks) (p :: ps) = case lookupAssoc (row, p) pins of
+      Found pin => mapLookup (keyTermOfPin {t = k} pin :&) (tuplePins pins row ks ps)
+      Missing => Missing
+    tuplePins _ _ _ _ = Missing
+
+    bindingForAtom : List ((Nat, Nat), KeyPin) -> Nat -> QualName -> Lookup GroupBinding
+    bindingForAtom pins row q = case relationNamed s q of
+      Missing => Missing
+      Found r => case definition s r of
+        BaseMutable g lead => bindGroupFor g lead
+        BaseInsertOnly (ClockedUnder g lead) => bindGroupFor g lead
+        _ => Missing
+      where
+        bindGroupFor : Decl (envOf s) KLockGroup -> NonEmpty (Column s r) -> Lookup GroupBinding
+        bindGroupFor g lead =
+          let tys = neMap (spellTy (envOf s)) (groupKey s g) in
+          case tuplePins pins row (neToList tys) (neToList (neMap columnPos lead)) of
+            Found tup =>
+              let key = MkGroupKey tys tup
+                  e = lockGroupEntry s g in
+              case e.locking of
+                ByKey => Found (MkGroupBinding (Declared (declName (envOf s) g)) key)
+                ByGrain grain => case grainKey key (neMap finToNat grain) of
+                  Found _ => Found (MkGroupBinding (Declared (declName (envOf s) g)) key)
+                  Missing => Missing
+            Missing => Missing
+
+    mergeBind : Lookup GroupBinding -> Lookup GroupBinding -> Lookup GroupBinding
+    mergeBind (Found a) (Found b) = if a.bindGroup == b.bindGroup && a.bindKey == b.bindKey then Found a else Missing
+    mergeBind _ _ = Missing
+
+    recordBind : QualName -> Lookup GroupBinding -> TotalMap QualName (Lookup GroupBinding) -> TotalMap QualName (Lookup GroupBinding)
+    recordBind q b m = case lookupMap q m of
+      Missing => insertMap q b m
+      Found prev => insertMap q (mergeBind prev b) m
+
+    walkAtoms : List ((Nat, Nat), KeyPin) -> Nat -> List (AtomSource (rosterOf (envOf s)))
+             -> TotalMap QualName (Lookup GroupBinding) -> TotalMap QualName (Lookup GroupBinding)
+    walkAtoms _ _ [] m = m
+    walkAtoms pins i (FromRelation q _ :: rest) m =
+      walkAtoms pins (S i) rest (recordBind q (bindingForAtom pins i q) m)
+    walkAtoms pins i (FromDerived q _ :: rest) m =
+      let m' = foldl (\acc, (r, _) => recordBind r Missing acc) m (sideReadsOf defs q) in
+      walkAtoms pins (S i) rest m'
+    walkAtoms pins i (_ :: rest) m = walkAtoms pins (S i) rest m
+
+    mutual
+      walkRelPins : {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+                 -> List (Nat, KeyPin) -> TotalMap QualName (Lookup GroupBinding)
+                 -> Rel {r = rosterOf (envOf s)} renv cenv h
+                 -> (TotalMap QualName (Lookup GroupBinding), List (Nat, KeyPin))
+      walkRelPins outer m (Join _ atoms sel proj _ _) =
+        let aRows = atomRows atoms
+            nAtoms = length aRows
+            seed = map (\(c, p) => ((nAtoms, c), p)) outer ++ concatMap exprPins sel
+            eqs = concatMap exprColEqs sel
+            closed = propagatePins (length eqs) eqs seed in
+        (walkAtoms closed 0 aRows m, projPins closed 0 proj)
+      walkRelPins outer m (GroupBy _ input _ _) = (fst (walkRelPins outer m input), [])
+      walkRelPins outer m (OrderLimit input _ _) = walkRelPins outer m input
+      walkRelPins outer m (FacetUnion a b rest _) =
+        (walkRelsPins outer (fst (walkRelPins outer (fst (walkRelPins outer m a)) b)) rest, [])
+      walkRelPins outer m (Fix base arm _) =
+        (fst (walkRelPins outer (fst (walkRelPins outer m base)) arm), [])
+      walkRelPins outer m (Let bound body _) =
+        (fst (walkRelPins outer (fst (walkRelPins outer m bound)) body), [])
+      walkRelPins outer m (DJoin _ left right shape _) =
+        let (m1, lPins) = walkRelPins outer m left
+            (m2, _) = walkRelPins lPins m1 right
+            outPins = case shape of { SemiOut => lPins; AntiOut => lPins; _ => [] } in
+        (m2, outPins)
+
+      walkRelsPins : {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+                  -> List (Nat, KeyPin) -> TotalMap QualName (Lookup GroupBinding)
+                  -> List (Rel {r = rosterOf (envOf s)} renv cenv h)
+                  -> TotalMap QualName (Lookup GroupBinding)
+      walkRelsPins _ m [] = m
+      walkRelsPins outer m (x :: xs) = walkRelsPins outer (fst (walkRelPins outer m x)) xs
+
+    relBindingsOf : List (SomeRel (rosterOf (envOf s))) -> TotalMap QualName (Lookup GroupBinding)
+    relBindingsOf = foldl (\m, (MkSomeRel _ _ _ rel) => fst (walkRelPins [] m rel)) emptyMap
+
+    accessWithBinds : TotalMap QualName (Lookup GroupBinding) -> ReadAccess -> Access
+    accessWithBinds m ra =
+      let a = readAccess ra in
+      case lookupMap ra.readRel.relName m of
+        Found (Found gb) => { binds := [gb] } a
+        _ => a
+
+    bindMapList : TotalMap QualName (Lookup GroupBinding) -> List (QualName, GroupBinding)
+    bindMapList m = concatMap (\(q, mb) => case mb of { Found gb => [(q, gb)]; Missing => [] }) (mapToList m)
+
     -- Pre-state refused and unchanged outcome arms' reads at position 0 (before any split read, change, or maintenance),
     -- carrying declared lock-group bindings whenever every occurrence of a grouped relation binds the group's key from
     -- call parameters or claims.
     preStateBindings : TotalMap QualName (Lookup GroupBinding)
-    preStateBindings = foldl addRel emptyMap (map (\a => MkSomeRel [] [] a.preHead a.preRel) w.preState)
-      where
-        data KeyPin = PinParam String | PinClaim (ClaimSpec (rosterOf (envOf s)))
-
-        keyTermOfPin : {0 t : TypeSpelling} -> KeyPin -> KeyTerm t
-        keyTermOfPin (PinParam p) = KeyParam p
-        keyTermOfPin (PinClaim cl) = claimKey cl
-
-        pinOf : Expr {r = rosterOf (envOf s)} ctx tp -> Lookup KeyPin
-        pinOf (EParam p _) = Found (PinParam p)
-        pinOf (EClaim cl) = Found (PinClaim cl)
-        pinOf _ = Missing
-
-        mutual
-          exprPins : Expr {r = rosterOf (envOf s)} ctx TyBool -> List ((Nat, Nat), KeyPin)
-          exprPins (EAnd a b cs) = exprPins a ++ exprPins b ++ exprPinsList cs
-          exprPins e = case equalityRead e of
-            EqualityOf l r => case (l, r) of
-              (ECol row col, other) => case pinOf other of
-                Found pin => [((rowPos row, colPos col), pin)]
-                Missing => []
-              (other, ECol row col) => case pinOf other of
-                Found pin => [((rowPos row, colPos col), pin)]
-                Missing => []
-              _ => []
-            NotAnEquality => []
-
-          exprPinsList : List (Expr {r = rosterOf (envOf s)} ctx TyBool) -> List ((Nat, Nat), KeyPin)
-          exprPinsList [] = []
-          exprPinsList (x :: xs) = exprPins x ++ exprPinsList xs
-
-        tuplePins : List ((Nat, Nat), KeyPin) -> Nat -> (tys : List TypeSpelling) -> List Nat -> Lookup (KeyTuple tys)
-        tuplePins _ _ [] [] = Found KNil
-        tuplePins pins row (k :: ks) (p :: ps) = case lookupAssoc (row, p) pins of
-          Found pin => mapLookup (keyTermOfPin {t = k} pin :&) (tuplePins pins row ks ps)
-          Missing => Missing
-        tuplePins _ _ _ _ = Missing
-
-        bindingForAtom : List ((Nat, Nat), KeyPin) -> Nat -> QualName -> Lookup GroupBinding
-        bindingForAtom pins row q = case relationNamed s q of
-          Missing => Missing
-          Found r => case definition s r of
-            BaseMutable g lead => bindGroupFor g lead
-            BaseInsertOnly (ClockedUnder g lead) => bindGroupFor g lead
-            _ => Missing
-          where
-            bindGroupFor : Decl (envOf s) KLockGroup -> NonEmpty (Column s r) -> Lookup GroupBinding
-            bindGroupFor g lead =
-              let tys = neMap (spellTy (envOf s)) (groupKey s g) in
-              case tuplePins pins row (neToList tys) (neToList (neMap columnPos lead)) of
-                Found tup =>
-                  let key = MkGroupKey tys tup
-                      e = lockGroupEntry s g in
-                  case e.locking of
-                    ByKey => Found (MkGroupBinding (Declared (declName (envOf s) g)) key)
-                    ByGrain grain => case grainKey key (neMap finToNat grain) of
-                      Found _ => Found (MkGroupBinding (Declared (declName (envOf s) g)) key)
-                      Missing => Missing
-                Missing => Missing
-
-        mergeBind : Lookup GroupBinding -> Lookup GroupBinding -> Lookup GroupBinding
-        mergeBind (Found a) (Found b) = if a.bindGroup == b.bindGroup && a.bindKey == b.bindKey then Found a else Missing
-        mergeBind _ _ = Missing
-
-        recordBind : QualName -> Lookup GroupBinding -> TotalMap QualName (Lookup GroupBinding) -> TotalMap QualName (Lookup GroupBinding)
-        recordBind q b m = case lookupMap q m of
-          Missing => insertMap q b m
-          Found prev => insertMap q (mergeBind prev b) m
-
-        walkAtoms : List ((Nat, Nat), KeyPin) -> Nat -> List (AtomSource (rosterOf (envOf s)))
-                 -> TotalMap QualName (Lookup GroupBinding) -> TotalMap QualName (Lookup GroupBinding)
-        walkAtoms _ _ [] m = m
-        walkAtoms pins i (FromRelation q _ :: rest) m =
-          walkAtoms pins (S i) rest (recordBind q (bindingForAtom pins i q) m)
-        walkAtoms pins i (_ :: rest) m = walkAtoms pins (S i) rest m
-
-        mutual
-          walkRel : {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
-                 -> TotalMap QualName (Lookup GroupBinding) -> Rel {r = rosterOf (envOf s)} renv cenv h
-                 -> TotalMap QualName (Lookup GroupBinding)
-          walkRel m (Join _ atoms sel _ _ _) = walkAtoms (concatMap exprPins sel) 0 (atomRows atoms) m
-          walkRel m (GroupBy _ input _ _) = walkRel m input
-          walkRel m (OrderLimit input _ _) = walkRel m input
-          walkRel m (FacetUnion a b rest _) = walkRels (walkRel (walkRel m a) b) rest
-          walkRel m (Fix base arm _) = walkRel (walkRel m base) arm
-          walkRel m (Let bound body _) = walkRel (walkRel m bound) body
-          walkRel m (DJoin _ left right _ _) = walkRel (walkRel m left) right
-
-          walkRels : {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
-                  -> TotalMap QualName (Lookup GroupBinding) -> List (Rel {r = rosterOf (envOf s)} renv cenv h)
-                  -> TotalMap QualName (Lookup GroupBinding)
-          walkRels m [] = m
-          walkRels m (x :: xs) = walkRels (walkRel m x) xs
-
-        addRel : TotalMap QualName (Lookup GroupBinding) -> SomeRel (rosterOf (envOf s)) -> TotalMap QualName (Lookup GroupBinding)
-        addRel m (MkSomeRel _ _ _ rel) = walkRel m rel
+    preStateBindings = relBindingsOf (map (\a => MkSomeRel [] [] a.preHead a.preRel) w.preState)
 
     preStateAccess : ReadAccess -> Access
-    preStateAccess ra =
-      let a = readAccess ra in
-      case lookupMap ra.readRel.relName preStateBindings of
-        Found (Found gb) => { binds := [gb] } a
-        _ => a
+    preStateAccess = accessWithBinds preStateBindings
 
     preStateStatement : Outcome (List Statement)
     preStateStatement = case w.preState of
@@ -3334,25 +3466,145 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
     outcomeArmStatements : Outcome (List Statement)
     outcomeArmStatements =
       mapOutcome concat (gatherAll (\a =>
+        let bs = relBindingsOf [MkSomeRel [] [] a.armHead a.armRel] in
         andThen (readAccesses w.at (relReads defs a.armRel)) (\rs =>
           Done (case rs of
             [] => []
-            (r :: more) => [MkStatement (MkNonEmpty (readAccess r) (map readAccess more))]))) (answerArms w.outcome))
+            (r :: more) => [MkStatement (MkNonEmpty (accessWithBinds bs r) (map (accessWithBinds bs) more))]))) (answerArms w.outcome))
     changes : List (Write.Change (rosterOf (envOf s)) w.letEnv)
     changes = writeChanges w
 
     lets : List (Nat, SomeLet (rosterOf (envOf s)))
     lets = let ls = letsInOrder w.lets in zip [0 .. length ls] ls
 
-    -- let i's split read
+    -- let i's split read, carrying declared lock-group bindings where every occurrence is pinned
     letFill : (Nat, SomeLet (rosterOf (envOf s))) -> Outcome SplitRead
-    letFill (i, l) = andThen (readAccesses w.at (termsReads defs [MkSomeRel l.before [] l.letHeading l.letBody])) (\rs => case rs of
-      (r :: more) => Done (MkSplitRead (FillsLet i) (MkNonEmpty r more))
-      [] => Refused (MkNonEmpty (MkRefusal (InDescription l.letAt) (NotImplemented LetReadingNoRelation)) []))
+    letFill (i, l) =
+      let bs = bindMapList (relBindingsOf [MkSomeRel l.before [] l.letHeading l.letBody]) in
+      andThen (readAccesses w.at (termsReads defs [MkSomeRel l.before [] l.letHeading l.letBody])) (\rs => case rs of
+        (r :: more) => Done (MkSplitRead (FillsLet i) (MkNonEmpty r more) bs)
+        [] => Refused (MkNonEmpty (MkRefusal (InDescription l.letAt) (NotImplemented LetReadingNoRelation)) []))
 
-    changeReads : Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome (List ReadAccess)
-    changeReads c = readAccesses w.at (termsReads defs (MkSomeRel w.letEnv [] c.inputHeading c.input
-                       :: map (\g => MkSomeRel [] [c.inputHeading] (predHeading g) (predBody g)) c.guards))
+    -- a change's split read accesses and declared lock-group bindings (propagating c.input's output pins into c.guards)
+    changeReads : Write.Change (rosterOf (envOf s)) w.letEnv -> Outcome (List ReadAccess, List (QualName, GroupBinding))
+    changeReads c =
+      let (m0, inPins) = walkRelPins [] emptyMap c.input
+          mAll = foldl (\m, g => fst (walkRelPins inPins m (predBody g))) m0 c.guards
+          bs = bindMapList mAll in
+      mapOutcome (\rs => (rs, bs))
+        (readAccesses w.at (termsReads defs (MkSomeRel w.letEnv [] c.inputHeading c.input
+          :: map (\g => MkSomeRel [] [c.inputHeading] (predHeading g) (predBody g)) c.guards)))
+
+    -- A denial constraint whose body joins relations all belonging to one `ByKey` lock group `g` with every lead-column
+    -- slot equated across all atoms can only be violated inside the key of a mutating change touching one of its tables.
+    denialGroupJoin : DenialIR s -> Lookup (QualName, List QualName)
+    denialGroupJoin dc = case dc.denialBody of
+      Join _ atoms sel _ _ _ =>
+        let indexed = zip [0 .. length (atomRows atoms)] (atomRows atoms) in
+        case extractRelAtoms indexed of
+          Missing => Missing
+          Found [] => Missing
+          Found (first@(r0, q0) :: more) =>
+            case relByKeyGroup q0 of
+              Missing => Missing
+              Found (gName, lead0) =>
+                case collectLeads gName (first :: more) of
+                  Missing => Missing
+                  Found rowLeads =>
+                    let eqs = concatMap exprColEqs sel
+                        nSlots = length lead0 in
+                    if all (slotConnected eqs rowLeads) (positionsFrom 0 nSlots)
+                      then Found (gName, map snd (first :: more))
+                      else Missing
+      _ => Missing
+      where
+        positionsFrom : Nat -> Nat -> List Nat
+        positionsFrom _ Z = []
+        positionsFrom n (S k) = n :: positionsFrom (S n) k
+
+        relByKeyGroup : QualName -> Lookup (QualName, List Nat)
+        relByKeyGroup q = case relationNamed s q of
+          Missing => Missing
+          Found r => case definition s r of
+            BaseMutable g lead => case (lockGroupEntry s g).locking of
+              ByKey => Found (declName (envOf s) g, map columnPos (neToList lead))
+              ByGrain _ => Missing
+            BaseInsertOnly (ClockedUnder g lead) => case (lockGroupEntry s g).locking of
+              ByKey => Found (declName (envOf s) g, map columnPos (neToList lead))
+              ByGrain _ => Missing
+            _ => Missing
+
+        extractRelAtoms : List (Nat, AtomSource (rosterOf (envOf s))) -> Lookup (List (Nat, QualName))
+        extractRelAtoms [] = Found []
+        extractRelAtoms ((i, FromRelation q _) :: rest) = mapLookup ((i, q) ::) (extractRelAtoms rest)
+        extractRelAtoms ((_, FromDerived _ _) :: _) = Missing
+        extractRelAtoms ((_, FromCall _) :: _) = Missing
+        extractRelAtoms (_ :: rest) = extractRelAtoms rest
+
+        collectLeads : QualName -> List (Nat, QualName) -> Lookup (List (Nat, List Nat))
+        collectLeads _ [] = Found []
+        collectLeads gName ((i, q) :: rest) = case relByKeyGroup q of
+          Found (g', ls) => if g' == gName then mapLookup ((i, ls) ::) (collectLeads gName rest) else Missing
+          Missing => Missing
+
+        nthNat : Nat -> List Nat -> Lookup Nat
+        nthNat _ [] = Missing
+        nthNat Z (x :: _) = Found x
+        nthNat (S k) (_ :: xs) = nthNat k xs
+
+        reachRows : Nat -> List (Nat, Nat) -> List Nat -> List Nat
+        reachRows Z _ seen = seen
+        reachRows (S fuel) edges seen =
+          let next = concatMap (\(a, b) =>
+                (if elem a seen && not (elem b seen) then [b] else [])
+                  ++ (if elem b seen && not (elem a seen) then [a] else [])) edges in
+          case next of
+            [] => seen
+            _ => reachRows fuel edges (nub (next ++ seen))
+
+        slotConnected : List ((Nat, Nat), (Nat, Nat)) -> List (Nat, List Nat) -> Nat -> Bool
+        slotConnected eqs rowLeads slotIdx =
+          let rowColAt = \r => case lookupAssoc r rowLeads of { Found ls => nthNat slotIdx ls; Missing => Missing }
+              edges = concatMap (\((r1, c1), (r2, c2)) =>
+                case (rowColAt r1, rowColAt r2) of
+                  (Found p1, Found p2) => if c1 == p1 && c2 == p2 then [(r1, r2)] else []
+                  _ => []) eqs in
+          case rowLeads of
+            [] => False
+            ((r0, _) :: rest) =>
+              let reached = reachRows (length rowLeads) edges [r0] in
+              all (\(ri, _) => elem ri reached) rest
+
+    denialBindFor : List (InputRows, Write.Change (rosterOf (envOf s)) w.letEnv) -> DenialIR s
+                 -> Outcome (List (Decl (envOf s) KConstraint, GroupBinding))
+    denialBindFor cs dc = case denialGroupJoin dc of
+      Missing => Done []
+      Found (gName, dRels) =>
+        let touching = filter (\(_, c) => elem (relRefName c.target) dRels) cs in
+        case touching of
+          [] => Done []
+          _ => mapOutcome pickUnique (gatherAll (\(rows, c) =>
+                 case relationNamed s (relRefName c.target) of
+                   Found r => bindingOf s rows c r
+                   Missing => Done []) touching)
+        where
+          pickFor : List GroupBinding -> Lookup GroupBinding
+          pickFor bs = findFirst (\b => b.bindGroup == Declared gName) bs
+
+          sameAll : GroupBinding -> List (Lookup GroupBinding) -> Bool
+          sameAll _ [] = True
+          sameAll gb (Found b :: rest) = b.bindGroup == gb.bindGroup && b.bindKey == gb.bindKey && sameAll gb rest
+          sameAll _ (Missing :: _) = False
+
+          pickUnique : List (List GroupBinding) -> List (Decl (envOf s) KConstraint, GroupBinding)
+          pickUnique bss = case map pickFor bss of
+            (Found gb :: rest) => if sameAll gb rest then [(dc.denialDecl, gb)] else []
+            _ => []
+
+    denialBindOf : List (Decl (envOf s) KConstraint, GroupBinding) -> Decl (envOf s) KConstraint -> List GroupBinding
+    denialBindOf bs d = case findFirst (\(x, _) => x == d) bs of
+      Found (_, gb) => [gb]
+      Missing => []
 
     -- each change with how its key terms read its input rows: by its split read (numbered across the function from
 
@@ -3377,13 +3629,13 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
     -- Each stratum's body: its lets' split reads (in order), its changes' split reads (in change order), then (on
     -- stratum 0) any LoadLaws unlocked table reads, then its changes' statements, then any intermediate stored
     -- relation maintenance flushed before the next stratum reads that stored relation.
-    bodiesOf : (k : Nat) -> (i : Nat) -> List SplitRead -> List (Nat, List ReadAccess) -> List Statement -> List (Nat, List Statement) -> List (List Statement)
+    bodiesOf : (k : Nat) -> (i : Nat) -> List SplitRead -> List (Nat, (List ReadAccess, List (QualName, GroupBinding))) -> List Statement -> List (Nat, List Statement) -> List (List Statement)
             -> List (Stratum (rosterOf (envOf s)) w.letEnv) -> List StratumBody
     bodiesOf _ _ _ _ _ _ _ [] = []
     bodiesOf k i fills splits loadLeads interMaint stmts (st :: rest) =
       let here = length (stratumChanges st)
           mine = filter (\f => case f.feeds of { FillsLet j => elem j (map fst (filter (\(_, l) => l.letStratum == k) lets)); FeedsChange _ => False }) fills
-          own = concatMap (\(c, rs) => case rs of { [] => []; (r :: more) => [MkSplitRead (FeedsChange c) (MkNonEmpty r more)] }) (take here splits)
+          own = concatMap (\(c, (rs, bs)) => case rs of { [] => []; (r :: more) => [MkSplitRead (FeedsChange c) (MkNonEmpty r more) bs] }) (take here splits)
           lead = if k == 0 then loadLeads else []
           stratumMaint = concatMap snd (filter (\(j, _) => j == k) interMaint) in
       case lead ++ concat (take here stmts) ++ stratumMaint of
@@ -3550,7 +3802,11 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
                     hasNonKey = not (isNil nonKeyPos)
                     pkAttrs = attrsAt hd pkList
                     nonKeyAttrs = attrsAt hd nonKeyPos
-                    reach = if any (\p => elem p (keyColumns s checks r)) nonKeyPos then KeyColumns else NonKeyColumns
+                    reach = if any (\p => elem p (crossGroupSecondaryCols s r)) nonKeyPos
+                              then SecondaryUniqueColumns
+                              else if any (\p => elem p (keyColumns s checks r)) nonKeyPos
+                                then KeyColumns
+                                else NonKeyColumns
                     slots = if hasSecondaryUnique s r then WithSecondaryUnique else KeySlotOnly
                     selfRead = MkAccess (MkRelRef rel) (PredSel AllAttrs AllAttrs) [] ProgramAccess
                     reads = MkNonEmpty selfRead (map readAccess srcRs)
@@ -3809,14 +4065,16 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
       andThen (changeStatement rows c) (\own =>
       mapOutcome (\ucs => before ++ [own] ++ ucs ++ growsAfter c) (uniqueChecksAfter rows c)))
 
-    -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
+    -- the read-backs' one statement: their reads of the catalogue at one snapshot, carrying declared lock-group bindings
+    -- where every occurrence of a grouped relation pins its group key
     readBackStatement : Outcome ReadBackFacts
     readBackStatement =
-      let backs = concatMap (\(MkReadBack _ t p) => nestedRoots w.letEnv [] t p) (readBacks w) in
+      let backs = concatMap (\(MkReadBack _ t p) => nestedRoots w.letEnv [] t p) (readBacks w)
+          bs = relBindingsOf backs in
       andThen (readAccesses w.at (termsReads defs backs)) (\rs =>
         Done (case rs of
           [] => ReadsNoCatalogue
-          (r :: more) => ReadBackStatement (MkStatement (MkNonEmpty (readAccess r) (map readAccess more)))))
+          (r :: more) => ReadBackStatement (MkStatement (MkNonEmpty (accessWithBinds bs r) (map (accessWithBinds bs) more)))))
 
 
 -- What a program is to the catalogue: a node, its facts; or none, a read that reads nothing of the catalogue.

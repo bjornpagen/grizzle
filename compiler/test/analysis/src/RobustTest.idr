@@ -518,7 +518,7 @@ expectAcross name old new together = case (planLocks old, planLocks new) of
 factIdentityFromRead : Catalogue
 factIdentityFromRead = MkCatalogue
   [ MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch (userNameLit "addLearnerFact")))
-      (WriteBody (MkNonEmpty (MkStratumBody [MkSplitRead (FeedsChange 0) (MkNonEmpty (MkReadAccess (rel "incoming") (KeyRead fact)) [])]
+      (WriteBody (MkNonEmpty (MkStratumBody [MkSplitRead (FeedsChange 0) (MkNonEmpty (MkReadAccess (rel "incoming") (KeyRead fact)) []) []]
         (MkNonEmpty (stmt (fromRead (acc "learnerFact" (Ins OneRow KeySlotOnly))) []) [])) [])
           [stmt (checkRead "factIdentity" ViolationRead (fromRead (acc "tailPlacement" (PredSel fact noAttrs)))) []])
   , writer "addTailPlacement"
@@ -646,6 +646,75 @@ bulkUnserialized =
       ok = case got of { NotRobust _ => True; _ => False }
    in [MkOutcome "bulk group: a batch writer sharing the grain with a keyed writer is refused" ok (checkName got)]
 
+||| A guard source relation synchronized by `guardLocks`: when every write-side access touching the guard source
+||| binds a common declared lock group (`tenant`), `guardLocks` takes keyed `GroupAt` locks (shared for readers,
+||| exclusive for writers) instead of escalating to `RelationLock`, while snapshot readers take no lock.
+guardKeyedCat : Catalogue
+guardKeyedCat = MkCatalogue
+  [ writer "guardedInsert"
+      (stmt (inGroup "tenant" "t" (acc "gate" (KeySel v))) [])
+      [stmt (acc "other" (Ins OneRow KeySlotOnly)) []]
+  , writer "mutateGate"
+      (stmt (inGroup "tenant" "t" (acc "gate" (KeyUpd OneRow NonKeyColumns noAttrs v))) []) []
+  , reader "readGate" (MkReadAccess (rel "gate") (KeyRead v)) []
+  ] []
+
+||| When a write touching a guard source binds no common declared lock group, `guardLocks` falls back to
+||| `RelationLock` (shared for readers, exclusive for writers) and preserves `PlanHolds`.
+guardFallbackCat : Catalogue
+guardFallbackCat = MkCatalogue
+  [ writer "guardedInsert"
+      (stmt (inGroup "tenant" "t" (acc "gate" (KeySel v))) [])
+      [stmt (acc "other" (Ins OneRow KeySlotOnly)) []]
+  , writer "mutateGateUnbound"
+      (stmt (acc "gate" (KeyUpd OneRow NonKeyColumns noAttrs v)) []) []
+  ] []
+
+||| A writer whose guard-source read occurs before a late lock point: `guardLocks` moves it to lock point 0 and
+||| falls back to `RelationLock` because the later `KeyFromRead` binding is not readable at lock point 0, preserving
+||| `PlanHolds` without `KeyUnreadAtPoint`.
+guardLateMoveCat : Catalogue
+guardLateMoveCat = MkCatalogue
+  [ MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch (userNameLit "readThenGuard")))
+      (WriteBody (MkNonEmpty (MkStratumBody [MkSplitRead (FeedsChange 0) (MkNonEmpty (MkReadAccess (rel "gate") (KeyRead v)) []) []]
+        (MkNonEmpty (stmt (fromRead (acc "gate" (KeySel v))) []) [stmt (acc "other" (Ins OneRow KeySlotOnly)) []])) []) [])
+  , writer "mutateGate"
+      (stmt (inGroup "tenant" "t" (acc "gate" (KeyUpd OneRow NonKeyColumns noAttrs v))) []) []
+  ] []
+  where
+    fromRead : Access -> Access
+    fromRead a = { binds $= (MkGroupBinding (Declared (grp "tenant")) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyFromRead 0 "t" :& KNil)) ::) } a
+
+||| A writer whose late lock point reads an unrelated table (`incoming`) while its post-lock-point access to `gate`
+||| binds `tenant` via `KeyFromRead 0`: `guardLocks` keeps lock point 1 and takes keyed `GroupAt` locks on both
+||| writers because `KeyFromRead 0` is readable at lock point 1.
+guardLateKeyedCat : Catalogue
+guardLateKeyedCat = MkCatalogue
+  [ MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch (userNameLit "lookupThenGuard")))
+      (WriteBody (MkNonEmpty (MkStratumBody [MkSplitRead (FeedsChange 0) (MkNonEmpty (MkReadAccess (rel "incoming") (KeyRead v)) []) []]
+        (MkNonEmpty (stmt (fromRead (acc "gate" (KeySel v))) []) [stmt (acc "other" (Ins OneRow KeySlotOnly)) []])) []) [])
+  , writer "mutateGate"
+      (stmt (inGroup "tenant" "t" (acc "gate" (KeyUpd OneRow NonKeyColumns noAttrs v))) []) []
+  ] []
+  where
+    fromRead : Access -> Access
+    fromRead a = { binds $= (MkGroupBinding (Declared (grp "tenant")) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyFromRead 0 "t" :& KNil)) ::) } a
+
+expectGuardLocks : String -> Catalogue -> List RelRef -> List (Nat, String) -> List Outcome
+expectGuardLocks name cat rels want = case planLocks cat of
+  Done rp0 => case guardLocks rels rp0 of
+    Done rp =>
+      let got = planLocksHeld rp.plan
+          check = checkPlan cat rp.plan
+          shown = map (\(p, x) => (p, showTarget x.target ++ "/" ++ showMode x.heldMode)) got
+          okLocks = andB (length want == length shown) (all (\w => elem w shown) want)
+       in [ MkOutcome (name ++ ": plan checks") (holdsOk check) (checkName check)
+          , MkOutcome (name ++ ": locks") okLocks (showLocks got) ]
+    Refused _ => [MkOutcome (name ++ ": guardLocks") False "refused"]
+    Internal m => [MkOutcome (name ++ ": guardLocks") False (renderDoc (iceDoc m))]
+  Refused _ => [MkOutcome (name ++ ": planLocks") False "refused"]
+  Internal m => [MkOutcome (name ++ ": planLocks") False (renderDoc (iceDoc m))]
+
 cases : List Outcome
 cases =
   expectPlan "counter" counter []
@@ -707,6 +776,14 @@ cases =
   ++ expectUnlockedRefused "bulk group" bulkGroup
   ++ bulkModes
   ++ bulkUnserialized
+  ++ expectGuardLocks "guardLocks: common declared group takes keyed locks" guardKeyedCat [rel "gate"]
+       [(0, "group tenant[1]/shared"), (1, "group tenant[1]/exclusive")]
+  ++ expectGuardLocks "guardLocks: missing common group falls back to RelationLock" guardFallbackCat [rel "gate"]
+       [(0, "relation gate/shared"), (1, "relation gate/exclusive")]
+  ++ expectGuardLocks "guardLocks: late lock point moved to 0 falls back safely" guardLateMoveCat [rel "gate"]
+       [(0, "relation gate/shared"), (1, "relation gate/exclusive")]
+  ++ expectGuardLocks "guardLocks: late lock point preserved takes keyed locks" guardLateKeyedCat [rel "gate"]
+       [(0, "group tenant[1]/shared"), (1, "group tenant[1]/exclusive")]
 
 -- The planner's budget ----------------------------------------------------------------------------------------
 

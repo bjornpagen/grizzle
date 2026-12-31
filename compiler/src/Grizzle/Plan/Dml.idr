@@ -109,11 +109,12 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
   DmlKeyed :
     (target : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
     (0 member : Elem keyIndex ip.indexes) -> (key : List1 SqlIdent) -> (change : KeyedChange ar) -> DmlShape ip ar
-  ||| A family's owners its members name, locked in key order (each a no-op update of its count), before the members
-  ||| it appends are read: `group` pairs each member column with the owner key column it holds.
+  ||| A family's owners its members name, locked FOR NO KEY UPDATE in owner key order (via a materialized lock CTE,
+  ||| taking row locks without writing a new tuple version) before the new members it appends are read: `group` pairs
+  ||| each member column with the owner key column it holds.
   DmlLockOwners :
     (owner : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
-    (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (count : SqlIdent) -> DmlShape ip ar
+    (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> DmlShape ip ar
   ||| A family's owners advanced by the new members their change appends, each owner one keyed update of its ends.
   DmlAdvance :
     (owner : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
@@ -314,7 +315,7 @@ export
 keyedTargetOcc : PlannedRel {r} ip h -> OccId
 keyedTargetOcc pr = fst (keyedNamesOfRel pr)
 
--- An owner update fed by its members' rows grouped per owner key, in key order (DmlLockOwners, DmlAdvance): the source
+-- An owner update fed by its members' rows grouped per owner key, in key order (DmlAdvance, DmlGrow): the source
 -- the materialized CTE q_s of the plan's rows, the grouped q_d, its sets over the owner `g` and q_d, its aggregates.
 appendProjection : (StatementSpelling r) ar -> QualIdent -> List1 (SqlIdent, SqlIdent) -> PlannedRel {r} ip h
                 -> (SqlIdent -> SqlIdent -> List1 (SetAssign ar)) -> (SqlIdent -> List (SelectItem ar)) -> QualIdent
@@ -526,10 +527,12 @@ projectDml w st (DmlKeyed target _ keyIdent _ key change) pr =
                       NoLimit NoOffset
 
 -- The statements of a change appending to a family (Plan.Catalogue.planAppend), each reading its planned rows (the
--- members' groups, or the new members) as the materialized CTE q_s, per owner key as q_d (grouped, in key order), joined
--- to the owner `g` on its key by a plain nested loop whose inner side is the key index's seek:
---   lock:    WITH q_s AS MATERIALIZED (<groups>) UPDATE <owner> AS g SET <count> = g.<count>
---              FROM (SELECT r.<m> AS <k>… FROM q_s AS r GROUP BY r.<m>… ORDER BY <k>…) AS q_d WHERE g.<k> = q_d.<k> …
+-- members' groups, or the new members) as the materialized CTE q_s, per owner key as q_d, joined to the owner `g`
+-- on its key by a plain nested loop whose inner side is the key index's seek:
+--   lock:    WITH q_s AS MATERIALIZED (<groups>),
+--                 q_l AS MATERIALIZED (SELECT 1 FROM (SELECT DISTINCT r.<m> AS <k>… FROM q_s AS r) AS q_d, <owner> AS g
+--                                      WHERE g.<k> = q_d.<k> … ORDER BY g.<k> … FOR NO KEY UPDATE OF g)
+--            SELECT 1 FROM q_l AS l
 --   advance: WITH q_s AS MATERIALIZED (<new members>) UPDATE <owner> AS g SET <end> = g.<end> ⊕ q_d.<i> …
 --              FROM (SELECT r.<m> AS <k>…, <aggregate i> AS <i>… FROM q_s AS r GROUP BY … ORDER BY …) AS q_d WHERE …
 --   check:   WITH q_s AS MATERIALIZED (<new members>) SELECT r.<m>…, r.<position>
@@ -539,13 +542,61 @@ projectDml w st (DmlKeyed target _ keyIdent _ key change) pr =
 --   grow:    WITH q_s AS MATERIALIZED (<members>) UPDATE <owner> AS g SET <count> = greatest(g.<count>, q_d.<p>)
 --              FROM (SELECT r.<m> AS <k>…, coalesce(max(r.<position> + 1), 0) AS <p> FROM q_s AS r GROUP BY … ORDER BY …)
 --              AS q_d WHERE g.<k> = q_d.<k> …   (a hierarchy's parents, after its insert writes them)
--- Names: the owner's alias its occurrence, q_s and q_d the two plan names after, the CTE's scans r and r' after them.
--- An owners' lock sets each count to itself: it changes no value, so no watch of the owner has a change to see, and
--- it appends none.
-projectDml w st (DmlLockOwners owner _ keyIdent _ group count) pr =
-  appendProjection st keyIdent group pr
-    (\g, qd => MkSetAssign count (ECol g count) ::: [])
-    (\_ => []) owner (\_, write, advice => (plainWrite write, advice))
+-- An owners' lock acquires FOR NO KEY UPDATE row locks in owner key order through a materialized lock CTE without
+-- writing any heap tuple, so it creates no dead tuples and no watch of the owner has a change to see.
+projectDml _ st (DmlLockOwners owner _ keyIdent _ group) pr =
+  case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
+    (Right src, Right srcAdvice) =>
+      DmlProjected
+        (BodySelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src), locked]
+                       (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+                                      [FromCte ql l] NoWhere [] NoHaving))
+                       [] NoLimit NoOffset))
+        (MkAdvice (srcAdvice ++ lockAdvice ++ [NoGatherItem (MkAdviceTarget l Outermost)]))
+        FromItsPlan
+    (Left why, _) => DmlFailed why
+    (_, Left why) => DmlFailed why
+  where
+    taken : (OccId, PlanName, PlanName, PlanName, OccId, OccId)
+    taken =
+      let (o, s1) = takeOcc (namesPast pr)
+          (p1, s2) = takePlan s1
+          (p2, s3) = takePlan s2
+          (p3, s4) = takePlan s3
+          (rg', s5) = takeOcc s4
+          (l', _) = takeOcc s5 in
+      (o, p1, p2, p3, rg', l')
+    g : SqlIdent
+    g = aliasIdent (fst taken)
+    qs : SqlIdent
+    qs = let (_, p, _, _, _, _) = taken in fenceIdent p
+    ql : SqlIdent
+    ql = let (_, _, p, _, _, _) = taken in fenceIdent p
+    qd : SqlIdent
+    qd = let (_, _, _, p, _, _) = taken in fenceIdent p
+    rg : SqlIdent
+    rg = let (_, _, _, _, r, _) = taken in aliasIdent r
+    l : SqlIdent
+    l = let (_, _, _, _, _, r) = taken in aliasIdent r
+    conjAll1 : List1 (SqlExpr ar NotNull) -> SqlExpr ar NotNull
+    conjAll1 (x ::: xs) = foldl (EBinOp OpAnd) x xs
+    values : SelectStmt ar
+    values = MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll
+                                            (map (\(m, k) => SelectExpr (ECol rg m) (Labelled k)) group)
+                                            [FromCte qs rg] NoWhere [] NoHaving))
+               [] NoLimit NoOffset
+    locked : Cte ar
+    locked = MkLockCte ql (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+               [FromSubquery NonLateral values qd, FromTable (Named owner) g]
+               (whereHolds (conjAll1 (map (\(_, k) => EBinOp OpEq (ECol g k) (ECol qd k)) group)))
+               (map (\(_, k) => MkOrderItem (ECol g k) SortAsc) group)
+               LockNoKeyUpdate g
+    lockAdvice : List AdviceItem
+    lockAdvice =
+      let dT = MkAdviceTarget qd (Subplan ql)
+          gT = MkAdviceTarget g (Subplan ql) in
+      [ JoinOrder (OrderRel dT ::: [OrderRel gT]), JoinMethodItem NestedLoopPlainTag (InnerRel gT)
+      , IndexScanItem gT keyIdent, NoGatherItem dT, NoGatherItem gT ]
 projectDml w st (DmlAdvance owner _ keyIdent _ group ends direction) pr =
   appendProjection st keyIdent group pr
     (\g, qd => map (\(i, end) => MkSetAssign end.column (combined direction end.advance (ECol g end.column) (ECol qd (aggLabel i)))) (indexed1 ends))

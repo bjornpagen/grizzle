@@ -9091,11 +9091,14 @@ planInputChecks names sp imports sz w params target (cc :: ccs) ss =
 -- INSERT INTO <target> (<columns>) <query> ON CONFLICT (<key>) (Plan.Dml); its facts the query's
 -- occurrences, the native foreign keys PostgreSQL checks as it writes (each with its probe), and how it meets a stored
 -- row of a submitted key.
--- An insert appending to a family planned, before the insert: its owners locked in key order, its new members'
--- positions checked against their owners' counts, then its owners advanced (Plan.Dml's DmlLockOwners, DmlAppendCheck
--- and DmlAdvance), each over its own planned rows: the arrivals' groups, or the new members (the arrivals the member
--- relation does not hold by its key, read after the locks, so a replay advances nothing). One keyed update an owner,
--- each member read once: O(1) work per appended member, whatever its family holds.
+-- An insert or delete changing a family planned, before the member change: its owners locked FOR NO KEY UPDATE in key
+-- order (no heap write, no dead tuple), its new members' positions checked against their owners' counts when
+-- positioned, then its owners advanced (Plan.Dml's DmlLockOwners, DmlAppendCheck and DmlAdvance). `DmlLockOwners`
+-- stays before `DmlAdvance` for both positioned and unpositioned families: under READ COMMITTED, `DmlAdvance`
+-- materializes `fresh` (arrivals not in member, or stored rows being removed) at its statement snapshot before row
+-- locks are taken, so locking owners first serializes concurrent writers before `fresh` is read and prevents double
+-- counting replays or applying stale fold deltas after EvalPlanQual. One keyed lock and update an owner, each member
+-- read once: O(1) work per appended member, whatever its family holds.
 planAppend : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
           -> (change : Nat) -> AdvanceDirection -> (a : List (AppendReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (appendDemands a ws)
           -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
@@ -9118,7 +9121,7 @@ planAppend names sp imports sz w params change direction (Appends fa groups fres
       andThen (occurrencesOf ixp fp.entry) $ \fOccs =>
       andThen (sp.constraintIdent (ConstraintDecl fa.sequence)) $ \seqName =>
       let violation = MkViolation (ViolatesConstraint (ConstraintDecl fa.sequence)) seqName fa.member in
-      andThen (projected (projectDml sp.watched statement (DmlLockOwners owner ix ixName member group count) gp) gOccs) $ \lock =>
+      andThen (projected (projectDml sp.watched statement (DmlLockOwners owner ix ixName member group) gp) gOccs) $ \lock =>
       andThen (case fa.positions of
                  CheckPositions p =>
                    mapOutcome (\st => [AppendCheck change violation st])

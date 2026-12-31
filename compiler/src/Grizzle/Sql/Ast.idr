@@ -520,10 +520,10 @@ data TxIsolation = ReadCommitted
 public export
 data DoSelectLock = DoSelectNoLock | DoSelectKeyShare
 
-||| The row lock a lock CTE takes on each row it returns: FOR KEY SHARE or FOR SHARE, a share mode, so a lock CTE never
-||| moves a row and two of them never wait on each other.
+||| The row lock a lock CTE takes on each row it returns: FOR KEY SHARE, FOR SHARE, or FOR NO KEY UPDATE (locking
+||| family owners in key order without writing a new tuple version).
 public export
-data SharedRowLock = KeyShareRows | ShareRows
+data SharedRowLock = KeyShareRows | ShareRows | LockNoKeyUpdate
 
 ||| One-argument aggregates (`AggAvg` PostgreSQL's avg). Each answers NULL on no rows, so an aggregate is `EAggNullable`
 ||| and prints only through `ECoalesce`, or `EAggOfGroup` over a group GROUP BY formed.
