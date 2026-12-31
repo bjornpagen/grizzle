@@ -2174,6 +2174,7 @@ updateDirectPositions c = go Z c.assignment
 
 -- Every column position of `r` whose value an `UpdateOp` can change: the stored non-key columns it assigns directly,
 -- plus any computed column of `r` whose stored inputs intersect those directly assigned columns.
+export
 effectiveUpdatePositions : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> Write.Change (rosterOf (envOf s)) ls -> List Nat
 effectiveUpdatePositions s r c =
   let direct = updateDirectPositions c
@@ -2466,16 +2467,28 @@ catSchemaCacheOf s checks =
          in insertWithMap (\_, old => hEntry :: old) mem [hEntry] hm
       _ => hm
 
-splitEffectsWith : TotalMap QualName (List (QualName, NonEmpty Nat))
+-- Exact effects of a change on its target relation: for UpdateOp, only directly updated non-key columns plus
+-- computed columns reading them (excluding untouched computed and database-filled/accumulated columns).
+changeEffectsFor : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> Write.Change (rosterOf (envOf s)) ls -> List WriteEffect
+changeEffectsFor s c = case c.op of
+  UpdateOp => case relationNamed s (relRefName c.target) of
+    Found r => case effectiveUpdatePositions s r c of
+      (p :: ps) => [Updates (MkNonEmpty p ps)]
+      [] => []
+    Missing => changeEffects c
+  _ => changeEffects c
+
+splitEffectsWith : (s : CheckedSchema)
+                -> TotalMap QualName (List (QualName, NonEmpty Nat))
                 -> TotalMap QualName (List (List Nat, QualName, NonEmpty Nat))
-                -> {0 ls : List (Heading r)}
-                -> List (Write.Change r ls) -> (Effects, TotalMap QualName (List (NonEmpty Nat)))
-splitEffectsWith accMap trigMap changes =
-  let direct = MkEffects (foldl (\m, c => insertWithMap (++) (relRefName c.target) (changeEffects c) m) emptyMap changes)
+                -> {0 ls : List (Heading (rosterOf (envOf s)))}
+                -> List (Write.Change (rosterOf (envOf s)) ls) -> (Effects, TotalMap QualName (List (NonEmpty Nat)))
+splitEffectsWith s accMap trigMap changes =
+  let direct = MkEffects (foldl (\m, c => insertWithMap (++) (relRefName c.target) (changeEffectsFor s c) m) emptyMap changes)
       advs = foldl addAdv emptyMap changes
   in (direct, advs)
   where
-    addAdv : TotalMap QualName (List (NonEmpty Nat)) -> Write.Change r ls -> TotalMap QualName (List (NonEmpty Nat))
+    addAdv : TotalMap QualName (List (NonEmpty Nat)) -> Write.Change (rosterOf (envOf s)) ls -> TotalMap QualName (List (NonEmpty Nat))
     addAdv m c = case c.op of
       UpdateOp =>
         let setCols = updateDirectPositions c in
@@ -2490,21 +2503,22 @@ combineEffects : Effects -> TotalMap QualName (List (NonEmpty Nat)) -> Effects
 combineEffects direct advs =
   MkEffects (foldl (\m, (o, pss) => insertWithMap (++) o (map Updates pss) m) direct.byRelation (mapToList advs))
 
-effectsOfWith : TotalMap QualName (List (QualName, NonEmpty Nat))
+effectsOfWith : (s : CheckedSchema)
+             -> TotalMap QualName (List (QualName, NonEmpty Nat))
              -> TotalMap QualName (List (List Nat, QualName, NonEmpty Nat))
-             -> {0 ls : List (Heading r)} -> List (Write.Change r ls) -> Effects
-effectsOfWith accMap trigMap changes = let (direct, advs) = splitEffectsWith accMap trigMap changes in combineEffects direct advs
+             -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (Write.Change (rosterOf (envOf s)) ls) -> Effects
+effectsOfWith s accMap trigMap changes = let (direct, advs) = splitEffectsWith s accMap trigMap changes in combineEffects direct advs
 
 effectsOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (Write.Change (rosterOf (envOf s)) ls) -> Effects
 effectsOf s changes =
   let cache = catSchemaCacheOf s [] in
-  effectsOfWith cache.accumulatorsByMember cache.foldTriggers changes
+  effectsOfWith s cache.accumulatorsByMember cache.foldTriggers changes
 
 ||| What a write's changes do, by relation, over a cache built once for the schema: what a pass outside the catalogue
 ||| reads a program's moves off (Den.Wakes: the flows a committed write can make work for).
 export
-changesEffects : CatSchemaCache s -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (Write.Change (rosterOf (envOf s)) ls) -> Effects
-changesEffects cache changes = effectsOfWith cache.accumulatorsByMember cache.foldTriggers changes
+changesEffects : {s : CheckedSchema} -> CatSchemaCache s -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (Write.Change (rosterOf (envOf s)) ls) -> Effects
+changesEffects cache changes = effectsOfWith s cache.accumulatorsByMember cache.foldTriggers changes
 
 ||| How a set-wise check's probes read the parent: a plain read (its rows never leave), or a locking read in a mode.
 public export
@@ -3313,10 +3327,17 @@ record Gains where
   arrive : Bool
   otherwise : Bool
 
+-- Keep every Inserts/Deletes effect and only those Updates effects whose modified columns touch a demanded column.
+filterEffects : (QualName -> List Nat -> Bool) -> QualName -> List WriteEffect -> List WriteEffect
+filterEffects touches t = filter (\e => case e of
+  Inserts => True
+  Deletes => True
+  Updates cs => touches t (neToList cs))
+
 effectsFor : Effects -> TotalMap QualName (List (NonEmpty Nat)) -> (QualName -> List Nat -> Bool) -> QualName -> List WriteEffect
-effectsFor direct advs readsAdv t =
-  effectsAt direct t
-    ++ concatMap (\cs => if readsAdv t (neToList cs) then [Updates cs] else []) (lookupOr [] (lookupMap t advs))
+effectsFor direct advs touches t =
+  filterEffects touches t (effectsAt direct t)
+    ++ concatMap (\cs => if touches t (neToList cs) then [Updates cs] else []) (lookupOr [] (lookupMap t advs))
 
 gainsOfAt : Definitions r -> (QualName -> List WriteEffect) -> (unchanged : QualName -> Bool) -> (none : QualName -> QualName -> Bool) -> QualName -> Gains
 gainsOfAt d effAt unchanged none q =
@@ -3391,9 +3412,15 @@ probesFor s d direct advs founded checks tuples denials accTuples keys =
     ++ concatMap (accProbe effects) accTuples
     ++ concatMap (\c => gained effects invs (keyCheckRelation c) (DerivedKeyProbe c)) keys
   where
+    hasUpdatesOn : List QualName -> Bool
+    hasUpdatesOn qs = any (\t =>
+      not (isNil (lookupOr [] (lookupMap t advs)))
+      || any (\e => case e of { Updates _ => True; _ => False }) (effectsAt direct t)) qs
+
     derivedEffAt : QualName -> QualName -> List WriteEffect
     derivedEffAt q =
-      if mapSize advs == 0 then effectsAt direct
+      let reads = map fst (sideReadsOf d q) in
+      if not (hasUpdatesOn reads) then effectsAt direct
       else let dem = case lookupMap q d of
                  Found def => transitiveTableDemands d allSetDemand def.defBody
                  Missing => Missing
@@ -3401,7 +3428,8 @@ probesFor s d direct advs founded checks tuples denials accTuples keys =
 
     sideEffAt : QualName -> List Nat -> QualName -> List WriteEffect
     sideEffAt q baseCols =
-      if mapSize advs == 0 then effectsAt direct
+      let reads = map fst (sideReadsOf d q) in
+      if not (hasUpdatesOn reads) then effectsAt direct
       else case lookupMap q d of
         Found def =>
           let dem = transitiveTableDemands d allSetDemand def.defBody
@@ -3424,7 +3452,7 @@ probesFor s d direct advs founded checks tuples denials accTuples keys =
     denialGained _ dc =
       let reads = readsOf d dc.denialBody
           effAt =
-            if mapSize advs == 0 then effectsAt direct
+            if not (hasUpdatesOn (map fst reads)) then effectsAt direct
             else let dem = transitiveTableDemands d allSetDemand dc.denialBody
                  in effectsFor direct advs (demandsTouchColumns dem)
           arrive = any (\(t, how) => andB (how == ReadsPositively) (inserts (effAt t))) reads
@@ -3469,7 +3497,7 @@ export
 commitProbesWith : {s : CheckedSchema} -> CatSchemaCache s -> Definitions (rosterOf (envOf s)) -> List (DenialIR s) -> (founded : List (Founded s))
                 -> WriteIR (rosterOf (envOf s)) -> List (CommitProbe s)
 commitProbesWith cache d denials founded w =
-  let (direct, advs) = splitEffectsWith cache.accumulatorsByMember cache.foldTriggers (filter (\c => not (memberMap (relRefName c.target) cache.emptySet)) (writeChanges w)) in
+  let (direct, advs) = splitEffectsWith s cache.accumulatorsByMember cache.foldTriggers (filter (\c => not (memberMap (relRefName c.target) cache.emptySet)) (writeChanges w)) in
   probesFor s d direct advs founded
     cache.liveChecks
     cache.liveTuples
@@ -4376,19 +4404,28 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
                              folds = foldsOver s sq
                              touchedFolds = filter (\f => any (\p => elem p setCols) (foldTouchPositions s f)) folds in
                          if touchedGroup
-                           then mapOutcome (\obs => [(sq.owner, [Updates (MkNonEmpty (columnPos sq.count) (map (\f => columnPos f.end) folds))], obs)])
+                           then let allCols = foldl (\acc, f => mergeNeCols acc (affectedColumnDeps s sq.owner (columnPos f.end)))
+                                                (affectedColumnDeps s sq.owner (columnPos sq.count)) folds in
+                                mapOutcome (\obs => [(sq.owner, [Updates allCols], obs)])
                                   (pairedGroupOf s rows c sq.owner (nativePairAt sq.inclusion))
                            else case touchedFolds of
                              [] => Done []
                              (tf :: tfs) =>
-                               mapOutcome (\obs => [(sq.owner, [Updates (MkNonEmpty (columnPos tf.end) (map (\f => columnPos f.end) tfs))], obs)])
+                               let foldCols = foldl (\acc, f => mergeNeCols acc (affectedColumnDeps s sq.owner (columnPos f.end)))
+                                                (affectedColumnDeps s sq.owner (columnPos tf.end)) tfs in
+                               mapOutcome (\obs => [(sq.owner, [Updates foldCols], obs)])
                                  (pairedGroupOf s rows c sq.owner (nativePairAt sq.inclusion)))
                          (memberSequences s r)
                      _ => gatherAll (\sq =>
-                            mapOutcome (\obs => (sq.owner, [Updates (MkNonEmpty (columnPos sq.count) (map (\f => columnPos f.end) (foldsOver s sq)))], obs))
+                            let allCols = foldl (\acc, f => mergeNeCols acc (affectedColumnDeps s sq.owner (columnPos f.end)))
+                                            (affectedColumnDeps s sq.owner (columnPos sq.count)) (foldsOver s sq) in
+                            mapOutcome (\obs => (sq.owner, [Updates allCols], obs))
                               (pairedGroupOf s rows c sq.owner (nativePairAt sq.inclusion)))
                             (memberSequences s r)) (\advBs =>
             Done ((r, effectiveChangeEffects r c, bs) :: advBs)))
+      where
+        mergeNeCols : NonEmpty Nat -> NonEmpty Nat -> NonEmpty Nat
+        mergeNeCols (MkNonEmpty h t) more = MkNonEmpty h (nub (t ++ filter (/= h) (neToList more)))
 
     lockGroupByName : QualName -> Lookup (Decl (envOf s) KLockGroup)
     lockGroupByName q = findFirst (\grp => declName (envOf s) grp == q) (declarations (envOf s) KLockGroup)
@@ -4421,9 +4458,16 @@ writeFacts s cache defs storage checks denials keyings lockeds preRels w =
                        -> Rel {r = rosterOf (envOf s)} [] [] h
                        -> (GroupLocality -> Bool) -> QualName -> List (List GroupBinding)
     localizedProbeBinds effBinds bodyReads gain body extraOk =
-      let triggering = filter (\(r, effs, _) =>
+      let hasUpd = any (\(r, effs, _) =>
             let rq = declName (envOf s) r in
-            any (\(t, how) => andB (t == rq) (triggered gain how effs)) bodyReads) effBinds
+            any (\(t, _) => t == rq) bodyReads && any (\e => case e of { Updates _ => True; _ => False }) effs) effBinds
+          touches : QualName -> List Nat -> Bool
+          touches = if not hasUpd then \_, _ => True
+                    else demandsTouchColumns (transitiveTableDemands defs allSetDemand body)
+          triggering = filter (\(r, effs, _) =>
+            let rq = declName (envOf s) r
+                relEffs = filterEffects touches rq effs in
+            any (\(t, how) => andB (t == rq) (triggered gain how relEffs)) bodyReads) effBinds
           approved : Lookup (Decl (envOf s) KLockGroup, NonEmpty (List GroupBinding))
           approved = firstFound (\(gName, bindSets) => case lockGroupByName gName of
             Missing => Missing

@@ -834,6 +834,89 @@ storedUngroupedSourceDesc = oneLayer (MkSchema
   [ MkLoginRole nAppLogin (MkNonEmpty nStudentRole []) pos4 pos1000 ]
   [] [] [] [] [])
 
+disjointDenialDesc : SemanticDesc
+disjointDenialDesc =
+  let nRoot = MkName "DisjDenial" Refl
+      nAns = MkName "answeredCount" Refl
+      nComp = MkName "comp" Refl
+      nMarker = MkName "Marker" Refl
+      nDenialPhase = MkName "DenialPhase" Refl
+      nDenialComp = MkName "DenialComp" Refl
+      nDenialAnti = MkName "DenialAnti" Refl
+      nUpdAns = MkName "updateAnswered" Refl
+      nUpdPhase = MkName "updatePhase" Refl
+      nInsMarker = MkName "insertMarker" Refl
+      int4Ty = TypeScalar ScalarInt4
+      lit1 = ExprLiteral (ValueTyped int8Ty "1")
+      lit10 = ExprLiteral (ValueTyped int8Ty "10") in
+  oneLayer (MkSchema
+    nRoot noNames [] [] []
+    [ MkRelation nSitting (DefinitionBase (MkNonEmpty nStudentId [nSittingId]) (WriteMutable nStudentGroup)
+        (MkNonEmpty (MkBaseAttribute nStudentId int8Ty WritingCaller)
+          [ MkBaseAttribute nSittingId int8Ty WritingCaller
+          , MkBaseAttribute nPhase int8Ty WritingCaller
+          , MkBaseAttribute nAns int4Ty WritingCaller
+          , MkBaseAttribute nComp int8Ty (WritingComputed (ExprCompute FnAdd [ExprCast int8Ty (ExprRow nAns), lit1])) ]))
+    , MkRelation nMarker (DefinitionBase (MkNonEmpty nStudentId [nSittingId]) (WriteInsertOnly (ClockUnderGroup nStudentGroup))
+        (MkNonEmpty (MkBaseAttribute nStudentId int8Ty WritingCaller)
+          [ MkBaseAttribute nSittingId int8Ty WritingCaller
+          , MkBaseAttribute nPhase int8Ty WritingCaller ])) ]
+    [ MkConstraint nDenialPhase Hidden
+        (RuleDenial (RelRules (MkNonEmpty
+          (MkRule [MkAtom (SourceRelation nSitting) []]
+            [ExprCompare CompareGt (ExprAttribute a0 nPhase) lit10]
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute a0 nStudentId)))
+              [MkProjected nSittingId (HeadTerm (ExprAttribute a0 nSittingId))])) [])))
+    , MkConstraint nDenialComp Hidden
+        (RuleDenial (RelRules (MkNonEmpty
+          (MkRule [MkAtom (SourceRelation nSitting) []]
+            [ExprCompare CompareGt (ExprAttribute a0 nComp) lit10]
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute a0 nStudentId)))
+              [MkProjected nSittingId (HeadTerm (ExprAttribute a0 nSittingId))])) [])))
+    , MkConstraint nDenialAnti Hidden
+        (RuleDenial (RelRules (MkNonEmpty
+          (MkRule [MkAtom (SourceRelation nMarker) []]
+            [ExprAntijoin (SourceRelation nSitting)
+              [ MkBinding nStudentId (ExprAttribute a0 nStudentId)
+              , MkBinding nSittingId (ExprAttribute a0 nSittingId)
+              , MkBinding nPhase (ExprAttribute a0 nPhase) ]]
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute a0 nStudentId)))
+              [MkProjected nSittingId (HeadTerm (ExprAttribute a0 nSittingId))])) []))) ]
+    [studentGroupDesc] [] [studentClaimsDesc]
+    [ MkPolicy nStudentRole nSitting PolicyAll
+    , MkPolicy nStudentRole nMarker PolicyAll ]
+    [] []
+    [ oneStratumProgram nUpdAns ModeCall
+        [ MkParam nSittingId (ParamScalar int8Ty)
+        , MkParam nAns (ParamScalar int4Ty) ]
+        (MkNonEmpty (oneBranch ChangeUpdate nSitting (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule [] []
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+              [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+              , MkProjected nAns (HeadTerm (ExprParam nAns)) ])) []))) []) [])
+        [] [] []
+    , oneStratumProgram nUpdPhase ModeCall
+        [ MkParam nSittingId (ParamScalar int8Ty)
+        , MkParam nPhase (ParamScalar int8Ty) ]
+        (MkNonEmpty (oneBranch ChangeUpdate nSitting (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule [] []
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+              [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+              , MkProjected nPhase (HeadTerm (ExprParam nPhase)) ])) []))) []) [])
+        [] [] []
+    , oneStratumProgram nInsMarker ModeCall
+        [ MkParam nSittingId (ParamScalar int8Ty)
+        , MkParam nPhase (ParamScalar int8Ty) ]
+        (MkNonEmpty (oneBranch ChangeInsert nMarker (TuplesExpr (RelRules (MkNonEmpty
+          (MkRule [] []
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm ownStudent))
+              [ MkProjected nSittingId (HeadTerm (ExprParam nSittingId))
+              , MkProjected nPhase (HeadTerm (ExprParam nPhase)) ])) []))) []) [])
+        [] [] [] ]
+    [ MkPrincipal nStudentRole [nStudentSess] [] [nUpdAns, nUpdPhase, nInsMarker] [] [] [] [] [] ]
+    [ MkLoginRole nAppLogin (MkNonEmpty nStudentRole []) pos4 pos1000 ]
+    [] [] [] [] [])
+
 covering
 runKeyedPreservation : (0 pg : Pg19Assumed) -> IO Bool
 runKeyedPreservation pg = do
@@ -842,7 +925,8 @@ runKeyedPreservation pg = do
   ok3 <- checkG7HotPath pg
   ok4 <- checkG7Neg pg
   ok5 <- checkG7BatchAndLoad pg
-  pure (andB (andB (andB ok1 ok2) (andB ok3 ok4)) ok5)
+  ok6 <- checkDisjointDenial pg
+  pure (andB (andB (andB ok1 ok2) (andB ok3 ok4)) (andB ok5 ok6))
   where
     findProgIdx : Catalogue -> String -> Lookup Nat
     findProgIdx cat nm = indexWhere (\p => p.path.declName.name.userNameText == nm) cat.programs
@@ -974,6 +1058,44 @@ runKeyedPreservation pg = do
                         _ => do putStrLn ("FAIL " ++ label ++ ": " ++ joinBy "; " errs); pure False
                     _ => do putStrLn ("FAIL " ++ label ++ ": missing program(s) in catalogue"); pure False
                 _ => do putStrLn ("FAIL " ++ label ++ ": checkPlan failed"); pure False
+    checkDisjointDenial : (0 pg : Pg19Assumed) -> IO Bool
+    checkDisjointDenial pg =
+      let label = "Disjoint denial elimination (catalogue ViolationReads + computed soundness + keyed lock preservation)" in
+      case checkInstallation pg Fresh authorsOnly (unspanned disjointDenialDesc (MkEmitMap [])) of
+        Refused rs => do putStrLn ("FAIL " ++ label ++ ": checkInstallation refused: " ++ joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))); pure False
+        Internal m => do putStrLn ("FAIL " ++ label ++ ": checkInstallation ICE: " ++ renderDoc (iceDoc m)); pure False
+        Done ci =>
+          let ls = installationLogical ci in
+          case andThen (orderedChecks (schemaOf ls)) (\ks => catalogueOf ls ks) of
+            Refused rs => do putStrLn ("FAIL " ++ label ++ ": catalogueOf refused: " ++ joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))); pure False
+            Internal m => do putStrLn ("FAIL " ++ label ++ ": catalogueOf ICE: " ++ renderDoc (iceDoc m)); pure False
+            Done cat => case planLocks cat of
+              Refused rs => do putStrLn ("FAIL " ++ label ++ ": planLocks refused"); pure False
+              Internal m => do putStrLn ("FAIL " ++ label ++ ": planLocks ICE"); pure False
+              Done rp => case (checkPlan cat rp.plan, findProgIdx cat "updateAnswered", findProgIdx cat "updatePhase") of
+                (PlanHolds _ _, Found iAns, Found iPhase) =>
+                  let hasViol : Nat -> String -> Bool
+                      hasViol idx cname = case indexList idx cat.programs of
+                        Missing => False
+                        Found pf => any (\st => any (\a => case a.origin of
+                          CheckAccess (ConstraintDecl q) ViolationRead => q.name.userNameText == cname
+                          _ => False) (neToList st.accesses)) (neToList (programStatements pf))
+                      rAns = relLocksOf rp iAns
+                      rPhase = relLocksOf rp iPhase
+                      errs : List String
+                      errs = (if not (hasViol iAns "DenialPhase") then [] else ["updateAnswered must skip DenialPhase"])
+                          ++ (if not (hasViol iAns "DenialAnti") then [] else ["updateAnswered must skip DenialAnti"])
+                          ++ (if hasViol iAns "DenialComp" then [] else ["updateAnswered must keep DenialComp (computed dep)"])
+                          ++ (if hasViol iPhase "DenialPhase" then [] else ["updatePhase must keep DenialPhase"])
+                          ++ (if hasViol iPhase "DenialAnti" then [] else ["updatePhase must keep DenialAnti"])
+                          ++ (if not (hasViol iPhase "DenialComp") then [] else ["updatePhase must skip DenialComp"])
+                          ++ (if isNil rAns then [] else ["updateAnswered RelationLocks: " ++ joinBy "," rAns])
+                          ++ (if isNil rPhase then [] else ["updatePhase RelationLocks: " ++ joinBy "," rPhase]) in
+                  case errs of
+                    [] => do putStrLn ("ok   " ++ label); pure True
+                    _ => do putStrLn ("FAIL " ++ label ++ ": " ++ joinBy "; " errs); pure False
+                _ => do putStrLn ("FAIL " ++ label ++ ": checkPlan failed or program missing"); pure False
+
     verifyAllKeyed : (cat : Catalogue) -> RobustPlan cat -> Either String String
     verifyAllKeyed cat rp =
       let held = planLocksHeld rp.plan
