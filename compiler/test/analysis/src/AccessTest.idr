@@ -1184,8 +1184,8 @@ storedScopedDerivedFailures pg =
           Done cr => case authorityObjects {ev = NoBodies} cr roles (proofViews ap) (proofPrivileges ap) AdviceOff of
             Done objs =>
               let sqls = concatMap (\o => map Grizzle.Sql.Print.render (neToList (ddlSql o))) objs
-                  wantReaderPol = "CREATE POLICY \"actor__select__policy\" ON \"T\".\"ActiveSession\" AS PERMISSIVE FOR SELECT TO \"r__T__actor\" USING (\"uid\" = ANY (ARRAY(SELECT g__0.\"uid\" FROM \"T\".\"Account\" AS g__0 WHERE g__0.\"sub\" = \"__grizzle__T\".\"cr__Sess__sub\"())))"
-                  wantWriterPol = "CREATE POLICY \"actor__writer_select__policy\" ON \"T\".\"ActiveSession\" AS PERMISSIVE FOR SELECT TO \"w__T__actor\" USING (\"uid\" = ANY (ARRAY(SELECT g__0.\"uid\" FROM \"T\".\"Account\" AS g__0 WHERE g__0.\"sub\" = \"__grizzle__T\".\"cw__Sess__sub\"())))"
+                  wantReaderPol = "CREATE POLICY \"actor__select__policy\" ON \"T\".\"ActiveSession\" AS PERMISSIVE FOR SELECT TO \"r__T__actor\" USING (\"uid\" = ANY (ARRAY(SELECT g__0.\"uid\" FROM \"T\".\"Account\" AS g__0 WHERE g__0.\"sub\" = (SELECT \"__grizzle__T\".\"cr__Sess__sub\"()))))"
+                  wantWriterPol = "CREATE POLICY \"actor__writer_select__policy\" ON \"T\".\"ActiveSession\" AS PERMISSIVE FOR SELECT TO \"w__T__actor\" USING (\"uid\" = ANY (ARRAY(SELECT g__0.\"uid\" FROM \"T\".\"Account\" AS g__0 WHERE g__0.\"sub\" = (SELECT \"__grizzle__T\".\"cw__Sess__sub\"()))))"
                   hasRlsEnable = elem "ALTER TABLE \"T\".\"ActiveSession\" ENABLE ROW LEVEL SECURITY" sqls
                   hasReaderPol = elem wantReaderPol sqls
                   hasWriterPol = elem wantWriterPol sqls

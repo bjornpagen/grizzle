@@ -131,10 +131,12 @@ buildRosterGate cat advice side caller gate =
 
 -- A view's rows as a policy's condition on one claims side, together with any PolicyReaderRole helper functions
 -- needed for roster gates: every row is `true`; a claim-bound view's rows are those whose every bound column equals
--- its claim's accessor on the side of the role the policy is for (Ddl.Claims), or the value a scope's mapping gives
--- for it, conjoined with any constant column equalities; a constant-bound view's rows are those whose bound columns
--- equal their typed SQL literals; a roster-bound view's rows are gated by `(SELECT pr__<hash>())` InitPlan calls
--- owned by PolicyReaderRole, optionally conjoined with claim and/or constant equalities on the governed row.
+-- its claim's accessor on the side of the role the policy is for (Ddl.Claims), wrapped in an InitPlan `(SELECT ...)`
+-- so PostgreSQL evaluates the claim once per query rather than per row, or the value a scope's mapping gives for it
+-- (its source bound by the same InitPlan), conjoined with any constant column equalities; a constant-bound view's rows
+-- are those whose bound columns equal their typed SQL literals; a roster-bound view's rows are gated by
+-- `(SELECT pr__<hash>())` InitPlan calls owned by PolicyReaderRole, optionally conjoined with InitPlan-wrapped claim
+-- and/or constant equalities on the governed row.
 rowsCondition : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))) -> AdviceMode -> ClaimSide -> SqlIdent
              -> (ViewRows (rosterOf (envOf sch))) -> Outcome (SqlExpr 0 NotNull, List RosterHelper)
 rowsCondition _ _ _ _ EveryRow = Done (ELit (LitBool True), [])
@@ -150,14 +152,14 @@ rowsCondition cat _ side _ (ClaimBound (MkNonEmpty b bs) cs) =
     claimOf x = folded x.folds (accessorCall (cat.sqlNames.root) side x.claim)
     bound : (ClaimBinding (rosterOf (envOf sch))) -> SqlExpr 0 NotNull
     bound x = case x.via of
-      ViaClaim => EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) (claimOf x)
+      ViaClaim => EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) (EInitPlan (claimOf x))
       ViaMapping m src tgt =>
         let a = cat.catAlias 0 in
         EEqAny (EUnqualCol (catAttribute cat x.attribute))
           (EArraySubquery (MkSelectStmt []
              (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol a (catAttribute cat tgt)) DerivedLabel ::: [])
                 [FromTable (Named (catTable cat m)) a]
-                (WhereExpr (Holds (EBinOp OpEq (ECol a (catAttribute cat src)) (claimOf x)) ::: [])) [] NoHaving))
+                (WhereExpr (Holds (EBinOp OpEq (ECol a (catAttribute cat src)) (EInitPlan (claimOf x))) ::: [])) [] NoHaving))
              [] NoLimit NoOffset))
     constBound : ConstBinding (rosterOf (envOf sch)) -> Outcome (SqlExpr 0 NotNull)
     constBound x =
@@ -189,14 +191,14 @@ rowsCondition cat advice side caller (RosterBound (MkNonEmpty g gs) bs cs) =
     claimOf x = folded x.folds (accessorCall (cat.sqlNames.root) side x.claim)
     bound : (ClaimBinding (rosterOf (envOf sch))) -> SqlExpr 0 NotNull
     bound x = case x.via of
-      ViaClaim => EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) (claimOf x)
+      ViaClaim => EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) (EInitPlan (claimOf x))
       ViaMapping m src tgt =>
         let a = cat.catAlias 0 in
         EEqAny (EUnqualCol (catAttribute cat x.attribute))
           (EArraySubquery (MkSelectStmt []
              (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol a (catAttribute cat tgt)) DerivedLabel ::: [])
                 [FromTable (Named (catTable cat m)) a]
-                (WhereExpr (Holds (EBinOp OpEq (ECol a (catAttribute cat src)) (claimOf x)) ::: [])) [] NoHaving))
+                (WhereExpr (Holds (EBinOp OpEq (ECol a (catAttribute cat src)) (EInitPlan (claimOf x))) ::: [])) [] NoHaving))
              [] NoLimit NoOffset))
     constBound : ConstBinding (rosterOf (envOf sch)) -> Outcome (SqlExpr 0 NotNull)
     constBound x =

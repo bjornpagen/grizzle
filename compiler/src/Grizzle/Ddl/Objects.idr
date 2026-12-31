@@ -13,6 +13,7 @@ module Grizzle.Ddl.Objects
 import Data.List
 import Grizzle.Schema.Env
 import Data.List1
+import Data.Nat
 import Data.Vect
 import Data.List.Elem
 import Grizzle.Base.Prelude
@@ -652,6 +653,21 @@ gatherNe f (MkNonEmpty x xs) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (both (f
 -- constraints; or a stored derived relation's, its columns its heading in heading order, its keys (the primary key its
 -- declared key, a UNIQUE for each other) and its definition's fill, no foreign key and no tuple check (its rows are its
 -- definition's, which hold every constraint of the relations it reads).
+--
+-- Tables updated in place (`BaseMutable`, base relations holding any `Accumulated` column, `StoredTable` derived tables
+-- maintained on base writes, and `ClockHead` monotonic stamp heads) reserve 20% page headroom (`FillTo 80`) so in-place
+-- row updates stay heap-only (HOT) when indexed columns do not change. Pure `BaseInsertOnly` tables without
+-- `Accumulated` columns, `Founding`, `ChangeTable`, `WatchFloor`, and staging tables pack pages to 100% (`FullPages`).
+
+0 ltePlus : (n, m : Nat) -> LTE n (n + m)
+ltePlus Z _ = LTEZero
+ltePlus (S k) m = LTESucc (ltePlus k m)
+
+||| 80% heap page fillfactor for tables updated in place (`BaseMutable`, relations with `Accumulated` columns,
+||| `StoredTable`, and `ClockHead`), leaving 20% free space per page for HOT updates.
+export
+hotPageFill : PageFill
+hotPageFill = FillTo 80 (ltePlus 10 70) (ltePlus 81 19)
 
 relationTable : (s : CheckedSchema) -> Codebook -> (CatalogRender (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation) -> TableOf s r
              -> Outcome (TableObj, List ForeignKeyObj)
@@ -663,7 +679,7 @@ relationTable s cb render r kind =
     andThen (gatherNe (columnOf s r cb render kind t) (columnsOf kind)) (\cols =>
     andThen (keyShape (columnIdents s (primaryKey s r))) (\pkShape =>
     mapOutcome (\(keys, fks) =>
-        (MkTableObj tq Logged (neMap (.colObj) cols) (primaryKeyIdent t, pkShape) (keys ++ concatMap (.colChecks) (neToList cols)) (fillOf kind) FullPages, fks))
+        (MkTableObj tq Logged (neMap (.colObj) cols) (primaryKeyIdent t, pkShape) (keys ++ concatMap (.colChecks) (neToList cols)) (fillOf kind) (pagesFor kind), fks))
       (constraintsFor kind t tq)))))
   where
     columnsOf : TableOf s r -> NonEmpty (Column s r)
@@ -672,6 +688,13 @@ relationTable s cb render r kind =
     fillOf : TableOf s r -> TableFill
     fillOf BaseTable = Written
     fillOf (StoredTable reads sel) = FilledBy reads sel
+    hasAccumulated : Bool
+    hasAccumulated = any (\c => case columnRole s c of { Accumulated => True; _ => False }) (neToList (columns s r))
+    pagesFor : TableOf s r -> PageFill
+    pagesFor (StoredTable _ _) = hotPageFill
+    pagesFor BaseTable = case definition s r of
+      BaseMutable _ _ => hotPageFill
+      _ => if hasAccumulated then hotPageFill else FullPages
     constraintsFor : TableOf s r -> IdentName -> QualIdent -> Outcome (List TableConstraint, List ForeignKeyObj)
     constraintsFor BaseTable t tq = constraintsOf s render r t tq
     constraintsFor (StoredTable _ _) _ _ = mapOutcome (\us => (us, [])) (traverseO (uniqueConstraint s r) (relationUniques s r))
@@ -1074,7 +1097,7 @@ clockObjects cs names render owner authority advice =
           usage = map (\w => DbGrant WriterRole (GrantUsage internals w)) p.writers in
       andThen (keyShape keyIdents) $ \shape =>
       andThen (stampFunction p headQ headC xactC (spell (UserColumn k0)) (map (spell . UserColumn) ks)) $ \fn =>
-      Done (DbTable (MkTableObj headQ Logged cols (spell (ClockHeadKey p.key), shape) [] Written FullPages) :: grants ++ usage ++ [DbFunction fn])
+      Done (DbTable (MkTableObj headQ Logged cols (spell (ClockHeadKey p.key), shape) [] Written hotPageFill) :: grants ++ usage ++ [DbFunction fn])
       where
         appendList : NonEmpty a -> List a -> NonEmpty a
         appendList (MkNonEmpty x xs) ys = MkNonEmpty x (xs ++ ys)

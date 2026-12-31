@@ -141,6 +141,7 @@ advanceView live (RenameTable q name) = move live (typeRelKey q) (renamedKey q n
 advanceView live (MoveToSchema q s) = move live (typeRelKey q) (movedKey q s)
 advanceView live (MoveDomainToSchema _ _) = Right live
 advanceView live (MoveTypeToSchema _ _) = Right live
+advanceView live (SetPageFill _ _) = Right live
 advanceView live (Create o _) = case lookupMap (objKey o) live of
   Found (Recreate k DroppedForRebuild) => case o of
     DbView _ => Right (insertMap (objKey o) (Recreate k Rebuilt) live)

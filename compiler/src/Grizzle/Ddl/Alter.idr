@@ -165,6 +165,9 @@ data DdlChange : (0 ev : Evidence) -> Type where
   MoveDomainToSchema          : (domain : QualIdent) -> (schema : SqlIdent) -> DdlChange ev
   ||| Zero-copy catalog-only composite type move (`ALTER TYPE <t> SET SCHEMA <s>`).
   MoveTypeToSchema            : (type : QualIdent) -> (schema : SqlIdent) -> DdlChange ev
+  ||| Online table heap fillfactor update (`ALTER TABLE <t> SET (fillfactor = <n>)` or `RESET (fillfactor)`):
+  ||| ShareUpdateExclusiveLock, catalog-only (updates `pg_class.reloptions` without rewriting the heap).
+  SetPageFill                 : (table : QualIdent) -> (pages : PageFill) -> DdlChange ev
   ReplaceView              : ViewObj -> DdlChange ev
   ||| Transfers an installer-owned reader view to its barrier owner and replaces it in place (v5 -> v6 upgrade).
   TransferReplaceView      : ViewObj -> DdlChange ev
@@ -320,6 +323,8 @@ printChange (RenameColumn t from to r g) =
 printChange (MoveToSchema t s)          = one (alterTable t (kws [KSet, KSchema] <~> ident s))
 printChange (MoveDomainToSchema d s)    = one (kws [KAlter, KDomain] <~> qual d <~> kws [KSet, KSchema] <~> ident s)
 printChange (MoveTypeToSchema t s)      = one (kws [KAlter, KType] <~> qual t <~> kws [KSet, KSchema] <~> ident s)
+printChange (SetPageFill t FullPages)   = one (alterTable t (kw KReset <~> parens (kw KFillfactor)))
+printChange (SetPageFill t (FillTo n _ _)) = one (alterTable t (kw KSet <~> parens (assign (kw KFillfactor) (nat n))))
 printChange (ReplaceView v)             = neMap render (viewSql CreateOrReplace v)
 printChange (TransferReplaceView v)     = neMap render (transferViewSql v)
 printChange (ReplaceFunction f)         = neMap render (functionSql CreateOrReplace f)

@@ -270,3 +270,6 @@ axiomOf SetDomainSchema =
 axiomOf SetTypeSchema =
   inTx []
     "commands/typecmds.c AlterTypeNamespace: updates pg_type.typnamespace and pg_depend only, no table lock"
+axiomOf SetPageFill =
+  inTx [eff Target ShareUpdateExclusive CatalogOnly]
+    "commands/tablecmds.c AlterTableGetLockLevel AT_SetRelOptions/AT_ResetRelOptions (fillfactor): ShareUpdateExclusiveLock, updates pg_class.reloptions only"

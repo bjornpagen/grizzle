@@ -569,6 +569,7 @@ effectOf (MoveTypeToSchema t s) =
   let oldQ = catalogQual t
       newQ = MkQualCatalog (catalogName s) (catalogName t.name) in
   Relocates (TypeRelKey oldQ) (TypeRelKey newQ) (SchemaKey oldQ.schema) (SchemaKey newQ.schema) id
+effectOf (SetPageFill t _)                     = Requires [typeRelKey t]
 effectOf (ReplaceView v)                       = redeps (describeObject {ev} (DbView v))
 effectOf (TransferReplaceView v)               = redeps (describeObject {ev} (DbView v))
 effectOf (ReplaceFunction f)                   = redeps (describeObject {ev} (DbFunction f))

@@ -2062,39 +2062,69 @@ dropColumnOnline auth relQual tblName k tqCat old after keptOnTable newColGrants
     Found ci => ([DropColumn tblName ci (grantsOnColumn tblName ci []) after], [(relQual, oc.name)], [])
     Missing => ([], [(relQual, oc.name)], [changedRefusal old])
 
--- Classify one changed user KTable across its three modes:
---   Mode 0: FilledBy derived table whose fill query alone changed -> RefillStored (+ ClearStoredTable if holding a changed domain);
---   Mode 2: Base Written table explicitly authorized via `--reshape <schema>.<table>` -> ReshapeEmptyTable;
---   Mode 1: Populated base Written table -> online AddColumn+DropDefault (--fill), DropColumn (--drop),
+-- The heap storage clause suffix printed by `Ddl.Print.tableSql` for a table's `PageFill`.
+pageFillSuffix : PageFill -> String
+pageFillSuffix FullPages = " USING heap"
+pageFillSuffix (FillTo n _ _) = " USING heap WITH (fillfactor = " ++ show n ++ ")"
+
+-- True iff the stored table's `CREATE TABLE` statement was printed with the exact same `PageFill`.
+samePageFill : NonEmpty String -> PageFill -> Bool
+samePageFill stmts pages =
+  let suf = pageFillSuffix pages
+      ns = prim__strLength suf
+      s = neHead stmts
+      nt = prim__strLength s in
+  if ns > nt then False else prim__strSubstr (nt - ns) ns s == suf
+
+-- Classify one changed KTable across its modes:
+--   ClockHead: internal monotonic clock head whose heap fillfactor alone changed -> SetPageFill;
+--   Mode 0: FilledBy derived table whose fillfactor and/or fill query changed -> SetPageFill and/or RefillStored
+--           (+ ClearStoredTable if holding a changed domain);
+--   Mode 2: Base Written table explicitly authorized via `--reshape <schema>.<table>` -> ReshapeEmptyTable (+ SetPageFill);
+--   Mode 1: Populated base Written table -> online SetPageFill, AddColumn+DropDefault (--fill), DropColumn (--drop),
 --           DropConstraint (CHECK/ColumnCheck/UNIQUE), AddNotValid+ValidateConstraint (CHECK/ColumnCheck),
 --           CreateIndexOnline+AddUniqueUsingIndex (plain UNIQUE).
 planTableChange : MigrationAuth -> TotalMap ObjKey () -> AlterIndex ev -> StoredObject -> AlterPlan ev
 planTableChange auth changedDomainSet ix
-  old@(MkStoredObject k@(TypeRelKey tqCat) KTable ds _ dropSql (TableParts lp ocols opk oks ofill) ow nm _) =
+  old@(MkStoredObject k@(TypeRelKey tqCat) KTable ds ostmts dropSql (TableParts lp ocols opk oks ofill) ow nm _) =
   case lookupMap k ix.goalByKey of
     Found o@(DbTable t) =>
-      case (identObj t.name.name, t.pages, storedOf {ev} o, relationOf tqCat) of
-        (UserRelation tn, FullPages, MkStoredObject nk KTable nds _ ndrop (TableParts nlp ncols npk nks nfill) now nnm _, Found relQual) =>
+      let fillChange : List (DdlChange ev)
+          fillChange = if samePageFill ostmts t.pages then [] else [SetPageFill t.name t.pages] in
+      case (identObj t.name.name, storedOf {ev} o, relationOf tqCat) of
+        (ClockHead _, MkStoredObject nk KTable nds _ ndrop (TableParts nlp ncols npk nks nfill) now nnm _, _) =>
+          if nk == k && nds == ds && ndrop == dropSql && now == ow && nnm == nm
+              && nlp == lp && neToList ncols == neToList ocols && npk == opk && nks == oks && nfill == ofill
+              && not (null fillChange)
+            then { inPlaceOthers := fillChange } emptyAlterPlan
+            else { alterRefusals := [changedRefusal old] } emptyAlterPlan
+        (UserRelation tn, MkStoredObject nk KTable nds _ ndrop (TableParts nlp ncols npk nks nfill) now nnm _, Found relQual) =>
           if not (nk == k && ndrop == dropSql && now == ow && nnm == nm && nlp == lp)
             then { alterRefusals := [changedRefusal old] } emptyAlterPlan
           else case (ofill, nfill, t.fill) of
-            -- Mode 0: FilledBy table whose fill query alone changed (even if its source tables / deps changed)
-            (TableFilled _, TableFilled _, FilledBy rs sel) =>
+            -- Mode 0: FilledBy table whose fillfactor and/or fill query changed (even if its source tables / deps changed)
+            (TableFilled oldFillSql, TableFilled newFillSql, FilledBy rs sel) =>
               if neToList ncols == neToList ocols && npk == opk && nks == oks
                 then
-                  let oldDoms = domainsOfDeps ix.allDomSet ix.compDoms ds
-                      touchesChangedDom = any (\d => memberMap d changedDomainSet) oldDoms
-                      oldSrcKeys = filter (\d => d /= k && memberMap d ix.oldTableKeys) ds
-                      existingNewSrcs = filter (\r => typeRelKey r /= k && memberMap (typeRelKey r) ix.oldTableKeys) rs in
-                  if not touchesChangedDom
-                    then { refills := [RefillStored t rs sel], refillOldDeps := ds } emptyAlterPlan
-                    else case allFound (tableQualOf ix.goalByKey) oldSrcKeys of
-                      Found oldSrcQuals =>
-                        let clearSrcs = dedupByKey typeRelKey (oldSrcQuals ++ existingNewSrcs) in
-                        { clearStored := [ClearStoredTable t.name clearSrcs]
-                        , refills := [RefillStored t rs sel]
-                        , refillOldDeps := ds } emptyAlterPlan
-                      Missing => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+                  if oldFillSql == newFillSql && nds == ds
+                    then if not (null fillChange)
+                           then { inPlaceOthers := fillChange } emptyAlterPlan
+                           else { alterRefusals := [changedRefusal old] } emptyAlterPlan
+                    else
+                      let oldDoms = domainsOfDeps ix.allDomSet ix.compDoms ds
+                          touchesChangedDom = any (\d => memberMap d changedDomainSet) oldDoms
+                          oldSrcKeys = filter (\d => d /= k && memberMap d ix.oldTableKeys) ds
+                          existingNewSrcs = filter (\r => typeRelKey r /= k && memberMap (typeRelKey r) ix.oldTableKeys) rs in
+                      if not touchesChangedDom
+                        then { inPlaceOthers := fillChange, refills := [RefillStored t rs sel], refillOldDeps := ds } emptyAlterPlan
+                        else case allFound (tableQualOf ix.goalByKey) oldSrcKeys of
+                          Found oldSrcQuals =>
+                            let clearSrcs = dedupByKey typeRelKey (oldSrcQuals ++ existingNewSrcs) in
+                            { inPlaceOthers := fillChange
+                            , clearStored := [ClearStoredTable t.name clearSrcs]
+                            , refills := [RefillStored t rs sel]
+                            , refillOldDeps := ds } emptyAlterPlan
+                          Missing => { alterRefusals := [changedRefusal old] } emptyAlterPlan
                 else { alterRefusals := [changedRefusal old] } emptyAlterPlan
             -- Modes 1 & 2: Base Written table
             (TableWritten, TableWritten, Written) =>
@@ -2163,7 +2193,8 @@ planTableChange auth changedDomainSet ix
                     else case (dropConActs, dropPkAct, dropColActs) of
                       (Found dcs, Found dpk, Found dcols) =>
                         let acts = dcs ++ dpk ++ addSupActs ++ modActs ++ addGenActs ++ dcols ++ addPkAct ++ addConActs in
-                        { rebuiltDrops := gDrops
+                        { inPlaceOthers := fillChange
+                        , rebuiltDrops := gDrops
                         , rebuiltCreates := gCreates
                         , tableReshapes := [ReshapeEmptyTable acts t]
                         , alteredTableKeys := [k]
@@ -2190,6 +2221,10 @@ planTableChange auth changedDomainSet ix
                       needsReshape = pkChanged || not (null modifiedCols) || hasNonSuppliedAdd || hasTemporalUniqueAdd || depsReshape in
                   if needsReshape
                     then { alterRefusals := [MkRefusal (InDescription []) (ReshapeNotAuthorized (RelTarget relQual))] } emptyAlterPlan
+                    else if null addedCols && null droppedCols && null modifiedCols && null droppedCons && null addedCons
+                      then if not (null fillChange)
+                             then { inPlaceOthers := fillChange } emptyAlterPlan
+                             else { alterRefusals := [changedRefusal old] } emptyAlterPlan
                     else
                       -- 1. Added supplied columns via --fill
                       let addResults = map (addColumnOnline auth relQual t.name old) addedCols
@@ -2236,7 +2271,8 @@ planTableChange auth changedDomainSet ix
                               valCheckChanges = map ValidateConstraint checkAdds
                               uniqBuilds = map (CreateIndexOnline . fst) uniqPairs
                               uniqAttaches = map (AddUniqueUsingIndex t.name . snd) uniqPairs in
-                          { tablePre := addChanges ++ dropColChanges ++ dropConChanges ++ addCheckChanges
+                          { inPlaceOthers := fillChange
+                          , tablePre := addChanges ++ dropColChanges ++ dropConChanges ++ addCheckChanges
                           , uniqueBuild := uniqBuilds
                           , uniqueAttach := uniqAttaches
                           , checkValidates := valCheckChanges

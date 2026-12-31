@@ -150,6 +150,7 @@ advanceRoles _ rs (RenameColumn _ _ _ _ _) = Right rs
 advanceRoles _ rs (MoveToSchema t s) = Right (relocateTableRoles t s rs)
 advanceRoles _ rs (MoveDomainToSchema _ _) = Right rs
 advanceRoles _ rs (MoveTypeToSchema _ _) = Right rs
+advanceRoles _ rs (SetPageFill _ _) = Right rs
 advanceRoles {ev} _ sc (ReplaceView v) = replaceUses {ev} sc (DbView v)
 advanceRoles {ev} _ sc (TransferReplaceView v) = replaceUses {ev} sc (DbView v)
 advanceRoles _ rs (AlterDomainAddNotValid _ _) = Right rs

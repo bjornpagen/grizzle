@@ -320,6 +320,10 @@ ddlProbe SetTypeSchema =
   MkDdlProbe ["CREATE TYPE probe_rec AS (a int4)"]
     "ALTER TYPE probe_rec SET SCHEMA probe_s"
     (SameTransaction []) RelfilenodeOnly
+ddlProbe SetPageFill =
+  MkDdlProbe []
+    "ALTER TABLE probe_t SET (fillfactor = 80)"
+    (SameTransaction [(Target, "probe_t")]) RelfilenodeOnly
 
 -- The probes as the oracle's runner reads them
 

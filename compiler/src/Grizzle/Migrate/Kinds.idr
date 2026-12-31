@@ -120,6 +120,7 @@ data DdlOpKind
   | SelectRows
   | SetDomainSchema
   | SetTypeSchema
+  | SetPageFill
 
 ||| A distinct number for every statement kind (with its argument): 0, 1, ... in declaration order. Injective, by its
 ||| left inverse `fromOpNumber` (`fromOpNumberLeftInverse`), so `Eq` and `Ord` over it are equality and an order.
@@ -203,6 +204,7 @@ ddlOpNumber CreateExtension                   = 74
 ddlOpNumber SelectRows                        = 75
 ddlOpNumber SetDomainSchema                   = 76
 ddlOpNumber SetTypeSchema                     = 77
+ddlOpNumber SetPageFill                       = 78
 
 ||| The statement kind of a number, the inverse of `ddlOpNumber`.
 public export
@@ -285,6 +287,7 @@ fromOpNumber 74 = Found CreateExtension
 fromOpNumber 75 = Found SelectRows
 fromOpNumber 76 = Found SetDomainSchema
 fromOpNumber 77 = Found SetTypeSchema
+fromOpNumber 78 = Found SetPageFill
 fromOpNumber _ = Missing
 
 ||| `fromOpNumber` undoes `ddlOpNumber`, so no two kinds share a number.
@@ -368,6 +371,7 @@ fromOpNumberLeftInverse CreateExtension                   = Refl
 fromOpNumberLeftInverse SelectRows                        = Refl
 fromOpNumberLeftInverse SetDomainSchema                   = Refl
 fromOpNumberLeftInverse SetTypeSchema                     = Refl
+fromOpNumberLeftInverse SetPageFill                       = Refl
 
 public export
 Eq DdlOpKind where
@@ -458,12 +462,13 @@ allDdlOpKinds =
   , CreateExtension
   , SelectRows
   , SetDomainSchema
-  , SetTypeSchema ]
+  , SetTypeSchema
+  , SetPageFill ]
 
-||| Whether a list holds exactly the kinds numbered `n`, `n + 1`, ... through the last number, 77, in that order.
+||| Whether a list holds exactly the kinds numbered `n`, `n + 1`, ... through the last number, 78, in that order.
 public export
 numberedFrom : Bits32 -> List DdlOpKind -> Bool
-numberedFrom n [] = n == 78
+numberedFrom n [] = n == 79
 numberedFrom n (k :: ks) = ddlOpNumber k == n && numberedFrom (n + 1) ks
 
 ||| `allDdlOpKinds` is the kinds numbered 0 through 75, in `ddlOpNumber` order: no entry repeated, none out of order.
@@ -553,3 +558,4 @@ allDdlOpKindsElem CreateExtension                   = There (There (There (There
 allDdlOpKindsElem SelectRows                        = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem SetDomainSchema                   = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 allDdlOpKindsElem SetTypeSchema                     = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+allDdlOpKindsElem SetPageFill                       = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
