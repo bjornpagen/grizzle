@@ -1496,7 +1496,7 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
                             [(_, sts)] => checks w (concat sts) ixs
                             _ => [w ++ " is not planned once: " ++ show (map fst ws)])
             [ ("addFreshReviews", ["Review__pkey"])
-            , ("finishGroups", ["SweepGroup__parent__root__idx", "SweepResult__pkey", "SweepMember__pkey"])
+            , ("finishGroups", ["SweepPending__pkey"])
             , ("claimTasks", ["Pausing__pkey", "Resumption__pkey"])
             , ("claimRoots", ["Root__pkey", "Pausing__pkey", "Resumption__pkey"])
             , ("claimNone", [])
@@ -1557,7 +1557,7 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
         _ => [])
   where
     derivedNames : List String
-    derivedNames = ["Reviewer", "SweepPending", "PauseKinds", "Paused", "PausedKind", "RootTargets", "PausedRoot", "NoKinds", "PausedNone", "Spent", "Held", "Spoken"]
+    derivedNames = ["Reviewer", "PauseKinds", "Paused", "PausedKind", "RootTargets", "PausedRoot", "NoKinds", "PausedNone", "Spent", "Held", "Spoken"]
     -- an occurrence read by a seek binding its index's key or a prefix of it (a range or a filter beside), never a walk
     -- of the whole index or a scan
     seekBound : String -> Bool

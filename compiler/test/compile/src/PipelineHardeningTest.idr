@@ -25,7 +25,13 @@ import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
+import Grizzle.Desc.History
 import Grizzle.Check.ExternalCatalog
+import Grizzle.Check.Installation
+import Grizzle.Logical.Build
+import Grizzle.Analysis.Storage
+import Grizzle.Analysis.Storage.Decide
+import Grizzle.Analysis.Delta.Term
 import Grizzle.Compile.Cli
 import Grizzle.Compile.Answer
 import Grizzle.Compile.Pipeline
@@ -88,6 +94,78 @@ nListAdminStudents = MkName "listAdminStudents" Refl
 nUnkeyedJoinExports = MkName "unkeyedJoinExports" Refl
 nMixedUnionSlots = MkName "mixedUnionSlots" Refl
 
+-- Commit 4 names (derived storage: TeacherStopped*, SittingHasFailedCategory, SittingHasUnresolvedOrUnjudgeableItem,
+-- SittingInitialOutcome, antijoin LatestResultAdjustment, SittingEffectiveOutcome, plus negative controls)
+nProctoringSession, nProctoringEvent, nTeacherStoppedByEvent, nTeacherStoppedSitting : Name
+nProctoringSession = MkName "ProctoringSession" Refl
+nProctoringEvent = MkName "ProctoringEvent" Refl
+nTeacherStoppedByEvent = MkName "TeacherStoppedByEvent" Refl
+nTeacherStoppedSitting = MkName "TeacherStoppedSitting" Refl
+
+nSittingResult, nSittingCatOutcome, nItemGrade, nResultAdjustment, nPause : Name
+nSittingResult = MkName "SittingResult" Refl
+nSittingCatOutcome = MkName "SittingCategoryOutcome" Refl
+nItemGrade = MkName "ItemGrade" Refl
+nResultAdjustment = MkName "ResultAdjustment" Refl
+nPause = MkName "Pause" Refl
+
+nSittingHasFailedCat, nSittingHasUnresolved, nSittingInitialPassed, nSittingInitialOutcome : Name
+nSittingHasFailedCat = MkName "SittingHasFailedCategory" Refl
+nSittingHasUnresolved = MkName "SittingHasUnresolvedOrUnjudgeableItem" Refl
+nSittingInitialPassed = MkName "SittingInitialPassed" Refl
+nSittingInitialOutcome = MkName "SittingInitialOutcome" Refl
+
+nLatestAdj, nSittingEffOutcome, nPaused, nListed, nLatestAdjSeqGroupBy : Name
+nLatestAdj = MkName "LatestResultAdjustment" Refl
+nSittingEffOutcome = MkName "SittingEffectiveOutcome" Refl
+nPaused = MkName "Paused" Refl
+nListed = MkName "Listed" Refl
+nLatestAdjSeqGroupBy = MkName "LatestResultAdjustmentSeqGroupBy" Refl
+
+nGeneration, nEventSeq, nStateKind, nDetailKind, nCatName, nPassed, nGradeKind : Name
+nGeneration = MkName "generation" Refl
+nEventSeq = MkName "eventSeq" Refl
+nStateKind = MkName "stateKind" Refl
+nDetailKind = MkName "detailKind" Refl
+nCatName = MkName "categoryName" Refl
+nPassed = MkName "passed" Refl
+nGradeKind = MkName "gradeKind" Refl
+
+nScoreBps, nAdjSeq, nVerdict, nOrigPassed, nEffPassed : Name
+nScoreBps = MkName "scoreBps" Refl
+nAdjSeq = MkName "adjustmentSeq" Refl
+nVerdict = MkName "verdict" Refl
+nOrigPassed = MkName "originalPassed" Refl
+nEffPassed = MkName "effectivePassed" Refl
+
+nReadStoppedByEvent, nReadStoppedSitting, nReadInitialOrdered, nReadEffBySitting, nReadEffOrdered : Name
+nReadStoppedByEvent = MkName "readStoppedByEvent" Refl
+nReadStoppedSitting = MkName "readStoppedSitting" Refl
+nReadInitialOrdered = MkName "readInitialOutcomesOrdered" Refl
+nReadEffBySitting = MkName "readEffectiveOutcomeBySitting" Refl
+nReadEffOrdered = MkName "readEffectiveOutcomesOrdered" Refl
+
+nReadNotPaused, nReadListed, nReadLatestSeqGroupBy : Name
+nReadNotPaused = MkName "readNotPaused" Refl
+nReadListed = MkName "readListed" Refl
+nReadLatestSeqGroupBy = MkName "readLatestAdjSeqGroupBy" Refl
+
+nRecordEvent, nRecordSession, nRecordResult, nRecordCat, nRecordItemGrade, nRecordAdj : Name
+nRecordEvent = MkName "recordProctoringEvent" Refl
+nRecordSession = MkName "recordProctoringSession" Refl
+nRecordResult = MkName "recordSittingResult" Refl
+nRecordCat = MkName "recordCatOutcome" Refl
+nRecordItemGrade = MkName "recordItemGrade" Refl
+nRecordAdj = MkName "recordResultAdjustment" Refl
+
+nEventsParam, nSessionsParam, nResultsParam, nCatsParam, nGradesParam, nAdjsParam : Name
+nEventsParam = MkName "events" Refl
+nSessionsParam = MkName "sessions" Refl
+nResultsParam = MkName "results" Refl
+nCatsParam = MkName "cats" Refl
+nGradesParam = MkName "grades" Refl
+nAdjsParam = MkName "adjustments" Refl
+
 pos4 : PositiveInt
 pos4 = MkPositiveInt 4 Refl
 
@@ -100,8 +178,17 @@ safe64 = MkSafeInt 64 Refl
 tInt8 : TypeDesc
 tInt8 = TypeScalar ScalarInt8
 
+tBool : TypeDesc
+tBool = TypeScalar ScalarBool
+
 tText64 : TypeDesc
 tText64 = TypeText [] (BytesAtMost safe64)
+
+vInt : String -> ValueDesc
+vInt s = ValueTyped tInt8 s
+
+vBool : Bool -> ValueDesc
+vBool = ValueBoolean
 
 sittingRel : RelationDesc
 sittingRel =
@@ -611,10 +698,603 @@ checkScansAndKeyOrder pg = do
   assertLacks "listAdminStudents" "SEQ_SCAN(" studentsLine
   assertLacks "listAdminStudents" "Student__pkey" studentsLine
 
+-- Case 4: Derived storage decisions (ReaderRecomputes + ViewConst + Distinct soundness)
+proctoringSessionRel : RelationDesc
+proctoringSessionRel =
+  MkRelation nProctoringSession
+    (DefinitionBase (MkNonEmpty nStudentId [nSittingId, nGeneration]) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nStudentId tInt8 WritingCaller)
+        [ MkBaseAttribute nSittingId tInt8 WritingCaller
+        , MkBaseAttribute nGeneration tInt8 WritingCaller
+        , MkBaseAttribute nStateKind tInt8 WritingCaller ]))
+
+proctoringEventRel : RelationDesc
+proctoringEventRel =
+  MkRelation nProctoringEvent
+    (DefinitionBase (MkNonEmpty nStudentId [nSittingId, nGeneration, nEventSeq]) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nStudentId tInt8 WritingCaller)
+        [ MkBaseAttribute nSittingId tInt8 WritingCaller
+        , MkBaseAttribute nGeneration tInt8 WritingCaller
+        , MkBaseAttribute nEventSeq tInt8 WritingCaller
+        , MkBaseAttribute nDetailKind tInt8 WritingCaller ]))
+
+sittingResultRel : RelationDesc
+sittingResultRel =
+  MkRelation nSittingResult
+    (DefinitionBase (MkNonEmpty nStudentId [nSittingId]) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nStudentId tInt8 WritingCaller)
+        [ MkBaseAttribute nSittingId tInt8 WritingCaller
+        , MkBaseAttribute nScoreBps tInt8 WritingCaller ]))
+
+sittingCatOutcomeRel : RelationDesc
+sittingCatOutcomeRel =
+  MkRelation nSittingCatOutcome
+    (DefinitionBase (MkNonEmpty nStudentId [nSittingId, nCatName]) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nStudentId tInt8 WritingCaller)
+        [ MkBaseAttribute nSittingId tInt8 WritingCaller
+        , MkBaseAttribute nCatName tText64 WritingCaller
+        , MkBaseAttribute nPassed tBool WritingCaller ]))
+
+itemGradeRel : RelationDesc
+itemGradeRel =
+  MkRelation nItemGrade
+    (DefinitionBase (MkNonEmpty nStudentId [nSittingId, nQPos]) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nStudentId tInt8 WritingCaller)
+        [ MkBaseAttribute nSittingId tInt8 WritingCaller
+        , MkBaseAttribute nQPos tInt8 WritingCaller
+        , MkBaseAttribute nGradeKind tInt8 WritingCaller ]))
+
+resultAdjustmentRel : RelationDesc
+resultAdjustmentRel =
+  MkRelation nResultAdjustment
+    (DefinitionBase (MkNonEmpty nStudentId [nSittingId, nAdjSeq]) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nStudentId tInt8 WritingCaller)
+        [ MkBaseAttribute nSittingId tInt8 WritingCaller
+        , MkBaseAttribute nAdjSeq tInt8 WritingCaller
+        , MkBaseAttribute nScoreBps tInt8 WritingCaller ]))
+
+pauseRel : RelationDesc
+pauseRel =
+  MkRelation nPause
+    (DefinitionBase (MkNonEmpty nStudentId [nSittingId, nEventSeq]) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nStudentId tInt8 WritingCaller)
+        [ MkBaseAttribute nSittingId tInt8 WritingCaller
+        , MkBaseAttribute nEventSeq tInt8 WritingCaller ]))
+
+teacherStoppedByEventRel : RelationDesc
+teacherStoppedByEventRel =
+  MkRelation nTeacherStoppedByEvent
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId]))
+      (MkNonEmpty (MkAttribute nStudentId tInt8) [MkAttribute nSittingId tInt8])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nProctoringEvent)
+              [ MkBinding nDetailKind (ExprLiteral (vInt "2")) ] ]
+          []
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId)) ]))
+        []))
+      [])
+
+teacherStoppedSittingRel : RelationDesc
+teacherStoppedSittingRel =
+  MkRelation nTeacherStoppedSitting
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId]))
+      (MkNonEmpty (MkAttribute nStudentId tInt8) [MkAttribute nSittingId tInt8])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nProctoringSession)
+              [ MkBinding nStateKind (ExprLiteral (vInt "2")) ] ]
+          []
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId)) ]))
+        [ MkRule
+            [ MkAtom (SourceRelation nProctoringEvent)
+                [ MkBinding nDetailKind (ExprLiteral (vInt "2")) ] ]
+            []
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+              [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId)) ]) ]))
+      [])
+
+sittingHasFailedCatRel : RelationDesc
+sittingHasFailedCatRel =
+  MkRelation nSittingHasFailedCat
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId]))
+      (MkNonEmpty (MkAttribute nStudentId tInt8) [MkAttribute nSittingId tInt8])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nSittingCatOutcome)
+              [ MkBinding nPassed (ExprLiteral (vBool False)) ] ]
+          []
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId)) ]))
+        []))
+      [])
+
+sittingHasUnresolvedRel : RelationDesc
+sittingHasUnresolvedRel =
+  MkRelation nSittingHasUnresolved
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId]))
+      (MkNonEmpty (MkAttribute nStudentId tInt8) [MkAttribute nSittingId tInt8])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nItemGrade) [] ]
+          [ ExprCompare CompareGe (ExprAttribute (safeNat 0) nGradeKind) (ExprLiteral (vInt "2")) ]
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId)) ]))
+        []))
+      [])
+
+sittingInitialPassedRel : RelationDesc
+sittingInitialPassedRel =
+  MkRelation nSittingInitialPassed
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId]))
+      (MkNonEmpty (MkAttribute nStudentId tInt8) [MkAttribute nSittingId tInt8])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nSittingResult) [] ]
+          [ ExprCompare CompareGe (ExprAttribute (safeNat 0) nScoreBps) (ExprLiteral (vInt "8000"))
+          , ExprAntijoin (SourceRelation nSittingHasFailedCat)
+              [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+              , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ]
+          , ExprAntijoin (SourceRelation nSittingHasUnresolved)
+              [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+              , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ] ]
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId)) ]))
+        []))
+      [])
+
+sittingInitialOutcomeRel : RelationDesc
+sittingInitialOutcomeRel =
+  MkRelation nSittingInitialOutcome
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId]))
+      (MkNonEmpty (MkAttribute nStudentId tInt8)
+        [ MkAttribute nSittingId tInt8
+        , MkAttribute nPassed tBool
+        , MkAttribute nVerdict tInt8 ])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nSittingResult) [] ]
+          [ ExprSemijoin (SourceRelation nSittingInitialPassed)
+              [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+              , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ] ]
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))
+            , MkProjected nPassed (HeadTerm (ExprLiteral (vBool True)))
+            , MkProjected nVerdict (HeadTerm (ExprLiteral (vInt "1"))) ]))
+        [ MkRule
+            [ MkAtom (SourceRelation nSittingResult) [] ]
+            [ ExprAntijoin (SourceRelation nSittingInitialPassed)
+                [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+                , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ] ]
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+              [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))
+              , MkProjected nPassed (HeadTerm (ExprLiteral (vBool False)))
+              , MkProjected nVerdict (HeadTerm (ExprLiteral (vInt "0"))) ]) ]))
+      [])
+
+-- Antijoin rewrite of LatestResultAdjustment (zero GroupBy / r.max):
+-- ResultAdjustment a WHERE NOT EXISTS ResultAdjustment later(studentId, sittingId) WITH later.adjustmentSeq > a.adjustmentSeq
+-- Note: antijoin uses non-equality predicate in a helper or self-antijoin? Wait: ExprAntijoin only takes bindings, so
+-- check whether non-equality antijoin uses an auxiliary derived relation `SupersededResultAdjustment`!
+nSupersededAdj : Name
+nSupersededAdj = MkName "SupersededResultAdjustment" Refl
+
+supersededAdjRel : RelationDesc
+supersededAdjRel =
+  MkRelation nSupersededAdj
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId, nAdjSeq]))
+      (MkNonEmpty (MkAttribute nStudentId tInt8) [MkAttribute nSittingId tInt8, MkAttribute nAdjSeq tInt8])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nResultAdjustment) []
+          , MkAtom (SourceRelation nResultAdjustment)
+              [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+              , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ] ]
+          [ ExprCompare CompareGt (ExprAttribute (safeNat 1) nAdjSeq) (ExprAttribute (safeNat 0) nAdjSeq) ]
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))
+            , MkProjected nAdjSeq (HeadTerm (ExprAttribute (safeNat 0) nAdjSeq)) ]))
+        []))
+      [])
+
+latestAdjRel : RelationDesc
+latestAdjRel =
+  MkRelation nLatestAdj
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId]))
+      (MkNonEmpty (MkAttribute nStudentId tInt8)
+        [ MkAttribute nSittingId tInt8
+        , MkAttribute nAdjSeq tInt8
+        , MkAttribute nScoreBps tInt8 ])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nResultAdjustment) [] ]
+          [ ExprAntijoin (SourceRelation nSupersededAdj)
+              [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+              , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId)
+              , MkBinding nAdjSeq (ExprAttribute (safeNat 0) nAdjSeq) ] ]
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))
+            , MkProjected nAdjSeq (HeadTerm (ExprAttribute (safeNat 0) nAdjSeq))
+            , MkProjected nScoreBps (HeadTerm (ExprAttribute (safeNat 0) nScoreBps)) ]))
+        []))
+      [])
+
+sittingEffOutcomeRel : RelationDesc
+sittingEffOutcomeRel =
+  MkRelation nSittingEffOutcome
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId]))
+      (MkNonEmpty (MkAttribute nStudentId tInt8)
+        [ MkAttribute nSittingId tInt8
+        , MkAttribute nScoreBps tInt8
+        , MkAttribute nOrigPassed tBool
+        , MkAttribute nEffPassed tBool
+        , MkAttribute nVerdict tInt8 ])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nSittingResult) [] ]
+          [ ExprAntijoin (SourceRelation nLatestAdj)
+              [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+              , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ]
+          , ExprSemijoin (SourceRelation nSittingInitialPassed)
+              [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+              , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ] ]
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))
+            , MkProjected nScoreBps (HeadTerm (ExprAttribute (safeNat 0) nScoreBps))
+            , MkProjected nOrigPassed (HeadTerm (ExprLiteral (vBool True)))
+            , MkProjected nEffPassed (HeadTerm (ExprLiteral (vBool True)))
+            , MkProjected nVerdict (HeadTerm (ExprLiteral (vInt "1"))) ]))
+        [ MkRule
+            [ MkAtom (SourceRelation nSittingResult) [] ]
+            [ ExprAntijoin (SourceRelation nLatestAdj)
+                [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+                , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ]
+            , ExprAntijoin (SourceRelation nSittingInitialPassed)
+                [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+                , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ] ]
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+              [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))
+              , MkProjected nScoreBps (HeadTerm (ExprAttribute (safeNat 0) nScoreBps))
+              , MkProjected nOrigPassed (HeadTerm (ExprLiteral (vBool False)))
+              , MkProjected nEffPassed (HeadTerm (ExprLiteral (vBool False)))
+              , MkProjected nVerdict (HeadTerm (ExprLiteral (vInt "0"))) ])
+        , MkRule
+            [ MkAtom (SourceRelation nLatestAdj) [] ]
+            [ ExprSemijoin (SourceRelation nSittingInitialPassed)
+                [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+                , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ] ]
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+              [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))
+              , MkProjected nScoreBps (HeadTerm (ExprAttribute (safeNat 0) nScoreBps))
+              , MkProjected nOrigPassed (HeadTerm (ExprLiteral (vBool True)))
+              , MkProjected nEffPassed (HeadTerm (ExprLiteral (vBool True)))
+              , MkProjected nVerdict (HeadTerm (ExprLiteral (vInt "1"))) ])
+        , MkRule
+            [ MkAtom (SourceRelation nLatestAdj) [] ]
+            [ ExprAntijoin (SourceRelation nSittingInitialPassed)
+                [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+                , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ] ]
+            (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+              [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))
+              , MkProjected nScoreBps (HeadTerm (ExprAttribute (safeNat 0) nScoreBps))
+              , MkProjected nOrigPassed (HeadTerm (ExprLiteral (vBool False)))
+              , MkProjected nEffPassed (HeadTerm (ExprLiteral (vBool False)))
+              , MkProjected nVerdict (HeadTerm (ExprLiteral (vInt "0"))) ]) ]))
+      [])
+
+-- Negative controls:
+-- (1) Paused: pure unfiltered projection of Pause PK prefix -> MUST stay Computed NoBenefit
+pausedRel : RelationDesc
+pausedRel =
+  MkRelation nPaused
+    (DefinitionDerived DerivedKeyInferred
+      (MkNonEmpty (MkAttribute nStudentId tInt8) [MkAttribute nSittingId tInt8])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nPause) [] ]
+          []
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId)) ]))
+        []))
+      [])
+
+-- (2) Listed: 1:1 filtered view over SittingResult (PK covered), read only by PK -> MUST stay Computed NoBenefit
+listedRel : RelationDesc
+listedRel =
+  MkRelation nListed
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId]))
+      (MkNonEmpty (MkAttribute nStudentId tInt8) [MkAttribute nSittingId tInt8, MkAttribute nScoreBps tInt8])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nSittingResult) [] ]
+          [ ExprCompare CompareGe (ExprAttribute (safeNat 0) nScoreBps) (ExprLiteral (vInt "8000")) ]
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))
+            , MkProjected nScoreBps (HeadTerm (ExprAttribute (safeNat 0) nScoreBps)) ]))
+        []))
+      [])
+
+-- (3) LatestResultAdjustmentSeqGroupBy: uses r.max(adjustmentSeq) -> MUST stay Computed NoDeltaForm
+latestAdjSeqGroupByRel : RelationDesc
+latestAdjSeqGroupByRel =
+  MkRelation nLatestAdjSeqGroupBy
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nStudentId [nSittingId]))
+      (MkNonEmpty (MkAttribute nStudentId tInt8) [MkAttribute nSittingId tInt8, MkAttribute nAdjSeq tInt8])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nResultAdjustment) [] ]
+          []
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))
+            , MkProjected nAdjSeq (HeadAggregate AggregateMax (ExprAttribute (safeNat 0) nAdjSeq)) ]))
+        []))
+      [])
+
+qReadStoppedByEvent : QueryDesc
+qReadStoppedByEvent =
+  MkQuery nReadStoppedByEvent Many
+    [ MkParam nStudentId (ParamScalar tInt8), MkParam nSittingId (ParamScalar tInt8) ]
+    (RelRules (MkNonEmpty
+      (MkRule
+        [ MkAtom (SourceRelation nTeacherStoppedByEvent)
+            [ MkBinding nStudentId (ExprParam nStudentId)
+            , MkBinding nSittingId (ExprParam nSittingId) ] ]
+        []
+        (MkNonEmpty (MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))) []))
+      []))
+    [] [] PremiseNone
+
+qReadStoppedSitting : QueryDesc
+qReadStoppedSitting =
+  MkQuery nReadStoppedSitting Many
+    [ MkParam nStudentId (ParamScalar tInt8), MkParam nSittingId (ParamScalar tInt8) ]
+    (RelRules (MkNonEmpty
+      (MkRule
+        [ MkAtom (SourceRelation nTeacherStoppedSitting)
+            [ MkBinding nStudentId (ExprParam nStudentId)
+            , MkBinding nSittingId (ExprParam nSittingId) ] ]
+        []
+        (MkNonEmpty (MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))) []))
+      []))
+    [] [] PremiseNone
+
+qReadInitialOrdered : QueryDesc
+qReadInitialOrdered =
+  MkQuery nReadInitialOrdered Many [ MkParam nStudentId (ParamScalar tInt8) ]
+    (RelOrder
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nSittingInitialOutcome)
+              [ MkBinding nStudentId (ExprParam nStudentId) ] ]
+          []
+          (MkNonEmpty (MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId)))
+            [ MkProjected nPassed (HeadTerm (ExprAttribute (safeNat 0) nPassed))
+            , MkProjected nVerdict (HeadTerm (ExprAttribute (safeNat 0) nVerdict)) ]))
+        []))
+      (MkNonEmpty (MkOrdering nSittingId Ascending) []))
+    [] [] PremiseNone
+
+qReadEffBySitting : QueryDesc
+qReadEffBySitting =
+  MkQuery nReadEffBySitting Many
+    [ MkParam nStudentId (ParamScalar tInt8), MkParam nSittingId (ParamScalar tInt8) ]
+    (RelRules (MkNonEmpty
+      (MkRule
+        [ MkAtom (SourceRelation nSittingEffOutcome)
+            [ MkBinding nStudentId (ExprParam nStudentId)
+            , MkBinding nSittingId (ExprParam nSittingId) ] ]
+        []
+        (MkNonEmpty (MkProjected nScoreBps (HeadTerm (ExprAttribute (safeNat 0) nScoreBps)))
+          [ MkProjected nOrigPassed (HeadTerm (ExprAttribute (safeNat 0) nOrigPassed))
+          , MkProjected nEffPassed (HeadTerm (ExprAttribute (safeNat 0) nEffPassed))
+          , MkProjected nVerdict (HeadTerm (ExprAttribute (safeNat 0) nVerdict)) ]))
+      []))
+    [] [] PremiseNone
+
+qReadEffOrdered : QueryDesc
+qReadEffOrdered =
+  MkQuery nReadEffOrdered Many [ MkParam nStudentId (ParamScalar tInt8) ]
+    (RelOrder
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nSittingEffOutcome)
+              [ MkBinding nStudentId (ExprParam nStudentId) ] ]
+          []
+          (MkNonEmpty (MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId)))
+            [ MkProjected nScoreBps (HeadTerm (ExprAttribute (safeNat 0) nScoreBps))
+            , MkProjected nEffPassed (HeadTerm (ExprAttribute (safeNat 0) nEffPassed)) ]))
+        []))
+      (MkNonEmpty (MkOrdering nSittingId Ascending) []))
+    [] [] PremiseNone
+
+qReadNotPaused : QueryDesc
+qReadNotPaused =
+  MkQuery nReadNotPaused Many [ MkParam nStudentId (ParamScalar tInt8) ]
+    (RelRules (MkNonEmpty
+      (MkRule
+        [ MkAtom (SourceRelation nSittingResult)
+            [ MkBinding nStudentId (ExprParam nStudentId) ] ]
+        [ ExprAntijoin (SourceRelation nPaused)
+            [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+            , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ] ]
+        (MkNonEmpty (MkProjected nSittingId (HeadTerm (ExprAttribute (safeNat 0) nSittingId))) []))
+      []))
+    [] [] PremiseNone
+
+qReadListed : QueryDesc
+qReadListed =
+  MkQuery nReadListed Many
+    [ MkParam nStudentId (ParamScalar tInt8), MkParam nSittingId (ParamScalar tInt8) ]
+    (RelRules (MkNonEmpty
+      (MkRule
+        [ MkAtom (SourceRelation nListed)
+            [ MkBinding nStudentId (ExprParam nStudentId)
+            , MkBinding nSittingId (ExprParam nSittingId) ] ]
+        []
+        (MkNonEmpty (MkProjected nScoreBps (HeadTerm (ExprAttribute (safeNat 0) nScoreBps))) []))
+      []))
+    [] [] PremiseNone
+
+qReadLatestSeqGroupBy : QueryDesc
+qReadLatestSeqGroupBy =
+  MkQuery nReadLatestSeqGroupBy Many
+    [ MkParam nStudentId (ParamScalar tInt8), MkParam nSittingId (ParamScalar tInt8) ]
+    (RelRules (MkNonEmpty
+      (MkRule
+        [ MkAtom (SourceRelation nLatestAdjSeqGroupBy)
+            [ MkBinding nStudentId (ExprParam nStudentId)
+            , MkBinding nSittingId (ExprParam nSittingId) ] ]
+        []
+        (MkNonEmpty (MkProjected nAdjSeq (HeadTerm (ExprAttribute (safeNat 0) nAdjSeq))) []))
+      []))
+    [] [] PremiseNone
+
+uRecordEvent : UpdateProgramDesc
+uRecordEvent =
+  oneStratumProgram nRecordEvent ModeCall
+    [ MkParam nEventsParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId tInt8)
+        [ MkAttribute nSittingId tInt8
+        , MkAttribute nGeneration tInt8
+        , MkAttribute nEventSeq tInt8
+        , MkAttribute nDetailKind tInt8 ])) ]
+    (MkNonEmpty (oneBranch ChangeInsert nProctoringEvent (TuplesParam nEventsParam) []) [])
+    [] [] []
+
+uRecordResult : UpdateProgramDesc
+uRecordResult =
+  oneStratumProgram nRecordResult ModeCall
+    [ MkParam nResultsParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId tInt8)
+        [ MkAttribute nSittingId tInt8
+        , MkAttribute nScoreBps tInt8 ])) ]
+    (MkNonEmpty (oneBranch ChangeInsert nSittingResult (TuplesParam nResultsParam) []) [])
+    [] [] []
+
+uRecordSession : UpdateProgramDesc
+uRecordSession =
+  oneStratumProgram nRecordSession ModeCall
+    [ MkParam nSessionsParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId tInt8)
+        [ MkAttribute nSittingId tInt8
+        , MkAttribute nGeneration tInt8
+        , MkAttribute nStateKind tInt8 ])) ]
+    (MkNonEmpty (oneBranch ChangeInsert nProctoringSession (TuplesParam nSessionsParam) []) [])
+    [] [] []
+
+uRecordCat : UpdateProgramDesc
+uRecordCat =
+  oneStratumProgram nRecordCat ModeCall
+    [ MkParam nCatsParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId tInt8)
+        [ MkAttribute nSittingId tInt8
+        , MkAttribute nCatName tText64
+        , MkAttribute nPassed tBool ])) ]
+    (MkNonEmpty (oneBranch ChangeInsert nSittingCatOutcome (TuplesParam nCatsParam) []) [])
+    [] [] []
+
+uRecordItemGrade : UpdateProgramDesc
+uRecordItemGrade =
+  oneStratumProgram nRecordItemGrade ModeCall
+    [ MkParam nGradesParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId tInt8)
+        [ MkAttribute nSittingId tInt8
+        , MkAttribute nQPos tInt8
+        , MkAttribute nGradeKind tInt8 ])) ]
+    (MkNonEmpty (oneBranch ChangeInsert nItemGrade (TuplesParam nGradesParam) []) [])
+    [] [] []
+
+uRecordAdj : UpdateProgramDesc
+uRecordAdj =
+  oneStratumProgram nRecordAdj ModeCall
+    [ MkParam nAdjsParam (ParamRelation (MkNonEmpty (MkAttribute nStudentId tInt8)
+        [ MkAttribute nSittingId tInt8
+        , MkAttribute nAdjSeq tInt8
+        , MkAttribute nScoreBps tInt8 ])) ]
+    (MkNonEmpty (oneBranch ChangeInsert nResultAdjustment (TuplesParam nAdjsParam) []) [])
+    [] [] []
+
+storageSchema : SchemaDesc
+storageSchema =
+  MkSchema nRoot noNames [] [] []
+    [ proctoringSessionRel, proctoringEventRel, sittingResultRel, sittingCatOutcomeRel
+    , itemGradeRel, resultAdjustmentRel, pauseRel
+    , teacherStoppedByEventRel, teacherStoppedSittingRel
+    , sittingHasFailedCatRel, sittingHasUnresolvedRel
+    , sittingInitialPassedRel, sittingInitialOutcomeRel
+    , supersededAdjRel, latestAdjRel, sittingEffOutcomeRel
+    , pausedRel, listedRel, latestAdjSeqGroupByRel ]
+    [] [] [] []
+    [ MkPolicy nApp nProctoringSession PolicyAll
+    , MkPolicy nApp nProctoringEvent PolicyAll
+    , MkPolicy nApp nSittingResult PolicyAll
+    , MkPolicy nApp nSittingCatOutcome PolicyAll
+    , MkPolicy nApp nItemGrade PolicyAll
+    , MkPolicy nApp nResultAdjustment PolicyAll
+    , MkPolicy nApp nPause PolicyAll ]
+    [ qReadStoppedByEvent, qReadStoppedSitting, qReadInitialOrdered
+    , qReadEffBySitting, qReadEffOrdered
+    , qReadNotPaused, qReadListed, qReadLatestSeqGroupBy ]
+    []
+    [ uRecordEvent, uRecordSession, uRecordResult, uRecordCat, uRecordItemGrade, uRecordAdj ]
+    [ MkPrincipal nApp []
+        [ nReadStoppedByEvent, nReadStoppedSitting, nReadInitialOrdered
+        , nReadEffBySitting, nReadEffOrdered
+        , nReadNotPaused, nReadListed, nReadLatestSeqGroupBy ]
+        [ nRecordEvent, nRecordSession, nRecordResult, nRecordCat, nRecordItemGrade, nRecordAdj ]
+        [] [] [] [] [] ]
+    [ MkLoginRole nAppLogin (MkNonEmpty nApp []) pos4 pos1000 ]
+    [] [] [] [] []
+
+showStorage : Storage -> String
+showStorage (Stored sp) = case sp.rep of
+  Keyed => "stored:keyed"
+  Multiplicity => "stored:multiplicity"
+  GroupCount => "stored:groupCount"
+showStorage (Elided NothingReads) = "elided:nothingReads"
+showStorage (Elided (EqualsRelation _)) = "elided:equalsRelation"
+showStorage (Computed NoBenefit) = "computed:noBenefit"
+showStorage (Computed NoDeltaForm) = "computed:noDeltaForm"
+showStorage (Computed RowTooWideForMultiplicity) = "computed:rowTooWide"
+showStorage (Computed (NotIncrementalIn _ _)) = "computed:notIncremental"
+showStorage (Computed (ReadsImport _)) = "computed:readsImport"
+
+checkStorageDecisions : (0 pg : Pg19Assumed) -> Either String ()
+checkStorageDecisions pg = do
+  d <- either (\_ => Left "storageSchema: failed to stack layers") Right (stackLayers (MkNonEmpty storageSchema []))
+  ci <- case checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap [])) of
+          Done c => Right c
+          Refused rs => Left ("storageSchema check refused: " ++ joinBy "; " (map (\r => refusalCode r ++ " " ++ renderDoc (refusalMessage r)) (neToList rs)))
+          Internal ice => Left ("storageSchema check ICE: " ++ renderDoc (iceDoc ice))
+  let got = map (\x => (x.name.name.userNameText, showStorage x.storage)) (storagePlanOf (installationLogical ci)).decisions
+      expect : String -> String -> Either String ()
+      expect rel want = case lookupAssoc rel got of
+        Found actual => if actual == want then Right ()
+                        else Left ("storage decision for " ++ rel ++ ": expected " ++ want ++ ", got " ++ actual)
+        Missing => Left ("missing storage decision for " ++ rel ++ " in " ++ show got)
+  expect "TeacherStoppedByEvent" "stored:multiplicity"
+  expect "TeacherStoppedSitting" "stored:multiplicity"
+  expect "SittingHasFailedCategory" "stored:multiplicity"
+  expect "SittingHasUnresolvedOrUnjudgeableItem" "stored:multiplicity"
+  expect "SittingInitialPassed" "stored:keyed"
+  expect "SittingInitialOutcome" "stored:multiplicity"
+  expect "SupersededResultAdjustment" "stored:multiplicity"
+  expect "LatestResultAdjustment" "stored:keyed"
+  expect "SittingEffectiveOutcome" "stored:multiplicity"
+  expect "Paused" "computed:noBenefit"
+  expect "Listed" "computed:noBenefit"
+  expect "LatestResultAdjustmentSeqGroupBy" "computed:noDeltaForm"
+  js <- compileJs pg "storageSchema" storageSchema
+          [ nReadStoppedByEvent, nReadStoppedSitting, nReadInitialOrdered
+          , nReadEffBySitting, nReadEffOrdered, nReadNotPaused, nReadListed, nReadLatestSeqGroupBy ]
+  effLine <- findLine "export const readEffectiveOutcomeBySitting" js
+  assertHas "readEffectiveOutcomeBySitting" "SittingEffectiveOutcome__pkey" effLine
+  stoppedLine <- findLine "export const readStoppedSitting" js
+  assertHas "readStoppedSitting" "TeacherStoppedSitting__pkey" stoppedLine
+  stoppedEvtLine <- findLine "export const readStoppedByEvent" js
+  assertHas "readStoppedByEvent" "TeacherStoppedByEvent__pkey" stoppedEvtLine
+
 main : IO ()
 main = do
   pg <- assumePg19
-  case (do checkJoinOrder pg; checkScansAndKeyOrder pg) of
+  case (do checkJoinOrder pg; checkScansAndKeyOrder pg; checkStorageDecisions pg) of
     Right () => putStrLn "PipelineHardeningTest: PASS"
     Left err => do
       putStrLn ("FAIL: " ++ err)

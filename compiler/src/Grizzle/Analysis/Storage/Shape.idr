@@ -130,11 +130,13 @@ regionShape from lets outer used v =
     ofRow _ = False
     allOfRow [] = True
     allOfRow (a :: as) = andB (ofRow a) (allOfRow as)
-    -- a head's lineage: a column, the sources it is read from; a term computed of the row (a digest of a column), none,
-    -- since no source column holds its values (an index of a source never serves an equality on it), its row's
-    -- changes reaching it through the row's own; anything else (a parameter, a claim, an opaque term), no shape
+    -- a head's lineage: a column, the sources it is read from; a literal constant or a term computed of the row
+    -- (a digest of a column), none, since no source column holds its values (an index of a source never serves an
+    -- equality on it), its row's changes reaching it through the row's own; anything else (a parameter, a claim, an
+    -- opaque term), no shape
     headLineage : (Nat -> Nat -> List ColRef) -> Nat -> ViewTerm r -> Lookup (Nat, List ColRef)
     headLineage refs k (ViewSlot i c) = Found (k, refs i c)
+    headLineage _ k (ViewConst _ _ _) = Found (k, [])
     headLineage _ k t@(ViewApp _ _ _ _) = if ofRow t then Found (k, []) else Missing
     headLineage _ k t@(ViewSumTag _ _) = if ofRow t then Found (k, []) else Missing
     headLineage _ k t@(ViewSumField _ _ _ _) = if ofRow t then Found (k, []) else Missing
@@ -159,7 +161,7 @@ mutual
         let shapes = sa.shape :: sb.shape :: shapes0
             outs = map snd sa.outputs :: map snd sb.outputs :: outs0 in
         let u = Union next shapes
-            cols = zip [0 .. length outs] (map concat (transposed outs)) in
+            cols = numbered (map concat (transposed outs)) in
         Found (MkShaped (Distinct (S next) cols u) cols (S (S next)))
   -- The bound shaped first, the body after it reading the let as that shape: its nodes stand once in the body's shape,
   -- at the one atom reading the let (read at several, its delta would be shared: no shape here).
@@ -206,7 +208,71 @@ mutual
       zipAll : List (List ColRef) -> List (List (List ColRef)) -> List (List (List ColRef))
       zipAll cols arms = map (\(k, c) => c :: column k arms) (numbered cols)
 
+-- Positive table leaves (nid, keys, fixed columns) and positive equality classes of a shape, excluding the right sides
+-- of Semi/Anti existence tests (which filter left rows without multiplying them). Returns False in the third component
+-- if a non-distinct Union or unresolved Use stands in a positive position.
+mutual
+  positiveFacts : OpShape -> (List (NodeId, NonEmpty (NonEmpty Col), List Col), List (List ColRef), Bool)
+  positiveFacts (Leaf n (Table _ ks) _ fx) = ([(n, ks, fx)], [], True)
+  positiveFacts (Leaf _ Constant _ _) = ([], [], True)
+  positiveFacts (Join _ cs inputs) =
+    let (ls, ecs, ok) = positiveFactsList inputs
+     in (ls, cs ++ ecs, ok)
+  positiveFacts (Semi _ cs left _) =
+    let (ls, ecs, ok) = positiveFacts left
+     in (ls, cs ++ ecs, ok)
+  positiveFacts (Anti _ _ left _) = positiveFacts left
+  positiveFacts (Distinct _ _ _) = ([], [], True)
+  positiveFacts (Aggregate _ _ _ _) = ([], [], True)
+  positiveFacts (TopK _ _ _ _) = ([], [], True)
+  positiveFacts (Recursive _ _ _) = ([], [], True)
+  positiveFacts (Bind _ _ body) = positiveFacts body
+  positiveFacts (Inline _ _ _ def) = positiveFacts def
+  positiveFacts (Union _ _) = ([], [], False)
+  positiveFacts (Use _ _ _) = ([], [], False)
+
+  positiveFactsList : List OpShape -> (List (NodeId, NonEmpty (NonEmpty Col), List Col), List (List ColRef), Bool)
+  positiveFactsList [] = ([], [], True)
+  positiveFactsList (x :: xs) =
+    let (l1, c1, ok1) = positiveFacts x
+        (l2, c2, ok2) = positiveFactsList xs
+     in (l1 ++ l2, c1 ++ c2, andB ok1 ok2)
+
+-- Whether a shape's projected output columns (closed under positive equalities, fixed columns, and leaf keys) uniquely
+-- identify every positive leaf's row, so no two input combinations can project the same output row.
+uniqueOutput : Lineage -> OpShape -> Bool
+uniqueOutput outs sh =
+  let (leaves, classes, ok) = positiveFacts sh
+      seed = nub (concatMap snd outs ++ concatMap (\(n, _, fx) => map (MkColRef n) fx) leaves)
+      mentioned = \n => nub (concatMap (\cl => concatMap (\r => if r.node == n then [r.col] else []) cl) classes)
+      step : List ColRef -> List ColRef
+      step known =
+        let byEq = concatMap (\cl => if any (\r => elem r known) cl then cl else []) classes
+            byFd = concatMap (\(n, ks, _) =>
+                     if any (\k => all (\c => elem (MkColRef n c) known) (neToList k)) (neToList ks)
+                       then map (MkColRef n) (mentioned n)
+                       else []) leaves
+         in nub (known ++ byEq ++ byFd)
+      close : Nat -> List ColRef -> List ColRef
+      close Z known = known
+      close (S fuel) known =
+        let next = step known
+         in if length next == length known then known else close fuel next
+      closed = close (S (length leaves + length classes)) seed
+   in ok && all (\(n, ks, _) => any (\k => all (\c => elem (MkColRef n c) closed) (neToList k)) (neToList ks)) leaves
+
+-- Wrap key-collapsing non-Distinct outputs in Distinct so storage decisions assign Multiplicity (SkipConflict) rather
+-- than Keyed (RefuseConflict), preventing duplicate-key conflicts during maintenance of projections that drop key columns.
+wrapDistinct : Shaped -> Shaped
+wrapDistinct sh = case outputNode sh.shape of
+  Distinct _ _ _ => sh
+  Aggregate _ _ _ _ => sh
+  TopK _ _ _ _ => sh
+  Recursive _ _ _ => sh
+  _ => if uniqueOutput sh.outputs sh.shape then sh
+       else MkShaped (Distinct sh.next sh.outputs sh.shape) sh.outputs (S sh.next)
+
 ||| A closed definition's shape and its output lineage, its nodes numbered from 0.
 export
 definitionShape : Rel {r} [] [] h -> Lookup Shaped
-definitionShape = shapeFrom 0 [] (\_, _ => Missing)
+definitionShape = mapLookup wrapDistinct . shapeFrom 0 [] (\_, _ => Missing)
