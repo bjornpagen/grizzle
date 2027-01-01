@@ -10789,7 +10789,7 @@ seekLifterOf cs remap scans seeks2 =
       Found (_ ** (_, newPos)) => case lookupMap newPos byNew of
         Missing => Missing
         Found (MkSeekProofEntry ix mem' sp) => case decEq (declName (envOf cs) ix.indexRel) (declName (envOf cs) ts.index.indexRel) of
-          Yes eq => Found (MkTableSeek ix mem' sp (trans eq ts.onRelation) ts.spelled ts.dir ts.shape ts.reads)
+          Yes eq => Found (MkTableSeek ix mem' sp (trans eq ts.onRelation) ts.spelled ts.dir ts.shape ts.reads ts.eqCount)
           No _ => Missing
 
 traverseLookup : (a -> Lookup b) -> List a -> Lookup (List b)

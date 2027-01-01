@@ -344,6 +344,7 @@ materializePlan rg allPreds (SkJoin m sh ords o i) =
 record AccessSig where
   constructor MkAccessSig
   deg : Degree
+  eqCount : Nat
   needs : Integer
   visits : CardBound
   growth : Growth
@@ -353,7 +354,7 @@ record AccessSig where
 
 eqAccessSig : AccessSig -> AccessSig -> Bool
 eqAccessSig a b =
-  a.deg == b.deg && a.needs == b.needs && compareBound a.visits b.visits == EQ
+  a.deg == b.deg && a.eqCount == b.eqCount && a.needs == b.needs && compareBound a.visits b.visits == EQ
     && a.growth == b.growth && a.heap == b.heap && a.rest == b.rest && a.ordMask == b.ordMask
 
 -- Deferred row bound for `RegionSig`: lazy on candidate lookup (avoiding `boundOf` calls when structural fields
@@ -412,6 +413,8 @@ record FenceCostSig where
   constructor MkFenceCostSig
   growth : Growth
   worstRows : CardBound
+  minUnboundedEq : Maybe Nat
+  outers : Nat
   passes : Nat
   capped : Nat
   heap : Nat
@@ -422,6 +425,7 @@ record FenceCostSig where
 eqFenceCostSig : FenceCostSig -> FenceCostSig -> Bool
 eqFenceCostSig a b =
   a.growth == b.growth && compareBound a.worstRows b.worstRows == EQ
+    && a.minUnboundedEq == b.minUnboundedEq && a.outers == b.outers
     && a.passes == b.passes && a.capped == b.capped && a.heap == b.heap
     && a.mats == b.mats && a.method == b.method && compareKey a.tie b.tie == EQ
 
@@ -477,7 +481,8 @@ regionSigOf forFence rg fenceAlts =
                let rr = index i rg.rels
                    fi = case rr.source of { FencedRel _ f => Just (finToNat f); _ => Nothing }
                    mat = case rr.source of { FencedRel sig _ => sig.kind == MaterializedCte; _ => False }
-                   accs = map (\a => MkAccessSig (degreeOf i a) (setKey a.needs) a.visits
+                   accs = map (\a =>
+                                MkAccessSig (degreeOf i a) (accessEqCount a) (setKey a.needs) a.visits
                                        (accessGrowth OConst a) (fetchesHeap a) (restorable a) (orderMaskOf ints a.order))
                               (neToList rr.accesses)
                 in MkRelSig fi mat accs (DeferredBound (Delay (rg.rowsOf (single i) noRels)))) (everyRel n)
@@ -487,7 +492,7 @@ regionSigOf forFence rg fenceAlts =
                             HasEquiKeys ks => map (\kp => ((finToNat kp.keyLeft.rel, kp.keyLeft.col), (finToNat kp.keyRight.rel, kp.keyRight.col))) (forget ks)
                     isLat = case e of { LateralEdge _ _ _ => True; _ => False }
                  in MkEdgeSig e.kind isLat (setKey e.left) (setKey e.right) (map (.ord) (edgePreds e)) eqs (DeferredBound (Delay (rg.rowsOf (union e.left e.right) noRels)))) rg.edges
-      fcSig = \fc : PlanCost => MkFenceCostSig fc.growth fc.worstRows fc.unboundedPasses fc.cappedWork fc.heapFetches fc.materializations fc.methodRank fc.tieBreak
+      fcSig = \fc : PlanCost => MkFenceCostSig fc.growth fc.worstRows fc.minUnboundedEq fc.unboundedOuters fc.unboundedPasses fc.cappedWork fc.heapFetches fc.materializations fc.methodRank fc.tieBreak
       fS = concatMap (\i => case (index i rg.rels).source of
                               FencedRel _ f => [(finToNat f, map fcSig (index f fenceAlts))]
                               _ => []) (everyRel n)
@@ -591,15 +596,16 @@ fenceCostDominates : PlanCost -> PlanCost -> Bool
 fenceCostDominates x y =
   if growthRank x.growth > growthRank y.growth then False
   else if compareBound x.worstRows y.worstRows == GT then False
+  else if compareUnboundedEq x.minUnboundedEq y.minUnboundedEq == GT then False
   else case compareCostTail x y of
     LT => True
     GT => False
     EQ => not (compareKey x.tieBreak y.tieBreak == GT)
 
--- Exact fence frontier in O(F log F): sorts finished candidates by `compareCost` (grouping by `(growth, worstRows)`
--- ascending, and within each group by `(counts, tieBreak)` ascending), picks the first non-outranked candidate in each
--- `(growth, worstRows)` group (which strictly `fenceCostDominates` every later candidate in the same group), and keeps
--- it unless `fenceCostDominates`-ed by an earlier group's winner.
+-- Exact fence frontier in O(F log F): sorts finished candidates by `compareCost` (grouping by
+-- `(growth, worstRows, minUnboundedEq)` ascending, and within each group by `(counts, tieBreak)` ascending), picks
+-- the first non-outranked candidate in each group (which strictly `fenceCostDominates` every later candidate in the
+-- same group), and keeps it unless `fenceCostDominates`-ed by an earlier group's winner.
 fenceFrontier : (rg : JoinRegion {r} ip fv n) -> List (Cand {r} rg) -> List (Cand {r} rg, PlanCost)
 fenceFrontier {r} rg cs =
   case sortBy (\a, b => compareCost (snd a) (snd b)) (map (\c => (c, finishCost rg c)) cs) of
@@ -607,7 +613,10 @@ fenceFrontier {r} rg cs =
     (x :: xs) => walk [] [] (snd x) [x] xs
   where
     sameGroup : PlanCost -> PlanCost -> Bool
-    sameGroup x y = growthRank x.growth == growthRank y.growth && compareBound x.worstRows y.worstRows == EQ
+    sameGroup x y =
+      growthRank x.growth == growthRank y.growth
+        && compareBound x.worstRows y.worstRows == EQ
+        && x.minUnboundedEq == y.minUnboundedEq
 
     firstStanding : List PlanCost -> List PlanCost -> List (Cand {r} rg, PlanCost) -> Lookup (Cand {r} rg, PlanCost)
     firstStanding _ _ [] = Missing
@@ -669,7 +678,10 @@ selectBestCand rg (c0 ::: cs0) =
       case compare (growthRank x.growth) (growthRank y.growth) of
         LT => True
         GT => False
-        EQ => compareBound x.worstRows y.worstRows /= GT
+        EQ => case compareBound x.worstRows y.worstRows of
+          LT => True
+          GT => False
+          EQ => compareUnboundedEq x.minUnboundedEq y.minUnboundedEq /= GT
 
     takeGroup : PlanCost -> List (Cand {r} rg, PlanCost) -> List PlanCost
     takeGroup _ [] = []
@@ -728,7 +740,7 @@ selectBestAlternativeMemo {n} memo spot rg fits fenceAlts =
 ||| A rule reading no relation's cost: one row, of no work beyond its constant probes (each one key seek, run once).
 export
 rowCost : PlanCost
-rowCost = MkPlanCost OConst (atMost 1) noWork 0 0 0 0 0 (ArmsKey [])
+rowCost = MkPlanCost OConst (atMost 1) Nothing noWork 0 0 0 0 0 0 (ArmsKey [])
 
 ||| A part's cost: its problem's top cost, or a row's.
 partCost : PlanPart {r} ip -> PlanCost
@@ -1014,7 +1026,9 @@ armPlans rk (a ::: as) = case (armPlan rk a, traverse (armPlan rk) as) of
 ||| prefix-free codes), so a combination of arms dominated by another is never the least union.
 addArm : PlanCost -> PlanCost -> PlanCost
 addArm a b =
-  MkPlanCost (maxGrowth a.growth b.growth) (largerBound a.worstRows b.worstRows) (addWork a.work b.work)
+  MkPlanCost (maxGrowth a.growth b.growth) (largerBound a.worstRows b.worstRows)
+    (worseUnboundedEq a.minUnboundedEq b.minUnboundedEq) (addWork a.work b.work)
+    (a.unboundedOuters + b.unboundedOuters)
     (a.unboundedPasses + b.unboundedPasses) (a.cappedWork + b.cappedWork) (a.heapFetches + b.heapFetches)
     (a.materializations + b.materializations) (a.methodRank + b.methodRank) (armsKey a.tieBreak b.tieBreak)
 
@@ -1031,7 +1045,7 @@ unionSortOf UnionAll [] = AppendedUnion
 ||| wanted order above it (sortedGrowth over unbounded rows).
 unionCost : List PlanCost -> CardBound -> UnionSort -> PlanCost
 unionCost cs rows how =
-  let base = foldl addArm (MkPlanCost OConst rows noWork 0 0 0 0 0 (ArmsKey [])) cs
+  let base = foldl addArm (MkPlanCost OConst rows Nothing noWork 0 0 0 0 0 0 (ArmsKey [])) cs
    in case (how, rowsClass rows) of
         (SortedUnion, UnboundedRows) =>
           { growth := sortedGrowth base.growth, unboundedPasses := S base.unboundedPasses

@@ -1159,7 +1159,7 @@ tableAccessesWith {r} {fv} pidx inp region atom visitsOf outerRels atomRel i rel
                       BtreeSeek => needsKindOf p.outer eqKeyCols
                       SumFieldSeek _ _ => NeedsEquality
             walks : List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl))
-            walks = map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex sk) (seekMember sk) (MkSeekProof d sk Refl rs) onRel ident scanDir shape reads))
+            walks = map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex sk) (seekMember sk) (MkSeekProof d sk Refl rs) onRel ident scanDir shape reads (eqPrefix sk)))
                                  needs nKind vis
                                  (map (\c => (colRef c, columnDir c)) tailCols)
                                  seekPin)

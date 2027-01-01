@@ -347,7 +347,8 @@ leafCandWithRows rg ints fenceAlts i k rows =
             (natsBelow (length fcs)) fcs
         _ =>
           let g = accessGrowth OConst a
-           in [mk (monomialOf own rows) (MkPlanCost g (largerBound a.visits rows) (oneWork (monomialOf own a.visits)) (if g == OFullScan then 1 else 0) 0
+              minEq = accessMinUnboundedEq a
+           in [mk (monomialOf own rows) (MkPlanCost g (largerBound a.visits rows) minEq (oneWork (monomialOf own a.visits)) 0 (if g == OFullScan then 1 else 0) 0
                      (if fetchesHeap a then 1 else 0) 0 0 pk) []]
 
 ||| The candidates scanning relation `i` by its access number `k`: one, or for a fenced scan one per alternative of
@@ -452,7 +453,9 @@ joinCost pk m sh probed rows o i =
   MkPlanCost
     (joinGrowth m probed o i)
     (largerBound rows (largerBound o.cost.worstRows i.cost.worstRows))
+    (worseUnboundedEq o.cost.minUnboundedEq i.cost.minUnboundedEq)
     (addWork o.cost.work (innerWork m))
+    (o.cost.unboundedOuters + i.cost.unboundedOuters + (if isBounded o.rows then 0 else 1))
     (o.cost.unboundedPasses + i.cost.unboundedPasses + (if andB (m == HashJoin) (not (isBounded i.rows)) then 1 else 0))
     (o.cost.cappedWork + i.cost.cappedWork + (if isConstantBound o.rows then o.rows.factor else 0))
     (o.cost.heapFetches + i.cost.heapFetches)
@@ -573,26 +576,27 @@ interestingOrders rg =
                         HasEquiKeys ks => [ascending (map (.keyLeft) (forget ks)), ascending (map (.keyRight) (forget ks))]
                         NoEquiKeys => []) rg.edges
 
--- Lexicographic comparison of the five tie-breaking counts without intermediate list allocation.
+-- Lexicographic comparison of the six tie-breaking counts without intermediate list allocation.
 export
 compareCostTail : PlanCost -> PlanCost -> Ordering
 compareCostTail x y =
-  thenCompare (compare x.unboundedPasses y.unboundedPasses)
-    (thenCompare (compare x.cappedWork y.cappedWork)
-      (thenCompare (compare x.heapFetches y.heapFetches)
-        (thenCompare (compare x.materializations y.materializations)
-          (compare x.methodRank y.methodRank))))
+  thenCompare (compare x.unboundedOuters y.unboundedOuters)
+    (thenCompare (compare x.unboundedPasses y.unboundedPasses)
+      (thenCompare (compare x.cappedWork y.cappedWork)
+        (thenCompare (compare x.heapFetches y.heapFetches)
+          (thenCompare (compare x.materializations y.materializations)
+            (compare x.methodRank y.methodRank)))))
 
 ||| Cost `x` dominates cost `y` (of a plan `x`'s plan substitutes for): in every parent context the parent over `a` costs no more at the root.
-||| Growth and worst rows are combined by monotone maxima (joinGrowthOf, checked case by case in PlanSearchTest, and
-||| largerBound under compareBound), so `a` must be no worse in each; the work is combined by adding the parent's own
+||| Growth, worst rows and worst unbounded scan selectivity are combined by monotone maxima (joinGrowthOf, checked case by case in PlanSearchTest,
+||| largerBound under compareBound, and worseUnboundedEq under compareUnboundedEq), so `a` must be no worse in each; the work is combined by adding the parent's own
 ||| and multiplying by a side's rows over the work's sizes (Cand.sized, which `dominates` holds not above), so `a`'s less work
 ||| (workOrder below) dominates, and more never; work the sizes leave apart (workOrder apart, or the same) falls to the
-||| order below, as every cost did before the work, so the frontier keeps no more plans than that order keeps; the counts (passes, capped work,
+||| order below, as every cost did before the work, so the frontier keeps no more plans than that order keeps; the counts (unbounded outers, passes, capped work,
 ||| heap fetches, materializations, method rank) are combined by adding the parent's own, which depend only on facts
 ||| `substitutes` fixes, and lexicographic order on them is invariant under adding one vector to both, so `a` must be no
 ||| worse lexicographically. The root first drops every plan another outranks (Plan.Node.leastPlan: class, worst rows,
-||| work), then compares class, worst rows, the counts and the structural code, so `a` is no worse there. Where the
+||| unbounded selectivity, work), then compares class, worst rows, unbounded selectivity, the counts and the structural code, so `a` is no worse there. Where the
 ||| counts are equal the code must be no greater too, even when growth or worst rows are strictly better: a parent's
 ||| maxima can erase that advantage and leave the root to the code (prefix-free, so a parent's code orders as its
 ||| children's do).
@@ -601,6 +605,7 @@ costDominates : PlanCost -> PlanCost -> Bool
 costDominates x y =
   if growthRank x.growth > growthRank y.growth then False
   else if compareBound x.worstRows y.worstRows == GT then False
+  else if compareUnboundedEq x.minUnboundedEq y.minUnboundedEq == GT then False
   else case workDomCheck x.work y.work of
     WorkDomBelow => True
     WorkDomNot => False
@@ -623,6 +628,7 @@ dominates a b =
   else if a.sized.deg > b.sized.deg then False
   else if a.sized.deg == b.sized.deg && (a.sizedHash /= b.sizedHash || a.sized.count > b.sized.count) then False
   else if compareBound a.cost.worstRows b.cost.worstRows == GT then False
+  else if compareUnboundedEq a.cost.minUnboundedEq b.cost.minUnboundedEq == GT then False
   else if a.sized.deg == b.sized.deg && not (eqDegreeList a.sized.sizes b.sized.sizes) then False
   else if a.sized.deg < b.sized.deg && not (properSub a.sized.sizes b.sized.sizes) then False
   else case workDomCheck a.cost.work b.cost.work of
@@ -639,6 +645,7 @@ dominatesSameDeg a b =
   if a.growthR > b.growthR then False
   else if a.sized.count > b.sized.count then False
   else if compareBound a.cost.worstRows b.cost.worstRows == GT then False
+  else if compareUnboundedEq a.cost.minUnboundedEq b.cost.minUnboundedEq == GT then False
   else if not (eqDegreeList a.sized.sizes b.sized.sizes) then False
   else case workDomCheck a.cost.work b.cost.work of
     WorkDomBelow => True
@@ -653,6 +660,7 @@ dominatesSmallerDeg : {0 rg : JoinRegion {r} ip fv n} -> Cand {r} rg -> Cand {r}
 dominatesSmallerDeg a b =
   if a.growthR > b.growthR then False
   else if compareBound a.cost.worstRows b.cost.worstRows == GT then False
+  else if compareUnboundedEq a.cost.minUnboundedEq b.cost.minUnboundedEq == GT then False
   else if not (properSub a.sized.sizes b.sized.sizes) then False
   else case workDomCheck a.cost.work b.cost.work of
     WorkDomBelow => True
@@ -907,6 +915,8 @@ combinePair rg preEdges emptyStore frozen (m, rc0) (s1, s2) =
                    else if isNil o.fenceChoice then i.fenceChoice
                    else o.fenceChoice ++ i.fenceChoice
           baseWorst = largerBound rows (largerBound o.cost.worstRows i.cost.worstRows)
+          baseMinEq = worseUnboundedEq o.cost.minUnboundedEq i.cost.minUnboundedEq
+          baseOuters = o.cost.unboundedOuters + i.cost.unboundedOuters + (if isBounded o.rows then 0 else 1)
           basePasses = o.cost.unboundedPasses + i.cost.unboundedPasses
           baseCapped = o.cost.cappedWork + i.cost.cappedWork + (if isConstantBound o.rows then o.rows.factor else 0)
           baseHeap = o.cost.heapFetches + i.cost.heapFetches
@@ -921,7 +931,7 @@ combinePair rg preEdges emptyStore frozen (m, rc0) (s1, s2) =
           mk : JoinMethod -> List (SortKey n) -> Integer -> Growth -> Work -> Nat -> Nat -> Nat -> Cand {r} rg
           mk m ord om g w passes mats mRank =
             let pk = JoinKey (methodCost m) shCode o.planKey i.planKey
-                cost = MkPlanCost g baseWorst w passes baseCapped baseHeap mats mRank pk
+                cost = MkPlanCost g baseWorst baseMinEq w baseOuters passes baseCapped baseHeap mats mRank pk
              in MkCand (Join m sh.shape sh.preds o.plan i.plan) s params consumed outRels rows sz szHash ord om False False o.lead pk (growthRank g) cost fences
        in case probed of
             True =>

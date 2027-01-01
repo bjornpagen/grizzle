@@ -181,7 +181,7 @@ parameters (fx : Fixture)
   probeOf i q needs = case fx.seekOf i of
     Found (d ** s) => case decEq (declName (envOf fx.schema) (seekIndex s).indexRel) q of
       Yes onRel =>
-        map (\rs => MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel (tableOf i) SortAsc KeySeek HeapRows))
+        map (\rs => MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel (tableOf i) SortAsc KeySeek HeapRows 1))
                   needs NeedsEquality (MkCardBound 1 [] exponentOne) [] NoPin) (restrictionsOf d)
       No _ => []
     Missing => []
@@ -437,7 +437,7 @@ parameters (fx : Fixture)
 
   ||| A cost vector without its structural code (relabelling renumbers the code).
   vectorOf : PlanCost -> List Nat
-  vectorOf c = [growthRank c.growth, c.unboundedPasses, c.cappedWork, c.heapFetches, c.materializations, c.methodRank]
+  vectorOf c = [growthRank c.growth, maybe 0 S c.minUnboundedEq, c.unboundedOuters, c.unboundedPasses, c.cappedWork, c.heapFetches, c.materializations, c.methodRank]
 
   ||| Per graph: `suboptimal` when a cross-product-free legal plan is less than dphyp's choice under the whole root
   ||| comparison (its structural code included), the frontier's claim; `crossBetter` when a plan with a cross product has
@@ -1137,7 +1137,7 @@ parameters (fx : Fixture)
         Yes onRel => case restrictionsOf d of
           (rs :: _) =>
             Found (MkRegionRel (TableRel (occOf i) q (tableOf i)) (headingOf i) [(occOf i, spell (FenceColumn 0))]
-                     (MkNonEmpty (MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel (tableOf i) SortAsc PrefixSeek HeapRows))
+                     (MkNonEmpty (MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel (tableOf i) SortAsc PrefixSeek HeapRows 1))
                                            needs NeedsEquality vis [] pin) []))
           [] => Missing
         No _ => Missing

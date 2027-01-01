@@ -581,6 +581,8 @@ record TableSeek {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 relation : QualNa
   ||| ReadsAny) returns no column, its key index covering it, so it is an Index Only Scan, which PostgreSQL builds for a
   ||| scan of no condition and no order; every other seek visits the heap for its row.
   reads : SeekReads
+  ||| Leading index columns bound by equality (`Analysis.Index.eqPrefix`), used to rank selectivity of unbounded scans.
+  eqCount : Nat
 
 ||| A relation's scan, by PostgreSQL's plan node, as its source admits it: a table by an index seek of its own, a
 ||| column arrays (a relation parameter's, a write's added tuples or a values list's) by a values scan, a fence by a CTE or subquery scan of that fence, an import
@@ -913,6 +915,23 @@ accessGrowth fenceGrowth a =
         RangeSeek => if isBounded a.visits then OLogSeek else OOutputSeek
         FilteredSeek => if isBounded a.visits then OLogSeek else OFullScan
         IndexWalk => OFullScan
+
+||| Least equality-prefix count of an unbounded table scan (`Nothing` for bounded scans or non-table sources).
+export
+accessMinUnboundedEq : Access {r} ip n source -> Maybe Nat
+accessMinUnboundedEq a =
+  if isBounded a.visits then Nothing
+  else case a.scan of
+    IndexScan ts => Just ts.eqCount
+    WholeScan _ => Just 0
+    _ => Nothing
+
+||| Equality-prefix count of an index scan (`0` for non-index scans).
+export
+accessEqCount : Access {r} ip n source -> Nat
+accessEqCount a = case a.scan of
+  IndexScan ts => ts.eqCount
+  _ => 0
 
 ||| Whether the scan reads heap pages beside the index.
 export
@@ -1870,20 +1889,42 @@ sizedOrder a b = case compare a.deg b.deg of
   LT => if properSub a.sizes b.sizes then SizeBelow else SizeApart
   GT => if properSub b.sizes a.sizes then SizeAbove else SizeApart
 
+||| Least number of equality columns bound by any unbounded table scan in a plan: `Nothing` when every table scan is
+||| bounded (O(1) key seek, values, etc.), or `Just k` where a larger `k` is strictly narrower (better). Ordered as a
+||| monotone cost component: `Nothing < Just k2 < Just k1` whenever `k2 > k1`.
+export
+compareUnboundedEq : Maybe Nat -> Maybe Nat -> Ordering
+compareUnboundedEq Nothing Nothing = EQ
+compareUnboundedEq Nothing (Just _) = LT
+compareUnboundedEq (Just _) Nothing = GT
+compareUnboundedEq (Just a) (Just b) = compare b a
+
+||| Monotone semilattice join of two plans' worst (least-selective) unbounded table scan equality prefix lengths.
+export
+worseUnboundedEq : Maybe Nat -> Maybe Nat -> Maybe Nat
+worseUnboundedEq Nothing y = y
+worseUnboundedEq x Nothing = x
+worseUnboundedEq (Just a) (Just b) = Just (min a b)
+
 ||| PlanCost: the asymptotic class; the largest worst-case row bound of any input or intermediate result (by
-||| compareBound, so N^(3/2) beats N^2 within one class); the work, the rows its scans visit in all (each scan's visits per
-||| run times its runs, a nested loop's inner side running once per outer row), a polynomial over sizes, ordered only
-||| partially (workBelow); the passes over unbounded inputs; the work bounded by constants; the scans that fetch heap
-||| pages; materializations (hash builds, Materialize, Memoize, made-unique sides, sorts); the methods' rank; and the
-||| plan's structural code, so equal costs still give one plan. A plan is chosen in two steps: the plans no other plan
-||| outranks (`outranks`: no worse class and worst rows, and less work) stand, and of those the least by compareCost,
-||| a total order over every field but the work, wins.
+||| compareBound, so N^(3/2) beats N^2 within one class); the least equality-prefix width of any unbounded table scan
+||| (`minUnboundedEq`, so narrower prefix seeks beat wider ones before sort-avoidance); the work, the rows its scans
+||| visit in all (each scan's visits per run times its runs, a nested loop's inner side running once per outer row), a
+||| polynomial over sizes, ordered only partially (workBelow); joins driven by an unbounded outer side (`unboundedOuters`,
+||| so O(1) key lookups always lead joins before unbounded prefix seeks); the passes over unbounded inputs; the work
+||| bounded by constants; the scans that fetch heap pages; materializations (hash builds, Materialize, Memoize,
+||| made-unique sides, sorts); the methods' rank; and the plan's structural code, so equal costs still give one plan.
+||| A plan is chosen in two steps: the plans no other plan outranks (`outranks`: no worse class, worst rows and
+||| unbounded selectivity, and less work) stand, and of those the least by compareCost, a total order over every field
+||| but the work, wins.
 public export
 record PlanCost where
   constructor MkPlanCost
   growth : Growth
   worstRows : CardBound
+  minUnboundedEq : Maybe Nat
   work : Work
+  unboundedOuters : Nat
   unboundedPasses : Nat
   cappedWork : Nat
   heapFetches : Nat
@@ -1892,27 +1933,30 @@ record PlanCost where
   tieBreak : PlanKey
 
 
-||| The total order of the second step: class, worst rows, the counts, the structural code (the work is the first
-||| step's, `outranks`).
+||| The total order of the second step: class, worst rows, unbounded scan selectivity, the counts, the structural code
+||| (the work is the first step's, `outranks`).
 export
 compareCost : PlanCost -> PlanCost -> Ordering
 compareCost a b =
   thenCompare (compare (growthRank a.growth) (growthRank b.growth))
     (thenCompare (compareBound a.worstRows b.worstRows)
-      (thenCompare (compare a.unboundedPasses b.unboundedPasses)
-        (thenCompare (compare a.cappedWork b.cappedWork)
-          (thenCompare (compare a.heapFetches b.heapFetches)
-            (thenCompare (compare a.materializations b.materializations)
-              (thenCompare (compare a.methodRank b.methodRank)
-                (compareKey a.tieBreak b.tieBreak)))))))
+      (thenCompare (compareUnboundedEq a.minUnboundedEq b.minUnboundedEq)
+        (thenCompare (compare a.unboundedOuters b.unboundedOuters)
+          (thenCompare (compare a.unboundedPasses b.unboundedPasses)
+            (thenCompare (compare a.cappedWork b.cappedWork)
+              (thenCompare (compare a.heapFetches b.heapFetches)
+                (thenCompare (compare a.materializations b.materializations)
+                  (thenCompare (compare a.methodRank b.methodRank)
+                    (compareKey a.tieBreak b.tieBreak)))))))))
 
-||| Cost `x` outranks cost `y`: no worse class, no larger worst rows, and less work (workBelow). A strict partial order
-||| (a product of orders), so of any plans some are outranked by none.
+||| Cost `x` outranks cost `y`: no worse class, no larger worst rows, no wider unbounded scan, and less work
+||| (workBelow). A strict partial order (a product of orders), so of any plans some are outranked by none.
 export
 outranks : PlanCost -> PlanCost -> Bool
 outranks x y =
   if growthRank x.growth > growthRank y.growth then False
   else if compareBound x.worstRows y.worstRows == GT then False
+  else if compareUnboundedEq x.minUnboundedEq y.minUnboundedEq == GT then False
   else workBelow x.work y.work
 
 ||| The least of plans in two steps: those no other outranks, then the least of them by compareCost.
