@@ -148,15 +148,18 @@ export const encoded = <A>(e: Encoded<A>): Effect.Effect<A, InputRefused> =>
 	e.tag === "Encoded" ? Effect.succeed(e.value) : Effect.fail(new InputRefused({ fault: e.fault }))
 
 /**
- * Opening-prefix liveness bound on a `Warm` lease: `BEGIN`, `LOCK TABLE call_gate`, and `prologue` are O(1)
- * constant-time statements independent of query data size. If a `Warm` lease does not answer its opening prefix within
- * this bound while deadline remains, the socket is proven stalled or half-open and is destroyed immediately rather
- * than waiting for `idle_session_timeout` or the full call SLA.
+ * Opening-prefix liveness bound on a recoverable `READ ONLY` `Warm` lease: `BEGIN`, `LOCK TABLE call_gate`, and
+ * `prologue` are O(1) constant-time statements independent of query data size. If a `READ ONLY` `Warm` lease does not
+ * answer its opening prefix within this bound while deadline remains, the socket is treated as stalled or half-open,
+ * destroyed immediately, and recovered once via `Warm -> Fresh` rather than waiting for `idle_session_timeout` or the
+ * full call SLA. Pipelined writes (`form === "write"`, `transactFresh`) never apply this bound because
+ * `SELECT w__(...)` and `COMMIT` are already on the wire and cannot retry — aborting them at 500 ms would destroy a
+ * live committing write and manufacture a false `CommitUnknown`.
  *
  * @limitKind measured
  * @owner the runtime's warm-lease liveness guard (packages/run/src/run.ts, `awaitWarmOpening`)
  * @unit milliseconds
- * @scope opening prefix (`BEGIN`, `LOCK TABLE call_gate`, `prologue`) of Round 1 on each `Warm` lease
+ * @scope opening prefix (`BEGIN`, `LOCK TABLE call_gate`, `prologue`) of Round 1 on each recoverable `READ ONLY` `Warm` lease
  * @evidence PlanetScale PostgreSQL 19 Query Insights on `metis/prod` (`dqs0uzd4kguh`) and CloudWatch Logs Insights on
  *   `metis-prod-qti-b` across 351,470 post-roll requests, plus the live PostgreSQL 19 blackhole-proxy test in
  *   `test/pg/run/warm-reuse.test.ts`
@@ -222,9 +225,10 @@ type WarmOpening =
 	| { readonly tag: "Failed"; readonly failure: Failure; readonly at: number }
 
 /**
- * Waits for a `Warm` lease's O(1) opening prefix (`BEGIN`, `LOCK TABLE call_gate`, `prologue`) under the tighter of
- * the remaining deadline and `warmOpeningLivenessMillis`. Once the prefix answers, the main statement runs under the
- * full clamped `Deadline`.
+ * Waits for a recoverable `READ ONLY` `Warm` lease's O(1) opening prefix (`BEGIN`, `LOCK TABLE call_gate`, `prologue`)
+ * under the tighter of the remaining deadline and `warmOpeningLivenessMillis`. Once the prefix answers, the main
+ * statement runs under the full clamped `Deadline`. Never invoked on pipelined writes (`transactFresh` /
+ * `form === "write"`), which already sent `SELECT w__(...)` and `COMMIT` on the wire and cannot retry `Warm -> Fresh`.
  */
 const awaitWarmOpening = (
 	prefix: ReadonlyArray<Promise<StatementOutcome>>
@@ -1415,10 +1419,12 @@ const tableCounters =
 	"SELECT schemaname, relname, n_tup_ins::text, n_tup_upd::text, n_tup_del::text, seq_scan::text, (SELECT coalesce(json_agg(json_build_array(c.relname, pg_catalog.pg_stat_get_xact_numscans(c.oid)) ORDER BY c.relname), '[]') FROM pg_catalog.pg_index AS i JOIN pg_catalog.pg_class AS c ON c.oid = i.indexrelid WHERE i.indrelid = t.relid AND pg_catalog.pg_stat_get_xact_numscans(c.oid) > 0)::text FROM pg_catalog.pg_stat_xact_user_tables AS t WHERE n_tup_ins + n_tup_upd + n_tup_del + seq_scan + coalesce(idx_scan, 0) > 0 ORDER BY schemaname, relname"
 
 /**
- * One transaction pipeline on `lease`. On a `Warm` lease, checks the O(1) opening prefix under
- * `warmOpeningLivenessMillis` before waiting on the full clamped deadline. Returns `WarmRecoverable` only when
- * `allowWarmRecovery` is `"Warm"` (strictly `READ ONLY` calls on their first `Warm` lease) and Round 1 failed before
- * the statement answered.
+ * One transaction pipeline on `lease`. Only when `allowWarmRecovery` is `"Warm"` (strictly `READ ONLY` calls on their
+ * first `Warm` lease, never `form === "write"` or `transactFresh`), checks the O(1) opening prefix under
+ * `warmOpeningLivenessMillis` before waiting on the full clamped deadline and reports `PreAnswerConnection` so
+ * `transactWarm` can destroy the socket and recover once on `acquireFresh`. Pipelined writes already have
+ * `SELECT w__(...)` and `COMMIT` in flight on the wire and cannot recover `Warm -> Fresh`, so they always run under
+ * `exchanged` for the full clamped `Deadline` and never trip a false 500 ms `CommitUnknown`.
  */
 const transactAttempt = (
 	session: Session,
@@ -1429,7 +1435,8 @@ const transactAttempt = (
 	params: ReadonlyArray<Param>,
 	end: TxEnd,
 	facts: ServerFacts,
-	lease: Lease
+	lease: Lease,
+	allowWarmRecovery: "Warm" | "Fresh"
 ): Effect.Effect<
 	| { readonly tag: "Done"; readonly ran: Ran & { readonly tag: "Answered" } }
 	| { readonly tag: "PreAnswerConnection"; readonly ran: Ran }
@@ -1502,7 +1509,7 @@ const transactAttempt = (
 										: ungatedAnswers({ ...ran, answers: Arr.remove(ran.answers, 1) }, gate)
 							}
 						)
-		if (lease.origin === "Warm") {
+		if (allowWarmRecovery === "Warm" && form !== "write" && lease.origin === "Warm") {
 			const opened = yield* awaitWarmOpening([opening.begin, opening.gate, prologued])
 			if (opened.tag === "Stalled") {
 				return { tag: "PreAnswerConnection", ran: warmStalledRan }
@@ -1522,7 +1529,12 @@ const transactAttempt = (
 		if (ran.tag === "Answered") {
 			return { tag: "Done", ran }
 		}
-		if (ran.tag === "Failed" && isConnectionFailure(ran.failure)) {
+		if (
+			allowWarmRecovery === "Warm" &&
+			form !== "write" &&
+			ran.tag === "Failed" &&
+			isConnectionFailure(ran.failure)
+		) {
 			const mainOutcome = yield* Effect.promise(() => main)
 			if (mainOutcome.tag !== "Answered") {
 				return { tag: "PreAnswerConnection", ran }
@@ -1542,7 +1554,7 @@ const transactFresh = (
 	facts: ServerFacts,
 	lease: Lease
 ): Effect.Effect<Ran & { readonly tag: "Answered" }, NotAnswered | Unavailable, Deadline> =>
-	transactAttempt(session, who, form, gate, statement, params, end, facts, lease).pipe(
+	transactAttempt(session, who, form, gate, statement, params, end, facts, lease, "Fresh").pipe(
 		Effect.flatMap((step) =>
 			step.tag === "Done"
 				? Effect.succeed(step.ran)
@@ -1553,7 +1565,7 @@ const transactFresh = (
 const transactWarm = (
 	session: Session,
 	who: Principal<string, string>,
-	form: TxForm,
+	form: Exclude<TxForm, "write">,
 	gate: Gate,
 	statement: Statement,
 	params: ReadonlyArray<Param>,
@@ -1565,7 +1577,7 @@ const transactWarm = (
 	NotAnswered | WarmRecoverable | Unavailable,
 	Deadline
 > =>
-	transactAttempt(session, who, form, gate, statement, params, end, facts, lease).pipe(
+	transactAttempt(session, who, form, gate, statement, params, end, facts, lease, "Warm").pipe(
 		Effect.flatMap(
 			(step): Effect.Effect<Ran & { readonly tag: "Answered" }, NotAnswered | WarmRecoverable> => {
 				switch (step.tag) {
@@ -1590,13 +1602,23 @@ export const transact = (
 	end: TxEnd
 ): Effect.Effect<Ran, Stale | EngineFault | Unavailable, Deadline> =>
 	withinLogin(session.login)(
-		withLeasedFacts(
-			session,
-			form === "write" ? "Write" : "ReadOnly",
-			(facts, lease) =>
-				transactWarm(session, who, form, gate, statement, params, end, facts, lease),
-			(facts, lease) =>
-				transactFresh(session, who, form, gate, statement, params, end, facts, lease)
+		(form === "write"
+			? withLeasedFacts(
+					session,
+					"Write",
+					(facts, lease) =>
+						transactFresh(session, who, form, gate, statement, params, end, facts, lease),
+					(facts, lease) =>
+						transactFresh(session, who, form, gate, statement, params, end, facts, lease)
+				)
+			: withLeasedFacts(
+					session,
+					"ReadOnly",
+					(facts, lease) =>
+						transactWarm(session, who, form, gate, statement, params, end, facts, lease),
+					(facts, lease) =>
+						transactFresh(session, who, form, gate, statement, params, end, facts, lease)
+				)
 		).pipe(Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran)))
 	)
 

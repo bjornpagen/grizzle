@@ -6,9 +6,12 @@
  *   `Math.min(login.slaMillis, cancelGraceCeilingMillis)`.
  * - `clientConfigOf` sets a non-zero `connectionTimeoutMillis` on every reach and enables TCP `keepAlive` with
  *   `keepAliveInitialDelayMillis` strictly below `longLivedIdleMillis` on network reaches.
- * - On `Warm` leases, the O(1) opening prefix (`BEGIN`, `LOCK TABLE call_gate`, `prologue`) is bounded by
- *   `warmOpeningLivenessMillis`, destroying blackholed sockets in milliseconds while letting statements that pass the
- *   opening execute under the full clamped `Deadline`.
+ * - On recoverable `READ ONLY` `Warm` leases, the O(1) opening prefix (`BEGIN`, `LOCK TABLE call_gate`, `prologue`) is
+ *   bounded by `warmOpeningLivenessMillis`, destroying blackholed sockets in milliseconds while letting statements that
+ *   pass the opening execute under the full clamped `Deadline`; pipelined writes (`form === "write"`, `transactFresh`)
+ *   never trip `warmOpeningLivenessMillis` because `SELECT w__(...)` and `COMMIT` are already on the wire and cannot
+ *   retry, so live slow writes run to completion under the full clamped `Deadline` instead of firing a false 500 ms
+ *   `CommitUnknown`.
  * - Side-effect-free `READ ONLY` calls execute the exact closed two-state transition `Warm -> Fresh` at most once on a
  *   Round-1 pre-answer connection or opening-liveness failure; `Fresh` leases, post-answer drops, server errors,
  *   `25P04`, caller deadlines, and writes (`transact` with `form === "write"`) never transition.
@@ -779,7 +782,11 @@ const protocolOracle = (
 	kind: FaultKind,
 	freshOutcome: "Ok" | "Lost"
 ): ModelVerdict => {
-	const warmOpeningStall = initialOrigin === "Warm" && isOpeningPoint(point) && kind === "Stalled"
+	const warmOpeningStall =
+		isReadOnlySurface(surface) &&
+		initialOrigin === "Warm" &&
+		isOpeningPoint(point) &&
+		kind === "Stalled"
 	const connectionFault = kind === "Lost" || kind === "Ended57P05" || warmOpeningStall
 	const preAnswer = isOpeningPoint(point) || point === "statementBeforeAnswer"
 	const expectsFresh =
@@ -798,14 +805,6 @@ const protocolOracle = (
 					outcomeTag: "Unavailable",
 					phase: "connection"
 				}
-	}
-	if (warmOpeningStall) {
-		return {
-			expectsFresh: false,
-			warmLivenessFires: true,
-			outcomeTag: "CommitUnknown",
-			phase: "connection"
-		}
 	}
 	switch (kind) {
 		case "Stalled":
@@ -1154,10 +1153,10 @@ export const warmLeaseLivenessAndOneShotWarmToFreshObeyTheProtocolStateMachine =
 			{
 				file: "packages/run/src/run.ts",
 				original:
-					'\t\tif (lease.origin === "Warm") {\n\t\t\tconst opened = yield* awaitWarmOpening([opening.begin, opening.gate, prologued])',
+					'\t\tif (allowWarmRecovery === "Warm" && form !== "write" && lease.origin === "Warm") {\n\t\t\tconst opened = yield* awaitWarmOpening([opening.begin, opening.gate, prologued])',
 				replacement:
-					'\t\tif (lease.origin === "Warm") {\n\t\t\tconst opened: WarmOpening = yield* Effect.succeed<WarmOpening>({ tag: "Live" })',
-				why: "Removing the warm opening-frame liveness guard in transactAttempt lets blackholed sockets stall until full SLA."
+					'\t\tif (allowWarmRecovery === "Warm" && form !== "write" && lease.origin === "Warm") {\n\t\t\tconst opened: WarmOpening = yield* Effect.succeed<WarmOpening>({ tag: "Live" })',
+				why: "Removing the warm opening-frame liveness guard in transactAttempt lets blackholed READ ONLY warm sockets stall until full SLA."
 			},
 			{
 				file: "packages/run/src/run.ts",
@@ -1319,6 +1318,198 @@ export const slowStatementsPastWarmOpeningLivenessSucceedAndTightCallerDeadlineW
 			box: "read and write taking 1_200 or 2_500 ms after 5 ms opening, plus tight 250 ms caller deadline",
 			kept: [],
 			kills: []
+		}
+	)
+
+/**
+ * A live pipelined write on a `Warm` lease (`BEGIN`, `LOCK TABLE call_gate`, `prologue`, `SELECT w__(...)`, `COMMIT`
+ * sent in one pipeline) NEVER fires a false `warmOpeningLivenessMillis` (500 ms) `CommitUnknown` when PG/pooler
+ * execution takes longer than 500 ms within the caller's clamped `Deadline` (whether replies coalesce until the write
+ * finishes or the opening prefix itself waits >500 ms), while a genuinely hung write still settles with
+ * `CommitUnknown(deadline)` at the clamped deadline + cancel grace.
+ */
+export const pipelinedWarmWriteExceedingWarmOpeningLivenessSucceedsWithinCallerDeadline =
+	property.exhaust(
+		finite((source) => ({
+			delivery: source.draw(element(["coalescedPipeline", "slowOpeningPrefix"] as const)),
+			writeMillis: source.draw(element([600, 700, 1_500, 3_000] as const))
+		})),
+		{
+			needs: {},
+			situations: [],
+			check:
+				() =>
+				({ delivery, writeMillis }) =>
+					Effect.gen(function* () {
+						const ctx = yield* clockContext
+						const sentInOrder: Array<string> = []
+						let acquireFreshCount = 0
+						const releases: Array<"clean" | "destroy"> = []
+						const replyDelay = (name: string, text: string): number =>
+							delivery === "coalescedPipeline"
+								? writeMillis
+								: name === "s_write" || (name === "" && text === "COMMIT")
+									? writeMillis + 50
+									: writeMillis
+						const warmWriteLease: Lease = {
+							origin: "Warm",
+							connection: {
+								statement: (name, text) => {
+									sentInOrder.push(name)
+									return delayOutcome(
+										ctx,
+										replyDelay(name, text),
+										defaultOutcome(name, text, "Behind")
+									)
+								},
+								utility: (text) => {
+									sentInOrder.push(text)
+									return delayOutcome(ctx, replyDelay("", text), defaultOutcome("", text, "Behind"))
+								},
+								copyIn: () => Effect.void,
+								key: { tag: "Backend", key: { pid: 70, secret: 80 } }
+							},
+							release: (how) =>
+								Effect.sync(() => {
+									releases.push(how)
+								})
+						}
+						const session: Session = {
+							login: makeLogin(matrixSlaMillis),
+							transport: {
+								mode: { tag: "Direct", cancel: () => Effect.void },
+								acquire: Effect.succeed(warmWriteLease),
+								acquireFresh: Effect.sync(() => {
+									acquireFreshCount += 1
+									return { ...warmWriteLease, origin: "Fresh" as const }
+								}),
+								background: () => Effect.void,
+								deploymentId: "d_pipelined_write"
+							},
+							state: { scope: "Shared", facts: knownFacts }
+						}
+
+						const fiber = yield* write(itemWrite, { id: "x" }, who).pipe(
+							Deadline.within(Duration.millis(matrixSlaMillis)),
+							Effect.provideService(QueryDb.of("qti"), session),
+							Effect.exit,
+							Effect.forkChild
+						)
+						yield* Effect.yieldNow
+						assert.equal(
+							sentInOrder.length,
+							5,
+							"warm write sends BEGIN, call_gate, prologue, w__(), COMMIT in one pipeline"
+						)
+						yield* TestClock.adjust(Duration.millis(warmOpeningLivenessMillis))
+						yield* Effect.yieldNow
+						assert.equal(
+							fiber.pollUnsafe(),
+							undefined,
+							`${delivery} (${String(writeMillis)} ms): warm write MUST NOT abort at ${String(warmOpeningLivenessMillis)} ms`
+						)
+						assert.deepEqual(
+							releases,
+							[],
+							"live warm write socket MUST NOT be destroyed at warmOpeningLivenessMillis"
+						)
+						yield* TestClock.adjust(Duration.millis(writeMillis))
+						yield* Effect.yieldNow
+						const exit = yield* Fiber.join(fiber)
+						assert.ok(
+							Exit.isSuccess(exit),
+							`${delivery} (${String(writeMillis)} ms): live warm pipelined write succeeds instead of false CommitUnknown (got ${String(exit)})`
+						)
+						if (Exit.isSuccess(exit)) {
+							assert.equal(exit.value, "written", "write returns its committed outcome")
+						}
+						assert.equal(acquireFreshCount, 0, "live warm write never triggers acquireFresh")
+						assert.deepEqual(releases, ["clean"], "completed warm write returns its lease clean")
+
+						let hungFreshCount = 0
+						let hungCancelCount = 0
+						const hungReleases: Array<"clean" | "destroy"> = []
+						const hungLease: Lease = {
+							origin: "Warm",
+							connection: {
+								statement: () => neverSettlingOutcome(),
+								utility: () => neverSettlingOutcome(),
+								copyIn: () => Effect.void,
+								key: { tag: "Backend", key: { pid: 71, secret: 81 } }
+							},
+							release: (how) =>
+								Effect.sync(() => {
+									hungReleases.push(how)
+								})
+						}
+						const hungSession: Session = {
+							login: makeLogin(matrixSlaMillis),
+							transport: {
+								mode: {
+									tag: "Direct",
+									cancel: () =>
+										Effect.sync(() => {
+											hungCancelCount += 1
+										})
+								},
+								acquire: Effect.succeed(hungLease),
+								acquireFresh: Effect.sync(() => {
+									hungFreshCount += 1
+									return { ...hungLease, origin: "Fresh" as const }
+								}),
+								background: () => Effect.void,
+								deploymentId: "d_pipelined_write_hung"
+							},
+							state: { scope: "Shared", facts: knownFacts }
+						}
+						const hungFiber = yield* write(itemWrite, { id: "x" }, who).pipe(
+							Deadline.within(Duration.millis(matrixSlaMillis)),
+							Effect.provideService(QueryDb.of("qti"), hungSession),
+							Effect.exit,
+							Effect.forkChild
+						)
+						yield* Effect.yieldNow
+						yield* TestClock.adjust(Duration.millis(warmOpeningLivenessMillis))
+						yield* Effect.yieldNow
+						assert.equal(
+							hungFiber.pollUnsafe(),
+							undefined,
+							"hung warm write does not abort prematurely at 500 ms warmOpeningLivenessMillis"
+						)
+						yield* TestClock.adjust(Duration.millis(matrixSlaMillis - warmOpeningLivenessMillis))
+						yield* Effect.yieldNow
+						yield* TestClock.adjust(Duration.millis(cancelGraceCeilingMillis))
+						yield* Effect.yieldNow
+						const hungExit = yield* Fiber.join(hungFiber)
+						assert.ok(Exit.isFailure(hungExit), "hung warm write fails after clamped deadline")
+						if (Exit.isFailure(hungExit)) {
+							const err = Cause.findErrorOption(hungExit.cause)
+							assert.ok(
+								Option.isSome(err) &&
+									err.value._tag === "CommitUnknown" &&
+									err.value.phase === "deadline",
+								"hung warm write reports CommitUnknown(deadline) after full deadline + cancel grace"
+							)
+						}
+						assert.equal(hungFreshCount, 0, "hung warm write never retries on acquireFresh")
+						assert.equal(hungCancelCount, 1, "hung warm write sends CancelRequest at deadline")
+						assert.deepEqual(hungReleases, ["destroy"], "hung warm write destroys its socket")
+					}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped),
+			oracle: {
+				kind: "specification",
+				name: "a live pipelined write on a Warm lease never triggers the 500 ms warmOpeningLivenessMillis guillotine and completes cleanly within its clamped Deadline"
+			},
+			box: "coalescedPipeline and slowOpeningPrefix warm pipelined writes taking 600, 700, 1_500, or 3_000 ms under a 5_000 ms deadline, plus genuinely hung warm write",
+			kept: [],
+			kills: [
+				{
+					file: "packages/run/src/run.ts",
+					original:
+						'\t\tif (allowWarmRecovery === "Warm" && form !== "write" && lease.origin === "Warm") {',
+					replacement: '\t\tif (lease.origin === "Warm") {',
+					why: "Running awaitWarmOpening on Warm writes kills live pipelined writes taking >500 ms and returns a false CommitUnknown."
+				}
+			]
 		}
 	)
 
