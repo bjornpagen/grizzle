@@ -1087,6 +1087,43 @@ denFlowSharedAdmission = MkCatalogue
       , stmt (acc "flowUnadmitted" (KeyDel KeyOrder)) [] ]
   ] []
 
+||| Locking reads (`KeyLock` / `PredLock`, i.e. FK `FOR KEY SHARE` / `FOR SHARE` probes) MUST take `SharedLock`
+||| by construction, never `ExclusiveLock`, while tuple-modifying writers (`KeyUpd` / `KeyDel` / `Ins`) take
+||| `ExclusiveLock`. Mirrors AlphaTest's `claimSittingSession` (`SittingBoundOrg -> OrgPolicy` under `orgPolicy`)
+||| beside `updateOrgPolicy` so concurrent campus starts never serialize behind `OrgPolicyLockGroup`.
+lockingReadSharedGroupCat : Catalogue
+lockingReadSharedGroupCat = MkCatalogue
+  [ writer "claimSittingKeyShare"
+      (stmt (inGroup "student" "s" (acc "sitting" (KeyUpd OneRow NonKeyColumns key (named ["phase"])))) [])
+      [ stmt (inGroup "student" "s" (acc "boundOrg" (Ins OneRow KeySlotOnly)))
+             [ inGroup "orgPolicy" "org" (checkRead "boundOrgPolicyFk" ParentProbe (acc "orgPolicy" (KeyLock OneRow ForKeyShare (named ["org", "active"])))) ] ]
+  , writer "claimSittingShare"
+      (stmt (inGroup "student" "s" (acc "sitting" (KeyUpd OneRow NonKeyColumns key (named ["phase"])))) [])
+      [ stmt (inGroup "student" "s" (acc "boundOrg" (Ins OneRow KeySlotOnly)))
+             [ inGroup "orgPolicy" "org" (checkRead "boundOrgPolicyFk" ParentProbe (acc "orgPolicy" (KeyLock OneRow ForShare (named ["org", "active"])))) ] ]
+  , writer "deleteOrgPolicy"
+      (stmt (inGroup "orgPolicy" "org" (acc "orgPolicy" (KeyDel OneRow))) [])
+      [ stmt (acc "sitting" (KeyUpd OneRow NonKeyColumns key (named ["phase"]))) [] ]
+  , writer "updateOrgPolicy"
+      (stmt (inGroup "orgPolicy" "org" (acc "orgPolicy" (KeyUpd OneRow KeyColumns key (named ["active"])))) [])
+      [ stmt (acc "sitting" (KeyUpd OneRow NonKeyColumns key (named ["phase"]))) [] ]
+  ]
+  [ MkConstraintFacts (con "boundOrgPolicyFk") NativeInclusion ]
+
+||| Whole-relation locking read (`TestVersion` ungrouped FK probe in `assignSitting`) beside `updateTestVersion`:
+||| the locking reader holds `SharedLock` on `RelationLock(testVersion)` (concurrent assigns never serialize),
+||| while the writer holds `ExclusiveLock` on `RelationLock(testVersion)`.
+lockingReadSharedRelationCat : Catalogue
+lockingReadSharedRelationCat = MkCatalogue
+  [ writer "assignSitting"
+      (stmt (inGroup "student" "s" (acc "sitting" (Ins OneRow KeySlotOnly)))
+            [ checkRead "sittingVersionFk" ParentProbe (acc "testVersion" (KeyLock OneRow ForKeyShare (named ["version", "standing"]))) ]) []
+  , writer "updateTestVersion"
+      (stmt (acc "testVersion" (KeyUpd OneRow NonKeyColumns key (named ["standing"]))) [])
+      [ stmt (acc "sitting" (PredSel (named ["version"]) (named ["version", "s"]))) [] ]
+  ]
+  [ MkConstraintFacts (con "sittingVersionFk") NativeInclusion ]
+
 expectNoRelLocksFor : String -> Catalogue -> List Nat -> List Outcome
 expectNoRelLocksFor name cat progs = planned cat k name
   where
@@ -1220,6 +1257,66 @@ cases =
            , MkOutcome "G7-P3 Den flow shared admission: every dropped lock caught" (isNil uncaught) (concat (intersperse ", " uncaught)) ])
        "G7-P3 Den flow shared admission"
   ++ expectUnlockedRefused "G7-P3 Den flow shared admission" denFlowSharedAdmission
+  ++ planned lockingReadSharedGroupCat (\rp =>
+       let got = planLocksHeld rp.plan
+           check = checkPlan lockingReadSharedGroupCat rp.plan
+           coarse = checkPlan lockingReadSharedGroupCat (coarsePlan lockingReadSharedGroupCat)
+           uncaught = negativeControls lockingReadSharedGroupCat rp
+           orgKey = MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "org" :& KNil)
+           orgTarget = GroupAt (Declared (grp "orgPolicy")) orgKey
+           locksOf = \p => map (\(_, h) => (h.target, h.heldMode)) (filter (\(q, _) => q == p) got)
+           ok0 = elem (orgTarget, SharedLock) (locksOf 0) && not (elem (orgTarget, ExclusiveLock) (locksOf 0))
+           ok1 = elem (orgTarget, SharedLock) (locksOf 1) && not (elem (orgTarget, ExclusiveLock) (locksOf 1))
+           ok2 = elem (orgTarget, ExclusiveLock) (locksOf 2)
+           ok3 = elem (orgTarget, ExclusiveLock) (locksOf 3)
+           -- Upgrade compatibility with old generation where locking readers took ExclusiveLock:
+           oldJson = case recordedGenerationJson (recordGeneration rp) of
+             JObject fs => JObject (map (\(k, v) =>
+               if k == "holdings"
+                 then (k, case v of
+                   JArray hs => JArray (map (\h => case h of
+                     JObject hfs => JObject (map (\(hk, hv) =>
+                       if hk == "locks"
+                         then (hk, case hv of
+                           JArray ls => JArray (map (\l => case l of
+                             JObject lfs => JObject (map (\(lk, lv) =>
+                               if lk == "mode" then (lk, JString "exclusive") else (lk, lv)) lfs)
+                             other => other) ls)
+                           other => other)
+                         else (hk, hv)) hfs)
+                     other => other) hs)
+                   other => other)
+                 else (k, v)) fs)
+             other => other
+           acrossOk = case recordedGenerationFromJson oldJson of
+             Right oldGen => case checkAcross oldGen rp of { RunsTogether => True; Conflicts _ => False }
+             Left _ => False
+        in [ MkOutcome "Locking read keyed group: plan checks" (holdsOk check) (checkName check)
+           , MkOutcome "Locking read keyed group: coarse plan checks" (holdsOk coarse) (checkName coarse)
+           , MkOutcome "Locking read keyed group: ForKeyShare reader holds SharedLock (never Exclusive)" ok0 (showLocks got)
+           , MkOutcome "Locking read keyed group: ForShare reader holds SharedLock (never Exclusive)" ok1 (showLocks got)
+           , MkOutcome "Locking read keyed group: delete writer holds ExclusiveLock" ok2 (showLocks got)
+           , MkOutcome "Locking read keyed group: key-update writer holds ExclusiveLock" ok3 (showLocks got)
+           , MkOutcome "Locking read keyed group: RunsTogether beside old ExclusiveLock generation" acrossOk (showLocks got)
+           , MkOutcome "Locking read keyed group: every dropped lock caught" (isNil uncaught) (concat (intersperse ", " uncaught)) ])
+       "Locking read keyed group"
+  ++ expectUnlockedRefused "Locking read keyed group" lockingReadSharedGroupCat
+  ++ planned lockingReadSharedRelationCat (\rp =>
+       let got = planLocksHeld rp.plan
+           check = checkPlan lockingReadSharedRelationCat rp.plan
+           coarse = checkPlan lockingReadSharedRelationCat (coarsePlan lockingReadSharedRelationCat)
+           uncaught = negativeControls lockingReadSharedRelationCat rp
+           tvTarget = RelationLock (rel "testVersion")
+           locksOf = \p => map (\(_, h) => (h.target, h.heldMode)) (filter (\(q, _) => q == p) got)
+           ok0 = elem (tvTarget, SharedLock) (locksOf 0) && not (elem (tvTarget, ExclusiveLock) (locksOf 0))
+           ok1 = elem (tvTarget, ExclusiveLock) (locksOf 1)
+        in [ MkOutcome "Locking read whole relation: plan checks" (holdsOk check) (checkName check)
+           , MkOutcome "Locking read whole relation: coarse plan checks" (holdsOk coarse) (checkName coarse)
+           , MkOutcome "Locking read whole relation: FK locking reader holds SharedLock" ok0 (showLocks got)
+           , MkOutcome "Locking read whole relation: writer holds ExclusiveLock" ok1 (showLocks got)
+           , MkOutcome "Locking read whole relation: every dropped lock caught" (isNil uncaught) (concat (intersperse ", " uncaught)) ])
+       "Locking read whole relation"
+  ++ expectUnlockedRefused "Locking read whole relation" lockingReadSharedRelationCat
 
 -- The planner's budget ----------------------------------------------------------------------------------------
 
