@@ -241,8 +241,9 @@ qReadExports =
       (MkNonEmpty (MkOrdering nEventId Ascending) [MkOrdering nQPos Ascending]))
     [] [] PremiseNone
 
--- Case 2a: Same-scope unbounded equijoin SittingSlot(studentId=$2, sittingId=$1) JOIN ItemSnapshot(studentId=$2, sittingId=$1, questionPosition)
--- Both sides share leading (studentId, sittingId) PrefixSeek ordered by questionPosition ASC -> streaming MERGE_JOIN_PLAIN, NEVER O(N^2) NESTED_LOOP_PLAIN.
+-- Case 2a: Unbounded outer ItemSnapshot(studentId=$2, sittingId=$1) JOIN KeySeek inner SittingSlot(studentId=$2, sittingId=$1, questionPosition)
+-- ordered by (questionPosition, snapshotSeq): ItemSnapshot leads without sort and probes SittingSlot__pkey (KeySeek, atMost 1) via NESTED_LOOP_PLAIN
+-- (preserving KeySeek inner probes like endTestLevelSittings / currentPassCounts).
 qReadAnswersSnaps : QueryDesc
 qReadAnswersSnaps =
   MkQuery nReadAnswersSnaps Many
@@ -267,7 +268,8 @@ qReadAnswersSnaps =
       (MkNonEmpty (MkOrdering nQPos Ascending) [MkOrdering nSnapSeq Ascending]))
     [] [] PremiseNone
 
--- Case 2b: Same-scope unbounded equijoin ordered only by questionPosition (SittingSlot outer -> ItemSnapshot inner MERGE_JOIN_PLAIN(g__1))
+-- Case 2b: Same-scope UnboundedRows x UnboundedRows equijoin SittingSlot(studentId=$2, sittingId=$1) JOIN ItemSnapshot(studentId=$2, sittingId=$1, questionPosition)
+-- ordered by questionPosition ASC -> streaming MERGE_JOIN_PLAIN(g__1), NEVER O(N^2) NESTED_LOOP_PLAIN.
 qReadAnswersSnapsBySlot : QueryDesc
 qReadAnswersSnapsBySlot =
   MkQuery nReadAnswersSnapsBySlot Many
@@ -292,7 +294,8 @@ qReadAnswersSnapsBySlot =
       (MkNonEmpty (MkOrdering nQPos Ascending) []))
     [] [] PremiseNone
 
--- Case 2c: Same-scope unbounded equijoin SittingSlot(studentId=$2, sittingId=$1) JOIN SnapshotRecord(studentId=$2, sittingId=$1, questionPosition)
+-- Case 2c: Same-scope UnboundedRows x UnboundedRows equijoin SittingSlot(studentId=$2, sittingId=$1) JOIN SnapshotRecord(studentId=$2, sittingId=$1, questionPosition)
+-- ordered by questionPosition ASC -> streaming MERGE_JOIN_PLAIN(g__1), NEVER O(N^2) NESTED_LOOP_PLAIN.
 qReadAnswersRecs : QueryDesc
 qReadAnswersRecs =
   MkQuery nReadAnswersRecs Many
@@ -314,7 +317,7 @@ qReadAnswersRecs =
             , MkProjected nFieldKey (HeadTerm (ExprAttribute (safeNat 1) nFieldKey))
             , MkProjected nCode (HeadTerm (ExprAttribute (safeNat 1) nCode)) ]))
         []))
-      (MkNonEmpty (MkOrdering nQPos Ascending) [MkOrdering nSnapSeq Ascending, MkOrdering nFieldKey Ascending]))
+      (MkNonEmpty (MkOrdering nQPos Ascending) []))
     [] [] PremiseNone
 
 joinOrderSchema : SchemaDesc
@@ -422,16 +425,17 @@ checkJoinOrder pg = do
   assertHas "readSittingTimebackExports" "NESTED_LOOP_PLAIN(g__1)" exportsLine
   assertLacks "readSittingTimebackExports" "JOIN_ORDER(g__1 g__0)" exportsLine
   snapsLine <- findLine "export const readSittingAnswersSnapshots " js
-  assertHas "readSittingAnswersSnapshots" "MERGE_JOIN_PLAIN(" snapsLine
+  assertHas "readSittingAnswersSnapshots" "JOIN_ORDER(g__1 g__0)" snapsLine
   assertHas "readSittingAnswersSnapshots" "ItemSnapshot__pkey" snapsLine
   assertHas "readSittingAnswersSnapshots" "SittingSlot__pkey" snapsLine
-  assertLacks "readSittingAnswersSnapshots" "NESTED_LOOP_PLAIN(" snapsLine
+  assertHas "readSittingAnswersSnapshots" "NESTED_LOOP_PLAIN(g__0)" snapsLine
   snapsSlotLine <- findLine "export const readSittingAnswersSnapshotsBySlot" js
   assertHas "readSittingAnswersSnapshotsBySlot" "JOIN_ORDER(g__0 g__1)" snapsSlotLine
   assertHas "readSittingAnswersSnapshotsBySlot" "MERGE_JOIN_PLAIN(g__1)" snapsSlotLine
   assertLacks "readSittingAnswersSnapshotsBySlot" "NESTED_LOOP_PLAIN(" snapsSlotLine
   recsLine <- findLine "export const readSittingAnswersRecords" js
-  assertHas "readSittingAnswersRecords" "MERGE_JOIN_PLAIN(" recsLine
+  assertHas "readSittingAnswersRecords" "JOIN_ORDER(g__0 g__1)" recsLine
+  assertHas "readSittingAnswersRecords" "MERGE_JOIN_PLAIN(g__1)" recsLine
   assertHas "readSittingAnswersRecords" "SnapshotRecord__pkey" recsLine
   assertHas "readSittingAnswersRecords" "SittingSlot__pkey" recsLine
   assertLacks "readSittingAnswersRecords" "NESTED_LOOP_PLAIN(" recsLine

@@ -448,22 +448,24 @@ materializes NestedLoopMemoize = 1
 materializes MergeJoinMaterialize = 1
 materializes _ = 0
 
-||| Join-method preference rank given the outer input's row class: a bounded outer prefers an index nested loop; an
-||| unbounded outer prefers a streaming merge join over a nested loop when both sides already arrive ordered on the join
-||| key (so PG19 runs one linear pass instead of risking an unparameterized O(N^2) rescan).
-joinMethodCost : RowsClass -> JoinMethod -> Nat
-joinMethodCost BoundedRows NestedLoopPlain = 0
-joinMethodCost BoundedRows HashJoin = 1
-joinMethodCost BoundedRows MergeJoinPlain = 2
-joinMethodCost BoundedRows NestedLoopMemoize = 3
-joinMethodCost BoundedRows NestedLoopMaterialize = 4
-joinMethodCost BoundedRows MergeJoinMaterialize = 5
-joinMethodCost UnboundedRows MergeJoinPlain = 0
-joinMethodCost UnboundedRows HashJoin = 1
-joinMethodCost UnboundedRows NestedLoopPlain = 2
-joinMethodCost UnboundedRows NestedLoopMemoize = 3
-joinMethodCost UnboundedRows NestedLoopMaterialize = 4
-joinMethodCost UnboundedRows MergeJoinMaterialize = 5
+||| Join-method preference rank given outer and inner row classes: when either side is bounded (e.g. a KeySeek
+||| `atMost 1` probe on the outer or inner side), prefer `NestedLoopPlain` so an O(1) key lookup is never traded for an
+||| unbounded prefix scan; when both sides are unbounded, prefer streaming `MergeJoinPlain` over `NestedLoopPlain` when
+||| both inputs already arrive ordered on the join key (so PG19 runs one linear pass instead of risking an
+||| unparameterized O(N^2) rescan).
+joinMethodCost : RowsClass -> RowsClass -> JoinMethod -> Nat
+joinMethodCost UnboundedRows UnboundedRows MergeJoinPlain = 1
+joinMethodCost UnboundedRows UnboundedRows HashJoin = 2
+joinMethodCost UnboundedRows UnboundedRows NestedLoopPlain = 3
+joinMethodCost UnboundedRows UnboundedRows NestedLoopMemoize = 4
+joinMethodCost UnboundedRows UnboundedRows NestedLoopMaterialize = 5
+joinMethodCost UnboundedRows UnboundedRows MergeJoinMaterialize = 6
+joinMethodCost _ _ NestedLoopPlain = 0
+joinMethodCost _ _ HashJoin = 1
+joinMethodCost _ _ MergeJoinPlain = 2
+joinMethodCost _ _ NestedLoopMemoize = 3
+joinMethodCost _ _ NestedLoopMaterialize = 4
+joinMethodCost _ _ MergeJoinMaterialize = 5
 
 joinCost : {0 rg : JoinRegion {r} ip fv n} -> PlanKey -> JoinMethod -> JoinShape -> ProbeMode -> CardBound -> Cand {r} rg -> Cand {r} rg -> PlanCost
 joinCost pk m sh probed rows o i =
@@ -477,7 +479,7 @@ joinCost pk m sh probed rows o i =
     (o.cost.cappedWork + i.cost.cappedWork + (if isConstantBound o.rows then o.rows.factor else 0))
     (o.cost.heapFetches + i.cost.heapFetches)
     (o.cost.materializations + i.cost.materializations + materializes m + (if madeUnique sh then 1 else 0))
-    (o.cost.methodRank + i.cost.methodRank + joinMethodCost (rowsClass o.rows) m)
+    (o.cost.methodRank + i.cost.methodRank + joinMethodCost (rowsClass o.rows) (rowsClass i.rows) m)
     pk
   where
     -- the rows the inner side visits under this join: once per outer row for a plain or memoized nested loop (a
@@ -948,7 +950,7 @@ combinePair rg preEdges emptyStore frozen (m, rc0) (s1, s2) =
           mk : JoinMethod -> List (SortKey n) -> Integer -> Growth -> Work -> Nat -> Nat -> Cand {r} rg
           mk m ord om g w passes mats =
             let pk = JoinKey (methodCost m) shCode o.planKey i.planKey
-                mRank = baseMethod + joinMethodCost oClass m
+                mRank = baseMethod + joinMethodCost oClass iClass m
                 cost = MkPlanCost g baseWorst baseMinEq w baseOuters passes baseCapped baseHeap mats mRank pk
              in MkCand (Join m sh.shape sh.preds o.plan i.plan) s params consumed outRels rows sz szHash ord om False False o.lead pk (growthRank g) cost fences
        in case probed of
