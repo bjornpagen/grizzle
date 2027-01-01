@@ -664,20 +664,38 @@ bindingsOf priorSumsFor consumerRoot consumerInst publishers externals k =
 -- One inclusion into an import's key as its foreign key: on the child's table, named by its constraint as a native
 -- inclusion's is (ConstraintName.foreignKeyIdent), onto the publisher's relation's primary key, NO ACTION, so
 -- PostgreSQL refuses a child row naming no published row and a DELETE (or key change) of a published row a child names,
--- whoever runs it (23503), and a DROP of a referenced column (2BP01).
-referenceOf : CheckedSchema -> List (RootName, CheckedInstallation) -> BundleReference -> Outcome (DbObject ev)
-referenceOf consumerSchema publishers b =
-  let pubLayer = case findFirst (\(_, pi) => isFound (relationNamed (installationSchema pi) (referenceTarget b))) publishers of
-        Found (_, pi) => admittedPgLayer (envOf (installationSchema pi)) (referenceTarget b)
-        Missing => admitted (LayerOf (referenceTarget b)) in
+-- whoever runs it (23503), and a DROP of a referenced column (2BP01). Resolves the target's physical PostgreSQL schema
+-- from same-bundle `publishers` or external catalogs `externals` (handling `pgSchemas` consolidation such as QTI).
+referenceOf : CheckedSchema -> List (RootName, CheckedInstallation) -> List ExternalCatalog -> BundleReference -> Outcome (DbObject ev)
+referenceOf consumerSchema publishers externals b =
+  let target = referenceTarget b
+      pubRoot = referencePublisher b
+      pubLayer = case findFirst (\(r, _) => r == pubRoot) publishers of
+        Found (_, pi) => admittedPgLayer (envOf (installationSchema pi)) target
+        Missing => case findFirst (\ext => ext.root == pubRoot) externals of
+          Found ext => case findFirst (matchesTarget target) (neToList ext.publications) of
+            Found p => case p.backing of
+              ExtBase _ rel _ ixs => case externalBasePgSchema rel ixs of
+                Found u => Done u
+                Missing => admitted (LayerOf target)
+              _ => admitted (LayerOf target)
+            Missing => admitted (LayerOf target)
+          Missing => case findFirst (\(_, pi) => isFound (relationNamed (installationSchema pi) target)) publishers of
+            Found (_, pi) => admittedPgLayer (envOf (installationSchema pi)) target
+            Missing => admitted (LayerOf target) in
   andThen (admittedPgLayer (envOf consumerSchema) (referenceChild b)) (\cl =>
   andThen (admitted (NameOf (referenceChild b))) (\cn =>
   andThen pubLayer (\pl =>
-  andThen (admitted (NameOf (referenceTarget b))) (\pn =>
+  andThen (admitted (NameOf target)) (\pn =>
   andThen (admitted (NameOf (referenceConstraint b))) (\kn =>
   andThen (pairsShape (neMap (\(c, p) => (spell (UserColumn c), spell (UserColumn p))) (referencePairs b)) NoAction) (\shape =>
     Done (DbForeignKey (MkForeignKeyObj (foreignKeyIdent cn kn) (spellIn (UserSchema cl) (UserRelation cn))
                           (spellIn (UserSchema pl) (UserRelation pn)) shape))))))))
+  where
+    matchesTarget : QualName -> ExternalPublication -> Bool
+    matchesTarget t p = case p.backing of
+      ExtBase _ rel _ _ => rel == t
+      ExtDerived _ _ _ => False
 
 ||| An installation's cross-installation objects, given the full set of same-bundle roots (`bundleRoots`) and external
 ||| published catalogs (`externals`): its publications' source views (with its publisher role, published schema, and
@@ -695,7 +713,7 @@ publishedObjectsWithExternal priorSumsFor root inst bundleRoots publishers exter
       sp = storagePlanOf ls
       mine = filter (\k => contractConsumer k == root) contracts in
   andThen (traverseO (sourceOf root bundleRoots s sp derived) (declarations (envOf s) KPublication)) (\sources =>
-  andThen (traverseO (referenceOf s publishers) (filter (\b => referenceConsumer b == root) references)) (\keys =>
+  andThen (traverseO (referenceOf s publishers externals) (filter (\b => referenceConsumer b == root) references)) (\keys =>
   andThen (traverseO (bindingsOf priorSumsFor root inst publishers externals) mine) (\bound =>
   let publisher = case sources of
         [] => []

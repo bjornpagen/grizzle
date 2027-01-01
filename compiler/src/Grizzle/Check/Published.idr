@@ -366,6 +366,7 @@ export
 record BundleReference where
   constructor MkBundleReference
   consumer : RootName
+  publisher : RootName
   constraint : QualName
   child : QualName
   publisherRelation : QualName
@@ -374,6 +375,10 @@ record BundleReference where
 export
 referenceConsumer : BundleReference -> RootName
 referenceConsumer = (.consumer)
+
+export
+referencePublisher : BundleReference -> RootName
+referencePublisher = (.publisher)
 
 export
 referenceConstraint : BundleReference -> QualName
@@ -705,15 +710,15 @@ referencesOf members externals contracts i =
       root = rootOf i in
   map (one s root) (importReferences s)
   where
-    checkBase : (s : CheckedSchema) -> RootName -> ImportReference s -> QualName -> NonEmpty (IdentName, IdentName)
+    checkBase : (s : CheckedSchema) -> RootName -> RootName -> ImportReference s -> QualName -> NonEmpty (IdentName, IdentName)
              -> Bool -> QualName -> List String -> Referenced
-    checkBase s root ref q named isClosedBase pubRel keyNames =
+    checkBase s root pubRoot ref q named isClosedBase pubRel keyNames =
       let at = declAt (envOf s) ref.constraint ++ [AtKey "rule", AtKey "to", AtKey "relation"]
           refused = \k => ReferenceRefused (MkBundleRefusal root (refuseAt at (ImportNotHeld q k)))
           namedKeys = map (identNameText . snd) (neToList named) in
       if not isClosedBase then refused ReferencedOpen
       else if not (andB (length keyNames == length namedKeys) (all (\c => elem c namedKeys) keyNames)) then refused ReferencedOffKey
-      else ReferenceLaid (root, q) (MkBundleReference root (declName (envOf s) ref.constraint) (declName (envOf s) ref.child) pubRel named)
+      else ReferenceLaid (root, q) (MkBundleReference root pubRoot (declName (envOf s) ref.constraint) (declName (envOf s) ref.child) pubRel named)
 
     one : (s : CheckedSchema) -> RootName -> ImportReference s -> Referenced
     one s root ref =
@@ -722,21 +727,21 @@ referencesOf members externals contracts i =
       case findFirst (\k => contractConsumer k == root && contractRelation k == q) contracts of
         Missing => ReferenceBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclRelation q))))
         Found k => case findFirst (\(r, _) => r == contractPublisher k) members of
-          Found (_, pi) =>
+          Found (pubRoot, pi) =>
             let ps = installationSchema pi in
             case findFirst (\p => declName (envOf ps) p == contractPublication k) (declarations (envOf ps) KPublication) of
               Missing => ReferenceBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclPublication (contractPublication k)))))
               Found p =>
                 let r = publicationRelation ps p
                     keyNames = map (identNameText . columnName ps) (neToList (primaryKey ps r)) in
-                checkBase s root ref q named (closedBasePublished ps r) (declName (envOf ps) r) keyNames
+                checkBase s root pubRoot ref q named (closedBasePublished ps r) (declName (envOf ps) r) keyNames
           Missing => case findFirst (\ext => ext.root == contractPublisher k) externals of
             Missing => ReferenceBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclRelation q))))
             Found ext => case findExternalPublication (contractPublication k) ext of
               Missing => ReferenceBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclPublication (contractPublication k)))))
               Found pub => case pub.backing of
                 ExtBase cb pubRel pk _ =>
-                  checkBase s root ref q named cb pubRel (map identNameText (neToList pk))
+                  checkBase s root ext.root ref q named cb pubRel (map identNameText (neToList pk))
                 ExtDerived _ _ _ =>
                   let at = declAt (envOf s) ref.constraint ++ [AtKey "rule", AtKey "to", AtKey "relation"] in
                   ReferenceRefused (MkBundleRefusal root (refuseAt at (ImportNotHeld q ReferencedOpen)))

@@ -67,7 +67,7 @@ bItemRel = schName "BucketItem"
 bCapRel = schName "BucketCap"
 bWaivRel = schName "BucketWaiver"
 
-idCol, subjCol, activeCol, digestCol, essayIdCol, expCol, storedCol, ordCol, bodyCol : Name
+idCol, subjCol, activeCol, digestCol, essayIdCol, expCol, storedCol, ordCol, bodyCol, noteCol, noteDigestCol : Name
 idCol = schName "id"
 subjCol = schName "subject"
 activeCol = schName "active"
@@ -77,6 +77,8 @@ expCol = schName "expectedPassages"
 storedCol = schName "storedPassages"
 ordCol = schName "passageOrdinal"
 bodyCol = schName "body"
+noteCol = schName "note"
+noteDigestCol = schName "noteDigest"
 
 bucketIdCol, itemIdCol, cntCol, totCol, maxWCol, weightCol, capCol : Name
 bucketIdCol = schName "bucketId"
@@ -269,7 +271,9 @@ denialSchema =
         (DefinitionBase (MkNonEmpty essayIdCol []) (WriteMutable essayUnit)
           (MkNonEmpty (MkBaseAttribute essayIdCol text32 WritingCaller)
             [ MkBaseAttribute expCol natTy WritingCaller
-            , MkBaseAttribute storedCol natTy (WritingAccumulated zeroVal) ]))
+            , MkBaseAttribute storedCol natTy (WritingAccumulated zeroVal)
+            , MkBaseAttribute noteCol text32 WritingCaller
+            , MkBaseAttribute noteDigestCol shaTy (WritingComputed (ExprCompute FnSha256 [ExprField noteCol])) ]))
     , MkRelation passageRel
         (DefinitionBase (MkNonEmpty essayIdCol [ordCol]) (WriteMutable essayUnit)
           (MkNonEmpty (MkBaseAttribute essayIdCol text32 WritingCaller)
@@ -354,7 +358,7 @@ denialSchema =
     , MkPolicy loaderRole bWaivRel PolicyAll ]
     [] []
     [ oneStratumProgram loadEssaysProg ModeLoad
-        [ MkParam essaysP (ParamRelation (MkNonEmpty (MkAttribute essayIdCol text32) [MkAttribute expCol natTy]))
+        [ MkParam essaysP (ParamRelation (MkNonEmpty (MkAttribute essayIdCol text32) [MkAttribute expCol natTy, MkAttribute noteCol text32]))
         , MkParam passagesP (ParamRelation (MkNonEmpty (MkAttribute essayIdCol text32)
             [MkAttribute ordCol natTy, MkAttribute bodyCol text32])) ]
         (MkNonEmpty (oneBranch ChangeInsert essayRel (TuplesParam essaysP) [])

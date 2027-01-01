@@ -34,6 +34,8 @@ import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
+import Grizzle.Encoding.Sha256
+import Grizzle.Check.ExternalCatalog
 import Grizzle.Compile.Cli
 import Grizzle.Compile.Answer
 import Grizzle.Compile.Pipeline
@@ -232,6 +234,21 @@ nAllTaskRefs = MkName "allTaskRefs" Refl
 
 nAllImpItems : Name
 nAllImpItems = MkName "allImpItems" Refl
+
+nCompRef : Name
+nCompRef = MkName "CompRef" Refl
+
+nCompRefItem : Name
+nCompRefItem = MkName "CompRefItem" Refl
+
+nRawId : Name
+nRawId = MkName "rawId" Refl
+
+nAddCompRefs : Name
+nAddCompRefs = MkName "addCompRefs" Refl
+
+nAllCompRefs : Name
+nAllCompRefs = MkName "allCompRefs" Refl
 
 pos4 : PositiveInt
 pos4 = MkPositiveInt 4 Refl
@@ -894,6 +911,163 @@ testConsolidateCrossInstallFk pg = do
     assertBothUnchanged tag (AnswerIce ice) = Left (tag ++ " ICE: " ++ renderDoc (iceDoc ice))
     assertBothUnchanged tag _ = Left (tag ++ ": expected both Unchanged")
 
+-- Test 9: Independent consumer importing from an external publisher (`ExternalCatalog`, `PinnedDigest`) whose
+-- closed insert-only base table (`OldA.Item`) is consolidated into PG schema `"PubRoot"` via `pgSchemas`:
+-- verifies BOTH a plain stored child column (`TaskRef.itemId`) AND a `g.computed` widening child column
+-- (`CompRef.itemId = cast(int8, rawId)`) emit `REFERENCES "PubRoot"."Item" ("id")` (never `"OldA"."Item"`),
+-- pass `generate`, `plan`, `migrateNew` (including `externalStoredObjectsOf` stubbing `"PubRoot"."Item"`), and
+-- round-trip cleanly on post-snapshot `generate`.
+testExternalPgSchemaCrossFk : (0 pg : Pg19Assumed) -> Either String ()
+testExternalPgSchemaCrossFk pg = do
+  let pubItemRel = MkRelation nItem
+                     (DefinitionBase (MkNonEmpty nId []) (WriteInsertOnly ClockOwnRows)
+                       (MkNonEmpty (MkBaseAttribute nId tInt8 WritingCaller) [MkBaseAttribute nLabel tText64 WritingCaller]))
+      pubOldA = MkSchema nOldA noNames [] [] [] [pubItemRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] []
+      pubPublication = MkPublication nPubItems nItem (MkNonEmpty nId [nLabel]) (MkNonEmpty (MkRecipient nFkCon nConApp) [])
+      qPubItems = MkQuery nAllItems Many []
+                    (RelRules (MkNonEmpty
+                      (MkRule [MkAtom (SourceRelation nItem) []] []
+                        (MkNonEmpty (MkProjected nId (HeadTerm (ExprAttribute (safeNat 0) nId)))
+                          [MkProjected nLabel (HeadTerm (ExprAttribute (safeNat 0) nLabel))]))
+                      []))
+                    [] [nItem] PremiseNone
+      uPubItems = oneStratumProgram nAddItems ModeCall
+                    [MkParam nRows (ParamRelation (MkNonEmpty (MkAttribute nId tInt8) [MkAttribute nLabel tText64]))]
+                    (MkNonEmpty (oneBranch ChangeInsert nItem (TuplesParam nRows) []) []) [] [] []
+      pubRootL = MkSchema nPubRoot (nameSet [nOldA]) [] [] [] [] [] [] [] []
+                   [MkPolicy nApp nItem PolicyAll]
+                   [qPubItems] [] [uPubItems]
+                   [MkPrincipal nApp [] [nAllItems] [nAddItems] [] [] [] [] []]
+                   [MkLoginRole nAppLogin (MkNonEmpty nApp []) pos4 pos1000]
+                   [] [pubPublication] [] [] []
+  pubD <- buildDesc (MappedPgSchemas (MkNonEmpty (MkPgSchemaBinding nOldA nPubRoot) [])) (MkNonEmpty pubOldA [pubRootL])
+  let freshH = JObject [("kind", JString "fresh")]
+      noRet = JObject [("kind", JString "none")]
+  pubAns <- runReq pg (migrateBytes "1_init" freshH noRet pubD)
+  (pubSql, ifaceJson) <- extractPubExport "ext-pgschema-pub" pubAns
+  assertTrue "ext-pgschema pub: grants REFERENCES on PubRoot.Item to offer role"
+    (isInfixOf "GRANT REFERENCES (\"id\") ON TABLE \"PubRoot\".\"Item\" TO \"o__PubRoot__FkCon\"" pubSql)
+  ext <- either (\(p, m) => Left ("readExternalCatalog failed at " ++ printJsonPath p ++ ": " ++ m)) Right
+           (readExternalCatalog ifaceJson)
+  let pubDef = (neHead ext.publications).definition
+  let impItemRel = MkRelation nImpItem
+                     (DefinitionImported (MkNonEmpty nId [])
+                       (MkImportSource nPubRoot nPubRoot nPubItems (PinnedDigest pubDef))
+                       (MkNonEmpty (MkAttribute nId tInt8) [MkAttribute nLabel tText64]))
+      taskRefRel = MkRelation nTaskRef
+                     (DefinitionBase (MkNonEmpty nId []) (WriteInsertOnly ClockOwnRows)
+                       (MkNonEmpty (MkBaseAttribute nId tInt8 WritingCaller) [MkBaseAttribute nItemId tInt8 WritingCaller]))
+      compRefRel = MkRelation nCompRef
+                     (DefinitionBase (MkNonEmpty nId []) (WriteInsertOnly ClockOwnRows)
+                       (MkNonEmpty (MkBaseAttribute nId tInt8 WritingCaller)
+                         [ MkBaseAttribute nRawId (TypeScalar ScalarNatural) WritingCaller
+                         , MkBaseAttribute nItemId tInt8 (WritingComputed (ExprCast tInt8 (ExprField nRawId))) ]))
+      crossFk = MkConstraint nTaskRefItem Hidden
+                  (RuleInclusion
+                    (MkSide nTaskRef (MkNonEmpty (TermAttribute nItemId) []) [])
+                    (MkSide nImpItem (MkNonEmpty (TermAttribute nId) []) []))
+      compFk = MkConstraint nCompRefItem Hidden
+                 (RuleInclusion
+                   (MkSide nCompRef (MkNonEmpty (TermAttribute nItemId) []) [])
+                   (MkSide nImpItem (MkNonEmpty (TermAttribute nId) []) []))
+      qConImp = MkQuery nAllImpItems Many []
+                  (RelRules (MkNonEmpty
+                    (MkRule [MkAtom (SourceRelation nImpItem) []] []
+                      (MkNonEmpty (MkProjected nId (HeadTerm (ExprAttribute (safeNat 0) nId)))
+                        [MkProjected nLabel (HeadTerm (ExprAttribute (safeNat 0) nLabel))]))
+                    []))
+                  [] [nImpItem] PremiseNone
+      qConTasks = MkQuery nAllTaskRefs Many []
+                    (RelRules (MkNonEmpty
+                      (MkRule [MkAtom (SourceRelation nTaskRef) []] []
+                        (MkNonEmpty (MkProjected nId (HeadTerm (ExprAttribute (safeNat 0) nId)))
+                          [MkProjected nItemId (HeadTerm (ExprAttribute (safeNat 0) nItemId))]))
+                      []))
+                    [] [nTaskRef] PremiseNone
+      qConComps = MkQuery nAllCompRefs Many []
+                    (RelRules (MkNonEmpty
+                      (MkRule [MkAtom (SourceRelation nCompRef) []] []
+                        (MkNonEmpty (MkProjected nId (HeadTerm (ExprAttribute (safeNat 0) nId)))
+                          [MkProjected nItemId (HeadTerm (ExprAttribute (safeNat 0) nItemId))]))
+                      []))
+                    [] [nCompRef] PremiseNone
+      uConTasks = oneStratumProgram nAddTaskRefs ModeCall
+                    [MkParam nRows (ParamRelation (MkNonEmpty (MkAttribute nId tInt8) [MkAttribute nItemId tInt8]))]
+                    (MkNonEmpty (oneBranch ChangeInsert nTaskRef (TuplesParam nRows) []) []) [] [] []
+      uConComps = oneStratumProgram nAddCompRefs ModeCall
+                    [MkParam nRows (ParamRelation (MkNonEmpty (MkAttribute nId tInt8) [MkAttribute nRawId (TypeScalar ScalarNatural)]))]
+                    (MkNonEmpty (oneBranch ChangeInsert nCompRef (TuplesParam nRows) []) []) [] [] []
+      conLayer = MkSchema nFkCon noNames [] [] [] [impItemRel, taskRefRel, compRefRel] [crossFk, compFk] [] [] []
+                   [MkPolicy nConApp nTaskRef PolicyAll, MkPolicy nConApp nCompRef PolicyAll]
+                   [qConImp, qConTasks, qConComps] [] [uConTasks, uConComps]
+                   [MkPrincipal nConApp [] [nAllImpItems, nAllTaskRefs, nAllCompRefs] [nAddTaskRefs, nAddCompRefs] [] [] [] [] []]
+                   [MkLoginRole nConLogin (MkNonEmpty nConApp []) pos4 pos1000]
+                   [] [] [] [] []
+  conD <- buildDesc OwnPgSchemas (MkNonEmpty conLayer [])
+  genAns <- runReq pg (extGenReq ifaceJson freshH conD)
+  case genAns of
+    AnswerGenerated _ => Right ()
+    other => Left (errMsg "ext-pgschema generate" other)
+  planAns <- runReq pg (extPlanReq ifaceJson freshH conD)
+  case planAns of
+    AnswerPlans _ => Right ()
+    other => Left (errMsg "ext-pgschema plan" other)
+  migAns <- runReq pg (extMigReq ifaceJson "1_init" freshH conD)
+  (_, conSql, conSnap) <- extractFolder "ext-pgschema migrateNew" migAns
+  assertTrue ("ext-pgschema consumer: expected 2 FKs referencing \"PubRoot\".\"Item\" (\"id\"), got:\n" ++ conSql)
+    (countSubstr "REFERENCES \"PubRoot\".\"Item\" (\"id\")" conSql == 2)
+  assertTrue ("ext-pgschema consumer: must NEVER emit OldA in SQL:\n" ++ conSql)
+    (not (isInfixOf "OldA" conSql))
+  genAns2 <- runReq pg (extGenReq ifaceJson (JObject [("kind", JString "installed"), ("snapshot", conSnap)]) conD)
+  case genAns2 of
+    AnswerGenerated _ => Right ()
+    other => Left (errMsg "ext-pgschema generate after snapshot" other)
+  where
+    errMsg : String -> Answer -> String
+    errMsg tag (AnswerRefused rs) = tag ++ " refused: " ++ show (map (\l => refusalCode l.refusal ++ " " ++ renderDoc (refusalDoc l.refusal.kind)) (neToList rs))
+    errMsg tag (AnswerIce ice) = tag ++ " ICE: " ++ renderDoc (iceDoc ice)
+    errMsg tag (AnswerUnreadable u) = tag ++ " unreadable: " ++ u.message
+    errMsg tag _ = tag ++ ": unexpected answer"
+
+    extractPubExport : String -> Answer -> Either String (String, Json)
+    extractPubExport _ (AnswerMigrations (MkNonEmpty (_, Folder files _ (Exports rec)) [])) =
+      Right (concat (map snd (mapToList files)), rec)
+    extractPubExport tag other = Left (errMsg tag other)
+
+    extGenReq : Json -> Json -> SemanticDesc -> Bytes
+    extGenReq extJ hist d =
+      envelopeOf (JObject
+        [ ("externalCatalogs", JArray [extJ])
+        , ("installations", JArray
+            [ JObject
+                [ ("history", hist), ("input", encodeInputJson (unspanned d (MkEmitMap [])))
+                , ("installer", JString "managedAdministrator"), ("planAdvice", JString "off") ] ])
+        , ("kind", JString "generate") ])
+
+    extPlanReq : Json -> Json -> SemanticDesc -> Bytes
+    extPlanReq extJ hist d =
+      envelopeOf (JObject
+        [ ("authorization", JObject [("drops", JArray []), ("fills", JArray []), ("renames", JArray [])])
+        , ("externalCatalogs", JArray [extJ])
+        , ("installations", JArray
+            [ JObject
+                [ ("history", hist), ("input", encodeInputJson (unspanned d (MkEmitMap [])))
+                , ("installer", JString "managedAdministrator"), ("planAdvice", JString "off")
+                , ("retirePredecessor", JObject [("kind", JString "none")]), ("steps", JArray []) ] ])
+        , ("kind", JString "plan") ])
+
+    extMigReq : Json -> String -> Json -> SemanticDesc -> Bytes
+    extMigReq extJ folder hist d =
+      envelopeOf (JObject
+        [ ("authorization", JObject [("drops", JArray []), ("fills", JArray []), ("renames", JArray [])])
+        , ("externalCatalogs", JArray [extJ])
+        , ("installations", JArray
+            [ JObject
+                [ ("folder", JString folder), ("history", hist), ("input", encodeInputJson (unspanned d (MkEmitMap [])))
+                , ("installer", JString "managedAdministrator"), ("planAdvice", JString "off")
+                , ("retirePredecessor", JObject [("kind", JString "none")]), ("steps", JArray []) ] ])
+        , ("kind", JString "migrateNew") ])
+
 runAll : (0 pg : Pg19Assumed) -> Either String ()
 runAll pg = do
   testFreshSingleSchema pg
@@ -905,13 +1079,14 @@ runAll pg = do
   testConsolidateRankIndex pg
   testConsolidateDenFlowLayer pg
   testConsolidateCrossInstallFk pg
+  testExternalPgSchemaCrossFk pg
 
 covering
 main : IO ()
 main = do
   pg <- assumePg19
   case runAll pg of
-    Right () => putStrLn "grizzle-compile-single-schema-test: 9/9 passed"
+    Right () => putStrLn "grizzle-compile-single-schema-test: 10/10 passed"
     Left err => do
       putStrLn ("grizzle-compile-single-schema-test FAILED: " ++ err)
       exitWith (ExitFailure 1)

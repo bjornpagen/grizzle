@@ -1321,9 +1321,9 @@ externalStoredObjectsOf exts prevLocalObjs nextLocalKeys =
       MkStoredObject (typeRelKey q) KView [schemaKey q.schema] (MkNonEmpty "" []) ""
         (NoParts PartlessView) (OwnObject StandaloneView) AuthorNamed Refl
 
-    stubTable : QualName -> List StoredObject
-    stubTable rel = case (identName rel.schema.schemaText, identName rel.name.userNameText) of
-      (IsIdentName sc, IsIdentName nm) =>
+    stubTable : QualName -> List ExternalKeyIndex -> List StoredObject
+    stubTable rel ixs = case (externalBasePgSchema rel ixs, identName rel.name.userNameText) of
+      (Found sc, IsIdentName nm) =>
         let scIdent = spell (UserSchema sc)
             tblIdent = spellIn (UserSchema sc) (UserRelation nm)
             dummyCol = MkStoredColumn (catalogName (spell (UserColumn nm))) "int4" (catalogName (spell (TableConstraint nm (NotNullOf nm)))) FillSupplied
@@ -1337,7 +1337,7 @@ externalStoredObjectsOf exts prevLocalObjs nextLocalKeys =
     onePub : ExternalPublication -> List StoredObject
     onePub p =
       stubView p.sourceView :: (case p.backing of
-        ExtBase True rel _ _ => stubTable rel
+        ExtBase True rel _ ixs => stubTable rel ixs
         _ => [])
 
     oneExt : ExternalCatalog -> List StoredObject

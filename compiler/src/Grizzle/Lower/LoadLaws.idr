@@ -3640,6 +3640,15 @@ spellOwnerPipeCols cs sts pipe a colStart =
               let raw = col a (fcol (colStart + aLen + bLen + i)) in
               Found (case sp.colSqlTy of { TyBuiltin TInt8 => raw; other => ECast raw other })
             Missing => Missing
+      computedReady : Nat -> Bool
+      computedReady p = case findFirst (\c => columnPos c == p) allCols of
+        Found c => case columnRole cs c of
+          Computed rt =>
+            all (\nm => case findFirst (\sc => identNameText (columnName cs sc) == nm) allCols of
+                          Found sc => case storedAtPos (columnPos sc) of { Found _ => True; Missing => False }
+                          Missing => False) (computedInputs rt)
+          _ => False
+        Missing => False
       lookupBySqlIdent : SqlIdent -> Outcome (SqlExpr 0 NotNull)
       lookupBySqlIdent idt =
         case findFirst (\c => sts.catalogue.catAttribute (Authored (columnName cs c)) == idt) allCols of
@@ -3651,7 +3660,8 @@ spellOwnerPipeCols cs sts pipe a colStart =
       onePos (p, att) = case storedAtPos p of
         Found e => Done e
         Missing => case findFirst (\(nm, _, _) => isAuthored nm att.attributeName) compTerms of
-          Found (_, _, MkSpellOver spOver) => spOver sts.catalogue lookupBySqlIdent
+          Found (_, _, MkSpellOver spOver) =>
+            if computedReady p then spOver sts.catalogue lookupBySqlIdent else Done (int4 0)
           Missing => Done (int4 0) in
   gatherAll onePos (numberedFrom 0 pipe.oh.attributes)
 

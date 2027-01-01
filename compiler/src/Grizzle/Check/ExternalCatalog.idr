@@ -160,6 +160,19 @@ externalColumnLayout pub col ext = case findExternalPublication pub ext of
   Missing => Missing
   Found p => mapLookup (.layout) (findFirst (\c => attrNameText c.column.columnName == col) (neToList p.columns))
 
+||| The physical PostgreSQL schema identifier of an external base table: taken from its first key index's schema
+||| (which `indexName` spells via `pgSchemaFor`), falling back to the logical layer name when `keyIndexes` is empty.
+export
+externalBasePgSchema : QualName -> List ExternalKeyIndex -> Lookup IdentName
+externalBasePgSchema rel (kix :: _) = case identObj kix.indexName.schema of
+  UserSchema u => Found u
+  _ => case identName rel.schema.schemaText of
+    IsIdentName u => Found u
+    NotIdentName _ => Missing
+externalBasePgSchema rel [] = case identName rel.schema.schemaText of
+  IsIdentName u => Found u
+  NotIdentName _ => Missing
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Canonical JSON encoding (`grizzle.interface`, version 1)
 
