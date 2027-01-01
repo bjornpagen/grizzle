@@ -86,11 +86,13 @@ migrate run grizzle-migrate-rlschecklaw RlsCheckLawSplitTest
 migrate run grizzle-migrate-tablealter TableAlterTest
 migrate run grizzle-migrate-one-live-table OneLiveTableSplitTest
 migrate run grizzle-migrate-subsumed-index SubsumedIndexCleanupTest
+migrate run grizzle-migrate-callers-shrink FunctionCallersShrinkTest
 oracle run grizzle-oracle-test SemanticsTest Grizzle.Oracle.Semantics
 oracle proved - Audit
 plan run grizzle-dag-scale-test DagScaleTest
 plan run grizzle-derived-probes-test DerivedProbesTest
 plan run grizzle-derived-tuple-gains-test DerivedTupleGainsTest
+plan run grizzle-disjoint-denial-test DisjointDenialTest
 plan run grizzle-group-push-test GroupPushTest
 plan run grizzle-plan-narrow-test NarrowTest
 plan run grizzle-plan-search-test PlanSearchTest

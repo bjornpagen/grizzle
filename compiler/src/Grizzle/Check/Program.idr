@@ -5054,6 +5054,21 @@ guardsOf env at ih [g@(ExprSemijoin (SourceRelation src) (b :: bs))] =
     rowField _ = False
 guardsOf _ at _ _ = Refused (MkNonEmpty (notYetAt at GuardBeyondSemijoin) [])
 
+data IdentityScalarTag = IdTagParam String | IdTagClaim String
+
+eqIdTag : IdentityScalarTag -> IdentityScalarTag -> Bool
+eqIdTag (IdTagParam a) (IdTagParam b) = a == b
+eqIdTag (IdTagClaim a) (IdTagClaim b) = a == b
+eqIdTag _ _ = False
+
+-- One tracked instance of a target relation carried in an update's input `Rel`:
+-- `outCols` maps output column position to the target relation's `AttrName`;
+-- `tagCols` records target `AttrName`s known equal to a call-constant `IdentityScalarTag` (param/claim).
+record IdentityTargetCarry where
+  constructor MkIdentityTargetCarry
+  outCols : List (Nat, AttrName)
+  tagCols : List (AttrName, IdentityScalarTag)
+
 ||| One change of an update program, at its node `changes[j]`, checked and built in one walk: its relation resolved
 ||| there, its guard, its operation's gates (a mutable relation for an update, a delete and a put; a put's no other
 ||| unique index or inclusion and every attribute caller-written: a put is an upsert by its key, guarded or not), its
@@ -5380,6 +5395,172 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
           then Refused (MkNonEmpty (notYetAt at PutOfFilledAttribute) [])
         else Done InsertingChange
 
+    -- Non-key columns of an `UpdateOp` whose input provably copies the target row's own existing column verbatim
+    -- (joining the target table on all of its primary-key columns — via column equalities, scalar parameters, or
+    -- claims, including through `DJoin` (`SemiOut`/`AntiOut`/`MarkOut`) and `Let` bindings — and projecting
+    -- `targetAtom.col` unmodified): turning such identity self-copies into `AssignKept` omits them from SQL
+    -- `UPDATE ... SET`, keeping PostgreSQL HOT-eligible (`FOR NO KEY UPDATE`) and avoiding spurious secondary-unique
+    -- probes when a key column is preserved.
+    identityKeptCols : {0 h : Heading (rosterOf (envOf c))} -> QualName -> List AttrName -> Rel {r = rosterOf (envOf c)} ls [] h -> List AttrName
+    identityKeptCols rel pkNames term = fst (evalTerm [] term)
+      where
+        scalarTagOf : Expr {r = rosterOf (envOf c)} ctx tp -> Lookup IdentityScalarTag
+        scalarTagOf (EParam p _) = Found (IdTagParam p)
+        scalarTagOf (EClaim cl) = Found (IdTagClaim (claimMember cl))
+        scalarTagOf _ = Missing
+
+        colRefOf : Expr {r = rosterOf (envOf c)} ctx tp -> Lookup (Nat, Nat)
+        colRefOf (ECol (MkRowIx ri _) (MkColIx pos _ _)) = Found (ri, pos)
+        colRefOf _ = Missing
+
+        selFacts : List (Expr {r = rosterOf (envOf c)} ctx TyBool) -> (List ((Nat, Nat), (Nat, Nat)), List ((Nat, Nat), IdentityScalarTag))
+        selFacts [] = ([], [])
+        selFacts (e :: es) =
+          let (eqs, tags) = selFacts es in
+          case equalityRead e of
+            EqualityOf a b => case (colRefOf a, colRefOf b) of
+              (Found x, Found y) => ((x, y) :: eqs, tags)
+              (Found x, Missing) => case scalarTagOf b of
+                Found tg => (eqs, (x, tg) :: tags)
+                Missing => (eqs, tags)
+              (Missing, Found y) => case scalarTagOf a of
+                Found tg => (eqs, (y, tg) :: tags)
+                Missing => (eqs, tags)
+              (Missing, Missing) => (eqs, tags)
+            NotAnEquality => (eqs, tags)
+
+        eqClass : List ((Nat, Nat), (Nat, Nat)) -> (Nat, Nat) -> List (Nat, Nat)
+        eqClass eqs start = loop (S (length eqs)) [start]
+          where
+            step : List (Nat, Nat) -> List (Nat, Nat)
+            step cls = nub (cls ++ concatMap (\(a, b) => if elem a cls then [b] else if elem b cls then [a] else []) eqs)
+            loop : Nat -> List (Nat, Nat) -> List (Nat, Nat)
+            loop Z cls = cls
+            loop (S fuel) cls = let next = step cls in if length next == length cls then cls else loop fuel next
+
+        carryFromAtom : List (List IdentityTargetCarry) -> Nat -> Atoms {r = rosterOf (envOf c)} ls' [] out -> List (Nat, IdentityTargetCarry)
+        carryFromAtom _ _ AtomsNil = []
+        carryFromAtom letCarries i (AtomsSnoc rest (AtomRel (MkRelRef q hd _ _))) =
+          let here = if q == rel
+                       then [(i, MkIdentityTargetCarry (zipWith (\p, a => (p, attributeName a)) [0 .. length hd.attributes] hd.attributes) [])]
+                       else [] in
+          here ++ carryFromAtom letCarries (S i) rest
+        carryFromAtom letCarries i (AtomsSnoc rest (AtomLet _ ix)) =
+          let here = case indexList (letPos ix) letCarries of
+                Found cs => map (\tc => (i, tc)) cs
+                Missing => [] in
+          here ++ carryFromAtom letCarries (S i) rest
+        carryFromAtom letCarries i (AtomsSnoc rest _) = carryFromAtom letCarries (S i) rest
+        carryFromAtom letCarries i (AtomsBuiltin rest _ _) = carryFromAtom letCarries (S i) rest
+
+        projInfo : Nat -> (fs : List (Attribute (rosterOf (envOf c)))) -> Proj {r = rosterOf (envOf c)} ctx fs
+                -> List (Nat, AttrName, Lookup (Nat, Nat), Lookup IdentityScalarTag)
+        projInfo _ [] ProjNil = []
+        projInfo idx (f :: fs) (ProjCons e rest) =
+          (idx, attributeName f, colRefOf e, scalarTagOf e) :: projInfo (S idx) fs rest
+
+        liftCarry : List ((Nat, Nat), (Nat, Nat)) -> List ((Nat, Nat), IdentityScalarTag)
+                 -> List (Nat, AttrName, Lookup (Nat, Nat), Lookup IdentityScalarTag)
+                 -> (Nat, IdentityTargetCarry) -> (List AttrName, IdentityTargetCarry)
+        liftCarry eqs tags projs (ri, tc) =
+          let cellsOf : AttrName -> List (Nat, Nat)
+              cellsOf nm = nub (concatMap (\(colP, an) => if an == nm then eqClass eqs (ri, colP) else []) tc.outCols)
+              tagsOf : AttrName -> List IdentityScalarTag
+              tagsOf nm =
+                let cs = cellsOf nm
+                    fromSel = concatMap (\(cell, tg) => if elem cell cs then [tg] else []) tags
+                    fromPrev = concatMap (\(an, tg) => if an == nm then [tg] else []) tc.tagCols in
+                fromSel ++ fromPrev
+              matchesTargetCol : AttrName -> Lookup (Nat, Nat) -> Lookup IdentityScalarTag -> Bool
+              matchesTargetCol nm (Found rc) _ = elem rc (cellsOf nm)
+              matchesTargetCol nm Missing (Found tg) = any (eqIdTag tg) (tagsOf nm)
+              matchesTargetCol _ Missing Missing = False
+              pkMatched = not (isNil pkNames) && all (\k => case findFirst (\(_, pnm, _, _) => pnm == k) projs of
+                Found (_, _, mrc, mtg) => matchesTargetCol k mrc mtg
+                Missing => False) pkNames
+              keptHere : List AttrName
+              keptHere = if not pkMatched then []
+                         else concatMap (\(_, pnm, mrc, mtg) =>
+                                if elem pnm pkNames then []
+                                else if matchesTargetCol pnm mrc mtg then [pnm] else []) projs
+              newOutCols : List (Nat, AttrName)
+              newOutCols = concatMap (\(outP, _, mrc, _) => case mrc of
+                             Found rc =>
+                               let hit = concatMap (\(colP, an) => if elem rc (eqClass eqs (ri, colP)) then [an] else []) tc.outCols in
+                               map (\an => (outP, an)) (nub hit)
+                             Missing => []) projs
+              allNames = nub (map snd tc.outCols ++ map fst tc.tagCols)
+              newTagCols = concatMap (\an => map (\tg => (an, tg)) (tagsOf an)) allNames
+           in (keptHere, MkIdentityTargetCarry newOutCols newTagCols)
+
+        remapMarkOut : (fs : List (Attribute (rosterOf (envOf c)))) -> Proj {r = rosterOf (envOf c)} ctx fs -> IdentityTargetCarry -> IdentityTargetCarry
+        remapMarkOut fs proj tc =
+          let infos = projInfo 0 fs proj
+              newOut = concatMap (\(outP, _, mrc, _) => case mrc of
+                         Found (1, cPos) =>
+                           let hit = concatMap (\(p, an) => if p == cPos then [an] else []) tc.outCols in
+                           map (\an => (outP, an)) (nub hit)
+                         _ => []) infos in
+          MkIdentityTargetCarry newOut tc.tagCols
+
+        mutual
+          evalTerm : {0 renv : List (Heading (rosterOf (envOf c)))} -> {0 outH : Heading (rosterOf (envOf c))}
+                  -> List (List IdentityTargetCarry) -> Rel {r = rosterOf (envOf c)} renv [] outH -> (List AttrName, List IdentityTargetCarry)
+          evalTerm letCarries (Join hd atoms sel proj _ _) =
+            let (eqs, tags) = selFacts sel
+                projs = projInfo 0 hd.attributes proj
+                res = map (liftCarry eqs tags projs) (carryFromAtom letCarries 0 atoms)
+             in (nub (concatMap fst res), map snd res)
+          evalTerm letCarries (DJoin DSemi left _ SemiOut _) = evalTerm letCarries left
+          evalTerm letCarries (DJoin DAnti left _ AntiOut _) = evalTerm letCarries left
+          evalTerm letCarries (DJoin DMark left _ (MarkOut hd proj) _) =
+            let (_, cs) = evalTerm letCarries left in
+            ([], map (remapMarkOut hd.attributes proj) cs)
+          evalTerm letCarries (Let bound body _) =
+            let (_, bcs) = evalTerm letCarries bound in
+            evalTerm (bcs :: letCarries) body
+          evalTerm letCarries (OrderLimit inner _ _) = evalTerm letCarries inner
+          evalTerm letCarries (FacetUnion a b rest _) =
+            let (ka, _) = evalTerm letCarries a
+                (kb, _) = evalTerm letCarries b
+                kr = evalArms letCarries rest in
+            (filter (\nm => elem nm kb && all (elem nm) kr) ka, [])
+          evalTerm _ _ = ([], [])
+
+          evalArms : {0 renv : List (Heading (rosterOf (envOf c)))} -> {0 outH : Heading (rosterOf (envOf c))}
+                  -> List (List IdentityTargetCarry) -> List (Rel {r = rosterOf (envOf c)} renv [] outH) -> List (List AttrName)
+          evalArms _ [] = []
+          evalArms letCarries (x :: xs) = fst (evalTerm letCarries x) :: evalArms letCarries xs
+
+    markIdentityKept : {0 ih : Heading (rosterOf (envOf c))} -> List AttrName -> List AttrName -> (fs : List (Attribute (rosterOf (envOf c))))
+                    -> Assignment {r = rosterOf (envOf c)} [ih] fs -> Assignment {r = rosterOf (envOf c)} [ih] fs
+    markIdentityKept [] _ _ asg = asg
+    markIdentityKept kept pkNames fs asg =
+      let remaining = countAssigned fs asg in
+      if remaining == 0 then asg else rewriteAsg fs asg
+      where
+        countAssigned : (gs : List (Attribute (rosterOf (envOf c)))) -> Assignment {r = rosterOf (envOf c)} [ih] gs -> Nat
+        countAssigned [] AssignNil = 0
+        countAssigned (f :: gs) (AssignFrom _ rest) =
+          (if elem (attributeName f) pkNames || elem (attributeName f) kept then 0 else 1) + countAssigned gs rest
+        countAssigned (_ :: gs) (AssignNow _ rest) = 1 + countAssigned gs rest
+        countAssigned (_ :: gs) (AssignFilled rest) = countAssigned gs rest
+        countAssigned (_ :: gs) (AssignStamped _ rest) = countAssigned gs rest
+        countAssigned (_ :: gs) (AssignChecked _ rest) = countAssigned gs rest
+        countAssigned (_ :: gs) (AssignKept rest) = countAssigned gs rest
+
+        rewriteAsg : (gs : List (Attribute (rosterOf (envOf c)))) -> Assignment {r = rosterOf (envOf c)} [ih] gs -> Assignment {r = rosterOf (envOf c)} [ih] gs
+        rewriteAsg [] AssignNil = AssignNil
+        rewriteAsg (f :: gs) (AssignFrom e rest) =
+          if not (elem (attributeName f) pkNames) && elem (attributeName f) kept
+            then AssignKept (rewriteAsg gs rest)
+            else AssignFrom e (rewriteAsg gs rest)
+        rewriteAsg (_ :: gs) (AssignNow prf rest) = AssignNow prf (rewriteAsg gs rest)
+        rewriteAsg (_ :: gs) (AssignFilled rest) = AssignFilled (rewriteAsg gs rest)
+        rewriteAsg (_ :: gs) (AssignStamped fill rest) = AssignStamped fill (rewriteAsg gs rest)
+        rewriteAsg (_ :: gs) (AssignChecked e rest) = AssignChecked e (rewriteAsg gs rest)
+        rewriteAsg (_ :: gs) (AssignKept rest) = AssignKept (rewriteAsg gs rest)
+
     change : Decl (envOf c) KRelation -> Outcome (Change (rosterOf (envOf c)) ls)
     change d =
       let guarded = guardsOf env (branchAt ++ [AtKey "guards"]) in
@@ -5413,9 +5594,13 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
                 Nothing => if under then DeleteUnderOp UnderPrimaryLead else changeOpOf c d op
               matchCols = case linkDelete of
                 Just (_, names) => names
-                Nothing => if under then lead else key in
+                Nothing => if under then lead else key
+              keptIds : List AttrName
+              keptIds = case kind of
+                UpdatingChange => identityKeptCols (declName (envOf c) d) key irel
+                _ => [] in
             (andThen (both (guarded ih guards) (assignmentAt (spellerOf (rosterNames (envOf c))) tuplesAt (declName (envOf c) d) kind matchCols modes ih (attributes (heading (envOf c) d))))
-              (\(gs, asg) => Done (MkChange op' (heading (envOf c) d) (relRef c d) ih irel gs asg)))))
+              (\(gs, asg) => Done (MkChange op' (heading (envOf c) d) (relRef c d) ih irel gs (markIdentityKept keptIds key (attributes (heading (envOf c) d)) asg))))))
 
 -- Changes in statement order: inserts and puts with every relation before the relations that include it, then
 -- updates, then deletes with every relation after the relations that include it.

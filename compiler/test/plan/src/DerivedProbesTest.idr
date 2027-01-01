@@ -139,7 +139,8 @@ checkPositive ws =
   ++ checkWrite "updClock" "ClockCheck_ge_lo" 1 ["Anchor__pkey"]
   ++ checkWrite "updClock" "ClockActive_non_neg" 2 ["NOT EXISTS", "Clock__pkey", "Anchor__pkey"]
   ++ checkWrite "updClock" "ClockOpen_non_neg" 0 []
-  ++ checkWrite "updClock" "ClockKeyView__pkey" 3 ["Clock__pkey", "Anchor__pkey", "Item__pkey"]
+  -- ClockKeyView reads only Clock.k (PK), never Clock.(lim, val), so updClock provably cannot gain rows.
+  ++ checkWrite "updClock" "ClockKeyView__pkey" 0 []
   ++ checkWrite "delClock" "ClockOpen_non_neg" 1 ["NOT EXISTS", "Anchor__pkey", "Clock__pkey"]
   ++ checkWrite "delClock" "ClockKeyView__pkey" 3 ["NOT EXISTS", "Anchor__pkey", "Item__pkey"]
   -- 2. ProbeDerivedRowsOtherwise: nested & multi-atom & FacetUnion+computed-col DerivedLeavers + SeekChildrenOfLeavers
@@ -147,7 +148,8 @@ checkPositive ws =
   ++ checkWrite "addHold" "Budget_in_CastLimit" 1 ["NOT EXISTS", "Budget__pkey", "Anchor__pkey"]
   ++ checkWrite "addCloser" "Mark_in_OpenSnap" 1 ["NOT EXISTS", "Mark__pkey", "Snap__pkey"]
   ++ checkWrite "addCloser" "Budget_in_CastLimit" 1 ["NOT EXISTS", "Budget__pkey", "Anchor__pkey"]
-  ++ checkWrite "updTagChild" "TagChild_in_Valid" 1 ["NOT EXISTS", "Item__pkey", "Hold__pkey", "Lift__pkey"]
+  -- TagChild_in_Valid checks TagChild[k] ⊆ Valid[k] (PK only), so updating TagChild.label provably cannot violate it.
+  ++ checkWrite "updTagChild" "TagChild_in_Valid" 0 []
   ++ checkWrite "putTagChild" "TagChild_in_Valid" 1 ["NOT EXISTS", "Item__pkey", "Hold__pkey", "Lift__pkey"]
   -- 3. ProbeDerivedKeyArm & ProbeUnfusedDerivedArrivals: Standing + LimitedAttempt
   ++ checkWrite "addHold" "Standing__pkey" 3 ["NOT EXISTS", "Hold__pkey", "Lift__pkey"]

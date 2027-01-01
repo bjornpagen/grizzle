@@ -217,25 +217,86 @@ exprProjectedNames (RelTake inp _) = exprProjectedNames inp
 exprProjectedNames (RelNearest inp _ _) = exprProjectedNames inp
 exprProjectedNames (RelPage inp _ _) = exprProjectedNames inp
 
--- Projected attribute names supplied by one branch of a change, or Missing when a parameter/let cannot be resolved.
-branchProjectedNames : List ParamDesc -> List (String, List String) -> BranchDesc -> Lookup (List String)
-branchProjectedNames params lets br = case br.tuples of
+-- Projected attribute names modified by a `ChangeUpdate` rule on `rel` (with PK names `pkNames`): omits any non-key
+-- column that EVERY rule arm copies verbatim from a target `SourceRelation rel` atom whose bindings match all of
+-- `rel`'s primary-key columns with the projected primary-key values (mirroring `Check.Program.identityKeptCols`).
+updateExprModifiedNames : (s : CheckedSchema) -> NameTable (envOf s) -> QualName -> List String -> RelationExprDesc -> List String
+updateExprModifiedNames s nt targetQ pkNames (RelRules (MkNonEmpty a as)) =
+  let allProj = nub (concatMap (\r => map (\p => p.name.text) (neToList r.projection)) (a :: as))
+      keptPerArm = map armKept (a :: as)
+      kept = case keptPerArm of
+               [] => []
+               (k0 :: ks) => filter (\n => all (elem n) ks) k0
+      nonKeyLeft = filter (\n => not (elem n pkNames) && not (elem n kept)) allProj
+   in if isNil nonKeyLeft then allProj else filter (\n => not (elem n kept)) allProj
+  where
+    sameExpr : ExprDesc -> ExprDesc -> Bool
+    sameExpr (ExprAttribute i a) (ExprAttribute j b) = andB (i.value == j.value) (a == b)
+    sameExpr (ExprParam a) (ExprParam b) = a == b
+    sameExpr (ExprClaim c1 a1) (ExprClaim c2 a2) = andB (c1 == c2) (a1 == a2)
+    sameExpr _ _ = False
+
+    projVal : List ProjectedDesc -> String -> Lookup ExprDesc
+    projVal [] _ = Missing
+    projVal (MkProjected nm (HeadTerm e) :: rest) k = if nm.text == k then Found e else projVal rest k
+    projVal (_ :: rest) k = projVal rest k
+
+    isTargetAtom : AtomDesc -> Bool
+    isTargetAtom (MkAtom (SourceRelation n) _) = case lookupName nt KRelation n of
+      Found d => declName (envOf s) d == targetQ
+      Missing => False
+    isTargetAtom _ = False
+
+    bindingMatches : Nat -> List BindingDesc -> String -> ExprDesc -> Bool
+    bindingMatches idx bs pkCol projE =
+      case projE of
+        ExprAttribute j col =>
+          if andB (j.value == idx) (col.text == pkCol) then True
+          else any (\(MkBinding bAttr bVal) => andB (bAttr.text == pkCol) (sameExpr bVal projE)) bs
+        _ => any (\(MkBinding bAttr bVal) => andB (bAttr.text == pkCol) (sameExpr bVal projE)) bs
+
+    armKept : RuleDesc -> List String
+    armKept (MkRule atoms _ projs) =
+      let pList = neToList projs
+          idxAtoms = numbered atoms
+          fromAtom : (Nat, AtomDesc) -> List String
+          fromAtom (i, a@(MkAtom _ bs)) =
+            if not (isTargetAtom a) || isNil pkNames then []
+            else
+              let pkOk = all (\k => case projVal pList k of
+                    Found pe => bindingMatches i bs k pe
+                    Missing => False) pkNames in
+              if not pkOk then []
+              else concatMap (\p => case p of
+                     MkProjected nm (HeadTerm (ExprAttribute j col)) =>
+                       if andB (not (elem nm.text pkNames)) (andB (j.value == i) (col == nm))
+                         then [nm.text]
+                         else []
+                     _ => []) pList
+       in nub (concatMap fromAtom idxAtoms)
+updateExprModifiedNames _ _ _ _ e = exprProjectedNames e
+
+-- Projected attribute names modified by one branch of a `ChangeUpdate`, or Missing when a parameter/let cannot be resolved.
+branchProjectedNames : (s : CheckedSchema) -> NameTable (envOf s) -> QualName -> List String -> List ParamDesc -> List (String, List String) -> BranchDesc -> Lookup (List String)
+branchProjectedNames s nt targetQ pkNames params lets br = case br.tuples of
   TuplesParam p => case findFirst (\q => q.name.text == p.text) params of
     Found (MkParam _ (ParamRelation hd)) => Found (map (\a => a.name.text) (neToList hd))
     _ => Missing
   TuplesLet l => lookupAssoc l.text lets
-  TuplesExpr e => Found (exprProjectedNames e)
+  TuplesExpr e => Found (updateExprModifiedNames s nt targetQ pkNames e)
 
--- Directly updated non-key columns of a `ChangeUpdate` (caller-supplied non-PK columns plus transaction-time columns),
--- failing closed to `everyCol` if any branch's projected names cannot be determined.
-updateDirectCols : (s : CheckedSchema) -> List ParamDesc -> List (String, List String) -> Decl (envOf s) KRelation -> ChangeDesc -> List Col
-updateDirectCols s params lets d ch =
-  case traverseBranches (neToList ch.branches) of
+-- Directly updated non-key columns of a `ChangeUpdate` (caller-supplied non-PK columns excluding identity self-copies
+-- plus transaction-time columns), failing closed to `everyCol` if any branch's projected names cannot be determined.
+updateDirectCols : (s : CheckedSchema) -> NameTable (envOf s) -> List ParamDesc -> List (String, List String) -> Decl (envOf s) KRelation -> ChangeDesc -> List Col
+updateDirectCols s nt params lets d ch =
+  let targetQ = declName (envOf s) d
+      MkNonEmpty pk _ = keyPositions s d
+      pkList = neToList pk
+      pkNames = map (\c => identNameText (columnName s c)) (filter (\c => elem (columnPos c) pkList) (neToList (columns s d))) in
+  case traverseBranches targetQ pkNames (neToList ch.branches) of
     Missing => everyCol s d
     Found branchCols =>
       let given = nub (concat branchCols)
-          MkNonEmpty pk _ = keyPositions s d
-          pkList = neToList pk
           isDirect : Column s d -> List Col
           isDirect col =
             let pos = columnPos col in
@@ -249,9 +310,9 @@ updateDirectCols s params lets d ch =
     roleDirect given col ByCaller = elem (identNameText (columnName s col)) given
     roleDirect _ _ _ = False
 
-    traverseBranches : List BranchDesc -> Lookup (List (List String))
-    traverseBranches [] = Found []
-    traverseBranches (b :: bs) = case (branchProjectedNames params lets b, traverseBranches bs) of
+    traverseBranches : QualName -> List String -> List BranchDesc -> Lookup (List (List String))
+    traverseBranches _ _ [] = Found []
+    traverseBranches tq pks (b :: bs) = case (branchProjectedNames s nt tq pks params lets b, traverseBranches tq pks bs) of
       (Found x, Found xs) => Found (x :: xs)
       _ => Missing
 
@@ -315,7 +376,7 @@ changeEffects s nt accMap trigMap params lets ch = case ch.target of
         ChangeDelete => (q, [Deletes]) :: ownerAdvs q
         ChangePut => (q, Inserts :: updates (everyCol s d)) :: ownerAdvs q
         ChangeUpdate =>
-          let direct = updateDirectCols s params lets d ch
+          let direct = updateDirectCols s nt params lets d ch
               effCols = expandComputedCols s d direct
               ownTrigs = concatMap (\(touch, o, ps) => if any (\p => elem p direct) touch then [(o, [Updates ps])] else [])
                                    (lookupOr [] (lookupMap q trigMap))

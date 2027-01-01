@@ -1318,15 +1318,26 @@ childWires [] = []
 childWires (MkChildShape key One out grand :: more) = (key, Record (out ++ childWires grand)) :: childWires more
 childWires (MkChildShape key _ out grand :: more) = (key, Array (Record (out ++ childWires grand))) :: childWires more
 
+||| One relation input's fields feeding a distinct lock group: the relation input's index among the program's
+||| inputs and the row field names (in lock-key slot order) whose tuple identifies the lock key.
+public export
+record CallFootprintSource (k : Nat) where
+  constructor MkCallFootprintSource
+  input : Fin k
+  fields : NonEmpty PropKey
+
 ||| A write's or load's lock footprint as its caller packs a batch (Grizzle.LockTable): `fixed`, the entries one call's
-||| transaction takes in the shared lock table whatever its relation inputs' sizes, and per relation input, by its index
-||| among the program's inputs, the entries one of its rows adds. A split read's rows no caller knows: the function's
-||| lock statement admits those itself (GZ005 lock_share_exceeded, before its first lock).
+||| transaction takes in the shared lock table whatever its relation inputs' sizes, per relation input (by its index
+||| among the program's inputs) the linear upper bound `perRow` one of its rows adds, and `groups`, the distinct-key
+||| lock groups whose sources share one lock group tag and constant key slots (so PostgreSQL's `SELECT DISTINCT ON`
+||| deduplicates across all rows, sibling inputs, and staged load documents). A split read's rows no caller knows:
+||| the function's lock statement admits those itself (GZ005 lock_share_exceeded, before its first lock).
 public export
 record CallFootprint (k : Nat) where
   constructor MkCallFootprint
   fixed : Nat
   perRow : List (Fin k, Nat)
+  groups : List (NonEmpty (CallFootprintSource k))
 
 ||| A snapshot's body as its rows decode: its field of the snapshot's result, its cardinality, its rows' wires and its
 ||| children's shapes (shared across every role of a per-role snapshot).

@@ -1974,9 +1974,44 @@ typeOfSpelling e t = case t of
 signatureOf : (cs : CheckedSchema) -> SqlNames -> List (Fin n, SentParam (rosterOf (envOf cs))) -> List (Nat, List1 (Attribute (rosterOf (envOf cs)), SqlIdent)) -> Outcome (Signature (rosterOf (envOf cs)))
 signatureOf cs ns ps reads =
   mapOutcome (\ins => MkSignature ins (nubBy (\a, b => fst a == fst b) (map (\(c, _) => (claimMember c, (accessorName ns.root WriterClaims c, claimType c))) (heldBy cs))) (\d => refinementBaseTy cs (MkDecl d)) (typeOfSpelling (envOf cs)) (typeResolver cs).sumLayout
-                         (spellerOf (rosterNames (envOf cs))) ns reads)
+                         (spellerOf (rosterNames (envOf cs))) ns reads (uniqueLookupOf cs ns))
     (traverseO one (runsOf ps))
   where
+    uniqueLookupOf : (s : CheckedSchema) -> SqlNames -> ConstraintRef -> QualName -> QualName
+                  -> Lookup (QualIdent, NonEmpty (SqlIdent, ScalarTy (rosterOf (envOf s))), NonEmpty (SqlIdent, ScalarTy (rosterOf (envOf s))))
+    uniqueLookupOf s sqlNs con rel guardGrp = case relationNamed s rel of
+      Missing => Missing
+      Found r =>
+        let hd = heading (envOf s) r
+            colSpec : Column s r -> Lookup (SqlIdent, ScalarTy (rosterOf (envOf s)))
+            colSpec col = case lookupColAt hd (columnPos col) of
+              ColFound tp _ => Found (spell (UserColumn (columnName s col)), tp)
+              ColMissing => Missing
+            allSpecs : NonEmpty (Column s r) -> Lookup (NonEmpty (SqlIdent, ScalarTy (rosterOf (envOf s))))
+            allSpecs (MkNonEmpty c0 cs') = case (colSpec c0, goCols cs') of
+              (Found x, Found xs) => Found (MkNonEmpty x xs)
+              _ => Missing
+              where
+                goCols : List (Column s r) -> Lookup (List (SqlIdent, ScalarTy (rosterOf (envOf s))))
+                goCols [] = Found []
+                goCols (y :: ys) = case (colSpec y, goCols ys) of
+                  (Found v, Found vs) => Found (v :: vs)
+                  _ => Missing
+            leadCols : Lookup (NonEmpty (Column s r))
+            leadCols = case definition s r of
+              BaseMutable g lead => if declName (envOf s) g == guardGrp then Found lead else Missing
+              BaseInsertOnly (ClockedUnder g lead) => if declName (envOf s) g == guardGrp then Found lead else Missing
+              _ => Missing
+            uCols : Lookup (NonEmpty (Column s r))
+            uCols = firstFound (\ix => case ix.origin of
+                      UniqueDeclared d _ => if declaredRef s d == con then allPlainKeyTerms ix.terms else Missing
+                      UniqueSelected d => if declaredRef s d == con then allPlainKeyTerms ix.terms else Missing
+                      _ => Missing) (uniqueIndexesOf s r) in
+        case (leadCols, uCols) of
+          (Found lcs, Found ucs) => case (allSpecs lcs, allSpecs ucs) of
+            (Found lSpecs, Found uSpecs) => Found (sqlNs.namedType rel, lSpecs, uSpecs)
+            _ => Missing
+          _ => Missing
     scalarTy : String -> Outcome (ScalarTy (rosterOf (envOf cs)))
     scalarTy n = case findFirst (\(_, p) => case p of { (ScalarArg m _ ** _) => m == n; _ => False }) ps of
       Found (_, (ScalarArg _ t ** _)) => Done t
@@ -2033,23 +2068,46 @@ foundingFor cs env root added path changes (ChangeStmt i _ _ _) = case drop i ch
           _ => Missing
 foundingFor _ _ _ _ _ _ _ = Done ([], [])
 
-||| A write's lock footprint as its caller packs a batch: the analysis's (Analysis.LockId.footprintOf) over its relation
-||| inputs, each by its index among the inputs. A split read's rows are no caller's to know: the function's lock
-||| statement admits them (GZ005), so the contract states none.
-callFootprintOf : DeclPath -> (ms : List InputMember) -> ProgramFootprint -> Outcome (CallFootprint (length ms))
-callFootprintOf path ms fp =
+||| A write's lock footprint as its caller packs a batch: the analysis's (Analysis.LockId.footprintOf and
+||| footprintGroupsOf) over its relation inputs, each by its index among the inputs. A split read's rows are no
+||| caller's to know: the function's lock statement admits them (GZ005), so the contract states none.
+callFootprintOf : DeclPath -> (ms : List InputMember) -> ProgramFootprint -> List FootprintGroup -> Outcome (CallFootprint (length ms))
+callFootprintOf path ms fp gs =
   let (fixed, scaled) = footprintParts fp in
-  mapOutcome (MkCallFootprint fixed . concat) (traverseO one scaled)
+  andThen (traverseO one scaled) (\perRow =>
+  mapOutcome (MkCallFootprint fixed (concat perRow)) (traverseO group gs))
   where
-    indexOf : PropKey -> (xs : List InputMember) -> Lookup (Fin (length xs))
+    indexOf : PropKey -> (xs : List InputMember) -> Lookup (Fin (length xs), InputMember)
     indexOf _ [] = Missing
-    indexOf n (m :: rest) = if memberName m == n then Found FZ else mapLookup FS (indexOf n rest)
+    indexOf n (m :: rest) =
+      if memberName m == n then Found (FZ, m)
+      else mapLookup (\(i, found) => (FS i, found)) (indexOf n rest)
 
     one : (Source, Nat) -> Outcome (List (Fin (length ms), Nat))
     one (ReadRows _, _) = Done []
     one (InputRows name, n) = case indexOf (propKey name) ms of
-      Found i => Done [(i, n)]
+      Found (i, _) => Done [(i, n)]
       Missing => ice (Missed (LookupMember MParameter (SubjectDecl path)))
+
+    fieldOf : List (PropKey, Wire) -> String -> Outcome PropKey
+    fieldOf fs name =
+      let key = propKey name in
+      if any (\(k, _) => k == key) fs
+        then Done key
+        else ice (Missed (LookupMember MField (SubjectDecl path)))
+
+    source : FootprintGroupSource -> Outcome (CallFootprintSource (length ms))
+    source s = case indexOf (propKey s.input) ms of
+      Found (i, RowsInput _ fs) =>
+        andThen (fieldOf fs s.fields.neHead) (\f0 =>
+        mapOutcome (\rest => MkCallFootprintSource i (MkNonEmpty f0 rest)) (traverseO (fieldOf fs) s.fields.neTail))
+      Found (_, FieldInput _ _) => ice (Missed (LookupMember MParameter (SubjectDecl path)))
+      Missing => ice (Missed (LookupMember MParameter (SubjectDecl path)))
+
+    group : FootprintGroup -> Outcome (NonEmpty (CallFootprintSource (length ms)))
+    group (MkNonEmpty s0 ss) =
+      andThen (source s0) (\r0 =>
+      mapOutcome (MkNonEmpty r0) (traverseO source ss))
 
 ||| A load program's laws, built before the installation's index plan, whose demands their probes are: its stages
 ||| (Lower.LoadStage), its laws (Lower.LoadLaws' programLaws) and its law statements' cores (loadLawCores).
@@ -2247,9 +2305,9 @@ lowerWrite cs admitting writesByAt env ns rowId root cr objs names loads rs advi
           andThen (rootParamsOf members wholeRoot sent) (\rps =>
           andThen (signatureOf cs ns sent reads) (\sig =>
           andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
-          andThen (case footprintOf rp (writeProgramIx w) of
-                     Right fp => callFootprintOf path members fp
-                     Left _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
+          andThen (case (footprintOf rp (writeProgramIx w), footprintGroupsOf rp (writeProgramIx w)) of
+                     (Right fp, Right gs) => callFootprintOf path members fp gs
+                     _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
           andThen (judgesOf root advice ir.at writers pack.binds pack.fnParams fills probes) (\judged =>
           let checks = runChecks ++ map fst judged
               allJudges = concatMap (\(_, _, _, js, _) => js) parts ++ concatMap snd judged

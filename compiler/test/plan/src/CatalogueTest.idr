@@ -1911,15 +1911,17 @@ currentCountsChecks (MkPlannedReads rs names ws) =
         Just sts =>
           let appends = filter (isPrefixOf "append ") sts
               locks = filter (isInfixOf "FOR NO KEY UPDATE OF ") appends
-              advances = filter (\s => isInfixOf "UPDATE \"checks_core\".\"Pull\"" s && not (isInfixOf "FOR NO KEY UPDATE OF " s)) appends
-              noopUpd = filter (\s => isInfixOf "UPDATE \"checks_core\".\"Pull\"" s && not (isInfixOf " + " s) && not (isInfixOf " - " s)) appends in
+              advances = filter (\s => isInfixOf "UPDATE \"checks_core\"." s && not (isInfixOf "FOR NO KEY UPDATE OF " s)) appends
+              noopUpd = filter (\s => isInfixOf "UPDATE \"checks_core\"." s && not (isInfixOf " + " s) && not (isInfixOf " - " s)) appends in
           (if isNil locks then ["loadPullPage does not lock owners with FOR NO KEY UPDATE: " ++ show appends] else [])
           ++ (if length locks == length advances then [] else ["loadPullPage owner lock count (" ++ show (length locks) ++ ") differs from advance count (" ++ show (length advances) ++ ")"])
           ++ (if isNil noopUpd then [] else ["loadPullPage emits a no-op UPDATE to lock owners: " ++ show noopUpd])
           ++ concatMap (\s =>
                (if isInfixOf "AS MATERIALIZED (SELECT 1 FROM (SELECT DISTINCT " s && isInfixOf "ORDER BY g__" s && not (isInfixOf "UPDATE \"" s) then []
                 else ["loadPullPage owner lock has unexpected SQL shape: " ++ s])
-               ++ (if isInfixOf "JOIN_ORDER(" s && isInfixOf "NESTED_LOOP_PLAIN(" s && isInfixOf "INDEX_SCAN(" s && isInfixOf "\"checks_core\".\"Pull__pkey\"" s && isInfixOf "NO_GATHER(" s
+               ++ (if isInfixOf "JOIN_ORDER(" s && isInfixOf "NESTED_LOOP_PLAIN(" s && isInfixOf "INDEX_SCAN(" s
+                     && (isInfixOf "\"checks_core\".\"Pull__pkey\"" s || isInfixOf "\"checks_core\".\"Subject__pkey\"" s)
+                     && isInfixOf "NO_GATHER(" s
                      then [] else ["loadPullPage owner lock missing PK index-scan advice: " ++ s])) locks)
   where
     -- the work law at `tested`: every term of each tested fence's work (Plan.Node.Work) counts in at most one size, so
@@ -2088,7 +2090,10 @@ maintainedChecks ws =
     sought s = all (\t => isInfixOf t s) ["\"Shop\".\"Product__pkey\")", "\"Shop\".\"Listed__pkey\")"] && not (isInfixOf "SEQ_SCAN" s)
     function : List String -> Bool
     function [d, u, i] =
-      isPrefixOf "DELETE FROM \"Shop\".\"Listed\"" d && isPrefixOf "UPDATE \"Shop\".\"Listed\"" u && isInfixOf "record_image_ne" u
+      isPrefixOf "WITH q__3 AS MATERIALIZED (" d && isInfixOf "ORDER BY \"sku\") DELETE FROM \"Shop\".\"Listed\" AS g__2 USING q__3 AS q__3" d
+        && not (isInfixOf "OFFSET 0) AS q__3" d)
+        && isPrefixOf "WITH q__3 AS MATERIALIZED (" u && isInfixOf "ORDER BY \"sku\") UPDATE \"Shop\".\"Listed\" AS g__2 SET " u
+        && isInfixOf "FROM q__3 AS q__3" u && isInfixOf "record_image_ne" u && not (isInfixOf "OFFSET 0) AS q__3" u)
         && isPrefixOf "INSERT INTO \"Shop\".\"Listed\"" i && all sought [d, u, i]
     function _ = False
 

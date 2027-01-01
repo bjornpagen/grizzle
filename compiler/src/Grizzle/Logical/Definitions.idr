@@ -320,6 +320,7 @@ record ColUse where
   derivedDemands : TotalMap QualName ColDemand
   letDemands : List (Nat, ColDemand)
   corrCols : List (Nat, Nat)
+  hasCall : Bool
 
 addLetDemand : Nat -> ColDemand -> List (Nat, ColDemand) -> List (Nat, ColDemand)
 addLetDemand idx dem [] = [(idx, dem)]
@@ -336,6 +337,7 @@ mergeColUse a b =
            (unionMapWith joinColDemand a.derivedDemands b.derivedDemands)
            (mergeLetDemands a.letDemands b.letDemands)
            (nub (a.corrCols ++ b.corrCols))
+           (orB a.hasCall b.hasCall)
 
 lookupLetDemand : Nat -> List (Nat, ColDemand) -> Lookup ColDemand
 lookupLetDemand _ [] = Missing
@@ -421,13 +423,13 @@ mutual
     in { corrCols $= (\cs => nub (pOuterCorr ++ cs)) } combined
 
   armsColDemand : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> ColDemand -> List (Rel {r} renv cenv h) -> ColUse
-  armsColDemand _ [] = MkColUse emptyMap emptyMap [] []
+  armsColDemand _ [] = MkColUse emptyMap emptyMap [] [] False
   armsColDemand dem (a :: as) = mergeColUse (relColDemand dem a) (armsColDemand dem as)
 
   walkAtoms : {0 r : Roster} -> {0 rv, cv, out : List (Heading r)} -> ColMode -> Nat -> List (Nat, Nat) -> Atoms {r} rv cv out -> ColUse
   walkAtoms _ i used AtomsNil =
     let ccols = nub (map (\(rw, c) => (minus rw i, c)) (filter (\(rw, _) => rw >= i) used))
-    in MkColUse emptyMap emptyMap [] ccols
+    in MkColUse emptyMap emptyMap [] ccols False
   walkAtoms atomMode i used (AtomsSnoc rest a) =
     let myCols = nub (map snd (filter (\(rw, _) => rw == i) used))
         myDem = MkColDemand atomMode (OnlyCols myCols)
@@ -440,7 +442,7 @@ mutual
          AtomLet _ ix =>
            { letDemands $= addLetDemand (letPos ix) myDem } restU
          AtomCall _ _ args =>
-           { corrCols $= (\cs => nub (namedArgsCols args ++ cs)) } restU
+           { corrCols $= (\cs => nub (namedArgsCols args ++ cs)), hasCall := True } restU
          AtomRows _ _ => restU
          AtomValues _ _ => restU
   walkAtoms atomMode i used (AtomsBuiltin rest b _) =
@@ -449,12 +451,14 @@ mutual
 
 ||| Transitive base-table column demands of a closed relational term under an initial output demand,
 ||| expanding every referenced derived relation (both `AtomDerived` and stored `AtomRel`) through `d`.
-||| Returns `Missing` (fail-closed) if any `AtomDerived` is missing from `d` or if expansion fuel runs out.
+||| Returns `Missing` (fail-closed) if an opaque `AtomCall` appears, any `AtomDerived` is missing from `d`,
+||| or expansion fuel runs out.
 export
 transitiveTableDemands : {0 r : Roster} -> {0 h : Heading r} -> Definitions r -> ColDemand -> Rel {r} [] [] h -> Lookup (TotalMap QualName ColDemand)
 transitiveTableDemands d dem term =
   let init = relColDemand dem term
-  in go (S (mapSize d)) emptyMap init.tableDemands init.derivedDemands
+  in if init.hasCall then Missing
+     else go (S (mapSize d)) emptyMap init.tableDemands init.derivedDemands
   where
     allDerivedKnown : List (QualName, ColDemand) -> Bool
     allDerivedKnown = all (\(q, _) => memberMap q d)
@@ -478,14 +482,15 @@ transitiveTableDemands d dem term =
         pending@(_ :: _) => case fuel of
           Z => Missing
           S k =>
-            let step : (TotalMap QualName ColDemand, TotalMap QualName ColDemand, TotalMap QualName ColDemand)
+            let step : (TotalMap QualName ColDemand, TotalMap QualName ColDemand, TotalMap QualName ColDemand, Bool)
                     -> (QualName, ColDemand, DefinitionOf r)
-                    -> (TotalMap QualName ColDemand, TotalMap QualName ColDemand, TotalMap QualName ColDemand)
-                step (pr, ts, ds) (q, dq, def) =
+                    -> (TotalMap QualName ColDemand, TotalMap QualName ColDemand, TotalMap QualName ColDemand, Bool)
+                step (pr, ts, ds, hc) (q, dq, def) =
                   let u = relColDemand dq def.defBody
-                  in (insertMap q dq pr, unionMapWith joinColDemand ts u.tableDemands, unionMapWith joinColDemand ds u.derivedDemands)
-            in case foldl step (processed, tables, deriveds) pending of
-                 (processed', tables', deriveds') => go k processed' tables' deriveds'
+                  in (insertMap q dq pr, unionMapWith joinColDemand ts u.tableDemands, unionMapWith joinColDemand ds u.derivedDemands, orB hc u.hasCall)
+            in case foldl step (processed, tables, deriveds, False) pending of
+                 (_, _, _, True) => Missing
+                 (processed', tables', deriveds', False) => go k processed' tables' deriveds'
 
 ||| Whether computed table demands read relation `target` at all (`Missing` fails closed).
 export

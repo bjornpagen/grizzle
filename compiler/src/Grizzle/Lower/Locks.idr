@@ -101,6 +101,11 @@ record Signature (0 r : Roster) where
   ||| field and the local array it is filled into, in its heading's order. A key term computed by a read
   ||| (`KeyFromRead n col`) reads split read n's rows here, its locals unnested together.
   reads : List (Nat, List1 (Attribute r, SqlIdent))
+  ||| Resolves `(constraint, rel, guardGroup)` for a Tier-2 `UniqueExisting` take: the relation's SQL table name,
+  ||| the guard group's lead columns `(colIdent, ty)` on `rel` in group-key order, and the secondary unique index's
+  ||| columns `(colIdent, ty)` on `rel` in key order.
+  uniqueLookup : ConstraintRef -> QualName -> QualName
+              -> Lookup (QualIdent, NonEmpty (SqlIdent, ScalarTy r), NonEmpty (SqlIdent, ScalarTy r))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Lock ids (canonical implementation in Grizzle.Analysis.LockId)
@@ -120,6 +125,8 @@ lockIce ref fault = MkIce InLowerLocks (fault (groupSubject ref))
     groupSubject (KeyedGroup (ConstraintKey _)) = WholeInstallation
     groupSubject (KeyedGroup (GrainOf q _)) = SubjectDecl (MkDeclPath DeclLockGroup q)
     groupSubject (KeyedGroup (StoredKey q)) = SubjectRelation q
+    groupSubject (KeyedGroup (UniqueKey _)) = WholeInstallation
+    groupSubject (KeyedGroup (UniqueExisting _ q _)) = SubjectRelation q
     groupSubject (WholeRelation (MkRelRef q)) = SubjectRelation q
 
 ||| A value's frame as a lock key holds it: Scalar.Sql's frameSql, the one frame every digest of a value reads (its
@@ -173,6 +180,7 @@ keyValueExpr ref sig t term = case term of
   KeyFromRead n col => case lookupAssoc n sig.reads of
     Found fs => fieldTerm (map fst (forget fs)) col
     Missing => Left (lockIce ref (Missed . LookupMember MRead))
+  KeyTxUtcDate => slot TyDate txUtcDateSql
   KeyBatchField input field => case lookupAssoc input sig.inputs of
     Found (RowsArray _ fs) => fieldTerm (forget fs) field
     Found (StagingTableRows _ fs) => case findFirst (\(a, _) => attrNameText a.attributeName == field) fs of
@@ -313,6 +321,36 @@ bindingCore ref tag sig key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
   (items, filter) <- keyFromItems ref sig from
   Right (MkSelectCore SelectAll (SelectExpr (lockIdExpr tag parts) DerivedLabel ::: []) items filter [] NoHaving)
 
+addWhere : WhereClause p -> SqlExpr p NotNull -> WhereClause p
+addWhere NoWhere e = whereHolds e
+addWhere (WhereExpr (t ::: ts)) e = WhereExpr (t ::: (ts ++ [Holds e]))
+
+-- Existing secondary-unique values under a held Tier-1 declared lock group:
+-- `SELECT <lockIdExpr tag uCols> FROM [rows,] <rel> AS g__1 WHERE [fromFilter AND] g__1.<lead_i> = <val_i>`.
+existingBindingCore : LockGroupRef -> Digest -> Signature r -> ConstraintRef -> QualName -> QualName -> GroupKey -> Either Ice (SelectCore 0)
+existingBindingCore ref tag sig con rel g key = do
+  (tblQual, leadCols, uCols) <- case sig.uniqueLookup con rel g of
+    Found x => Right x
+    Missing => Left (lockIce ref (\_ => Missed (LookupDecl (MkDeclPath DeclRelation rel))))
+  from <- keyFromOf ref key
+  gVals <- traverse (\(k ** t) => keyValueExpr ref sig k t) (keyTermsOf key.terms)
+  let tblAlias = spell (Alias 1)
+  uParts <- traverse (\(col, ty) => case keyFrame sig ty (ECol tblAlias col) of
+              Found b => Right b
+              Missing => Left (lockIce ref (\_ => Mistyping (NoBinaryForm (spellIn sig.speller ty))))) (neToList uCols)
+  uPartsNe <- case neFromList uParts of
+    HasElements ne => Right ne
+    EmptyList => Left (lockIce ref (LengthsDiffer PairArguments))
+  let leadList = neToList leadCols
+  if length leadList /= length gVals
+    then Left (lockIce ref (LengthsDiffer PairArguments))
+    else do
+      let eqs = zipWith (\(col, _), v => EBinOp OpEq (ECol tblAlias col) v) leadList gVals
+      (items, filter0) <- keyFromItems ref sig from
+      let combinedWhere = foldl addWhere filter0 eqs
+      Right (MkSelectCore SelectAll (SelectExpr (lockIdExpr tag uPartsNe) DerivedLabel ::: [])
+               (items ++ [FromTable (Named tblQual) tblAlias]) combinedWhere [] NoHaving)
+
 selectOf : SelectBody 0 -> SelectStmt 0
 selectOf body = MkSelectStmt [] body [] NoLimit NoOffset
 
@@ -330,6 +368,17 @@ takeSql sig take = case go take.target of
         (SelectExpr (ECast (ELit (LitInt (firstInt8 (Grizzle.Analysis.LockId.groupTag (WholeRelation r))))) (TyBuiltin TInt8)) DerivedLabel
           ::: [])
         [] NoWhere [] NoHaving)))
+    go (GroupTake g@(UniqueExisting con rel guardGrp) bindings) = do
+      let ref = KeyedGroup g
+      let tys = bindings.neHead.keyTys
+      if all (\b => b.keyTys == tys) (neToList bindings) then Right () else
+        Left (lockIce ref (LengthsDiffer PairArguments))
+      let tag = Grizzle.Analysis.LockId.groupTag ref
+      c <- existingBindingCore ref tag sig con rel guardGrp bindings.neHead
+      cs <- traverse (existingBindingCore ref tag sig con rel guardGrp) bindings.neTail
+      Right (selectOf (case cs of
+        [] => BodySingle c
+        (d :: ds) => BodyUnion UnionAll c (d ::: ds)))
     go (GroupTake g bindings) = do
       let ref = KeyedGroup g
       -- every key of one group at one list of slot types, so the unframed fixed-width parts stay injective
