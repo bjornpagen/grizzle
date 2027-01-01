@@ -1195,6 +1195,108 @@ splitRow0 (c :: cs) =
     Strong c' => (c' :: noL, withL)
     ReadsDropped => (noL, c :: withL)
 
+-- Whether an outer expression (strengthened out of `row0`) is a simple total value safe and cheap to equate
+-- transitively in `otherSel` before correlating `AtomLet 0`.
+mutual
+  isTransitiveOuter : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 tp : ScalarTy r}
+                   -> Expr {r} ctx tp -> Bool
+  isTransitiveOuter (ECol _ _) = True
+  isTransitiveOuter (EParam _ _) = True
+  isTransitiveOuter (EClaim _) = True
+  isTransitiveOuter (ELit _ _) = True
+  isTransitiveOuter ETransactionTime = True
+  isTransitiveOuter (ESumField x _ _ _) = isTransitiveOuter x
+  isTransitiveOuter (ESumTag _ x) = isTransitiveOuter x
+  isTransitiveOuter (EApply (FnAtBase _ _ _) as) = soleTransitiveOuter as
+  isTransitiveOuter (EApply (FnCast a b) as) = relabels a b && soleTransitiveOuter as
+  isTransitiveOuter _ = False
+
+  soleTransitiveOuter : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 ts : List (ScalarTy r)}
+                     -> Args {r} ctx ts -> Bool
+  soleTransitiveOuter (ArgCons x ArgNil) = isTransitiveOuter x
+  soleTransitiveOuter _ = False
+
+-- Extract a `row0` (`AtomLet 0`) column position from a bare column or value-preserving relabel.
+soleRow0ColPos : {0 r : Roster} -> {0 l : Heading r} -> {0 rest : List (Heading r)} -> {0 ts : List (ScalarTy r)}
+              -> Args {r} (l :: rest) ts -> Lookup Nat
+soleRow0ColPos (ArgCons (ECol (MkRowIx Z _) col) ArgNil) = Found (colPos col)
+soleRow0ColPos _ = Missing
+
+row0ColPos : {0 r : Roster} -> {0 l : Heading r} -> {0 rest : List (Heading r)} -> {0 tp : ScalarTy r}
+          -> Expr {r} (l :: rest) tp -> Lookup Nat
+row0ColPos (ECol (MkRowIx Z _) col) = Found (colPos col)
+row0ColPos (EApply (FnAtBase _ _ _) as) = soleRow0ColPos as
+row0ColPos (EApply (FnAsRefinement _ _) as) = soleRow0ColPos as
+row0ColPos (EApply (FnCast a b) as) = if relabels a b then soleRow0ColPos as else Missing
+row0ColPos _ = Missing
+
+-- Derive transitive outer equalities in `rest` implied by `letSel`: whenever two or more simple total outer
+-- expressions (not reading `row0`) are equated via `=` to the same `row0` (`AtomLet 0`) column in `letSel`, emit
+-- equalities chaining from the first expression in each `colPos` group (skipping self-equalities and duplicates
+-- already present in `existing` in either operand orientation).
+transitiveOuterEqs : {0 r : Roster} -> {0 l : Heading r} -> {0 rest : List (Heading r)}
+                  -> List (Expr {r} rest TyBool) -> List (Expr {r} (l :: rest) TyBool)
+                  -> List (Expr {r} rest TyBool)
+transitiveOuterEqs existing letSel =
+  let entries = concatMap extractEntry (concatMap conjuncts letSel)
+      groups = groupByCol entries
+      initSeen = concatMap conjuncts existing in
+  reverse (snd (foldl emitGroup (initSeen, Prelude.Nil) groups))
+  where
+    extractArgs : (ts : List (ScalarTy r)) -> Args {r} (l :: rest) ts -> List (Nat, AnyExpr {r} rest)
+    extractArgs [ta, tb] (ArgCons a (ArgCons b ArgNil)) =
+      case (row0ColPos a, strengthenExpr (Thinned (Drop ThinId)) b) of
+        (Found colIdx, Strong b') =>
+          if isTransitiveOuter b' then [(colIdx, MkAnyExpr tb b')] else Prelude.Nil
+        _ => case (row0ColPos b, strengthenExpr (Thinned (Drop ThinId)) a) of
+          (Found colIdx, Strong a') =>
+            if isTransitiveOuter a' then [(colIdx, MkAnyExpr ta a')] else Prelude.Nil
+          _ => Prelude.Nil
+    extractArgs _ _ = Prelude.Nil
+
+    extractEntry : Expr {r} (l :: rest) TyBool -> List (Nat, AnyExpr {r} rest)
+    extractEntry (EApply f@(FnCompare CmpEq _) as) = extractArgs (paramList (scalarSig f)) as
+    extractEntry _ = Prelude.Nil
+
+    sameAnyExpr : AnyExpr {r} rest -> AnyExpr {r} rest -> Bool
+    sameAnyExpr (MkAnyExpr t1 e1) (MkAnyExpr t2 e2) = case decEq t1 t2 of
+      Yes Refl => exprEq e1 e2
+      No _ => False
+
+    addToGroup : Nat -> AnyExpr {r} rest -> List (Nat, List (AnyExpr {r} rest)) -> List (Nat, List (AnyExpr {r} rest))
+    addToGroup k e [] = [(k, [e])]
+    addToGroup k e ((k', es) :: gs) =
+      if k == k'
+        then (k', if any (sameAnyExpr e) es then es else es ++ [e]) :: gs
+        else (k', es) :: addToGroup k e gs
+
+    groupByCol : List (Nat, AnyExpr {r} rest) -> List (Nat, List (AnyExpr {r} rest))
+    groupByCol = foldl (\acc, (k, e) => addToGroup k e acc) Prelude.Nil
+
+    buildEqPair : AnyExpr {r} rest -> AnyExpr {r} rest -> Lookup (Expr {r} rest TyBool, Expr {r} rest TyBool)
+    buildEqPair a b =
+      if sameAnyExpr a b then Missing
+      else case (compareMet CmpEq a b, compareMet CmpEq b a) of
+        (Found fwd, Found rev) => Found (fwd, rev)
+        _ => Missing
+
+    emitOne : (List (Expr {r} rest TyBool), List (Expr {r} rest TyBool))
+           -> AnyExpr {r} rest -> AnyExpr {r} rest
+           -> (List (Expr {r} rest TyBool), List (Expr {r} rest TyBool))
+    emitOne st@(seen, acc) e0 ei = case buildEqPair e0 ei of
+      Missing => st
+      Found (fwd, rev) =>
+        if any (\c => exprEq c fwd || exprEq c rev) seen
+          then st
+          else (fwd :: seen, fwd :: acc)
+
+    emitGroup : (List (Expr {r} rest TyBool), List (Expr {r} rest TyBool))
+             -> (Nat, List (AnyExpr {r} rest))
+             -> (List (Expr {r} rest TyBool), List (Expr {r} rest TyBool))
+    emitGroup st (_, []) = st
+    emitGroup st (_, [_]) = st
+    emitGroup st (_, e0 :: restEs) = foldl (\s, ei => emitOne s e0 ei) st restEs
+
 -- Result of weakening a `post` atom list's correlation context by inserting one atom heading `ah` at the top of `preO`.
 record WeakenedAtoms (0 r : Roster) (renv : List (Heading r)) (ah : Heading r) (preO : List (Heading r)) (postO : List (Heading r)) where
   constructor MkWeakenedAtoms
@@ -1410,7 +1512,8 @@ mutual
               let subL = toSubst toWithL
                   selWithL = map (substExpr subL) sel
                   projWithL = substProj subL proj
-                  (otherSel, letSel) = splitRow0 selWithL in
+                  (otherSel0, letSel) = splitRow0 selWithL
+                  otherSel = otherSel0 ++ transitiveOuterEqs otherSel0 letSel in
               case bindingOfAtoms otherAtoms of
                 Missing => Missing
                 Found (MkBindingOfAtoms bOther pbOther fromBOther) =>

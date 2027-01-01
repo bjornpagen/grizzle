@@ -710,6 +710,153 @@ unpinnedFallthroughChecks =
         Pushed _ => ["finding4-readPush-table: ReadPush unexpectedly turned constant-filtered Let into per-outer-row lateral"]
    in sinkErr ++ unionErr ++ readUnionErr ++ readRowsUnionErr ++ semiInvertErr ++ readNoChurnTableErr
 
+-- Regression for Opt.GroupPush.correlateJoin: transitive outer equalities across `AtomLet 0`.
+-- When `letSel` equates two outer expressions (`Input.sittingId` and `SittingStanding.sittingId`) to the same
+-- `row0` (`AtomLet 0`) column, `splitRow0` must preserve `Input.sittingId = SittingStanding.sittingId` in `otherSel`
+-- so `left0` joins on `sittingId` rather than `ON true` or a weaker prefix (`studentId` alone).
+transitiveOuterEqIrChecks : List String
+transitiveOuterEqIrChecks =
+  let baseJoin = mkJoin HeadRow (AtomsSnoc AtomsNil (AtomRel RefRow)) [] (identityProj {ctx = []} HeadRow) BagHead
+      k1In : Expr {r = EmptyRoster} [HeadRow] TyInt8 = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
+      k2In : Expr {r = EmptyRoster} [HeadRow] TyInt8 = ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)
+      vIn  : Expr {r = EmptyRoster} [HeadRow] TyInt8 = ECol (MkRowIx 0 Refl) (MkColIx 2 TyInt8 Refl)
+      grouped = mkGroupBy HeadGrouped baseJoin
+                  (GroupKey k1In (GroupKey k2In (GroupAgg AggMax vIn (MaxOf {sp = slotSpeller} Refl) GroupNil)))
+      -- Atoms: atom 2 (oldest) = Row A, atom 1 = Row B, atom 0 (newest) = AtomLet 0 (grouped).
+      -- Row A is pinned by (k1=$p1, k2=$p2). Row B only binds k1 = RowA.k1 directly; k2 is equated via AtomLet 0!
+      bodyAtoms : Atoms {r = EmptyRoster} [HeadGrouped] [] [HeadGrouped, HeadRow, HeadRow]
+      bodyAtoms = AtomsSnoc (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefRow)) (AtomRel RefRow))
+                            (AtomLet HeadGrouped (MkLetIx Z Refl))
+      letK1 : Expr {r = EmptyRoster} [HeadGrouped, HeadRow, HeadRow] TyInt8
+      letK1 = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
+      letK2 : Expr {r = EmptyRoster} [HeadGrouped, HeadRow, HeadRow] TyInt8
+      letK2 = ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)
+      letM  : Expr {r = EmptyRoster} [HeadGrouped, HeadRow, HeadRow] TyInt8
+      letM  = ECol (MkRowIx 0 Refl) (MkColIx 2 TyInt8 Refl)
+      bK1   : Expr {r = EmptyRoster} [HeadGrouped, HeadRow, HeadRow] TyInt8
+      bK1   = ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl)
+      bK2   : Expr {r = EmptyRoster} [HeadGrouped, HeadRow, HeadRow] TyInt8
+      bK2   = ECol (MkRowIx 1 Refl) (MkColIx 1 TyInt8 Refl)
+      bV    : Expr {r = EmptyRoster} [HeadGrouped, HeadRow, HeadRow] TyInt8
+      bV    = ECol (MkRowIx 1 Refl) (MkColIx 2 TyInt8 Refl)
+      aK1   : Expr {r = EmptyRoster} [HeadGrouped, HeadRow, HeadRow] TyInt8
+      aK1   = ECol (MkRowIx 2 Refl) (MkColIx 0 TyInt8 Refl)
+      aK2   : Expr {r = EmptyRoster} [HeadGrouped, HeadRow, HeadRow] TyInt8
+      aK2   = ECol (MkRowIx 2 Refl) (MkColIx 1 TyInt8 Refl)
+      aV    : Expr {r = EmptyRoster} [HeadGrouped, HeadRow, HeadRow] TyInt8
+      aV    = ECol (MkRowIx 2 Refl) (MkColIx 2 TyInt8 Refl)
+      -- `grouped` binds its leading key `k1` to `RowA.v` (non-param) AND `RowB.k2`, so Step 1 cannot bind `grouped`
+      -- and Step 2 `correlateJoin` must correlate it; `left0` must infer `RowA.v = RowB.k2` into `otherSel`.
+      bodySel : List (Expr {r = EmptyRoster} [HeadGrouped, HeadRow, HeadRow] TyBool)
+      bodySel =
+        [ eqInt8 aK1 (EParam "p1" TyInt8)
+        , eqInt8 aK2 (EParam "p2" TyInt8)
+        , eqInt8 bK1 aK1
+        , eqInt8 letK1 aV
+        , eqInt8 letK1 bK2
+        , eqInt8 letM bV ]
+      bodyJoin : Rel {r = EmptyRoster} [HeadGrouped] [] HeadRow
+      bodyJoin = mkJoin HeadRow bodyAtoms bodySel (thinProj (Drop (Drop ThinId)) (identityProj {ctx = []} HeadRow)) BagHead
+      q = mkLet grouped bodyJoin
+      -- Expected transitive equality over `otherOut = [HeadRow (B, row 0), HeadRow (A, row 1)]`: aV = bK2 (or bK2 = aV).
+      hasTransitiveEq : Rel {r = EmptyRoster} [] [] h -> Bool
+      hasTransitiveEq (Join _ _ sel _ _ _) =
+        any (\c => case equalityRead c of
+          EqualityOf (ECol r1 c1) (ECol r2 c2) =>
+            (rowPos r1 == 1 && colPos c1 == 2 && rowPos r2 == 0 && colPos c2 == 1)
+            || (rowPos r1 == 0 && colPos c1 == 1 && rowPos r2 == 1 && colPos c2 == 2)
+          _ => False) sel
+      hasTransitiveEq _ = False
+      -- Also verify duplicate avoidance: when `RowB.k2 = RowA.v` (reversed) is already in `otherSel`,
+      -- `transitiveOuterEqs` must not append a duplicate equality.
+      bodySelWithDup : List (Expr {r = EmptyRoster} [HeadGrouped, HeadRow, HeadRow] TyBool)
+      bodySelWithDup = eqInt8 bK2 aV :: bodySel
+      bodyJoinDup : Rel {r = EmptyRoster} [HeadGrouped] [] HeadRow
+      bodyJoinDup = mkJoin HeadRow bodyAtoms bodySelWithDup (thinProj (Drop (Drop ThinId)) (identityProj {ctx = []} HeadRow)) BagHead
+      qDup = mkLet grouped bodyJoinDup
+      countTransitiveEq : Rel {r = EmptyRoster} [] [] h -> Nat
+      countTransitiveEq (Join _ _ sel _ _ _) =
+        length (filter (\c => case equalityRead c of
+          EqualityOf (ECol r1 c1) (ECol r2 c2) =>
+            (rowPos r1 == 1 && colPos c1 == 2 && rowPos r2 == 0 && colPos c2 == 1)
+            || (rowPos r1 == 0 && colPos c1 == 1 && rowPos r2 == 1 && colPos c2 == 2)
+          _ => False) sel)
+      countTransitiveEq _ = 0
+      dupCheck : List String
+      dupCheck = case pushGroupBindings rowDeps qDup of
+        Unchanged => ["transitiveOuterEq-ir-nodup: pushGroupBindings returned Unchanged"]
+        Pushed (DJoin DInner left0 _ _ _) =>
+          if countTransitiveEq left0 == 1
+            then []
+            else ["transitiveOuterEq-ir-nodup: expected exactly 1 RowA.v = RowB.k2 conjunct, got " ++ show (countTransitiveEq left0)]
+        Pushed _ => ["transitiveOuterEq-ir-nodup: expected DJoin DInner"]
+   in (case pushGroupBindings rowDeps q of
+        Unchanged => ["transitiveOuterEq-ir: pushGroupBindings returned Unchanged"]
+        Pushed (DJoin DInner left0 _ _ _) =>
+          if hasTransitiveEq left0
+            then []
+            else ["transitiveOuterEq-ir: left0 missing inferred outer equality RowA.v = RowB.k2"]
+        Pushed _ => ["transitiveOuterEq-ir: expected DJoin DInner after correlating AtomLet 0"])
+      ++ dupCheck
+
+-- End-to-end planCatalogue regression for transitive outer equalities across AtomLet 0 (`correlateJoin`):
+-- 1. `latestStandingForInput`: Input(root, task, studentId, sittingId) + SittingStanding(studentId, sittingId, occurredAt, standingKind)
+--    + LatestStanding = GroupBy(studentId, sittingId) max(occurredAt), where Input.sittingId = LatestStanding.sittingId
+--    AND SittingStanding.sittingId = LatestStanding.sittingId (and only studentId is directly equated in otherSel).
+--    Compiled SQL must emit an OUTER join predicate equating Input.sittingId and SittingStanding.sittingId before LATERAL.
+-- 2. `latestStandingOrKind`: Input + SittingStandingBySitting(sittingId, occurredAt, standingKind) (with OR on standingKind
+--    so unreachedAtoms skips split) + LatestStandingBySitting = GroupBy(sittingId) max(occurredAt), where ONLY
+--    LatestStandingBySitting.sittingId bridges Input and SittingStandingBySitting.
+--    Compiled SQL must emit an OUTER join predicate on sittingId (NOT `ON true`) and advise INDEX_SCAN (no SEQ_SCAN).
+transitiveOuterEqDesc : String
+transitiveOuterEqDesc = "{\"description\":{\"root\":\"Gp\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[{\"connections\":4,\"name\":\"app\",\"principals\":[\"reader\"],\"slaMillis\":1000}],\"name\":\"Gp\",\"policies\":[{\"principal\":\"reader\",\"relation\":\"Input\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"reader\",\"relation\":\"SittingStanding\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"reader\",\"relation\":\"SittingStandingBySitting\",\"rows\":{\"kind\":\"all\"}}],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"opens\":[],\"reads\":[\"latestStandingForInput\",\"latestStandingOrKind\",\"latestStandingScanned\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Input\"}},{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"SittingStandingBySitting\"}},{\"bindings\":[{\"attribute\":\"latestAt\",\"value\":{\"atom\":1,\"attribute\":\"occurredAt\",\"kind\":\"attribute\"}},{\"attribute\":\"sittingId\",\"value\":{\"atom\":0,\"attribute\":\"sittingId\",\"kind\":\"attribute\"}}],\"source\":{\"bind\":[],\"kind\":\"query\",\"name\":\"latestStandingBySitting\",\"rows\":[]}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":1,\"attribute\":\"standingKind\",\"kind\":\"attribute\"}},\"name\":\"standingKind\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"atom\":2,\"attribute\":\"sittingId\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"atom\":1,\"attribute\":\"sittingId\",\"kind\":\"attribute\"}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"latestStandingScanned\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"SittingStandingBySitting\"]},{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"SittingStanding\"}}],\"projection\":[{\"head\":{\"arg\":{\"atom\":0,\"attribute\":\"occurredAt\",\"kind\":\"attribute\"},\"fn\":\"max\",\"kind\":\"aggregate\"},\"name\":\"latestAt\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"sittingId\",\"kind\":\"attribute\"}},\"name\":\"sittingId\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"studentId\",\"kind\":\"attribute\"}},\"name\":\"studentId\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"latestStanding\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]},{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"SittingStandingBySitting\"}}],\"projection\":[{\"head\":{\"arg\":{\"atom\":0,\"attribute\":\"occurredAt\",\"kind\":\"attribute\"},\"fn\":\"max\",\"kind\":\"aggregate\"},\"name\":\"latestAt\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"sittingId\",\"kind\":\"attribute\"}},\"name\":\"sittingId\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"latestStandingBySitting\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]},{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"root\",\"value\":{\"kind\":\"param\",\"name\":\"root\"}},{\"attribute\":\"task\",\"value\":{\"kind\":\"param\",\"name\":\"task\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Input\"}},{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"SittingStandingBySitting\"}},{\"bindings\":[{\"attribute\":\"latestAt\",\"value\":{\"atom\":1,\"attribute\":\"occurredAt\",\"kind\":\"attribute\"}},{\"attribute\":\"sittingId\",\"value\":{\"atom\":0,\"attribute\":\"sittingId\",\"kind\":\"attribute\"}}],\"source\":{\"bind\":[],\"kind\":\"query\",\"name\":\"latestStandingBySitting\",\"rows\":[]}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":1,\"attribute\":\"standingKind\",\"kind\":\"attribute\"}},\"name\":\"standingKind\"}],\"selection\":[{\"args\":[{\"kind\":\"compare\",\"left\":{\"atom\":1,\"attribute\":\"standingKind\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}}},{\"kind\":\"compare\",\"left\":{\"atom\":1,\"attribute\":\"standingKind\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"2\",\"kind\":\"integer\"}}}],\"kind\":\"or\"},{\"kind\":\"compare\",\"left\":{\"atom\":2,\"attribute\":\"sittingId\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"atom\":1,\"attribute\":\"sittingId\",\"kind\":\"attribute\"}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"latestStandingOrKind\",\"params\":[{\"name\":\"root\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int8\"}}},{\"name\":\"task\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int8\"}}}],\"premise\":{\"kind\":\"none\"},\"scans\":[]},{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"root\",\"value\":{\"kind\":\"param\",\"name\":\"root\"}},{\"attribute\":\"task\",\"value\":{\"kind\":\"param\",\"name\":\"task\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Input\"}},{\"bindings\":[{\"attribute\":\"studentId\",\"value\":{\"atom\":0,\"attribute\":\"studentId\",\"kind\":\"attribute\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"SittingStanding\"}},{\"bindings\":[{\"attribute\":\"latestAt\",\"value\":{\"atom\":1,\"attribute\":\"occurredAt\",\"kind\":\"attribute\"}},{\"attribute\":\"sittingId\",\"value\":{\"atom\":0,\"attribute\":\"sittingId\",\"kind\":\"attribute\"}},{\"attribute\":\"studentId\",\"value\":{\"atom\":0,\"attribute\":\"studentId\",\"kind\":\"attribute\"}}],\"source\":{\"bind\":[],\"kind\":\"query\",\"name\":\"latestStanding\",\"rows\":[]}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":1,\"attribute\":\"standingKind\",\"kind\":\"attribute\"}},\"name\":\"standingKind\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"atom\":2,\"attribute\":\"sittingId\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"atom\":1,\"attribute\":\"sittingId\",\"kind\":\"attribute\"}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"latestStandingForInput\",\"params\":[{\"name\":\"root\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int8\"}}},{\"name\":\"task\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int8\"}}}],\"premise\":{\"kind\":\"none\"},\"scans\":[]}],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"occurredAt\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"sittingId\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"standingKind\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"studentId\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"studentId\",\"sittingId\",\"occurredAt\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"SittingStanding\"},{\"definition\":{\"attributes\":[{\"name\":\"occurredAt\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"sittingId\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"standingKind\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"sittingId\",\"occurredAt\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"SittingStandingBySitting\"},{\"definition\":{\"attributes\":[{\"name\":\"root\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"sittingId\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"studentId\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"task\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"root\",\"task\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Input\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+checkTransitiveOuterEqs : (0 pg : Pg19Assumed) -> List String
+checkTransitiveOuterEqs pg = case decodeInputBytes (bytesFromUtf8 transitiveOuterEqDesc) of
+  NotDecoded u => ["transitiveOuterEqDesc failed to decode: " ++ u.message]
+  Decoded i => case planReadsOf pg i.description of
+    Refused (MkNonEmpty r rs) => "transitiveOuterEqDesc refused" :: map (\x => refusalCode x ++ " " ++ renderDoc (refusalMessage x)) (r :: rs)
+    Internal ice => ["transitiveOuterEqDesc internal: " ++ renderDoc (iceDoc ice)]
+    Done rs =>
+      checkOuterJoinOn rs "latestStandingForInput" "SittingStanding__pkey"
+      ++ checkOuterJoinOn rs "latestStandingOrKind" "SittingStandingBySitting__pkey"
+      ++ checkScannedSplit rs "latestStandingScanned" "SittingStandingBySitting__pkey"
+  where
+    afterMarker : String -> String -> Maybe String
+    afterMarker needle hay = go (unpack needle) (unpack hay)
+      where
+        go : List Char -> List Char -> Maybe String
+        go _ [] = Nothing
+        go nd cs@(_ :: xs) =
+          if isPrefixOf nd cs then Just (pack (drop (length nd) cs)) else go nd xs
+
+    -- Right-nested `FROM A JOIN (B JOIN LATERAL (...) AS q__N ON true) ON <outer_on>`: verify `<outer_on>` has
+    -- an outer `g__..."sittingId" = g__..."sittingId"` predicate and never `ON true`.
+    checkOuterJoinOn : List ReadSql -> String -> String -> List String
+    checkOuterJoinOn rs qn pkey = case filter (\r => r.rName == qn) rs of
+      [rd] =>
+        let outerTail = fromMaybe "" (afterMarker "ON true) ON " rd.rSql) in
+        (if isInfixOf "SEQ_SCAN(" rd.rAdvice then [qn ++ " advises SEQ_SCAN: " ++ rd.rAdvice] else [])
+        ++ (if isInfixOf "ON true) ON true" rd.rSql then [qn ++ " emitted Cartesian `ON true` in outer join:\n" ++ rd.rSql] else [])
+        ++ (if isInfixOf ".\"sittingId\" = g__" outerTail && isInfixOf ".\"sittingId\"" (fromMaybe "" (afterMarker ".\"sittingId\" = g__" outerTail))
+              then []
+              else [qn ++ " missing outer sittingId = sittingId join predicate:\n" ++ rd.rSql])
+        ++ (if isInfixOf pkey rd.rAdvice then [] else [qn ++ " missing " ++ pkey ++ " in advice:\n" ++ rd.rAdvice])
+      other => [qn ++ " planned " ++ show (length other) ++ " times, expected 1"]
+
+    -- With `SittingStandingBySitting` declared in `scans` and `Input` NOT in `scans`, preserving transitive
+    -- `Input.sittingId = SittingStandingBySitting.sittingId` eliminates the Cartesian join and allows `Input` to seek.
+    checkScannedSplit : List ReadSql -> String -> String -> List String
+    checkScannedSplit rs qn pkey = case filter (\r => r.rName == qn) rs of
+      [rd] =>
+        (if isInfixOf "ON true) ON true" rd.rSql && not (isInfixOf "g__3.\"sittingId\" = g__4.\"sittingId\"" rd.rSql)
+           then [qn ++ " emitted Cartesian `ON true` without Input.sittingId = SittingStandingBySitting.sittingId:\n" ++ rd.rSql]
+           else [])
+        ++ (if isInfixOf ".\"sittingId\" = g__" rd.rSql && isInfixOf pkey rd.rAdvice
+              then []
+              else [qn ++ " missing sittingId join or " ++ pkey ++ ":\n" ++ rd.rSql ++ "\n" ++ rd.rAdvice])
+      other => [qn ++ " planned " ++ show (length other) ++ " times, expected 1"]
+
 covering
 main : IO ()
 main = do
@@ -717,6 +864,8 @@ main = do
   let fs = irAlgebraChecks
            ++ leftLetLiftChecks
            ++ unpinnedFallthroughChecks
+           ++ transitiveOuterEqIrChecks
+           ++ checkTransitiveOuterEqs pg
            ++ checkPositive pg
            ++ checkFencedEmptyHeading pg
            ++ checkLocalSharedNested pg
@@ -727,7 +876,7 @@ main = do
            ++ checkDeadUnionArms pg
            ++ checkExpectGZ0090 pg "negAllDead" negAllDeadDesc
   case fs of
-    [] => putStrLn "GroupPushTest: PASS (3 IR laws + 3 liftLeftLets + 3 positive pushed/LATERAL/INDEX_SCAN + 5 fenced empty-heading + 3 local-shared nested + 3 negative GZ0307 controls + 3 chainSides/multi-region checks + 3 dead-arm G-3 + 1 negative GZ0090)"
+    [] => putStrLn "GroupPushTest: PASS (3 IR laws + 3 liftLeftLets + 2 transitive outer eqs + 3 positive pushed/LATERAL/INDEX_SCAN + 5 fenced empty-heading + 3 local-shared nested + 3 negative GZ0307 controls + 3 chainSides/multi-region checks + 3 dead-arm G-3 + 1 negative GZ0090)"
     _ => do
       putStrLn ("FAIL GroupPushTest: " ++ show (length fs) ++ " failures")
       traverse_ (\f => putStrLn ("  " ++ f)) fs
