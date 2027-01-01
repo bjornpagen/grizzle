@@ -37,6 +37,7 @@ import {
 	Result,
 	Scheduler
 } from "effect"
+import type * as Pg from "pg"
 import { Unavailable } from "#run/errors.ts"
 import { failureOf } from "#run/pg.ts"
 import { SecretUnavailable } from "#run/reach.ts"
@@ -57,6 +58,9 @@ const isMaxIdle = (count: number): count is MaxIdle => Number.isSafeInteger(coun
 export const maxIdleOf = (count: number): Result.Result<MaxIdle, "notPositiveInteger"> =>
 	isMaxIdle(count) ? Result.succeed(count) : Result.fail("notPositiveInteger")
 
+/** Hook attaching a Vercel Fluid `pg.Pool` to the platform lifecycle (`attachDatabasePool` from `@vercel/functions`). */
+export type VercelPoolAttacher = (pool: Pg.Pool) => void
+
 /**
  * Where a deployment's instances run:
  * - `LongLived`: a process that runs until it is stopped (a container, a VM, a daemon), its background work a
@@ -64,13 +68,22 @@ export const maxIdleOf = (count: number): Result.Result<MaxIdle, "notPositiveInt
  * - `LongLivedBounded`: a long-lived process (such as an isolated per-worker test stand or single-instance daemon)
  *   whose caller supplies a validated positive safe-integer {@link MaxIdle} bound on warm sessions retained per login
  *   (clamped to the login's `connections`, or `none` if `connections < 1`);
- * - `Freezable`: an instance the platform may freeze between requests (a Vercel Fluid function, a Cloudflare Worker
- *   isolate), its background work handed to the platform's `waitUntil` and zero sessions held idle between calls.
+ * - `Freezable`: an instance on a direct connection (`:5432`) that may freeze between requests, holding zero idle
+ *   sessions between calls and handing background work to `waitUntil`;
+ * - `Vercel`: a Vercel Fluid Compute instance reaching PostgreSQL through a transaction pooler (PlanetScale `:6432`),
+ *   leasing warm sessions from one module-scoped `pg.Pool` registered with `@vercel/functions`'s
+ *   `attachDatabasePool` (`attachPool`) so idle sessions close cleanly before suspension and background work runs in
+ *   `waitUntil`.
  */
 export type Host =
 	| { readonly tag: "LongLived" }
 	| { readonly tag: "LongLivedBounded"; readonly maxIdle: MaxIdle }
 	| { readonly tag: "Freezable"; readonly waitUntil: (promise: Promise<unknown>) => void }
+	| {
+			readonly tag: "Vercel"
+			readonly waitUntil: (promise: Promise<unknown>) => void
+			readonly attachPool: VercelPoolAttacher
+	  }
 
 /**
  * Whether a lessor retains clean sessions between calls: `none` ends every session no waiting call takes (required on
@@ -97,6 +110,7 @@ export const backgroundOf =
 			case "LongLivedBounded":
 				return guarded.pipe(Effect.forkDetach, Effect.asVoid)
 			case "Freezable":
+			case "Vercel":
 				return Effect.sync(() =>
 					host.waitUntil(
 						Effect.runPromise(guarded).then(

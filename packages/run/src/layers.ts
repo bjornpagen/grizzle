@@ -42,6 +42,8 @@ import {
 	type CopyIn,
 	connectionOf,
 	failureOf,
+	type PgQuery,
+	type PgResult,
 	type PipelinedConnection,
 	pgClientOf,
 	pipelinedConnectionOf,
@@ -173,10 +175,28 @@ const endOn =
 		} catch {
 			return
 		}
-		if (host.tag === "Freezable") {
+		if (host.tag === "Freezable" || host.tag === "Vercel") {
 			host.waitUntil(closing)
 		}
 	}
+
+/** Force-destroys a node-postgres client's underlying socket stream without throwing. */
+const destroyStream = (client: object): void => {
+	try {
+		const connection: unknown = Reflect.get(client, "connection")
+		if (typeof connection === "object" && connection !== null) {
+			const stream: unknown = Reflect.get(connection, "stream")
+			if (typeof stream === "object" && stream !== null) {
+				const destroy: unknown = Reflect.get(stream, "destroy")
+				if (typeof destroy === "function") {
+					Reflect.apply(destroy, stream, [])
+				}
+			}
+		}
+	} catch {
+		return
+	}
+}
 
 /**
  * Force-destroys a client after an error, timeout or interruption: pg's `client.end()` on a pipelined client waits
@@ -187,20 +207,7 @@ const destroyOn =
 	(host: Host) =>
 	(client: Pg.Client): void => {
 		endOn(host)(client)
-		try {
-			const connection: unknown = Reflect.get(client, "connection")
-			if (typeof connection === "object" && connection !== null) {
-				const stream: unknown = Reflect.get(connection, "stream")
-				if (typeof stream === "object" && stream !== null) {
-					const destroy: unknown = Reflect.get(stream, "destroy")
-					if (typeof destroy === "function") {
-						Reflect.apply(destroy, stream, [])
-					}
-				}
-			}
-		} catch {
-			return
-		}
+		destroyStream(client)
 	}
 
 /**
@@ -250,14 +257,48 @@ const longLivedMaxIdleCeiling = 4
 const longLivedIdleMillis = 15_000
 
 /**
+ * Maximum concurrent clients one Vercel Fluid instance's `pg.Pool` opens to the transaction pooler (`8`).
+ *
+ * @limitKind derived
+ * @owner the runtime's Vercel Fluid pooled transport (packages/run/src/layers.ts, `vercelPoolTransportOf`)
+ * @unit client connections per Fluid instance
+ * @scope each `Vercel` `NodeDb` `QueryDb` `pg.Pool` per login per instance
+ * @guards fleet-wide Fluid instances exceeding PlanetScale's live PgBouncer `max_client_conn` (`7,600` on `PS_1280_AWS_ARM`)
+ * @derivation even at 500 concurrent hot Fluid instances (25x observed peak concurrency), 500 * 8 = 4,000 <= 7,600
+ *   (52.6% of `max_client_conn`), while `attachDatabasePool` closes every idle client before Vercel suspends the instance
+ */
+export const vercelPoolMaxClients = 8
+
+/**
+ * Idle eviction window for a clean pooled client on a Vercel Fluid instance (`5_000` ms): paired with
+ * `@vercel/functions`'s `attachDatabasePool(pool)`, Vercel holds the instance awake for `idleTimeoutMillis + 100 ms`
+ * after release so `pg.Pool` closes every idle client cleanly before suspension while keeping active bursts warm.
+ *
+ * @limitKind derived
+ * @owner the runtime's Vercel Fluid pooled transport (packages/run/src/layers.ts, `vercelPoolTransportOf`)
+ * @unit milliseconds
+ * @scope `pg.Pool` `idleTimeoutMillis` on a `Vercel` host
+ * @guards idle clients surviving past Fluid suspension and leaking PgBouncer client slots while frozen
+ * @derivation 5_000 ms (+100 ms Fluid grace) matches Vercel's Fluid pooling guidance and releases idle slots cleanly
+ */
+export const vercelPoolIdleMillis = 5_000
+
+/** Bounds a Vercel Fluid instance's `pg.Pool` `max` to `clamp(floor(connections), 1, vercelPoolMaxClients)`. */
+export const vercelPoolMaxOf = (connections: number): number => {
+	const budget = Number.isFinite(connections) ? Math.floor(connections) : 1
+	return Num.clamp(budget, { minimum: 1, maximum: vercelPoolMaxClients })
+}
+
+/**
  * The idle retention policy for `host` and a login's declared `connections`: `Freezable` always uses `none` (zero idle
- * sessions, zero timers), `LongLived` retains a small bounded LIFO set derived from `connections`, and
- * `LongLivedBounded` retains up to `min(host.maxIdle, floor(connections))` clean sessions (or `none` when
- * `connections` is non-finite or below 1).
+ * sessions, zero timers), `Vercel` uses `pg.Pool` in `NodeDb.layer` and `none` for non-pooled direct transports,
+ * `LongLived` retains a small bounded LIFO set derived from `connections`, and `LongLivedBounded` retains up to
+ * `min(host.maxIdle, floor(connections))` clean sessions (or `none` when `connections` is non-finite or below 1).
  */
 export const idlePolicyOf = (host: Host, connections: number): IdlePolicy => {
 	switch (host.tag) {
 		case "Freezable":
+		case "Vercel":
 			return { kind: "none" }
 		case "LongLived": {
 			if (connections <= 0) {
@@ -457,6 +498,158 @@ const sqlToolSession = (options: SqlToolOptions): SqlToolSession => {
 	}
 }
 
+/** Minimal structural `Pg.PoolClient` surface leased by `poolTransportOf` (real `Pg.PoolClient` satisfies it). */
+export interface PgPoolClientLike {
+	readonly query: (query: PgQuery) => Promise<PgResult | Arr.NonEmptyReadonlyArray<PgResult>>
+	readonly release: Pg.PoolClient["release"]
+}
+
+/** Minimal structural `Pg.Pool` surface leased by `poolTransportOf` (real `Pg.Pool` satisfies it directly). */
+export interface PgPoolLike<C extends PgPoolClientLike = PgPoolClientLike> {
+	readonly connect: () => Promise<C>
+	readonly end: () => Promise<void>
+	readonly on: (event: "error", listener: (err: Error) => void) => unknown
+}
+
+const releasePooledClient = (client: PgPoolClientLike, how: "clean" | "destroy"): void => {
+	if (how === "clean") {
+		try {
+			client.release()
+		} catch {
+			return
+		}
+		return
+	}
+	try {
+		client.release(new Error("grizzle: pooled session destroyed"))
+	} catch {
+		void 0
+	}
+	destroyStream(client)
+}
+
+/**
+ * A scoped pooled transport over a node-postgres `Pool` (Vercel Fluid Compute over a transaction pooler such as
+ * PlanetScale `:6432`): registers `pool.on("error")` so idle resets never crash Node, calls `host.attachPool(pool)`
+ * (`attachDatabasePool` from `@vercel/functions`) once before any checkout, tags first checkout as `Fresh` and
+ * subsequent reuses as `Warm`, passes `release(err)` + stream destroy on broken clients, evicts stale `Warm` clients
+ * on `acquireFresh` (reads only; writes never call `acquireFresh`), and ends the pool on scope close.
+ */
+export const poolTransportOf = <C extends PgPoolClientLike, P extends PgPoolLike<C>>(
+	pool: P,
+	host: {
+		readonly waitUntil: (promise: Promise<unknown>) => void
+		readonly attachPool: (pool: P) => void
+	},
+	deploymentId: string,
+	maxClients: number
+): Effect.Effect<Transport, never, Scope.Scope> =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			pool.on("error", () => undefined)
+			host.attachPool(pool)
+			const seenClients = new WeakSet<C>()
+			const connectOnce: Effect.Effect<
+				{ readonly client: C; readonly origin: "Fresh" | "Warm" },
+				Unavailable
+			> = Effect.callback((resume) => {
+				let cancelled = false
+				pool.connect().then(
+					(client) => {
+						if (cancelled) {
+							releasePooledClient(client, "destroy")
+							return
+						}
+						const isWarm = seenClients.has(client)
+						seenClients.add(client)
+						resume(
+							Effect.succeed({
+								client,
+								origin: isWarm ? ("Warm" as const) : ("Fresh" as const)
+							})
+						)
+					},
+					(cause: unknown) => {
+						if (!cancelled) {
+							resume(Effect.fail(connectFailed(cause)))
+						}
+					}
+				)
+				return Effect.sync(() => {
+					cancelled = true
+				})
+			})
+			const leaseOf = (client: C, origin: "Fresh" | "Warm"): Lease => ({
+				origin,
+				connection: connectionOf(
+					{
+						query: (q) => client.query(q),
+						key: { tag: "Pooled" }
+					},
+					() =>
+						Effect.fail(
+							new StatementFailed({
+								failure: { tag: "Lost", message: "transaction pooler serves no COPY" }
+							})
+						)
+				),
+				release: (how) => Effect.sync(() => releasePooledClient(client, how))
+			})
+			const acquire: Effect.Effect<Lease, Unavailable> = Effect.map(
+				connectOnce,
+				({ client, origin }) => leaseOf(client, origin)
+			)
+			const evictBound = Math.max(1, Math.floor(maxClients))
+			const acquireFresh: Effect.Effect<Lease, Unavailable> = Effect.gen(function* () {
+				for (let attempt = 0; attempt <= evictBound; attempt++) {
+					const got = yield* connectOnce
+					if (got.origin === "Fresh") {
+						return leaseOf(got.client, "Fresh")
+					}
+					releasePooledClient(got.client, "destroy")
+				}
+				return yield* new Unavailable({
+					retry: "safe",
+					phase: "connect",
+					detail: "could not open a fresh pooled session"
+				})
+			})
+			const transport: Transport = {
+				mode: { tag: "Pooled" },
+				acquire,
+				acquireFresh,
+				background: backgroundOf({ tag: "Freezable", waitUntil: host.waitUntil }),
+				deploymentId
+			}
+			return transport
+		}),
+		() =>
+			Effect.sync(() => {
+				void pool.end().then(
+					() => undefined,
+					() => undefined
+				)
+			})
+	)
+
+const vercelPoolTransportOf = (
+	config: Pg.ClientConfig,
+	host: Extract<Host, { readonly tag: "Vercel" }>,
+	deploymentId: string,
+	maxClients: number
+): Effect.Effect<Transport, never, Scope.Scope> =>
+	Effect.suspend(() => {
+		const pool = new Pg.Pool({
+			...config,
+			types: rawTypes,
+			max: maxClients,
+			min: 0,
+			idleTimeoutMillis: vercelPoolIdleMillis,
+			allowExitOnIdle: false
+		})
+		return poolTransportOf(pool, host, deploymentId, maxClients)
+	})
+
 /** A Node process's layers, on its host. */
 export const NodeDb = Object.freeze({
 	/** QueryDb (sessions in pipeline mode) and CopyDb (out of it, for COPY), sharing what they learn once. */
@@ -466,13 +659,21 @@ export const NodeDb = Object.freeze({
 				const { login, reach, credential, host, deploymentId } = options
 				const config = clientConfigOf(reach, credential, login.name)
 				const state = freshState()
-				const queryTransport = yield* scopedTransportOf(
-					reach,
-					{ ...config, pipeline: true },
-					host,
-					deploymentId,
-					idlePolicyOf(host, login.connections)
-				)
+				const isVercel = host.tag === "Vercel"
+				const queryTransport = isVercel
+					? yield* vercelPoolTransportOf(
+							{ ...config, pipeline: true },
+							host,
+							deploymentId,
+							vercelPoolMaxOf(login.connections)
+						)
+					: yield* scopedTransportOf(
+							reach,
+							{ ...config, pipeline: true },
+							host,
+							deploymentId,
+							idlePolicyOf(host, login.connections)
+						)
 				const query: Session = {
 					login,
 					transport: queryTransport,
@@ -482,11 +683,13 @@ export const NodeDb = Object.freeze({
 					new Unavailable({
 						retry: "safe",
 						phase: "connect",
-						detail: "the login declares no load connections"
+						detail: isVercel
+							? "transaction pooler serves no COPY"
+							: "the login declares no load connections"
 					})
 				)
 				const copyTransport: Transport =
-					login.loadConnections === 0
+					isVercel || login.loadConnections === 0
 						? {
 								...query.transport,
 								acquire: noLoads,

@@ -120,6 +120,7 @@ export interface VercelHost<Env> {
 	readonly deploymentId: string
 	readonly sqlTools: ReadonlyArray<SqlToolReach>
 	readonly waitUntil: (promise: Promise<unknown>) => void
+	readonly attachPool: R.VercelPoolAttacher
 }
 
 /**
@@ -729,7 +730,7 @@ const longLived = <Env, Ls extends readonly [string, ...Array<string>]>(
 	)
 	const verified = clerkSessions(clerkSources(clerk, host.env))
 	const context: WorkerContext =
-		kind.tag === "Freezable"
+		kind.tag === "Freezable" || kind.tag === "Vercel"
 			? { waitUntil: kind.waitUntil }
 			: {
 					waitUntil: (promise) => {
@@ -889,8 +890,9 @@ export const mount = <
 			}),
 		vercel: (host) =>
 			longLived(options.modules, clerk, resources, mcpSettings, onCommit, denWake, host, {
-				tag: "Freezable",
-				waitUntil: host.waitUntil
+				tag: "Vercel",
+				waitUntil: host.waitUntil,
+				attachPool: host.attachPool
 			})
 	}
 	return mounters[options.kind](options.host)

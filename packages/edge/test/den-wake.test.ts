@@ -272,7 +272,8 @@ const mountGuardCheck = (c: GuardCase) =>
 							credential: { tag: "Peer" },
 							deploymentId: "d_1",
 							sqlTools,
-							waitUntil: () => undefined
+							waitUntil: () => undefined,
+							attachPool: () => undefined
 						}
 					})
 			}

@@ -2060,7 +2060,8 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 							...unreachable,
 							deploymentId: "test",
 							sqlTools: [],
-							waitUntil: () => undefined
+							waitUntil: () => undefined,
+							attachPool: () => undefined
 						}
 					})
 					yield* fetched(vercel)
