@@ -7,6 +7,7 @@
  * format (docs, COPY, "Binary Format"). A reader throws WireUnreadable only on text the server cannot have sent for the
  * type, which the runtime reports as a defect.
  */
+import { Buffer } from "node:buffer"
 import { Decimal } from "@bjornpagen/grizzle-text/decimal"
 import { Sha256 } from "@bjornpagen/grizzle-text/digest"
 import { regex } from "arkregex"
@@ -234,14 +235,19 @@ export const bytea = (cell: string): Uint8Array => {
 	if (!Str.startsWith("\\x")(cell)) {
 		throw unreadable("bytea is in hex output, \\x and its digits")
 	}
-	try {
-		return Uint8Array.fromHex(Str.slice(2)(cell))
-	} catch (thrown) {
-		if (thrown instanceof SyntaxError) {
-			throw unreadable("bytea is in hex output, \\x and even hex digits")
-		}
-		throw thrown
+	const hex = Str.slice(2)(cell)
+	if (hex.length % 2 !== 0) {
+		throw unreadable("bytea is in hex output, \\x and even hex digits")
 	}
+	const byteLength = hex.length / 2
+	if (byteLength === 0) {
+		return new Uint8Array(0)
+	}
+	const out = new Uint8Array(byteLength)
+	if (Buffer.from(out.buffer).write(hex, 0, byteLength, "hex") !== byteLength) {
+		throw unreadable("bytea is in hex output, \\x and even hex digits")
+	}
+	return out
 }
 
 /** A SHA-256 digest's `bytea` text: exactly 32 bytes. */
@@ -353,6 +359,11 @@ export const timestampRange = (cell: string): calendar.TimestampRange => {
 	return value
 }
 
+const findNext = (cell: string, needle: string, from: number, end: number): number => {
+	const found = Str.indexOf(cell, needle, from)
+	return Option.isSome(found) && found.value < end ? found.value : end
+}
+
 /**
  * The items of a composite's or an array's text form between `open` and `close`, split at its outermost commas, each
  * unquoted (a quoted item's `\\` and `\"` and its doubled `""` read back). An empty unquoted item of a record is NULL,
@@ -368,49 +379,100 @@ const items = (
 	if (!Str.startsWith(open)(cell) || !Str.endsWith(close)(cell)) {
 		throw unreadable(`${what} is in ${open}…${close}: ${cell}`)
 	}
-	const body = Str.slice(1, -1)(cell)
+	const end = cell.length - 1
 	const out: Array<string> = []
-	if (body === "") {
+	if (end <= 1) {
 		return out
 	}
 	let item = ""
+	const chunks: Array<string> = []
+	const append = (part: string): void => {
+		if (part.length === 0) {
+			return
+		}
+		if (chunks.length > 0) {
+			chunks.push(part)
+		} else if (item.length === 0) {
+			item = part
+		} else {
+			chunks.push(item, part)
+		}
+	}
+	const finishItem = (wasQuoted: boolean): void => {
+		const value = chunks.length === 0 ? item : Arr.join(chunks, "")
+		if (value === nullWord && !wasQuoted) {
+			throw unreadable(`${what} holds NULL`)
+		}
+		out.push(value)
+		item = ""
+		chunks.length = 0
+	}
+	let i = 1
 	let quoted = false
 	let wasQuoted = false
-	for (let i = 0; i < body.length; i++) {
-		const ch = body[i] ?? ""
+	let nextQuote = -1
+	let nextComma = -1
+	let nextBackslash = -1
+	while (i < end) {
 		if (quoted) {
-			if (ch === "\\") {
-				item += body[i + 1] ?? ""
-				i++
-			} else if (ch === '"' && body[i + 1] === '"') {
-				item += '"'
-				i++
-			} else if (ch === '"') {
-				quoted = false
+			if (nextBackslash < i) {
+				nextBackslash = findNext(cell, "\\", i, end)
+			}
+			if (nextQuote < i) {
+				nextQuote = findNext(cell, '"', i, end)
+			}
+			const stop = nextBackslash < nextQuote ? nextBackslash : nextQuote
+			if (stop > i) {
+				append(Str.slice(cell, i, stop))
+			}
+			if (stop >= end) {
+				i = end
+				break
+			}
+			if (stop === nextBackslash) {
+				if (stop + 1 < end) {
+					append(Str.slice(cell, stop + 1, stop + 2))
+					i = stop + 2
+				} else {
+					i = end
+				}
+			} else if (stop + 1 < end && cell[stop + 1] === '"') {
+				append('"')
+				i = stop + 2
 			} else {
-				item += ch
+				quoted = false
+				i = stop + 1
 			}
-		} else if (ch === '"') {
-			quoted = true
-			wasQuoted = true
-		} else if (ch === ",") {
-			if (item === nullWord && !wasQuoted) {
-				throw unreadable(`${what} holds NULL`)
-			}
-			out.push(item)
-			item = ""
-			wasQuoted = false
 		} else {
-			item += ch
+			if (nextQuote < i) {
+				nextQuote = findNext(cell, '"', i, end)
+			}
+			if (nextComma < i) {
+				nextComma = findNext(cell, ",", i, end)
+			}
+			const stop = nextQuote < nextComma ? nextQuote : nextComma
+			if (stop > i) {
+				append(Str.slice(cell, i, stop))
+			}
+			if (stop >= end) {
+				i = end
+				break
+			}
+			if (stop === nextQuote) {
+				quoted = true
+				wasQuoted = true
+				i = stop + 1
+			} else {
+				finishItem(wasQuoted)
+				wasQuoted = false
+				i = stop + 1
+			}
 		}
 	}
 	if (quoted) {
 		throw unreadable(`${what} has an unclosed quote`)
 	}
-	if (item === nullWord && !wasQuoted) {
-		throw unreadable(`${what} holds NULL`)
-	}
-	out.push(item)
+	finishItem(wasQuoted)
 	return out
 }
 

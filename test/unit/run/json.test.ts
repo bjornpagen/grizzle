@@ -409,9 +409,9 @@ export const untrustedInputsNeverCrashCodecsAndFloatsStayRfc8259AndCanonical = p
 			{
 				file: "packages/run/src/wire.ts",
 				original:
-					'try {\n\t\treturn Uint8Array.fromHex(Str.slice(2)(cell))\n\t} catch (thrown) {\n\t\tif (thrown instanceof SyntaxError) {\n\t\t\tthrow unreadable("bytea is in hex output, \\\\x and even hex digits")\n\t\t}\n\t\tthrow thrown\n\t}',
-				replacement: "return Uint8Array.fromHex(Str.slice(2)(cell))",
-				why: "Uncaught SyntaxError from fromHex turns a crafted bytea pagination cursor into an HTTP 500 crash."
+					'if (Buffer.from(out.buffer).write(hex, 0, byteLength, "hex") !== byteLength) {\n\t\tthrow unreadable("bytea is in hex output, \\\\x and even hex digits")\n\t}',
+				replacement: 'Buffer.from(out.buffer).write(hex, 0, byteLength, "hex")',
+				why: "Ignoring short hex writes lets non-hex bytes in a crafted bytea pagination cursor pass instead of throwing WireUnreadable."
 			},
 			{
 				file: "packages/run/src/json.ts",

@@ -15,7 +15,16 @@ import { json, kit, wire } from "@bjornpagen/grizzle-run"
 import { jsonArray } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array, codePoint, element, finite, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import {
+	array,
+	bytes,
+	codePoint,
+	element,
+	finite,
+	type Gen,
+	int,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Number as Num, Option, Record as Rec, String as Str } from "effect"
 
@@ -1251,6 +1260,276 @@ export const isNfcWithAsciiFastPathAgreesWithWellFormedNfc = property.explore(nf
 				"\tutf8Length(text) === text.length || (text.isWellFormed() && text === normalizeNfc(text))",
 			replacement: "\tutf8Length(text) === text.length || text === normalizeNfc(text)",
 			why: "Dropping isWellFormed() lets lone surrogates pass because Unicode NFC normalization leaves lone surrogates unchanged."
+		}
+	]
+})
+
+type WireDecodeFeature =
+	| "empty collection"
+	| "escaped quotes and backslashes"
+	| "doubled quotes"
+	| "unicode scalar"
+	| "nested sum bytea"
+	| "refused malformed cell"
+
+const wireBodyCharGen: Gen<string> = weighted([
+	[4, element(["a", "0", ",", '"', "\\", "N", "U", "L", "(", ")", "{", "}"] as const)],
+	[1, codePoint(0x80, 0x24f)],
+	[1, codePoint(0x1f300, 0x1f64f)]
+])
+
+const wireBodyGen: Gen<string> = (source) =>
+	Arr.join(source.draw(array(wireBodyCharGen, { min: 0, max: 18 })), "")
+
+const hexAlphabet = [
+	"0",
+	"1",
+	"2",
+	"3",
+	"4",
+	"5",
+	"6",
+	"7",
+	"8",
+	"9",
+	"a",
+	"b",
+	"c",
+	"d",
+	"e",
+	"f",
+	"A",
+	"B",
+	"C",
+	"D",
+	"E",
+	"F"
+] as const
+
+interface WireDecodeCase {
+	readonly rawBody: string
+	readonly fields: ReadonlyArray<string>
+	readonly blobA: Uint8Array
+	readonly blobB: Uint8Array
+	readonly hexCase: string
+}
+
+const wireDecodeGen: Gen<WireDecodeCase> = (source) => ({
+	rawBody: source.draw(wireBodyGen),
+	fields: source.draw(
+		array(
+			(s) =>
+				Arr.join(
+					s.draw(
+						array(
+							weighted([
+								[5, element(["a", "b", '"', "\\", ",", "(", ")", "{", "}", "NULL"] as const)],
+								[1, codePoint(0x80, 0x24f)],
+								[1, codePoint(0x1f300, 0x1f64f)]
+							]),
+							{ min: 0, max: 8 }
+						)
+					),
+					""
+				),
+			{ min: 0, max: 4 }
+		)
+	),
+	blobA: source.draw(bytes({ min: 0, max: 32 })),
+	blobB: source.draw(bytes({ min: 0, max: 32 })),
+	hexCase: Arr.join(source.draw(array(element(hexAlphabet), { min: 0, max: 16 })), "")
+})
+
+/** Reference char-by-char PostgreSQL composite/array item decoder used as the differential oracle. */
+const referenceItems = (
+	cell: string,
+	open: string,
+	close: string,
+	nullWord: string
+): Option.Option<ReadonlyArray<string>> => {
+	if (!Str.startsWith(open)(cell) || !Str.endsWith(close)(cell)) {
+		return Option.none()
+	}
+	const body = Str.slice(1, -1)(cell)
+	const out: Array<string> = []
+	if (body === "") {
+		return Option.some(out)
+	}
+	let item = ""
+	let quoted = false
+	let wasQuoted = false
+	for (let i = 0; i < body.length; i++) {
+		const ch = body[i] ?? ""
+		if (quoted) {
+			if (ch === "\\") {
+				item += body[i + 1] ?? ""
+				i++
+			} else if (ch === '"' && body[i + 1] === '"') {
+				item += '"'
+				i++
+			} else if (ch === '"') {
+				quoted = false
+			} else {
+				item += ch
+			}
+		} else if (ch === '"') {
+			quoted = true
+			wasQuoted = true
+		} else if (ch === ",") {
+			if (item === nullWord && !wasQuoted) {
+				return Option.none()
+			}
+			out.push(item)
+			item = ""
+			wasQuoted = false
+		} else {
+			item += ch
+		}
+	}
+	if (quoted || (item === nullWord && !wasQuoted)) {
+		return Option.none()
+	}
+	out.push(item)
+	return Option.some(out)
+}
+
+/**
+ * `wire.record`, `wire.array`, and `wire.bytea` match the char-by-char PostgreSQL text format oracle and
+ * `Uint8Array.fromHex` bit-for-bit across arbitrary escaping, doubled quotes, empty collections, Unicode, nested sum
+ * bytea payloads, and malformed cells.
+ */
+export const wireRecordArrayAndByteaAgreeWithReferenceDecoder = property.explore(wireDecodeGen, {
+	needs: {},
+	situations: [
+		"empty collection",
+		"escaped quotes and backslashes",
+		"doubled quotes",
+		"unicode scalar",
+		"nested sum bytea",
+		"refused malformed cell"
+	] satisfies ReadonlyArray<Reached<WireDecodeFeature>>,
+	check: (_, c: Case<WireDecodeFeature>) => (d) =>
+		Effect.sync(() => {
+			const recordCell = `(${d.rawBody})`
+			const arrayCell = `{${d.rawBody}}`
+			const refRecord = referenceItems(recordCell, "(", ")", "")
+			if (Option.isSome(refRecord)) {
+				assert.deepEqual(wire.record(recordCell), refRecord.value, "wire.record matches oracle")
+			} else {
+				assert.throws(() => wire.record(recordCell), wire.WireUnreadable)
+				c.note("refused malformed cell")
+			}
+			const refArray = referenceItems(arrayCell, "{", "}", "NULL")
+			if (Option.isSome(refArray)) {
+				assert.deepEqual(wire.array(arrayCell), refArray.value, "wire.array matches oracle")
+			} else {
+				assert.throws(() => wire.array(arrayCell), wire.WireUnreadable)
+				c.note("refused malformed cell")
+			}
+
+			assert.deepEqual(
+				wire.record(wire.recordLiteral(d.fields)),
+				d.fields,
+				"recordLiteral round-trips"
+			)
+			const pgDoubleQuotedRecord = `(${Arr.join(
+				Arr.map(d.fields, (f) => `"${Str.replaceAll('"', '""')(Str.replaceAll("\\", "\\\\")(f))}"`),
+				","
+			)})`
+			assert.deepEqual(
+				wire.record(pgDoubleQuotedRecord),
+				d.fields,
+				"PostgreSQL doubled-quote record_out round-trips"
+			)
+			assert.deepEqual(
+				wire.array(wire.arrayLiteral(d.fields)),
+				d.fields,
+				"arrayLiteral round-trips"
+			)
+			if (d.fields.length === 0) {
+				c.note("empty collection")
+			}
+			if (Arr.some(d.fields, (f) => Str.includes('"')(f) && Str.includes("\\")(f))) {
+				c.note("escaped quotes and backslashes")
+			}
+			if (Arr.some(d.fields, (f) => Str.includes('"')(f))) {
+				c.note("doubled quotes")
+			}
+			if (Arr.some(d.fields, (f) => !hasOnlyAsciiUnits(f))) {
+				c.note("unicode scalar")
+			}
+
+			const hexCell = `\\x${d.hexCase}`
+			if (d.hexCase.length % 2 === 0) {
+				const decoded = wire.bytea(hexCell)
+				assert.equal(
+					Object.getPrototypeOf(decoded),
+					Uint8Array.prototype,
+					"wire.bytea returns a plain Uint8Array"
+				)
+				assert.deepEqual(
+					decoded,
+					Uint8Array.fromHex(d.hexCase),
+					"wire.bytea agrees bit-for-bit with Uint8Array.fromHex"
+				)
+			} else {
+				assert.throws(() => wire.bytea(hexCell), wire.WireUnreadable)
+				c.note("refused malformed cell")
+			}
+
+			type NestedSum =
+				| {
+						readonly tag: "made"
+						readonly metadata: Uint8Array
+						readonly report: Uint8Array
+				  }
+				| { readonly tag: "owed" }
+			const encodeNestedSum = (sumValue: NestedSum) =>
+				kit.encode(8192, (k) =>
+					k.sumOf(sumValue, { made: 0, owed: 1 }, ["made"], {
+						made: (arm, kk) => [
+							kk.byteaText(arm.metadata, 4096, "opaque", ["metadata"]),
+							kk.byteaText(arm.report, 4096, "opaque", ["report"])
+						],
+						owed: () => []
+					})
+				)
+			const sumCell = encodeNestedSum({ tag: "made", metadata: d.blobA, report: d.blobB })
+			assert.equal(sumCell.tag, "Encoded", "nested sum bytea encodes")
+			if (sumCell.tag === "Encoded") {
+				const decodedSum = kit.sum(sumCell.value, { "0": "made", "1": "owed" }, ["made"], {
+					made: (a) => ({
+						tag: "made" as const,
+						metadata: wire.bytea(kit.at(a, 0)),
+						report: wire.bytea(kit.at(a, 1))
+					}),
+					owed: () => ({ tag: "owed" as const })
+				})
+				assert.deepEqual(
+					decodedSum,
+					{ tag: "made", metadata: d.blobA, report: d.blobB },
+					"nested sum bytea round-trips"
+				)
+				c.note("nested sum bytea")
+			}
+		}),
+	oracle: {
+		kind: "second-implementation",
+		name: "char-by-char composite/array parser and Uint8Array.fromHex"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/run/src/wire.ts",
+			original: "\t\t\t} else if (stop + 1 < end && cell[stop + 1] === '\"') {",
+			replacement: "\t\t\t} else if (false) {",
+			why: "Dropping PostgreSQL's doubled-quote escape breaks nested quoted record fields."
+		},
+		{
+			file: "packages/run/src/wire.ts",
+			original: "\tif (hex.length % 2 !== 0) {",
+			replacement: "\tif (false) {",
+			why: "Odd-length hex payloads silently truncate the trailing nibble instead of throwing WireUnreadable."
 		}
 	]
 })
