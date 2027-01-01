@@ -1263,6 +1263,60 @@ storedScopedDerivedFailures pg =
   ++ checkViewAndAccess "Stored scopeThrough negative D: hidden FK omitting scope column refused GZ0707"
     (mkDesc activeValid fkMissingScope queryPinned "\"submitResp\"" submitResp) True ["GZ0707"]
 
+-- Stored derived relations under explicit per-table claim-bound policies (no `g.scope`):
+-- 1. Inferred automatically from explicit `ClaimBound` base policies (`derivedBaseClaimBindings`) when implied.
+-- 2. Explicitly declared claim-bound policy on the derived relation (`DerivedReadScoped`) admitted when implied.
+-- 3. Negative: derived relation reading an ungranted base relation stays `NoRead` (`GZ0702`) even under explicit claim policies.
+storedExplicitClaimDerivedFailures : (0 pg : Pg19Assumed) -> List String
+storedExplicitClaimDerivedFailures pg =
+  let closedRel = "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"uid\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"uid\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Closed\"}"
+      secretRel = "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Secret\"}"
+      sessionRel = "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"uid\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"uid\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Session\"}"
+      activeValid =
+        "{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Session\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"uid\",\"kind\":\"attribute\"}},\"name\":\"uid\"}],\"selection\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},{\"attribute\":\"uid\",\"value\":{\"atom\":0,\"attribute\":\"uid\",\"kind\":\"attribute\"}}],\"kind\":\"antijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"Closed\"}}]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"uid\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}],\"key\":{\"kind\":\"inferred\"},\"kind\":\"derived\"},\"name\":\"ActiveSession\"}"
+      activeUngranted =
+        "{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Session\"}},{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Secret\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"uid\",\"kind\":\"attribute\"}},\"name\":\"uid\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}}]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"uid\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}],\"key\":{\"kind\":\"inferred\"},\"kind\":\"derived\"},\"name\":\"ActiveSession\"}"
+      ownPol : String -> String
+      ownPol rel =
+        "{\"principal\":\"actor\",\"relation\":\"" ++ rel ++ "\",\"rows\":{\"kind\":\"where\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"attribute\":\"uid\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"attribute\":\"uid\",\"claims\":\"Sess\",\"kind\":\"claim\"}}}}"
+      queryPinned =
+        "{\"body\":{\"by\":[{\"attribute\":\"uid\",\"direction\":\"asc\"},{\"attribute\":\"id\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"uid\",\"value\":{\"attribute\":\"uid\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"ActiveSession\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"uid\",\"kind\":\"attribute\"}},\"name\":\"uid\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      mkDesc : String -> String -> String
+      mkDesc derivedJson extraPol =
+        let pols = (if extraPol == "" then "" else extraPol ++ ",") ++ ownPol "Closed" ++ "," ++ ownPol "Session" in
+        "{\"description\":{\"root\":\"T\",\"schemas\":[{\"bases\":[],\"claims\":[{\"attributes\":[{\"name\":\"uid\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}],\"name\":\"Sess\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"},\"kind\":\"token\"}}],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[{\"connections\":10,\"name\":\"app\",\"principals\":[\"actor\"],\"slaMillis\":1000}],\"name\":\"T\",\"policies\":[" ++ pols ++ "],\"principals\":[{\"claims\":[\"Sess\"],\"hiddenReads\":[],\"name\":\"actor\",\"opens\":[],\"reads\":[\"q\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[" ++ queryPinned ++ "],\"refinements\":[{\"base\":{\"kind\":\"int4\"},\"check\":{\"kind\":\"none\"},\"name\":\"UserId\"}],\"relations\":[" ++ closedRel ++ "," ++ sessionRel ++ "," ++ secretRel ++ "," ++ derivedJson ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+      checkCase : String -> String -> List String -> List String
+      checkCase label desc wantCodes = case decodeInputBytes (bytesFromUtf8 desc) of
+        NotDecoded (MkUnreadable _ path msg) => [label ++ " failed to decode at " ++ printJsonPath path ++ ": " ++ msg]
+        Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+          Done ci =>
+            let ls = installationLogical ci in
+            if not (isStored (storagePlanOf ls) (qual "ActiveSession"))
+              then [label ++ ": expected ActiveSession to be decided Stored"]
+              else case entailConstraints (schemaOf ls) ls of
+                Done cp => case proveAccess cp (storagePlanOf ls) ls of
+                  Done _ => case wantCodes of
+                    [] => []
+                    _ => [label ++ ": unexpectedly admitted (expected " ++ joinBy "," wantCodes ++ ")"]
+                  Refused rs => case wantCodes of
+                    [] => [label ++ ": unexpectedly refused " ++ joinBy "; " (map (\r => refusalCode r ++ " (" ++ renderDoc (refusalMessage r) ++ ")") (neToList rs))]
+                    _ =>
+                      let got = map refusalCode (neToList rs)
+                          missing = filter (\c => not (elem c got)) wantCodes in
+                      if null missing then []
+                      else [label ++ ": expected " ++ joinBy "," wantCodes ++ ", got " ++ joinBy "," got]
+                  Internal _ => [label ++ ": internal error in proveAccess"]
+                Refused rs => [label ++ ": failed entailConstraints: " ++ joinBy "," (map refusalCode (neToList rs))]
+                Internal _ => [label ++ ": internal error in entailConstraints"]
+          Refused rs => [label ++ ": failed checkInstallation: " ++ joinBy "," (map refusalCode (neToList rs))]
+          Internal _ => [label ++ ": internal error in checkInstallation"] in
+  checkCase "Stored derived inferred from explicit ClaimBound base policies (no g.scope)"
+    (mkDesc activeValid "") []
+  ++ checkCase "Stored derived with explicit ClaimBound policy (DerivedReadScoped)"
+    (mkDesc activeValid (ownPol "ActiveSession")) []
+  ++ checkCase "Stored derived explicit ClaimBound negative: ungranted Secret refused GZ0702"
+    (mkDesc activeUngranted "") ["GZ0702"]
+
 rosterPolicyFailures : Pg19Assumed -> List String
 rosterPolicyFailures pg =
   let memberRel =
@@ -1513,7 +1567,7 @@ covering
 main : IO ()
 main = do
   pg <- assumePg19
-  let failures = concatMap verdict cases ++ letModeSplitFailures ++ letSafeBothModesFailures ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg ++ accessProverRegressions pg ++ storedScopedDerivedFailures pg ++ rosterPolicyFailures pg ++ rosterGateTermFailures pg
+  let failures = concatMap verdict cases ++ letModeSplitFailures ++ letSafeBothModesFailures ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg ++ accessProverRegressions pg ++ storedScopedDerivedFailures pg ++ storedExplicitClaimDerivedFailures pg ++ rosterPolicyFailures pg ++ rosterGateTermFailures pg
   traverse_ putStrLn failures
   putStrLn ("access: " ++ show (length cases) ++ " cases over " ++ show (length databases) ++ " databases, "
             ++ show (length failures) ++ " failures")

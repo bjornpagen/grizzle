@@ -667,15 +667,15 @@ resolveRows {h = row} eq notFloatBase basePKs hiddenReads principal policyRel at
 twice : Outcome a
 twice = Internal (MkIce InAccessViews (TwoWhereOne TwicePolicy WholeInstallation))
 
--- A resolved policy: a base relation's rows to file at once, or a read of a derived relation, filed only once the base
--- grants imply it.
+-- A resolved policy: a base relation's rows to file at once, or a read of a derived relation (unscoped or claim-bound),
+-- filed only once the base grants imply it.
 data Resolved : (0 r : Roster) -> Type where
   BaseArm : (DeclPath, QualName, RelationPolicy r) -> Resolved r
   DerivedRead : DeclPath -> QualName -> JsonPath -> Resolved r
+  DerivedReadScoped : DeclPath -> QualName -> JsonPath -> NonEmpty (ClaimBinding r) -> Resolved r
 
-||| One built policy resolved. A policy on a derived relation reads every row of it (a restricted one is not in this
-||| cut: its rows are the body's, which no claim or constant of the derived relation's names); it waits for the base
-||| grants.
+||| One built policy resolved. A policy on a derived relation reads every row of it, or claim-bound rows whose base
+||| grants imply its body; it waits for the base grants.
 resolvePolicy : RefinementEq r -> (ScalarTy r -> Bool) -> TotalMap QualName (NonEmpty AttrName)
              -> TotalMap DeclPath (List QualName) -> TotalMap QualName () -> BuiltPolicy r -> Outcome (Resolved r)
 resolvePolicy eq notFloatBase basePKs hiddenByPrincipal derived bp =
@@ -684,7 +684,8 @@ resolvePolicy eq notFloatBase basePKs hiddenByPrincipal derived bp =
   if memberMap bp.policyRelation derived
     then andThen resolved (\rows => case rows of
       EveryRow => Done (DerivedRead bp.principal bp.policyRelation bp.policyAt)
-      ClaimBound _ _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived
+      ClaimBound bs [] => Done (DerivedReadScoped bp.principal bp.policyRelation bp.policyAt bs)
+      ClaimBound _ (_ :: _) => notYet bp.policyAt ClaimBoundReadPolicyOnDerived
       ConstBound _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived
       RosterBound _ _ _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived)
     else mapOutcome (\rows => BaseArm (bp.principal, bp.policyRelation, BaseRows rows)) resolved
@@ -766,9 +767,11 @@ buildViews ls implied =
     base : Resolved (SetRoster ls) -> List (DeclPath, QualName, RelationPolicy (SetRoster ls))
     base (BaseArm a) = [a]
     base (DerivedRead _ _ _) = []
-    derivedRead : Resolved (SetRoster ls) -> List (DeclPath, QualName, JsonPath)
+    base (DerivedReadScoped _ _ _ _) = []
+    derivedRead : Resolved (SetRoster ls) -> List (DeclPath, QualName, JsonPath, Maybe (NonEmpty (ClaimBinding (SetRoster ls))))
     derivedRead (BaseArm _) = []
-    derivedRead (DerivedRead p q at) = [(p, q, at)]
+    derivedRead (DerivedRead p q at) = [(p, q, at, Nothing)]
+    derivedRead (DerivedReadScoped p q at bs) = [(p, q, at, Just bs)]
     releases : List (DeclPath, JsonPath, QualName, ReleaseKind)
     releases = let s = schemaOf ls in
       concatMap (\d => map (\(r, k) => (declPath (envOf s) d, declAt (envOf s) d, declName (envOf s) r, k)) (principalReleases s d))
@@ -877,13 +880,38 @@ buildViews ls implied =
                 if m == r.relDecl then [bind spec ViaClaim src]
                 else map (bind spec via) (columnsOfRefinement (schemaOf ls) (scopeRefinement sc) r.relDecl)
               ClaimDirect => map (bind spec via) (columnsOfRefinement (schemaOf ls) (scopeRefinement sc) r.relDecl)
+    -- Claim bindings inferred from a principal's explicit base-relation policies for a derived relation whose principal
+    -- declared per-table claim-bound policies rather than `g.scope`: every `(attribute, ty)` of the derived heading
+    -- matching a claim binding on a base relation its body reads (verified by `implied` before filing).
+    derivedBaseClaimBindings : TotalMap DeclPath (PrincipalViews (SetRoster ls)) -> DeclPath -> RelationIR (schemaOf ls)
+                            -> List (ClaimBinding (SetRoster ls))
+    derivedBaseClaimBindings vs p r = case relDefinition r of
+      Intensional body =>
+        let reads = map fst (readsOf (definitionsOf ls) body)
+            claimsOf : ReadGrant (SetRoster ls) -> List (ClaimBinding (SetRoster ls))
+            claimsOf (ReadGranted (ClaimBound bs _)) = neToList bs
+            claimsOf (ReadGranted (RosterBound _ bs _)) = bs
+            claimsOf _ = []
+            baseClaims = concatMap (claimsOf . grantsOf vs p) reads
+            hdAttrs = attributes (relationHeading r)
+            dedup : List (ClaimBinding (SetRoster ls)) -> List (ClaimBinding (SetRoster ls))
+            dedup [] = []
+            dedup (x :: xs) = if any (sameClaimBinding x) xs then dedup xs else x :: dedup xs
+            matched = concatMap (\cb =>
+              concatMap (\a =>
+                if attributeName a == cb.attribute && attributeTy a == cb.ty
+                  then [MkClaimBinding (attributeName a) (attributeTy a) cb.claim cb.folds cb.via]
+                  else []) hdAttrs) baseClaims in
+        dedup matched
+      Extensional _ _ => []
     -- One derived relation's reads, for every principal, under the grants filed so far (its body's derived reads are
-    -- filed first, by `ordered`): a declared read is filed when its body reads within the principal's grants and
-    -- refused otherwise; an undeclared one is proved the same way, and when a derived relation carries attributes of a
-    -- principal's scope refinement, it is filed under those bindings once its body stays inside the principal's grants
-    -- under them (`StoredRows` when stored, with an RLS policy on its table, or `ThroughBodyScoped` when unfolded).
-    -- A released relation is read by its release alone.
-    throughOne : List (DeclPath, QualName, JsonPath) -> TotalMap DeclPath (PrincipalViews (SetRoster ls))
+    -- filed first, by `ordered`): a declared read (unscoped or claim-bound) is filed when its body reads within the
+    -- principal's grants and refused otherwise; an undeclared one is proved the same way, and when a derived relation
+    -- carries attributes of a principal's scope refinement or explicit base claim bindings, it is filed under those
+    -- bindings once its body stays inside the principal's grants under them (`StoredRows` when stored, with an RLS
+    -- policy on its table, or `ThroughBodyScoped` when unfolded). A released relation is read by its release alone.
+    throughOne : List (DeclPath, QualName, JsonPath, Maybe (NonEmpty (ClaimBinding (SetRoster ls))))
+              -> TotalMap DeclPath (PrincipalViews (SetRoster ls))
               -> RelationIR (schemaOf ls) -> Outcome (List (DeclPath, QualName, RelationPolicy (SetRoster ls)))
     throughOne declared vs r =
       let q = relationName r
@@ -893,23 +921,32 @@ buildViews ls implied =
           fileUnscoped p siteAt =
             if stored then mapOutcome (\rows => [(p, q, StoredRows rows)]) (storedRowsOf vs p r siteAt EveryRow)
                       else Done [(p, q, ThroughBody)]
-          fileScoped : DeclPath -> NonEmpty (ClaimBinding (SetRoster ls))
+          fileScoped : DeclPath -> JsonPath -> NonEmpty (ClaimBinding (SetRoster ls))
                     -> Outcome (List (DeclPath, QualName, RelationPolicy (SetRoster ls)))
-          fileScoped p bs =
-            if stored then mapOutcome (\rows => [(p, q, StoredRows rows)]) (storedRowsOf vs p r at (ClaimBound bs []))
-                      else Done [(p, q, ThroughBodyScoped bs)] in
-      mapOutcome concat (gatherAll (\p => case findFirst (\(p', q', _) => p' == p && q' == q) declared of
-        Found (_, _, dat) => andThen (implied p (grantsOf vs p) [] q dat) (\_ => fileUnscoped p dat)
+          fileScoped p siteAt bs =
+            if stored then mapOutcome (\rows => [(p, q, StoredRows rows)]) (storedRowsOf vs p r siteAt (ClaimBound bs []))
+                      else Done [(p, q, ThroughBodyScoped bs)]
+          tryScoped : DeclPath -> List (ClaimBinding (SetRoster ls))
+                   -> Outcome (List (DeclPath, QualName, RelationPolicy (SetRoster ls)))
+          tryScoped _ [] = Done []
+          tryScoped p (b :: bs) = case implied p (grantsOf vs p) (b :: bs) q at of
+            Done () => fileScoped p at (MkNonEmpty b bs)
+            Refused _ => Done []
+            Internal ice => Internal ice in
+      mapOutcome concat (gatherAll (\p => case findFirst (\(p', q', _, _) => p' == p && q' == q) declared of
+        Found (_, _, dat, Nothing) => andThen (implied p (grantsOf vs p) [] q dat) (\_ => fileUnscoped p dat)
+        Found (_, _, dat, Just bs) => andThen (implied p (grantsOf vs p) (neToList bs) q dat) (\_ => fileScoped p dat bs)
         Missing => if releasedBy p q then Done [] else case implied p (grantsOf vs p) [] q at of
           Done () => fileUnscoped p at
           Refused _ => case derivedScopeBindings p r of
-            [] => Done []
+            [] => tryScoped p (derivedBaseClaimBindings vs p r)
             (b :: bs) => case implied p (grantsOf vs p) (b :: bs) q at of
-              Done () => fileScoped p (MkNonEmpty b bs)
-              Refused _ => Done []
+              Done () => fileScoped p at (MkNonEmpty b bs)
+              Refused _ => tryScoped p (derivedBaseClaimBindings vs p r)
               Internal ice => Internal ice
           Internal ice => Internal ice) (map fst (mapToList vs)))
-    throughBodies : List (DeclPath, QualName, JsonPath) -> TotalMap DeclPath (PrincipalViews (SetRoster ls))
+    throughBodies : List (DeclPath, QualName, JsonPath, Maybe (NonEmpty (ClaimBinding (SetRoster ls))))
+                 -> TotalMap DeclPath (PrincipalViews (SetRoster ls))
                  -> List (RelationIR (schemaOf ls)) -> Outcome (TotalMap DeclPath (PrincipalViews (SetRoster ls)))
     throughBodies _ vs [] = Done vs
     throughBodies declared vs (r :: rest) =

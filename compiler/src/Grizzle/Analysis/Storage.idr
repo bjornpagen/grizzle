@@ -518,8 +518,8 @@ recomputesUnbounded pk outs resolved =
          in andB (not covered) readsBeyondKey
    in sf.sfHeavy || any leafUnbounded sf.sfLeaves
 
--- Whether a resolved shape is a single plain table leaf (after unwrapping any 1-table Inline), matching the single
--- `AtomRel` inner side that `Plan.Catalogue.testedOf` accepts inside a maintained relation's Semi/Anti test.
+-- Whether a resolved shape is a single plain table leaf (after unwrapping any 1-table Join/Inline), matching the
+-- single `AtomRel` inner side that `Plan.Catalogue.testedOf` accepts inside a maintained relation's Semi/Anti test.
 singleTableTest : OpShape -> Bool
 singleTableTest (Leaf _ (Table _ _) _ _) = True
 singleTableTest (Join _ _ [Leaf _ (Table _ _) _ _]) = True
@@ -527,12 +527,12 @@ singleTableTest (Inline _ _ _ (Leaf _ (Table _ _) _ _)) = True
 singleTableTest (Inline _ _ _ (Join _ _ [Leaf _ (Table _ _) _ _])) = True
 singleTableTest _ = False
 
--- Whether a resolved shape's arms all match `Plan.Catalogue.storedArmOf` (each arm a Join of plain inputs under
--- single-table Semi/Anti tests, optionally under a top-level Distinct / Union), so storing it will never trigger
--- `GZ0090 MaintainArmShape` during maintenance planning.
+-- Whether a resolved shape's arms all match `Plan.Catalogue.storedArmOf` (each arm a Join of plain table inputs under
+-- single-table Semi/Anti tests, optionally under a single top-level Bind projection and/or Distinct / Union), so
+-- storing it will never trigger `GZ0090 MaintainArmShape` during maintenance planning.
 mutual
   plainJoinInput : OpShape -> Bool
-  plainJoinInput (Leaf _ _ _ _) = True
+  plainJoinInput (Leaf _ (Table _ _) _ _) = True
   plainJoinInput (Join _ _ inputs) = plainJoinInputs inputs
   plainJoinInput (Inline _ _ _ def) = plainJoinInput def
   plainJoinInput _ = False
@@ -541,15 +541,23 @@ mutual
   plainJoinInputs [] = True
   plainJoinInputs (x :: xs) = andB (plainJoinInput x) (plainJoinInputs xs)
 
+  testedMaintainable : OpShape -> Bool
+  testedMaintainable (Leaf _ (Table _ _) _ _) = True
+  testedMaintainable (Join _ _ [x]) = testedMaintainable x
+  testedMaintainable (Join _ _ inputs) = plainJoinInputs inputs
+  testedMaintainable (Semi _ _ l r) = andB (testedMaintainable l) (singleTableTest r)
+  testedMaintainable (Anti _ _ l r) = andB (testedMaintainable l) (singleTableTest r)
+  testedMaintainable (Inline _ _ _ def) = testedMaintainable def
+  testedMaintainable _ = False
+
+  bindBodyOk : OpShape -> Bool
+  bindBodyOk (Use _ _ _) = True
+  bindBodyOk (Join _ _ [Use _ _ _]) = True
+  bindBodyOk _ = False
+
   armMaintainable : OpShape -> Bool
-  armMaintainable (Leaf _ (Table _ _) _ _) = True
-  armMaintainable (Join _ _ [x]) = armMaintainable x
-  armMaintainable (Join _ _ inputs) = plainJoinInputs inputs
-  armMaintainable (Semi _ _ l r) = andB (armMaintainable l) (singleTableTest r)
-  armMaintainable (Anti _ _ l r) = andB (armMaintainable l) (singleTableTest r)
-  armMaintainable (Inline _ _ _ def) = armMaintainable def
-  armMaintainable (Bind _ b body) = andB (armMaintainable b) (armMaintainable body)
-  armMaintainable _ = False
+  armMaintainable (Bind _ b body) = andB (testedMaintainable b) (bindBodyOk body)
+  armMaintainable sh = testedMaintainable sh
 
   armsMaintainable : List OpShape -> Bool
   armsMaintainable [] = True
