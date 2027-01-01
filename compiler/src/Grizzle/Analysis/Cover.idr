@@ -98,6 +98,17 @@ export
 columnDatum : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> Column s rg -> KeyDatum
 columnDatum s col = scalarDatumOf s (columnType s col) (columnBytes s col)
 
+||| A sum-arm field's worst-case B-tree entry datum and alignment, for partial expression indexes over a sum column.
+export
+sumFieldDatum : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> Column s rg -> Name -> Name -> KeyDatum
+sumFieldDatum s col tg fl = case columnType s col of
+  TySum sl => case findFirst (\(t, _) => t == tg) (neToList (sumArmFields s (MkDecl sl))) of
+    Found (_, fs) => case findFirst (\(f, _) => f == fl) fs of
+      Found (_, fd) => scalarDatumOf s fd.ty fd.bytes
+      Missing => Unresolved
+    Missing => Unresolved
+  _ => Unresolved
+
 ||| Whether a list of columns fits in one PostgreSQL B-tree index entry: at most `pgIndexMaxKeys` (32) columns,
 ||| every column sized to a B-tree datum, and their worst-case `entryBytes` at most `pgBtreeMaxItemBytes` (2,704).
 export

@@ -2115,6 +2115,14 @@ plannedIndexName on definition with (nameFits (Derived IndexName on)) proof deri
     _ | True = Found (MkPlannedIndexName (Content IndexContent (contentOf IndexContent definition)) content)
     _ | False = Missing
 
+||| A content-addressed planned index name (`ix__<base32>`), for expression indexes whose definition carries
+||| sum-arm tags and field names that need not be valid identifier segments.
+export
+contentIndexName : (definition : Bytes) -> Lookup PlannedIndexName
+contentIndexName definition with (nameFits (Content IndexContent (contentOf IndexContent definition))) proof content
+  _ | True = Found (MkPlannedIndexName (Content IndexContent (contentOf IndexContent definition)) content)
+  _ | False = Missing
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Parsing
 

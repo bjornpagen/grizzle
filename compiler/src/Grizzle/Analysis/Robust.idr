@@ -711,12 +711,39 @@ returnedEdgesFor ctx h h' changed t =
     atProgram : TotalMap Nat () -> Nat -> List ProgramEdge
     atProgram changedSet p = concatMap (atClass changedSet p) (classesForTarget ctx p t)
 
-||| Whether dropping lock target `t` on `changed` programs can un-serialize a row link: for a whole-relation lock,
-||| any row-locking class of any changed program may become exposed; for a keyed group, only a row-locking class
-||| offering `t` whose lock status actually changed.
+||| Whether dropping `RelationLock r` on `changed` can affect `globalSerializedFor` on any relation `rel' /= r`:
+||| true only if some `p ∈ changed` and some `q` holding `RelationLock r` in `h` (at least one `ExclusiveLock`)
+||| both have post-lock-point accesses on some common relation `rel' /= r`.
+globalRelMayCross : Context -> Holdings -> List Nat -> RelRef -> Bool
+globalRelMayCross ctx h changed r =
+  let rHolders = concatMap (\(q, xs) => case findFirst (\x => x.target == RelationLock r) xs of
+                                          Found x => [(q, x.heldMode)]
+                                          Missing => []) (mapToList h.held)
+      changedRels = foldl (\m, p =>
+        let pExcl = any (\(q, md) => andB (q == p) (md == ExclusiveLock)) rHolders in
+        foldl (\acc, c =>
+          if andB (not c.fromRead) (andB (isAfterLockPoint c.lockable) (c.sample.rel /= r))
+            then insertWithMap orB c.sample.rel pExcl acc
+            else acc) m (entriesAt p ctx.classesOfProgram)) emptyMap changed
+   in if mapSize changedRels == 0 then False
+      else any (\(q, qMd) =>
+             let qExcl = qMd == ExclusiveLock in
+             any (\c =>
+               if andB (not c.fromRead) (andB (isAfterLockPoint c.lockable) (c.sample.rel /= r))
+                 then case lookupMap c.sample.rel changedRels of
+                        Found pExcl => orB pExcl qExcl
+                        Missing => False
+                 else False) (entriesAt q ctx.classesOfProgram)) rHolders
+
+||| Whether dropping lock target `t` on `changed` programs can un-serialize a row link: for a whole-relation lock
+||| that crosses to another relation (`globalRelMayCross`), any row-locking class of any changed program may become
+||| exposed; otherwise only a row-locking class offering `t` whose lock status actually changed.
 rowsMayReturnFor : Context -> Holdings -> Holdings -> List Nat -> LockTarget -> Bool
-rowsMayReturnFor ctx h h' changed (RelationLock _) =
-  any (\p => any (\c => not (isNil (entriesAt c.classId ctx.rowAt))) (entriesAt p ctx.classesOfProgram)) changed
+rowsMayReturnFor ctx h h' changed t@(RelationLock r) =
+  if globalRelMayCross ctx h changed r
+    then any (\p => any (\c => not (isNil (entriesAt c.classId ctx.rowAt))) (entriesAt p ctx.classesOfProgram)) changed
+    else any (\p => any (\c => andB (not (isNil (entriesAt c.classId ctx.rowAt))) (statusOf h p c /= statusOf h' p c))
+                        (classesForTarget ctx p t)) changed
 rowsMayReturnFor ctx h h' changed t =
   any (\p => any (\c => andB (not (isNil (entriesAt c.classId ctx.rowAt))) (statusOf h p c /= statusOf h' p c))
                  (classesForTarget ctx p t))
@@ -815,8 +842,8 @@ prune ctx h st counts w kept (n :: rest) =
                     w1 = if reranked then { prunePasses $= S } w else w
                  in if not (rowsHold reranked h') then prune ctx h st counts w1 kept rest
                     else
-                      let isRelLock = case t of { RelationLock _ => True; GroupAt _ _ => False }
-                          local = andB (not isRelLock) (not (localCostFor ctx h h' changed t > ctx.accessCount))
+                      let isGlobalRel = case t of { RelationLock r => globalRelMayCross ctx h changed r; GroupAt _ _ => False }
+                          local = andB (not isGlobalRel) (not (localCostFor ctx h h' changed t > ctx.accessCount))
                           edges = if local then returnedEdgesFor ctx h h' changed t else []
                           w2 = if local then { localEdges $= (+ length edges) } w1 else w1
                           full = { prunePasses $= S } w2

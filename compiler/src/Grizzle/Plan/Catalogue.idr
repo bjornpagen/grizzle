@@ -3642,10 +3642,10 @@ record ChildSumMatch where
 public export
 data LockedAnswers : (0 s : CheckedSchema) -> Type where
   ArrivalsAnswer : (key : NonEmpty Nat) -> LockedAnswers s
-  ChildrenAnswer : (child : Decl (envOf s) KRelation) -> (childSeek : SeekDemand s) -> (pairs : NonEmpty (Nat, Nat))
+  ChildrenAnswer : (child : Decl (envOf s) KRelation) -> (childSeek : SeekDemand s) -> (pairs : List (Nat, Nat))
                 -> (sumMatches : List ChildSumMatch)
                 -> (childRows : SideRowsIR {r = rosterOf (envOf s)} (heading (envOf s) child)) -> LockedAnswers s
-  KeyedChildrenAnswer : (child : Decl (envOf s) KRelation) -> (childSeek : SeekDemand s) -> (keyPairs : NonEmpty (Nat, Nat))
+  KeyedChildrenAnswer : (child : Decl (envOf s) KRelation) -> (childSeek : SeekDemand s) -> (keyPairs : List (Nat, Nat))
                      -> (sumKeyMatches : List ChildSumMatch)
                      -> (checkPairs : NonEmpty (Nat, SideRead, Nat))
                      -> (childRows : SideRowsIR {r = rosterOf (envOf s)} (heading (envOf s) child)) -> LockedAnswers s
@@ -5486,11 +5486,24 @@ record ProbeSchemaCache where
   emptyRelSet : TotalMap QualName ()
   advOwnersByMember : TotalMap QualName (List (QualName, NonEmpty Nat))
   foldTriggers : TotalMap QualName (List (List Nat, QualName, NonEmpty Nat))
+  defDemands : TotalMap QualName (Lookup (TotalMap QualName ColDemand))
+  denialDemands : TotalMap QualName (Lookup (TotalMap QualName ColDemand))
 
-probeSchemaCacheOf : (s : CheckedSchema) -> ProbeSchemaCache
-probeSchemaCacheOf s =
-  let empties = foldl (\m, q => insertMap q () m) emptyMap (emptyRelations s)
-   in MkProbeSchemaCache empties (advancedOwnerColumns s) (AC.foldTriggersByMember s)
+probeSchemaCacheOf : (ls : LogicalSet) -> ProbeSchemaCache
+probeSchemaCacheOf ls =
+  let defs = definitionsOf ls
+      denials = denialsIR ls
+      empties = foldl (\m, q => insertMap q () m) emptyMap (emptyRelations (schemaOf ls))
+      dDems = foldl (\m, (q, def) => insertMap q (transitiveTableDemands defs allSetDemand def.defBody) m) emptyMap (mapToList defs)
+      denDems = foldl (\m, dc => insertMap (declName (envOf (schemaOf ls)) dc.denialDecl) (transitiveTableDemands defs allSetDemand dc.denialBody) m) emptyMap denials
+   in MkProbeSchemaCache empties (advancedOwnerColumns (schemaOf ls)) (AC.foldTriggersByMember (schemaOf ls)) dDems denDems
+
+cachedBodyDemand : ProbeSchemaCache -> Definitions r -> QualName -> Rel {r} [] [] h -> Lookup (TotalMap QualName ColDemand)
+cachedBodyDemand pcache d q body = case lookupMap q pcache.defDemands of
+  Found dem => dem
+  Missing => case lookupMap q pcache.denialDemands of
+    Found dem => dem
+    Missing => transitiveTableDemands d allSetDemand body
 
 -- Family owners and affected column positions (accumulators plus computed columns reading them) that a change
 -- `ch` advances (inserts/puts/deletes advance every owner column of `ch.target`; updates advance only the owner
@@ -5737,6 +5750,7 @@ lockedLeavers deps ls facts w irs paired k lock =
     [(orig, c)] => case (c.op, orig.guards) of
       (DeleteOp, []) => deleteProbe c pairs parentSeek childRows parentRows
       (DeleteUnderOp _, []) => deleteProbe c pairs parentSeek childRows parentRows
+      (UpdateOp, []) => keyedLeaverProbe c pairs childRows parentRows
       (PutOp, []) => putProbe pairs childRows parentRows
       _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
     _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
@@ -5765,13 +5779,43 @@ lockedLeavers deps ls facts w irs paired k lock =
           (Found i, Found (plains, sums)) => Found (plains, MkChildSumMatch i ca tg fl :: sums)
           _ => Missing
         go (_ :: _) = Missing
+    keyedLeaverProbe : Change (rosterOf (envOf (schemaOf ls))) [] -> NonEmpty ProbePair
+                    -> SideRowsIR {r = SetRoster ls} (heading (envOf (schemaOf ls)) (checkChild k))
+                    -> SideRowsIR {r = SetRoster ls} (heading (envOf (schemaOf ls)) (checkParent k))
+                    -> Outcome (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+    keyedLeaverProbe c pairs childRows parentRows =
+      let parentHeading = heading (envOf (schemaOf ls)) (checkParent k)
+          pkPos = neToList (primaryKeyOf (schemaOf ls) (checkParent k)) in
+      case everyFound (\pk => findFirst (\pr => pr.parentAt == pk) (neToList pairs)) pkPos of
+        Found pkPairs@(_ :: _) =>
+          case (everyFound (\pr => mapLookup (\i => (i, pr.parentAt)) (inputAt c.inputHeading parentHeading pr.parentAt)) pkPairs,
+                splitChildPairs c.inputHeading parentHeading pkPairs) of
+            (Found (lv :: lvs), Found (kv :: kvs, sumKeyMatches)) =>
+              andThen (columnsAt (schemaOf ls) (checkParent k) (map cast pkPos)) $ \pkEqs =>
+              andThen (columnsAt (schemaOf ls) (checkChild k) (map (cast . snd) (kv :: kvs))) $ \childKeyEqs =>
+              mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) c.inputHeading query
+                                   (LocksParents (checkParent k) (MkSeekDemand (checkParent k) pkEqs NoRange [] TargetRow w.path w.at [] BtreeSeek)
+                                      (MkNonEmpty lv lvs) (neMap (.parentAt) pairs) parentRows lock
+                                      (KeyedChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childKeyEqs NoRange [] TargetRow w.path w.at [] BtreeSeek)
+                                         (kv :: kvs) sumKeyMatches (neMap (\pr => (pr.childAt, pr.childRead, pr.parentAt)) pairs) childRows)))
+                (writeTerm (schemaOf ls) facts deps noScans w.path w.at c.input)
+            (Found (lv :: lvs), Found ([], sm :: sms)) =>
+              andThen (columnsAt (schemaOf ls) (checkParent k) (map cast pkPos)) $ \pkEqs =>
+              andThen (columnsAt (schemaOf ls) (checkChild k) [cast sm.childColPos]) $ \childKeyEqs =>
+              mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) c.inputHeading query
+                                   (LocksParents (checkParent k) (MkSeekDemand (checkParent k) pkEqs NoRange [] TargetRow w.path w.at [] BtreeSeek)
+                                      (MkNonEmpty lv lvs) (neMap (.parentAt) pairs) parentRows lock
+                                      (KeyedChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childKeyEqs NoRange [] TargetRow w.path w.at [] (SumFieldSeek sm.tag sm.field))
+                                         [] (sm :: sms) (neMap (\pr => (pr.childAt, pr.childRead, pr.parentAt)) pairs) childRows)))
+                (writeTerm (schemaOf ls) facts deps noScans w.path w.at c.input)
+            _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
+        _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
     deleteProbe : Change (rosterOf (envOf (schemaOf ls))) [] -> NonEmpty ProbePair -> SeekDemand (schemaOf ls)
                -> SideRowsIR {r = SetRoster ls} (heading (envOf (schemaOf ls)) (checkChild k))
                -> SideRowsIR {r = SetRoster ls} (heading (envOf (schemaOf ls)) (checkParent k))
                -> Outcome (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
     deleteProbe c pairs parentSeek childRows parentRows =
-      let parentHeading = heading (envOf (schemaOf ls)) (checkParent k)
-          pkPos = neToList (primaryKeyOf (schemaOf ls) (checkParent k)) in
+      let parentHeading = heading (envOf (schemaOf ls)) (checkParent k) in
       case (everyFound (\p => mapLookup (\i => (i, p.parentAt)) (inputAt c.inputHeading parentHeading p.parentAt)) (neToList pairs),
             splitChildPairs c.inputHeading parentHeading (neToList pairs)) of
         (Found (v :: vs), Found (cp :: cps, sumMatches)) =>
@@ -5779,25 +5823,18 @@ lockedLeavers deps ls facts w irs paired k lock =
           mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) c.inputHeading query
                                (LocksParents (checkParent k) parentSeek (MkNonEmpty v vs) (neMap (.parentAt) pairs) parentRows lock
                                   (ChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childEqs NoRange [] TargetRow w.path w.at [] BtreeSeek)
-                                     (MkNonEmpty cp cps) sumMatches childRows)))
+                                     (cp :: cps) sumMatches childRows)))
+            (writeTerm (schemaOf ls) facts deps noScans w.path w.at c.input)
+        (Found (v :: vs), Found ([], sm :: sms)) =>
+          andThen (columnsAt (schemaOf ls) (checkChild k) [cast sm.childColPos]) $ \childEqs =>
+          mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) c.inputHeading query
+                               (LocksParents (checkParent k) parentSeek (MkNonEmpty v vs) (neMap (.parentAt) pairs) parentRows lock
+                                  (ChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childEqs NoRange [] TargetRow w.path w.at [] (SumFieldSeek sm.tag sm.field))
+                                     [] (sm :: sms) childRows)))
             (writeTerm (schemaOf ls) facts deps noScans w.path w.at c.input)
         -- If the inclusion pairs a non-PK parent column (absent from DeleteOp's key-only input), fall back to locking
         -- by the parent's primary key (exact same shape as PutOp leavers) whenever all parent PK columns are paired.
-        _ => case everyFound (\pk => findFirst (\pr => pr.parentAt == pk) (neToList pairs)) pkPos of
-          Found pkPairs@(_ :: _) =>
-            case (everyFound (\pr => mapLookup (\i => (i, pr.parentAt)) (inputAt c.inputHeading parentHeading pr.parentAt)) pkPairs,
-                  splitChildPairs c.inputHeading parentHeading pkPairs) of
-              (Found (lv :: lvs), Found (kv :: kvs, sumKeyMatches)) =>
-                andThen (columnsAt (schemaOf ls) (checkParent k) (map cast pkPos)) $ \pkEqs =>
-                andThen (columnsAt (schemaOf ls) (checkChild k) (map (cast . snd) (kv :: kvs))) $ \childKeyEqs =>
-                mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) c.inputHeading query
-                                     (LocksParents (checkParent k) (MkSeekDemand (checkParent k) pkEqs NoRange [] TargetRow w.path w.at [] BtreeSeek)
-                                        (MkNonEmpty lv lvs) (neMap (.parentAt) pairs) parentRows lock
-                                        (KeyedChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childKeyEqs NoRange [] TargetRow w.path w.at [] BtreeSeek)
-                                           (MkNonEmpty kv kvs) sumKeyMatches (neMap (\pr => (pr.childAt, pr.childRead, pr.parentAt)) pairs) childRows)))
-                  (writeTerm (schemaOf ls) facts deps noScans w.path w.at c.input)
-              _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
-          _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
+        _ => keyedLeaverProbe c pairs childRows parentRows
     putProbe : NonEmpty ProbePair
             -> SideRowsIR {r = SetRoster ls} (heading (envOf (schemaOf ls)) (checkChild k))
             -> SideRowsIR {r = SetRoster ls} (heading (envOf (schemaOf ls)) (checkParent k))
@@ -5820,9 +5857,19 @@ lockedLeavers deps ls facts w irs paired k lock =
                                        (LocksParents (checkParent k) (MkSeekDemand (checkParent k) pkEqs NoRange [] TargetRow w.path w.at [] BtreeSeek)
                                           (MkNonEmpty lv lvs) (neMap (.parentAt) pairs) parentRows lock
                                           (KeyedChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childKeyEqs NoRange [] TargetRow w.path w.at [] BtreeSeek)
-                                             (MkNonEmpty kv kvs) sumKeyMatches (neMap (\pr => (pr.childAt, pr.childRead, pr.parentAt)) pairs) childRows)))
+                                             (kv :: kvs) sumKeyMatches (neMap (\pr => (pr.childAt, pr.childRead, pr.parentAt)) pairs) childRows)))
                     (writeTerm (schemaOf ls) facts deps noScans w.path w.at keyTerm)
-                (Found (_ :: _), Found ([], _)) => refuseAt w.at (NotImplemented PlanChildrenProbe)
+                (Found (lv :: lvs), Found ([], sm :: sms)) =>
+                  let keyTerm = mkJoin kh atoms sel (substProj (throughHead atoms proj) keyProj) BagHead in
+                  andThen (columnsAt (schemaOf ls) (checkParent k) (map cast pkPos)) $ \pkEqs =>
+                  andThen (columnsAt (schemaOf ls) (checkChild k) [cast sm.childColPos]) $ \childKeyEqs =>
+                  mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh query
+                                       (LocksParents (checkParent k) (MkSeekDemand (checkParent k) pkEqs NoRange [] TargetRow w.path w.at [] BtreeSeek)
+                                          (MkNonEmpty lv lvs) (neMap (.parentAt) pairs) parentRows lock
+                                          (KeyedChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childKeyEqs NoRange [] TargetRow w.path w.at [] (SumFieldSeek sm.tag sm.field))
+                                             [] (sm :: sms) (neMap (\pr => (pr.childAt, pr.childRead, pr.parentAt)) pairs) childRows)))
+                    (writeTerm (schemaOf ls) facts deps noScans w.path w.at keyTerm)
+                (Found (_ :: _), Found ([], [])) => refuseAt w.at (NotImplemented PlanChildrenProbe)
                 _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation parent)))
             _ => Internal (MkIce InPlanCatalogue (Unproduced ShapeBag (SubjectRelation parent)))
           _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
@@ -6641,7 +6688,7 @@ tupleGainsBody : ProbeSchemaCache -> Dependencies -> (ls : LogicalSet) -> OptFac
 tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects reads body =
   let d = definitionsOf ls
       activePaired = filter (\(_, ch) => not (memberMap (relRefName ch.target) pcache.emptyRelSet)) paired
-      bodyDemands = transitiveTableDemands d allSetDemand body
+      bodyDemands = cachedBodyDemand pcache d owner body
   in if any (refusedGain bodyDemands reads) activePaired
        then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
        else
@@ -7001,7 +7048,7 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
       reads = sideReadsOf d q
       activePaired = filter (\(_, ch) => not (memberMap (relRefName ch.target) pcache.emptyRelSet)) paired
   in andThen (definitionAt d q h) $ \body =>
-     let bodyDemands = transitiveTableDemands d allSetDemand body in
+     let bodyDemands = cachedBodyDemand pcache d q body in
      if any (refusedGain bodyDemands reads) activePaired
        then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
        else andThen (mapOutcome concat (gatherAll (gainedFor d bodyDemands h reads body) activePaired)) $ \gainedTerms =>
@@ -7113,7 +7160,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
         if not (orB anyAdvances anyUpdate) then \_, _ => False
         else case lookupMap side d of
           Found def =>
-            let dem = transitiveTableDemands d allSetDemand def.defBody
+            let dem = cachedBodyDemand pcache d side def.defBody
             in demandsTouchColumns dem
           Missing => \o, cols => andB (o == side) (any (\p => elem p baseCols) cols)
       childTouches = sideTouches child (nub (map fst pairs ++ sideReads (checkChildRows k)))
@@ -8782,7 +8829,7 @@ Eq AccTrigger where
 public export
 data LoadProbe : (0 r : Roster) -> Type where
   ProbeIncludes : (ref : ConstraintRef) -> (ch : Heading r) -> (child : List1 (LoadArm {r} ch)) -> (childKey : NonEmpty Nat)
-               -> (ph : Heading r) -> (parent : List1 (LoadArm {r} ph)) -> (pairs : NonEmpty (Nat, Nat)) -> LoadProbe r
+               -> (ph : Heading r) -> (parent : List1 (LoadArm {r} ph)) -> (pairs : NonEmpty ProbePair) -> LoadProbe r
   ProbeRejects : (ref : ConstraintRef) -> (dh : Heading r) -> (arms : List1 (LoadArm {r} dh)) -> (key : NonEmpty Nat)
               -> (rejects : Expr {r} [dh] TyBool) -> LoadProbe r
   ProbeAccRejects : (ref : ConstraintRef) -> (dh : Heading r) -> (arms : List1 (LoadArm {r} dh)) -> (key : NonEmpty Nat)
@@ -8854,13 +8901,53 @@ loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProb
             ReadsOpaquely => False) reads
       in allInsertOnly && not (isNil advancedOwners) && noOpaqueOrNegAdv
 
+    -- Deduplicated implicit read guards for non-plain inclusion projections (`AsPredecessor` > 0, `AsSumField` arm-tag
+    -- equality), omitting any guard already present in the explicit side selection.
+    sideReadGuards : (h : Heading R) -> List (Nat, SideRead) -> List (Expr {r = R} [h] TyBool)
+                  -> Outcome (List (Expr {r = R} [h] TyBool))
+    sideReadGuards h reads existing =
+      case everyFound mkGuard (dedupReads [] reads) of
+        Found gs => Done (filter (\g => not (any (exprEq g) existing)) gs)
+        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn WholeInstallation))
+      where
+        baseOf : BaseOf R
+        baseOf = refinementBase (schemaOf ls)
+
+        sameRead : (Nat, SideRead) -> (Nat, SideRead) -> Bool
+        sameRead (p1, AsPredecessor) (p2, AsPredecessor) = p1 == p2
+        sameRead (p1, AsSumField t1 _) (p2, AsSumField t2 _) = andB (p1 == p2) (t1 == t2)
+        sameRead _ _ = False
+
+        dedupReads : List (Nat, SideRead) -> List (Nat, SideRead) -> List (Nat, SideRead)
+        dedupReads acc [] = reverse acc
+        dedupReads acc ((_, AsValue) :: rs) = dedupReads acc rs
+        dedupReads acc (r :: rs) =
+          if any (sameRead r) acc then dedupReads acc rs else dedupReads (r :: acc) rs
+
+        mkGuard : (Nat, SideRead) -> Lookup (Expr {r = R} [h] TyBool)
+        mkGuard (pos, sr) = case (sr, lookupColAt h pos) of
+          (AsPredecessor, ColFound t cc) => case predBase baseOf (MkAnyExpr t (ECol (MkRowIx 0 Refl) cc)) of
+            Found (bt ** c) => case applyFn (FnCompare CmpGt bt) [MkAnyExpr bt c, MkAnyExpr bt (ELit bt (LitInteger 0))] of
+              Found gt => case asTyped TyBool gt of
+                IsTyped b => Found b
+                NotTyped _ => Missing
+              Missing => Missing
+            Missing => Missing
+          (AsSumField tg _, ColFound _ cc) => sumTagGuard (schemaOf ls) (ECol (MkRowIx 0 Refl) cc) tg
+          _ => Missing
+
     -- an inclusion of child into parent: the arriving child rows sought in the parent's arms
     includes : SetWiseCheck (schemaOf ls) -> (ch : Heading R) -> (ph : Heading R) -> Outcome (LoadProbe R)
     includes k ch ph =
+      let pps = probePairs k
+          childReads = map (\pp => (pp.childAt, pp.childRead)) (neToList pps)
+          parentReads = map (\pp => (pp.parentAt, pp.parentRead)) (neToList pps) in
       andThen (selectionsOf ls ch ph (declPath (envOf (schemaOf ls)) (checkPath k)) (checkLaw k) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(cs, ps) =>
-      andThen (sideArms (declName (envOf (schemaOf ls)) (checkChild k)) ch cs) $ \carms =>
-      mapOutcome (\parms => ProbeIncludes (declaredRef (schemaOf ls) (checkPath k)) ch carms (keyPositions (schemaOf ls) (checkChild k)).neHead ph parms (pairedPositions k))
-        (sideArms (declName (envOf (schemaOf ls)) (checkParent k)) ph ps)
+      andThen (sideReadGuards ch childReads cs) $ \cgs =>
+      andThen (sideReadGuards ph parentReads ps) $ \pgs =>
+      andThen (sideArms (declName (envOf (schemaOf ls)) (checkChild k)) ch (cs ++ cgs)) $ \carms =>
+      mapOutcome (\parms => ProbeIncludes (declaredRef (schemaOf ls) (checkPath k)) ch carms (keyPositions (schemaOf ls) (checkChild k)).neHead ph parms pps)
+        (sideArms (declName (envOf (schemaOf ls)) (checkParent k)) ph (ps ++ pgs))
 
     -- a probed tuple constraint over a derived relation: its arriving rows it rejects
     rejecting : (rg : Decl (envOf (schemaOf ls)) KRelation) -> ConstraintRef -> TupleCheck (heading (envOf (schemaOf ls)) rg) -> Outcome (LoadProbe R)
@@ -9928,7 +10015,7 @@ planLocked memo names sp imports sz w params p mine (LocksParents parent _ lockP
   let ch = heading (envOf cs) child
       childName = declName (envOf cs) child
       cname = nameAt names (seekIndex csk) (seekMember csk) in
-  andThen (gather1 (\(v, c) => andThen (spelledAt sp.catalogue w.path p.head v) (\vi => mapOutcome (\ci => (vi, ci)) (spelledAt sp.catalogue w.path ch c))) cpairs) $ \cpairIdents =>
+  andThen (gatherAll (\(v, c) => andThen (spelledAt sp.catalogue w.path p.head v) (\vi => mapOutcome (\ci => (vi, ci)) (spelledAt sp.catalogue w.path ch c))) cpairs) $ \cpairIdents =>
   andThen (gather1 (spelledAt sp.catalogue w.path ch) (ascending (primaryKeyOf cs child))) $ \keyIdents =>
   lockingStmt memo names sp imports sz w params p mine parent lockPairs proj parentRows share psk (\occ =>
     let rAlias = aliasIdent (MkOccId (occ.occNumber + 4))
@@ -9954,7 +10041,7 @@ planLocked memo names sp imports sz w params p mine (LocksParents parent _ lockP
       ph = heading (envOf cs) parent
       childName = declName (envOf cs) child
       cname = nameAt names (seekIndex csk) (seekMember csk) in
-  andThen (gather1 (\(v, c) => andThen (spelledAt sp.catalogue w.path p.head v) (\vi => mapOutcome (\ci => (vi, ci)) (spelledAt sp.catalogue w.path ch c))) keyPairs) $ \keyPairIdents =>
+  andThen (gatherAll (\(v, c) => andThen (spelledAt sp.catalogue w.path p.head v) (\vi => mapOutcome (\ci => (vi, ci)) (spelledAt sp.catalogue w.path ch c))) keyPairs) $ \keyPairIdents =>
   andThen (gather1 (spelledAt sp.catalogue w.path ch) (ascending (primaryKeyOf cs child))) $ \keyIdents =>
   lockingStmt memo names sp imports sz w params p mine parent lockPairs proj parentRows share psk (\occ =>
     let rAlias = aliasIdent (MkOccId (occ.occNumber + 4))
@@ -11645,7 +11732,7 @@ planCatalogueWith : IndexHistory -> (ls : LogicalSet) -> (ap : AccessProofs (Set
 planCatalogueWith idxHist ls ap sp indexName iv laws =
   let storage = storagePlanOf ls
       sz = catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls))
-      pcache = probeSchemaCacheOf (schemaOf ls) in
+      pcache = probeSchemaCacheOf ls in
   andThen (dependenciesOf (schemaOf ls)) $ \deps =>
   andThen (orderedChecks (schemaOf ls)) $ \checks =>
   andThen (catalogueOf ls checks) $ \cat =>
@@ -11658,7 +11745,7 @@ planCatalogueWith idxHist ls ap sp indexName iv laws =
   -- every later pass (it reaches none of them), and every other is planned beside it, so its refusal hides none of theirs
   siftAll (ready deps (schemaOf ls) (definitionsOf ls) (proofViews ap) (atStatement inst ReadCall)) (provedReads ap) $ \readied =>
   carryOn (rankHooksOf (schemaOf ls) sp readied) $ \(rds, rowHooks) =>
-  siftAll (writeReady pcache deps ls (AC.catSchemaCacheOf (schemaOf ls) checks) (proofViews ap) inst cat) (provedWrites ap) $ \wrs =>
+  siftAll (writeReady pcache deps ls (AC.catSchemaCacheWithDefs (schemaOf ls) (definitionsOf ls) (denialsIR ls) checks) (proofViews ap) inst cat) (provedWrites ap) $ \wrs =>
   andThen (augmentPrivileges ls (proofPrivileges ap) (concatMap (.postOptTouches) rds ++ concatMap (.postOptTouches) wrs)) $ \privs =>
   andThen (provedReleases (proofViews ap)) $ \releases =>
   siftAll (\rl => releaseReady deps ls anyTx ForRelease rl (releasedPrincipal rl) (releasedRelation rl)) releases $ \rels =>

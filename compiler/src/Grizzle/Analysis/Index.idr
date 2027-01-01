@@ -33,6 +33,7 @@ import Grizzle.Refusal
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
 import Decidable.Equality
+import Grizzle.Desc.Ast as Desc
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.KeySize
 import Grizzle.Schema.Env
@@ -161,6 +162,7 @@ public export
 data SeekKind : (0 s : CheckedSchema) -> (0 rg : Decl (envOf s) KRelation) -> Type where
   BtreeSeek : SeekKind s rg
   GinSeek : (ginKind : GinKind) -> (companions : List (Column s rg, GinKind)) -> SeekKind s rg
+  SumFieldSeek : (tag : Desc.Name) -> (field : Desc.Name) -> SeekKind s rg
 
 ||| A keyed read of the relation `demandRel` of the checked catalogue `s`: equality on `eqCols`, a range on `range`'s
 ||| column after them, then `orderCols` in
@@ -197,6 +199,8 @@ data IndexKind : (0 s : CheckedSchema) -> (0 rg : Decl (envOf s) KRelation) -> T
   PartialKeyIndex : (key : Decl (envOf s) KConstraint) -> (selection : NonEmpty (LiteralBound s rg)) -> IndexKind s rg
   ||| A GIN index (`GinTrigram`: `pg_trgm` `gin_trgm_ops`; `GinSearch`: built-in `tsvector` GIN) with `fastupdate = off`.
   GinIndexKind : (ginKind : GinKind) -> (origins : List DeclPath) -> IndexKind s rg
+  ||| A partial B-tree expression index on one sum-arm field: `ON tbl ((((col).slot).field)) WHERE ((col).tag = tagCode)`.
+  SumFieldIndexKind : (tag : Desc.Name) -> (field : Desc.Name) -> (origins : List DeclPath) -> IndexKind s rg
 
 ||| An index of the checked catalogue `s`: its relation, its key columns in order (that relation's own), and why
 ||| it exists. No index stores INCLUDE columns: a column in an INCLUDE list that a write updates turns every such update
@@ -217,6 +221,7 @@ Eq (IndexKind s rg) where
     Yes _ => neToList a == neToList b
     No _ => False
   GinIndexKind ka a == GinIndexKind kb b = andB (ka == kb) (a == b)
+  SumFieldIndexKind ta fa oa == SumFieldIndexKind tb fb ob = andB (ta == tb) (andB (fa == fb) (oa == ob))
   _ == _ = False
 
 ||| Two indexes are one index: one relation, one column list in order, one reason.
@@ -240,6 +245,7 @@ isKeyIndex ix = case ix.indexKind of
   PartialKeyIndex _ _ => True
   PlannedIndex _ _ => False
   GinIndexKind _ _ => False
+  SumFieldIndexKind _ _ _ => False
 
 ||| The columns an index stores descending: none of a key's index.
 export
@@ -352,6 +358,11 @@ record Planned (0 s : CheckedSchema) (ds : List (SeekDemand s)) where
 -- ---------------------------------------------------------------------------------------------------------------
 -- Shapes: demands without their origins, normalized
 
+data SeekTag : Type where
+  TagBtree : SeekTag
+  TagGin : GinKind -> SeekTag
+  TagSumField : Desc.Name -> Desc.Name -> SeekTag
+
 -- A demand's shape on its relation `r`: its equality columns as a set (ascending by position), then its order columns
 -- past them, distinct, in order, each with whether it runs against the first order column's direction.
 record ShapeOn (0 s : CheckedSchema) (0 rg : Decl (envOf s) KRelation) where
@@ -360,19 +371,20 @@ record ShapeOn (0 s : CheckedSchema) (0 rg : Decl (envOf s) KRelation) where
   shapeTail : List (Column s rg, Bool)
   ||| Its literal bounds, distinct, ordered: which partial indexes serve it.
   shapeBounds : List (LiteralBound s rg)
-  ||| `Found k` for a GIN seek of kind `k`, `Missing` for a B-tree seek.
-  shapeGin : Lookup GinKind
+  ||| Whether this shape seeks a B-tree index, a GIN index, or a partial sum-arm field expression index.
+  shapeTag : SeekTag
 
 positions : List (Column s rg) -> List Nat
 positions = map columnPos
 
-ginTag : Lookup GinKind -> Nat
-ginTag Missing = 0
-ginTag (Found GinTrigram) = 1
-ginTag (Found GinSearch) = 2
+seekTagKey : SeekTag -> (Nat, String, String)
+seekTagKey TagBtree = (0, "", "")
+seekTagKey (TagGin GinTrigram) = (1, "", "")
+seekTagKey (TagGin GinSearch) = (2, "", "")
+seekTagKey (TagSumField tg fl) = (3, tg.text, fl.text)
 
 compareShape : ShapeOn s rg -> ShapeOn s rg -> Ordering
-compareShape a b = compare (ginTag a.shapeGin, positions a.shapeEq, tail a, map boundKey a.shapeBounds) (ginTag b.shapeGin, positions b.shapeEq, tail b, map boundKey b.shapeBounds)
+compareShape a b = compare (seekTagKey a.shapeTag, positions a.shapeEq, tail a, map boundKey a.shapeBounds) (seekTagKey b.shapeTag, positions b.shapeEq, tail b, map boundKey b.shapeBounds)
   where
     tail : ShapeOn s rg -> List (Nat, Bool)
     tail sh = map (\(c, d) => (columnPos c, d)) sh.shapeTail
@@ -399,13 +411,26 @@ orderedDistinct without cs = reverse (go cs [])
     go [] acc = acc
     go (c :: rest) acc = if elem (fst c) without || elem (fst c) (map fst acc) then go rest acc else go rest (c :: acc)
 
-ginKindOf : SeekDemand s -> Lookup GinKind
-ginKindOf d = case d.seekKind of
-  BtreeSeek => Missing
-  GinSeek gk _ => Found gk
+seekTagOf : SeekDemand s -> SeekTag
+seekTagOf d = case d.seekKind of
+  BtreeSeek => TagBtree
+  GinSeek gk _ => TagGin gk
+  SumFieldSeek tg fl => TagSumField tg fl
 
 isGinDemand : SeekDemand s -> Bool
-isGinDemand d = isFound (ginKindOf d)
+isGinDemand d = case d.seekKind of
+  GinSeek _ _ => True
+  _ => False
+
+isSumFieldDemand : SeekDemand s -> Bool
+isSumFieldDemand d = case d.seekKind of
+  SumFieldSeek _ _ => True
+  _ => False
+
+isSpecialDemand : SeekDemand s -> Bool
+isSpecialDemand d = case d.seekKind of
+  BtreeSeek => False
+  _ => True
 
 -- Flip every column direction in an order tail (a backward B-tree scan delivers the flipped directions).
 flipTail : List (Column s rg, Bool) -> List (Column s rg, Bool)
@@ -427,7 +452,7 @@ alignTail : List (Column s rg, Bool) -> List (Column s rg, Bool) -> List (Column
 alignTail q tail = if isPrefixOf q tail then tail else flipTail tail
 
 shapeOf : (d : SeekDemand s) -> ShapeOn s d.demandRel
-shapeOf d = let e = sortedSet d.eqCols in MkShapeOn e (canonicalTail (orderedDistinct e (rangeFirst d.range d.orderCols))) (sortedBounds d.literals) (ginKindOf d)
+shapeOf d = let e = sortedSet d.eqCols in MkShapeOn e (canonicalTail (orderedDistinct e (rangeFirst d.range d.orderCols))) (sortedBounds d.literals) (seekTagOf d)
   where
     -- a ranged column leads the tail; an order the range starts is kept after it, any other the range breaks
     rangeFirst : SeekRange s rg -> List (Column s rg, Bool) -> List (Column s rg, Bool)
@@ -454,15 +479,22 @@ servesOn cols pairs key sh =
 
 -- How an index of the shape's relation serves the shape.
 servesIndex : (ix : Index s) -> ix.indexRel = rg -> ShapeOn s rg -> Lookup (Serving, Nat)
-servesIndex ix@(MkIndex q cols kind) Refl sh = let pairs = indexPairs ix in case (kind, sh.shapeGin) of
-  (GinIndexKind gk _, Found sk) =>
+servesIndex ix@(MkIndex q cols kind) Refl sh = let pairs = indexPairs ix in case (kind, sh.shapeTag) of
+  (GinIndexKind gk _, TagGin sk) =>
     if gk == sk then (case (cols, sh.shapeEq) of
       (MkNonEmpty c [], [c']) => if c == c' then Found (ExactPrefix, 1) else Missing
       _ => Missing)
     else Missing
-  (GinIndexKind _ _, Missing) => Missing
-  (_, Found _) => Missing
-  (PartialKeyIndex _ sel, Missing) =>
+  (SumFieldIndexKind tg fl _, TagSumField stg sfl) =>
+    if andB (tg == stg) (fl == sfl) then (case (cols, sh.shapeEq) of
+      (MkNonEmpty c [], [c']) => if c == c' then Found (ExactPrefix, 1) else Missing
+      _ => Missing)
+    else Missing
+  (GinIndexKind _ _, _) => Missing
+  (SumFieldIndexKind _ _ _, _) => Missing
+  (_, TagGin _) => Missing
+  (_, TagSumField _ _) => Missing
+  (PartialKeyIndex _ sel, TagBtree) =>
     -- its selection implied by the seek's literal bounds, it serves the seek as its key does, the columns its selection
     -- binds by equality that the index itself does not hold left out of the seek's equality prefix (its rows all agree there)
     if all (impliesBound sh.shapeBounds) (neToList sel)
@@ -470,7 +502,7 @@ servesIndex ix@(MkIndex q cols kind) Refl sh = let pairs = indexPairs ix in case
                fixed = filter (\c => not (elem c cs)) (map (.boundCol) (filter (\b => opRank b.boundOp == 0) (neToList sel))) in
            servesOn cols pairs True ({ shapeEq $= filter (\c => not (elem c fixed)) } sh)
       else Missing
-  (_, Missing) => servesOn cols pairs (isKeyIndex ix) sh
+  (_, TagBtree) => servesOn cols pairs (isKeyIndex ix) sh
 
 -- The first index of the list serving the shape, with where it stands in the list and the proof it is the shape's
 -- relation's.
@@ -723,8 +755,8 @@ plannedGins s ds = concatMap buildRel (foldr add [] (sortBy byName (filter isGin
     byName a b = compare (declName (envOf s) a.demandRel) (declName (envOf s) b.demandRel)
 
     allCols : {0 q : Decl (envOf s) KRelation} -> List (Column s q) -> SeekKind s q -> List (Column s q, GinKind)
-    allCols _ BtreeSeek = []
     allCols eqs (GinSeek gk comps) = map (\c => (c, gk)) eqs ++ comps
+    allCols _ _ = []
 
     insertCols : DeclPath -> List (Column s rg, GinKind) -> TotalMap (Nat, GinKind) (Column s rg, List DeclPath) -> TotalMap (Nat, GinKind) (Column s rg, List DeclPath)
     insertCols o cs m = foldl (\acc, (c, gk) => insertWithMap (\(_, n), (oldC, oldOs) => (oldC, nub (oldOs ++ n))) (columnPos c, gk) (c, [o]) acc) m cs
@@ -737,6 +769,35 @@ plannedGins s ds = concatMap buildRel (foldr add [] (sortBy byName (filter isGin
 
     buildRel : RelGins s -> List (Index s)
     buildRel (MkRelGins rg m) = map (\((_, gk), (c, os)) => MkIndex rg (MkNonEmpty c []) (GinIndexKind gk os)) (mapToList m)
+
+record RelSumFields (0 s : CheckedSchema) where
+  constructor MkRelSumFields
+  sfRel : Decl (envOf s) KRelation
+  sfCols : TotalMap (Nat, String, String) (Column s sfRel, Desc.Name, Desc.Name, List DeclPath)
+
+plannedSumFields : (s : CheckedSchema) -> List (SeekDemand s) -> List (Index s)
+plannedSumFields s ds = concatMap buildRel (foldr add [] (sortBy byName (filter isSumFieldDemand ds)))
+  where
+    byName : SeekDemand s -> SeekDemand s -> Ordering
+    byName a b = compare (declName (envOf s) a.demandRel) (declName (envOf s) b.demandRel)
+
+    insertOne : DeclPath -> List (Column s rg) -> SeekKind s rg
+             -> TotalMap (Nat, String, String) (Column s rg, Desc.Name, Desc.Name, List DeclPath)
+             -> TotalMap (Nat, String, String) (Column s rg, Desc.Name, Desc.Name, List DeclPath)
+    insertOne o [c] (SumFieldSeek tg fl) m =
+      insertWithMap (\(_, _, _, n), (oldC, oldTg, oldFl, oldOs) => (oldC, oldTg, oldFl, nub (oldOs ++ n)))
+        (columnPos c, tg.text, fl.text) (c, tg, fl, [o]) m
+    insertOne _ _ _ m = m
+
+    add : SeekDemand s -> List (RelSumFields s) -> List (RelSumFields s)
+    add (MkSeekDemand q e _ _ _ o _ _ sk) (MkRelSumFields rg m :: gs) = case decEq q rg of
+      Yes Refl => MkRelSumFields rg (insertOne o e sk m) :: gs
+      No _ => MkRelSumFields q (insertOne o e sk emptyMap) :: MkRelSumFields rg m :: gs
+    add (MkSeekDemand q e _ _ _ o _ _ sk) [] = [MkRelSumFields q (insertOne o e sk emptyMap)]
+
+    buildRel : RelSumFields s -> List (Index s)
+    buildRel (MkRelSumFields rg m) =
+      map (\(_, (c, tg, fl, os)) => MkIndex rg (MkNonEmpty c []) (SumFieldIndexKind tg fl os)) (mapToList m)
 
 ||| An existing non-unique, non-partial B-tree index carried from a committed snapshot: its relation and ordered
 ||| `(column name, descending)` pairs.
@@ -889,7 +950,7 @@ dedupCandidates items =
 -- B-tree indexes.
 plannedForWith : IndexHistory -> (s : CheckedSchema) -> List (SeekDemand s) -> List (Index s) -> List (Index s)
 plannedForWith hist s ds keys =
-  concatMap planRelation (groupShapes (sortBy byName (filter (not . isGinDemand) ds))) ++ plannedGins s ds
+  concatMap planRelation (groupShapes (sortBy byName (filter (not . isSpecialDemand) ds))) ++ plannedGins s ds ++ plannedSumFields s ds
   where
     byName : SeekDemand s -> SeekDemand s -> Ordering
     byName a b = compare (declName (envOf s) a.demandRel) (declName (envOf s) b.demandRel)
@@ -946,6 +1007,9 @@ ownIndex s d = case d.seekKind of
   GinSeek gk _ => case d.eqCols of
     [c] => [MkIndex d.demandRel (MkNonEmpty c []) (GinIndexKind gk [d.origin])]
     _ => []
+  SumFieldSeek tg fl => case d.eqCols of
+    [c] => [MkIndex d.demandRel (MkNonEmpty c []) (SumFieldIndexKind tg fl [d.origin])]
+    _ => []
   BtreeSeek => let sh = shapeOf d in case plannedIndex s d.demandRel [d.origin] (ascending sh.shapeEq ++ sh.shapeTail) of
     Found ix => [ix]
     Missing => []
@@ -988,7 +1052,7 @@ rangeCols (RangeOn c) = [c]
 ||| otherwise. A demand on a relation the dependencies do not hold is the producer's bug.
 undigested : (s : CheckedSchema) -> Dependencies -> SeekDemand s -> Outcome ()
 undigested s deps d =
-  if isGinDemand d then Done () else
+  if isSpecialDemand d then Done () else
   let rel = declName (envOf s) d.demandRel in
   case lookupMap rel deps.relations of
     Missing => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation rel)))
@@ -1008,31 +1072,43 @@ undigested s deps d =
 -- Demands produced by `demandsOfRegion` are already trimmed to fit; a direct demand that exceeds PostgreSQL's B-tree
 -- limits is refused cleanly before synthesis, so `seeksFor` can never hit `IndexMissesDemand`.
 demandFits : (s : CheckedSchema) -> List (Index s) -> SeekDemand s -> Outcome ()
-demandFits s keys d =
-  if isGinDemand d then Done () else
-  let sh = shapeOf d in
-  if served keys sh then Done ()
-    else
-      let rel = declName (envOf s) d.demandRel
-          cols = sh.shapeEq ++ map fst sh.shapeTail
-          count = length cols
-          tooMany = case checkBool (pgIndexMaxKeys < saturateCount count) of
-                      IsTrue past => [MkRefusal (InDescription d.originAt) (KeyTooManyAttributes rel (saturateCount count) pgIndexMaxKeys past)]
-                      IsFalse _ => []
-          datums = map (\c => (columnName s c, columnDatum s c)) cols
-          unsized = concatMap (\(nm, kd) => case kd of
-                      Datum _ _ => []
-                      _ => [MkRefusal (InDescription d.originAt) (UndigestedText rel (identNameText nm))]) datums
-          sized = concatMap (\(nm, kd) => case kd of { Datum b al => [(nm, b, al)]; _ => [] }) datums
-          bytes = entryBytes (map (\(_, b, al) => (b, al)) sized)
-          tooWide = if null unsized
-                      then (case checkBool (pgBtreeMaxItemBytes < saturateCount bytes) of
-                              IsTrue past => [MkRefusal (InDescription d.originAt) (KeyTooWide rel (lookupElim "" identNameText (widestColumn sized)) (saturateCount bytes) pgBtreeMaxItemBytes past)]
-                              IsFalse _ => [])
-                      else []
-       in case tooMany ++ unsized ++ tooWide of
-            [] => Done ()
-            (r :: rs) => Refused (MkNonEmpty r rs)
+demandFits s keys d = case d.seekKind of
+  GinSeek _ _ => Done ()
+  SumFieldSeek tg fl =>
+    let rel = declName (envOf s) d.demandRel in
+    case d.eqCols of
+      [c] => case sumFieldDatum s c tg fl of
+        Datum b al =>
+          let bytes = entryBytes [(b, al)] in
+          case checkBool (pgBtreeMaxItemBytes < saturateCount bytes) of
+            IsTrue past => Refused (MkNonEmpty (MkRefusal (InDescription d.originAt) (KeyTooWide rel (columnText s c) (saturateCount bytes) pgBtreeMaxItemBytes past)) [])
+            IsFalse _ => Done ()
+        _ => Refused (MkNonEmpty (MkRefusal (InDescription d.originAt) (UndigestedText rel (columnText s c))) [])
+      _ => Done ()
+  BtreeSeek =>
+    let sh = shapeOf d in
+    if served keys sh then Done ()
+      else
+        let rel = declName (envOf s) d.demandRel
+            cols = sh.shapeEq ++ map fst sh.shapeTail
+            count = length cols
+            tooMany = case checkBool (pgIndexMaxKeys < saturateCount count) of
+                        IsTrue past => [MkRefusal (InDescription d.originAt) (KeyTooManyAttributes rel (saturateCount count) pgIndexMaxKeys past)]
+                        IsFalse _ => []
+            datums = map (\c => (columnName s c, columnDatum s c)) cols
+            unsized = concatMap (\(nm, kd) => case kd of
+                        Datum _ _ => []
+                        _ => [MkRefusal (InDescription d.originAt) (UndigestedText rel (identNameText nm))]) datums
+            sized = concatMap (\(nm, kd) => case kd of { Datum b al => [(nm, b, al)]; _ => [] }) datums
+            bytes = entryBytes (map (\(_, b, al) => (b, al)) sized)
+            tooWide = if null unsized
+                        then (case checkBool (pgBtreeMaxItemBytes < saturateCount bytes) of
+                                IsTrue past => [MkRefusal (InDescription d.originAt) (KeyTooWide rel (lookupElim "" identNameText (widestColumn sized)) (saturateCount bytes) pgBtreeMaxItemBytes past)]
+                                IsFalse _ => [])
+                        else []
+         in case tooMany ++ unsized ++ tooWide of
+              [] => Done ()
+              (r :: rs) => Refused (MkNonEmpty r rs)
 
 ||| Plans the indexes of an installation with optional history awareness (`IndexHistory`): its unique indexes
 ||| (`keyIndexesOf`), then the fewest secondary indexes serving every other demand, preserving prior column-order
@@ -1103,6 +1179,7 @@ export
 indexOnlyCovers : {d : SeekDemand s} -> (seek : PlannedSeek plan d) -> IndexOnlyDecision seek
 indexOnlyCovers seek = case (seekIndex seek).indexKind of
   GinIndexKind _ _ => VisitsHeap
+  SumFieldIndexKind _ _ _ => VisitsHeap
   _ =>
     case d.fetch of
       TargetRow => VisitsHeap
@@ -1248,7 +1325,7 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
         Missing => []
       _ => []
       where
-        sameDir : Direction -> Direction -> Bool
+        sameDir : Grizzle.Logical.Rel.Direction -> Grizzle.Logical.Rel.Direction -> Bool
         sameDir Asc Asc = True
         sameDir Desc Desc = True
         sameDir _ _ = False
@@ -1256,7 +1333,7 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
         -- each key a column of this atom, no text of no byte bound: its columns in order, each with whether it runs
         -- against the first key's direction (an index stores it descending, and is read forward for the first key's
         -- ascending, backward for its descending: one walk either way)
-        gatherOn : Direction -> List WantedKey -> Lookup (List (Bits32, Bool))
+        gatherOn : Grizzle.Logical.Rel.Direction -> List WantedKey -> Lookup (List (Bits32, Bool))
         gatherOn _ [] = Found []
         gatherOn d (ColumnKey b c _ e :: rest) =
           if andB (b == atomPosition a) (not (isText c)) then mapLookup ((c, not (sameDir d e)) ::) (gatherOn d rest) else Missing
@@ -1527,7 +1604,7 @@ export
 writeDemands : {0 r : Roster} -> (s : CheckedSchema) -> (WriteIR r) -> Outcome (List (SeekDemand s))
 writeDemands s w = mapOutcome concat (gatherAll keyProbe (writeChanges w))
   where
-    keyed : ChangeOp -> Bool
+    keyed : Grizzle.Logical.Write.ChangeOp -> Bool
     keyed (InsertOp FirstWriterWins) = True
     keyed (InsertOp RefuseConflict) = False
     keyed PutOp = True
@@ -1548,7 +1625,7 @@ writeDemands s w = mapOutcome concat (gatherAll keyProbe (writeChanges w))
                                 (columnsAt s rg (sortedBits (map cast (seekOf c.op (neToList pk)))))
         else Done []
       where
-        seekOf : ChangeOp -> List Nat -> List Nat
+        seekOf : Grizzle.Logical.Write.ChangeOp -> List Nat -> List Nat
         seekOf (DeleteUnderOp UnderPrimaryLead) pk = take (length (attributes c.inputHeading)) pk
         seekOf (DeleteUnderOp (UnderSecondaryCols cols)) _ = neToList cols
         seekOf _ pk = pk

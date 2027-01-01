@@ -736,6 +736,11 @@ indexName s ix@(MkIndex r _ kind) =
         let col = fst (neHead (indexColumns s ix)) in
         case plannedIndexName (OnUserFts t col) (ftsDefinitionOf logical t col) of
           Found n => Done (spellIn (UserSchema l) (plannedObj n))
+          Missing => ice (Unadmitted (AdmittedWidth MIndex (SubjectRelation q)))
+      SumFieldIndexKind tg fl _ =>
+        let col = fst (neHead (indexColumns s ix)) in
+        case contentIndexName (sumFieldDefinitionOf logical t col tg fl) of
+          Found n => Done (spellIn (UserSchema l) (plannedObj n))
           Missing => ice (Unadmitted (AdmittedWidth MIndex (SubjectRelation q))))))
   where
     -- what identifies a planned index: its logical layer, table and columns, each with its direction (stable across SET SCHEMA)
@@ -749,6 +754,9 @@ indexName s ix@(MkIndex r _ kind) =
     ftsDefinitionOf : IdentName -> IdentName -> IdentName -> Bytes
     ftsDefinitionOf l t col =
       bytesFromUtf8 (identNameText l ++ "." ++ identNameText t ++ "(" ++ identNameText col ++ " gin)")
+    sumFieldDefinitionOf : IdentName -> IdentName -> IdentName -> Name -> Name -> Bytes
+    sumFieldDefinitionOf l t col tg fl =
+      bytesFromUtf8 (identNameText l ++ "." ++ identNameText t ++ "(" ++ identNameText col ++ "." ++ tg.text ++ "." ++ fl.text ++ " sumfield)")
 
 ||| A unique index over a base relation's selected rows: CREATE UNIQUE INDEX <name> ON <table> (<keys>) WHERE <selection>,
 ||| named as its constraint (ConstraintName.uniqueIndexIdent), so a duplicate among the selected rows is 23505 under that name
@@ -789,19 +797,19 @@ partialKeyIndexes s render = mapOutcome concat (traverseO perRelation (declarati
     perRelation r = mapOutcome concat (traverseO (one r) (uniqueIndexesOf s r))
 
 -- A planned index's object; a key's index is its key constraint's own, no object of its own.
-indexOf : (s : CheckedSchema) -> Index s -> Outcome (List IndexObj)
-indexOf _ (MkIndex _ _ PrimaryKeyIndex) = Done []
-indexOf _ (MkIndex _ _ (UniqueKeyIndex _)) = Done []
+indexOf : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> Index s -> Outcome (List IndexObj)
+indexOf _ _ (MkIndex _ _ PrimaryKeyIndex) = Done []
+indexOf _ _ (MkIndex _ _ (UniqueKeyIndex _)) = Done []
 -- a partial key's index is created by partialKeyIndexes, every partial key's, whether it serves seeks or not
-indexOf _ (MkIndex _ _ (PartialKeyIndex _ _)) = Done []
-indexOf s ix@(MkIndex r _ (PlannedIndex _ _)) =
+indexOf _ _ (MkIndex _ _ (PartialKeyIndex _ _)) = Done []
+indexOf s _ ix@(MkIndex r _ (PlannedIndex _ _)) =
   let q = declName (envOf s) r in
   andThen (indexName s ix) (\n =>
   andThen (schemaIdent s q.schema) (\l => andThen (user q.name.userNameText) (\t =>
     mapOutcome (\i => [i])
       (btree n.name (spellIn (UserSchema l) (UserRelation t))
         (neMap (\(u, d) => KeyColumn (spell (UserColumn u)) DefaultOpClass (if d then SortDesc else SortAsc)) (indexColumns s ix))))))
-indexOf s ix@(MkIndex r _ (GinIndexKind gk _)) =
+indexOf s _ ix@(MkIndex r _ (GinIndexKind gk _)) =
   let q = declName (envOf s) r
       col = fst (neHead (indexColumns s ix))
       op = case gk of
@@ -811,6 +819,18 @@ indexOf s ix@(MkIndex r _ (GinIndexKind gk _)) =
   andThen (schemaIdent s q.schema) (\l => andThen (user q.name.userNameText) (\t =>
     Done [MkIndexObj n.name (spellIn (UserSchema l) (UserRelation t))
             (GinIndex (MkNonEmpty (KeyColumn (spell (UserColumn col)) op SortAsc) []) GinFastUpdateOff Refl) AllRows])))
+indexOf s render ix@(MkIndex r (MkNonEmpty c _) (SumFieldIndexKind tg fl _)) =
+  let q = declName (envOf s) r
+      defRender = definitional render
+      colSql = EUnqualCol (defRender.catAttribute (Authored (columnName s c))) in
+  andThen (indexName s ix) (\n =>
+  andThen (schemaIdent s q.schema) (\l => andThen (user q.name.userNameText) (\t =>
+  andThen (defRender.catSums.sumField (columnType s c) colSql tg fl) (\fldExpr =>
+  andThen (defRender.catSums.sumTagOf (columnType s c) tg) (\tagLit =>
+    let pred = EBinOp OpEq (defRender.catSums.sumTag colSql) tagLit in
+    Done [MkIndexObj n.name (spellIn (UserSchema l) (UserRelation t))
+            (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyExpr fldExpr DefaultOpClass) []) [] Refl)
+            (Partial pred)])))))
 
 -- The schema's objects ------------------------------------------------------------------------------------------------
 
@@ -902,7 +922,7 @@ schemaObjects cs cb render ip sp fills =
   andThen (both unbuiltO (both schemasO (both (typeObjects cs cb render) relsO))) (\(_, schs, types, rels) =>
   andThen (fillsAfterReads (concatMap fst rels)) (\tables =>
   mapOutcome (\(ixs, pks) => MkSchemaObjects schs types.domains types.sums tables (concatMap snd rels) (concat ixs ++ pks))
-    (both (traverseO (indexOf cs) ip.indexes) (partialKeyIndexes cs render))))
+    (both (traverseO (indexOf cs render) ip.indexes) (partialKeyIndexes cs render))))
   where
     -- the tables in their order, each table a fill fills created after every table its fill reads (a stored relation
     -- read over another's table): definitions are stratified, so a round always takes one, a stuck round the engine's bug

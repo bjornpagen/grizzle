@@ -80,9 +80,9 @@ public export
 data ProbeAnswers : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> Type where
   ArrivingRows : (key : List1 SqlIdent) -> ProbeAnswers ip ar
   ChildrenAt : (child : QualIdent) -> (childIndex : Index s) -> (childIndexIdent : QualIdent) -> (0 member : Elem childIndex ip.indexes)
-            -> (pairs : List1 (SqlIdent, SqlIdent)) -> (childFilter : List (SqlExpr ar NotNull)) -> (key : List1 SqlIdent) -> ProbeAnswers ip ar
+            -> (pairs : List (SqlIdent, SqlIdent)) -> (childFilter : List (SqlExpr ar NotNull)) -> (key : List1 SqlIdent) -> ProbeAnswers ip ar
   ChildrenOfKeyed : (child : QualIdent) -> (childIndex : Index s) -> (childIndexIdent : QualIdent) -> (0 member : Elem childIndex ip.indexes)
-                 -> (keyPairs : List1 (SqlIdent, SqlIdent)) -> (checkPairs : List1 (SqlExpr ar NotNull, SqlIdent))
+                 -> (keyPairs : List (SqlIdent, SqlIdent)) -> (checkPairs : List1 (SqlExpr ar NotNull, SqlIdent))
                  -> (childFilter : List (SqlExpr ar NotNull)) -> (key : List1 SqlIdent) -> ProbeAnswers ip ar
 
 ||| The data-changing statement a planned query feeds. An INSERT reads the planned query as the fenced subquery
@@ -733,11 +733,19 @@ projectDml _ st (DmlLockingProbe parent occ _ pairIdent _ lockPairs parentProjec
     answering (ArrivingRows key) =
       MkSelectCore SelectAll (map (\k => SelectExpr (ECol r k) (Labelled k)) key) [FromCte qs r] (WhereExpr (unheldBy r lockPairs ::: [])) [] NoHaving
     answering (ChildrenAt child _ _ _ cpairs childFilter key) =
+      let plainConds = map (\(v, k) => Holds (EBinOp OpEq (ECol c k) (ECol r v))) cpairs
+          conds = case plainConds ++ map Holds childFilter of
+            (h :: t) => h ::: (t ++ [unheldBy r lockPairs])
+            [] => unheldBy r lockPairs ::: [] in
       MkSelectCore SelectDistinctAll (map (\k => SelectExpr (ECol c k) (Labelled k)) key) [FromCte qs r, FromTable (Named child) c]
-        (WhereExpr (Holds (conjAll1 (map (\(v, k) => EBinOp OpEq (ECol c k) (ECol r v)) cpairs)) ::: (map Holds childFilter ++ [unheldBy r lockPairs]))) [] NoHaving
+        (WhereExpr conds) [] NoHaving
     answering (ChildrenOfKeyed child _ _ _ keyPairs checkPairs childFilter key) =
+      let plainConds = map (\(v, k) => Holds (EBinOp OpEq (ECol c k) (ECol r v))) keyPairs
+          conds = case plainConds ++ map Holds childFilter of
+            (h :: t) => h ::: (t ++ [unheldByExpr checkPairs])
+            [] => unheldByExpr checkPairs ::: [] in
       MkSelectCore SelectDistinctAll (map (\k => SelectExpr (ECol c k) (Labelled k)) key) [FromCte qs r, FromTable (Named child) c]
-        (WhereExpr (Holds (conjAll1 (map (\(v, k) => EBinOp OpEq (ECol c k) (ECol r v)) keyPairs)) ::: (map Holds childFilter ++ [unheldByExpr checkPairs]))) [] NoHaving
+        (WhereExpr conds) [] NoHaving
     lockAdvice : List AdviceItem
     lockAdvice =
       let dT = MkAdviceTarget qd (Subplan ql)

@@ -54,6 +54,7 @@ import Grizzle.Logical.SetWiseCheck
 import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Computed
 import Grizzle.Check.Schema.Keys
+import Grizzle.Check.Schema.Predecessor
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Analysis.Catalogue
@@ -206,7 +207,7 @@ public export
 data LawShape : (0 r : Roster) -> Type where
   RowRule : (h : Heading r) -> (ins : LoadInsert {r} h) -> (fails : Expr {r} [h] TyBool) -> LawShape r
   Included : (ch : Heading r) -> (children : List (Source r ch)) -> (childKey : NonEmpty Nat) -> (ph : Heading r)
-          -> (parents : List (Source r ph)) -> (pairs : NonEmpty (Nat, Nat)) -> (judged : Judged) -> LawShape r
+          -> (parents : List (Source r ph)) -> (pairs : NonEmpty ProbePair) -> (judged : Judged) -> LawShape r
   Rejected : (dh : Heading r) -> (arrivals : List (Source r dh)) -> (key : NonEmpty Nat) -> (rejects : Expr {r} [dh] TyBool) -> LawShape r
   KeyHeld : (dh : Heading r) -> (rows : List (Source r dh)) -> (key : NonEmpty Nat) -> (others : NonEmpty Nat) -> LawShape r
   MultiIncluded : (ch : Heading r) -> (child : List1 (LoadArm {r} ch)) -> (childKey : NonEmpty Nat) -> (ph : Heading r)
@@ -352,7 +353,8 @@ loadLaws cs cat ins probes =
         let ph = heading (envOf cs) p in
         andThen (constraintRefIdent cs fk.constraint) $ \n =>
         mapOutcome (\parents => MkLaw (MkWitness SqlForeignKeyViolation (ConstraintTarget n)) True OwnGroup
-                                  (Included w.targetHeading [FromWriter hw w [] w.full] w.key ph parents fk.pairs (AtInsertOf w.change)))
+                                  (Included w.targetHeading [FromWriter hw w [] w.full] w.key ph parents
+                                     (neMap (\(c, p) => MkProbePair c AsValue p AsValue) fk.pairs) (AtInsertOf w.change)))
           (armSources cat ins (tableArm fk.parent ph))
 
     grouped : List (Law R) -> List (Law R)
@@ -490,7 +492,9 @@ loadLaws cs cat ins probes =
         if all isSingleArm (forget child) && all isSingleArm (forget parent)
           then andThen (sources child) $ \cs' =>
                mapOutcome (\ps => MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (Included ch (arrivalsOf cs') key ph ps pairs AtCommit)) (sources parent)
-          else Done (MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (MultiIncluded ch child key ph parent pairs ins))
+          else if all (\pp => case (pp.childRead, pp.parentRead) of { (AsValue, AsValue) => True; _ => False }) (neToList pairs)
+            then Done (MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (MultiIncluded ch child key ph parent (neMap (\pp => (pp.childAt, pp.parentAt)) pairs) ins))
+            else ice (Unproduced ShapeNotProjecting WholeInstallation)
       ProbeRejects ref dh arms key rejects =>
         andThen (constraintRefIdent cs ref) $ \n =>
         if all isSingleArm (forget arms)
@@ -1060,27 +1064,60 @@ tableNeed cs k q t a ps vals residual = case relationNamed cs q of
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
   Found rg => mapOutcome (\cs' => TableNeed k rg t a (zip cs' (neToList vals)) residual) (gatherAll (columnAtPos cs rg) (neToList ps))
 
--- A table source's rows at `path` holding `vals` at positions `ps`. An imported closed publisher relation is probed
--- through its consumer law barrier view (`ImportNeed`), seeking the publisher's key index.
-tableHoldingNeed : (cs : CheckedSchema) -> {0 h : Heading (rosterOf (envOf cs))} -> Stages (rosterOf (envOf cs)) -> List Nat -> LawAsk
-                -> NonEmpty Nat -> NonEmpty (SqlExpr 0 NotNull) -> Source (rosterOf (envOf cs)) h -> Outcome (Need cs)
-tableHoldingNeed cs sts path k ps vals src =
-  let a = aliasAt path in
-  andThen (sourceAt sts a src) $ \s => case s of
-    TableAt q t keep _ plain =>
-      andThen (plain ps) $ \pp =>
-      case relationNamed cs q of
-        Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
-        Found rg => case definition cs rg of
-          ImportedFrom _ => case lookupMap q sts.lawImports of
-            Found (MkImportTarget view (SeeksKey pubIx _)) =>
-              andThen (gatherAll (columnAtPos cs rg) (neToList pp)) $ \cols =>
-              let eqs = zipWith (\c, v => eq (ECol a (sts.catalogue.catAttribute (Authored (columnName cs c)))) v) cols (neToList vals)
-                  fence = aliasAt (path ++ [90]) in
-              Done (ImportNeed k q view pubIx a fence (eqs ++ keep))
-            _ => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
-          _ => tableNeed cs k q t a pp vals keep
-    StagedAt _ _ _ _ => ice (Unproduced ShapeNotProjecting WholeInstallation)
+-- A table source's rows at `path` holding `vals` at `pairs`'s parent readings. Plain parent columns become `TableNeed`
+-- seek bindings (`bound`) or `ImportNeed` key equalities; any parent-side `AsSumField` pair becomes a residual equality
+-- (the parent arm-tag guard is already in `keep`). An inclusion whose parent side reads ONLY `AsSumField` columns has no
+-- B-tree seek column and is refused cleanly (`NotImplemented LoadWrite`).
+tableHoldingNeed : (cs : CheckedSchema) -> {0 h : Heading (rosterOf (envOf cs))} -> Stages (rosterOf (envOf cs))
+                -> JsonPath -> (ph : Heading (rosterOf (envOf cs))) -> List Nat -> LawAsk
+                -> NonEmpty ProbePair -> NonEmpty (SqlExpr 0 NotNull) -> Source (rosterOf (envOf cs)) h -> Outcome (Need cs)
+tableHoldingNeed cs sts at ph path k pairs vals src =
+  let a = aliasAt path
+      paired = zip (neToList pairs) (neToList vals)
+      plainPaired = concatMap pickPlain paired
+      sumPaired = concatMap pickSum paired in
+  case plainPaired of
+    [] => Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented LoadWrite)) [])
+    ((p0, v0) :: pRest) =>
+      let pPos = MkNonEmpty p0 (map fst pRest)
+          pVals = MkNonEmpty v0 (map snd pRest) in
+      andThen (sourceAt sts a src) $ \s => case s of
+        TableAt q t keep _ plain =>
+          andThen (plain pPos) $ \pp =>
+          case relationNamed cs q of
+            Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+            Found rg =>
+              andThen (gatherAll (sumEq rg plain) sumPaired) $ \sumEqs =>
+              let resKeep = keep ++ sumEqs in
+              case definition cs rg of
+                ImportedFrom _ => case lookupMap q sts.lawImports of
+                  Found (MkImportTarget view (SeeksKey pubIx _)) =>
+                    andThen (gatherAll (columnAtPos cs rg) (neToList pp)) $ \cols =>
+                    let eqs = zipWith (\c, v => eq (ECol a (sts.catalogue.catAttribute (Authored (columnName cs c)))) v) cols (neToList pVals)
+                        fence = aliasAt (path ++ [90]) in
+                    Done (ImportNeed k q view pubIx a fence (eqs ++ resKeep))
+                  _ => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+                _ => tableNeed cs k q t a pp pVals resKeep
+        StagedAt _ _ _ _ => ice (Unproduced ShapeNotProjecting WholeInstallation)
+  where
+    pickPlain : (ProbePair, SqlExpr 0 NotNull) -> List (Nat, SqlExpr 0 NotNull)
+    pickPlain (pp, v) = case pp.parentRead of
+      AsSumField _ _ => []
+      _ => [(pp.parentAt, v)]
+
+    pickSum : (ProbePair, SqlExpr 0 NotNull) -> List (Nat, Desc.Name, Desc.Name, SqlExpr 0 NotNull)
+    pickSum (pp, v) = case pp.parentRead of
+      AsSumField tg fl => [(pp.parentAt, tg, fl, v)]
+      _ => []
+
+    sumEq : (rg : Decl (envOf cs) KRelation) -> (NonEmpty Nat -> Outcome (NonEmpty Nat))
+         -> (Nat, Desc.Name, Desc.Name, SqlExpr 0 NotNull) -> Outcome (SqlExpr 0 NotNull)
+    sumEq rg plain (pos, tg, fl, v) =
+      andThen (plain (MkNonEmpty pos [])) $ \pp =>
+      andThen (columnAtPos cs rg (neHead pp)) $ \c =>
+      andThen (atPos WholeInstallation ph.attributes pos) $ \att =>
+      mapOutcome (\pf => eq pf v)
+        (sts.catalogue.catSums.sumField att.attributeTy (ECol (aliasAt path) (sts.catalogue.catAttribute (Authored (columnName cs c)))) tg fl)
 
 -- A table source's rows at `path` holding `ks` at the key with another row at `others` (x's there: `qs`).
 tableOtherNeed : (cs : CheckedSchema) -> {h : Heading (rosterOf (envOf cs))} -> Stages (rosterOf (envOf cs)) -> List Nat -> NonEmpty Nat -> NonEmpty Nat
@@ -4108,6 +4145,32 @@ fkMergeFreshQuery freshCte violCte pkLs =
      ++ selectSelvesNE u pkLs)
     (FromJoin (InnerJoin joinCond) (FromCte freshCte u) (FromCte violCte w)) NoWhere
 
+-- Extract one pair's child-side SQL expression (applying `AsSumField` extraction and any `AsPredecessor` shift so the
+-- parent column stays unshifted for B-tree index seeks).
+childPairValue : Stages r -> Heading r -> List (SqlExpr 0 NotNull) -> ProbePair -> Outcome (SqlExpr 0 NotNull)
+childPairValue sts ch cols pp =
+  andThen (atPos WholeInstallation cols pp.childAt) $ \raw =>
+  andThen (atPos WholeInstallation ch.attributes pp.childAt) $ \att =>
+  andThen (case pp.childRead of
+             AsSumField tg fl => sts.catalogue.catSums.sumField att.attributeTy raw tg fl
+             _ => Done raw) $ \v =>
+  case (pp.childRead, pp.parentRead) of
+    (AsPredecessor, AsValue) => Done (EBinOp OpSub v (ELit (LitInt 1)))
+    (AsPredecessor, AsSumField _ _) => Done (EBinOp OpSub v (ELit (LitInt 1)))
+    (AsValue, AsPredecessor) => Done (EBinOp OpAdd v (ELit (LitInt 1)))
+    (AsSumField _ _, AsPredecessor) => Done (EBinOp OpAdd v (ELit (LitInt 1)))
+    _ => Done v
+
+-- Extract one pair's staged parent-side SQL expression (`AsSumField` extracts the arm field; `AsPredecessor` is shifted
+-- on the child side by `childPairValue`).
+parentPairValue : Stages r -> Heading r -> List (SqlExpr 0 NotNull) -> ProbePair -> Outcome (SqlExpr 0 NotNull)
+parentPairValue sts ph cols pp =
+  andThen (atPos WholeInstallation cols pp.parentAt) $ \raw =>
+  andThen (atPos WholeInstallation ph.attributes pp.parentAt) $ \att =>
+  case pp.parentRead of
+    AsSumField tg fl => sts.catalogue.catSums.sumField att.attributeTy raw tg fl
+    _ => Done raw
+
 -- Pure SQL builder for windowed Included CTE (small top-level definition for fast Idris elaboration).
 inclWinQuery : List (Nat, Bool) -> NE SqlIdent -> Nat -> SelectStmt 0
 inclWinQuery parentMeta kLs m =
@@ -4225,28 +4288,41 @@ lawCores cs sts at law grp (MkLaw _ _ _ shape) = case shape of
     guardedBy (FromTable _ _ _ _ _) cores = Done cores
     child : Source (rosterOf (envOf cs)) ch -> Outcome (List (Core cs))
     child c = case shape of
-      Included _ _ childKey _ parents pairs judged =>
+      Included ch' _ childKey ph parents pairs judged =>
         andThen (sourceAt sts aliasX c) $ \s => case s of
           TableAt _ _ _ _ _ => Done []
           StagedAt st keeps cols childWriter =>
             andThen (atEach WholeInstallation cols childKey) $ \ks =>
-            andThen (atEach WholeInstallation cols (neMap fst pairs)) $ \vals =>
+            andThen (gatherAllNE (childPairValue sts ch' cols) pairs) $ \vals =>
             let tables = filter (not . isWriter) parents
                 writersIn = filter isWriter parents
-                rank = (case judged of { AtInsertOf _ => col aliasX sts.ordinal; AtCommit => unranked }) in
+                rank = (case judged of { AtInsertOf _ => col aliasX sts.ordinal; AtCommit => unranked })
+                hasSumChild = any (\pp => case pp.childRead of { AsSumField _ _ => True; _ => False }) (neToList pairs) in
             case (judged, writersIn) of
               (AtCommit, []) =>
-                andThen (guardsOf childWriter) $ \gs =>
-                andThen (gatherAll (\(i, p) => tableHoldingNeed cs sts [1, i] Lacking (neMap snd pairs) vals p) (numberedFrom 0 tables)) $ \inTables =>
-                Done [plainCore grp rank law True (keyText childKey ks) st keeps (inTables ++ gs)]
+                if hasSumChild
+                  then let kLabels = colsFrom 4 pairs in
+                       andThen (guardNeeds cs sts [50] aliasX childWriter) $ \cgs =>
+                       andThen (gatherAll (\(i, p) => tableHoldingNeed cs sts at ph [1, i] Lacking pairs (neCols aliasX kLabels) p) (numberedFrom 0 tables)) $ \inTables =>
+                       let arm0 = StageArmNeed (armCteAlias 0)
+                                    (selectAs (col aliasX sts.document) (fcol 0)
+                                     ::: [ selectAs (ELit (LitBool True)) (fcol 1), selectAs rank (fcol 2)
+                                         , selectAs (keyText childKey ks) (fcol 3) ]
+                                     ++ selectList vals kLabels)
+                                    st aliasX (notE (col aliasX sts.settled) :: keeps) cgs in
+                       Done [WindowCore grp law [arm0] (armCteAlias 0)
+                               (col aliasX (fcol 0)) (col aliasX (fcol 2)) (col aliasX (fcol 3)) (col aliasX (fcol 1)) [] inTables]
+                  else andThen (guardsOf childWriter) $ \gs =>
+                       andThen (gatherAll (\(i, p) => tableHoldingNeed cs sts at ph [1, i] Lacking pairs vals p) (numberedFrom 0 tables)) $ \inTables =>
+                       Done [plainCore grp rank law True (keyText childKey ks) st keeps (inTables ++ gs)]
               (AtInsertOf _, []) =>
                 let cq = insTarget childWriter
                     a = neLen (insKey childWriter)
-                    m = neLen (neMap fst pairs)
+                    m = neLen pairs
                     pkLs = colsFrom 6 (insKey childWriter)
-                    valLs = colsFrom (6 + a) (neMap fst pairs) in
+                    valLs = colsFrom (6 + a) pairs in
                 andThen (guardNeeds cs sts [50] aliasX childWriter) $ \cgs =>
-                andThen (gatherAll (\(i, p) => tableHoldingNeed cs sts [1, i] Lacking (neMap snd pairs) (neCols aliasX valLs) p) (numberedFrom 0 tables)) $ \inTables =>
+                andThen (gatherAll (\(i, p) => tableHoldingNeed cs sts at ph [1, i] Lacking pairs (neCols aliasX valLs) p) (numberedFrom 0 tables)) $ \inTables =>
                 andThen (tableNeed cs Lacking cq (sts.catalogue.catTable cq) (aliasAt [2, 0]) (insKey childWriter) (neCols aliasX pkLs) []) $ \pkTableNone =>
                 let arm0 = StageArmNeed (armCteAlias 0)
                              (selectAs (col aliasX sts.document) (fcol 0)
@@ -4268,8 +4344,8 @@ lawCores cs sts at law grp (MkLaw _ _ _ shape) = case shape of
                 Done [WindowCore grp law [arm0, c0, c1, c2, c3] (winCteAlias 3)
                         (col aliasX (fcol 0)) (col aliasX (fcol 2)) (col aliasX (fcol 3)) (col aliasX (fcol 1)) [] []]
               (AtCommit, _ :: _) =>
-                let m = neLen (neMap fst pairs)
-                    kLabels = colsFrom 4 (neMap fst pairs) in
+                let m = neLen pairs
+                    kLabels = colsFrom 4 pairs in
                 andThen (guardNeeds cs sts [50] aliasX childWriter) $ \cgs =>
                 let arm0 = StageArmNeed (armCteAlias 0)
                              (selectAs (col aliasX sts.document) (fcol 0)
@@ -4277,23 +4353,23 @@ lawCores cs sts at law grp (MkLaw _ _ _ shape) = case shape of
                                   , selectAs (keyText childKey ks) (fcol 3) ]
                               ++ selectList vals kLabels)
                              st aliasX (notE (col aliasX sts.settled) :: keeps) cgs in
-                andThen (gatherAll (parentArm kLabels (neMap snd pairs)) (numberedFrom 1 writersIn)) $ \pArms =>
+                andThen (gatherAll (parentArm ph kLabels pairs) (numberedFrom 1 writersIn)) $ \pArms =>
                 let meta = map (\(i, p) => (i, ownCounts judged p)) (numberedFrom 1 writersIn)
                     winCte = PlainCteNeed (winCteAlias 0) (inclWinQuery meta kLabels m) in
                 mapOutcome (\inTables => [WindowCore grp law (arm0 :: pArms ++ [winCte]) (winCteAlias 0)
                                             (col aliasX (fcol 0)) (col aliasX (fcol 2)) (col aliasX (fcol 3)) (col aliasX (fcol 1)) [] inTables])
-                  (gatherAll (\(i, p) => tableHoldingNeed cs sts [1, i] Lacking (neMap snd pairs) (neCols aliasX kLabels) p) (numberedFrom 0 tables))
+                  (gatherAll (\(i, p) => tableHoldingNeed cs sts at ph [1, i] Lacking pairs (neCols aliasX kLabels) p) (numberedFrom 0 tables))
               (AtInsertOf _, _ :: _) =>
                 let cq = insTarget childWriter
                     a = neLen (insKey childWriter)
-                    m = neLen (neMap fst pairs)
+                    m = neLen pairs
                     pkLs = colsFrom 6 (insKey childWriter)
-                    kLabels = colsFrom 4 (neMap fst pairs)
-                    valLs = colsFrom (6 + a) (neMap fst pairs)
+                    kLabels = colsFrom 4 pairs
+                    valLs = colsFrom (6 + a) pairs
                     kArm0 = S (length writersIn) in
                 andThen (guardNeeds cs sts [50] aliasX childWriter) $ \cgs =>
-                andThen (gatherAll (parentArm kLabels (neMap snd pairs)) (numberedFrom 1 writersIn)) $ \pArms =>
-                andThen (gatherAll (\(i, p) => tableHoldingNeed cs sts [1, i] Lacking (neMap snd pairs) (neCols aliasX kLabels) p) (numberedFrom 0 tables)) $ \inTables =>
+                andThen (gatherAll (parentArm ph kLabels pairs) (numberedFrom 1 writersIn)) $ \pArms =>
+                andThen (gatherAll (\(i, p) => tableHoldingNeed cs sts at ph [1, i] Lacking pairs (neCols aliasX kLabels) p) (numberedFrom 0 tables)) $ \inTables =>
                 andThen (tableNeed cs Lacking cq (sts.catalogue.catTable cq) (aliasAt [2, 0]) (insKey childWriter) (neCols aliasX pkLs) []) $ \pkTableNone =>
                 let arm0 = StageArmNeed (armCteAlias 0)
                              (selectAs (col aliasX sts.document) (fcol 0)
@@ -4322,8 +4398,8 @@ lawCores cs sts at law grp (MkLaw _ _ _ shape) = case shape of
                         (col aliasX (fcol 0)) (col aliasX (fcol 2)) (col aliasX (fcol 3)) (col aliasX (fcol 1)) [] []]
       _ => Done []
       where
-        parentArm : {0 ph : Heading (rosterOf (envOf cs))} -> NonEmpty SqlIdent -> NonEmpty Nat -> (Nat, Source (rosterOf (envOf cs)) ph) -> Outcome (CteNeed cs)
-        parentArm kLs pPos (i, p) =
+        parentArm : (ph' : Heading (rosterOf (envOf cs))) -> NonEmpty SqlIdent -> NonEmpty ProbePair -> (Nat, Source (rosterOf (envOf cs)) ph') -> Outcome (CteNeed cs)
+        parentArm ph' kLs pps (i, p) =
           andThen (sourceAt sts aliasX p) $ \sp => case sp of
             TableAt _ _ _ _ _ => ice (Unproduced ShapeNotProjecting WholeInstallation)
             StagedAt pst pkeeps pcols py =>
@@ -4335,7 +4411,7 @@ lawCores cs sts at law grp (MkLaw _ _ _ shape) = case shape of
                        , selectAs (ECast (ELit (LitText (pgText ""))) (TyBuiltin TText)) (fcol 3) ]
                    ++ selectList yv kLs)
                   pst aliasX pkeeps pgs)
-                (atEach WholeInstallation pcols pPos)
+                (gatherAllNE (parentPairValue sts ph' pcols) pps)
     rejected : (dh : Heading (rosterOf (envOf cs))) -> NonEmpty Nat -> Expr {r = rosterOf (envOf cs)} [dh] TyBool -> Source (rosterOf (envOf cs)) dh -> Outcome (List (Core cs))
     rejected dh key rejects (FromWriter hw w keep cols) =
         andThen (sourceAt sts aliasX (FromWriter hw w keep cols)) $ \s => case s of

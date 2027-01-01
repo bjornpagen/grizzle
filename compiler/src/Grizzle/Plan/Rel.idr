@@ -1120,11 +1120,14 @@ tableAccessesWith {r} {fv} pidx inp region atom visitsOf outerRels atomRel i rel
                   foldl (\acc, c => combineAccessPin acc (seekPins.ginPin gk (columnAt c))) NoPin d.eqCols
                 BtreeSeek =>
                   foldl (\acc, c => combineAccessPin acc (seekPins.eqPin c)) NoPin eqKeyCols
+                SumFieldSeek _ _ =>
+                  foldl (\acc, c => combineAccessPin acc (seekPins.eqPin c)) NoPin eqKeyCols
             nKind : NeedsPinKind
             nKind = if isNil needs then NeedsEquality
                     else case d.seekKind of
                       GinSeek _ _ => NeedsEquality
                       BtreeSeek => needsKindOf p.outer eqKeyCols
+                      SumFieldSeek _ _ => needsKindOf p.outer eqKeyCols
             walks : List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl))
             walks = map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex sk) (seekMember sk) (MkSeekProof d sk Refl rs) onRel ident scanDir shape reads))
                                  needs nKind vis
