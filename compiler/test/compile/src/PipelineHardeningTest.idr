@@ -48,7 +48,13 @@ nLedger = MkName "TimebackExportLedger" Refl
 nQRef = MkName "TimebackExportQuestionRef" Refl
 nQRefLedgerFk = MkName "TimebackExportQuestionRefLedgerFk" Refl
 
-nStudentId, nSittingId, nPubId, nEventId, nQPos, nLabel, nCode : Name
+nItemSnap, nSnapRec, nItemSnapSlotFk, nSnapRecSnapFk : Name
+nItemSnap = MkName "ItemSnapshot" Refl
+nSnapRec = MkName "SnapshotRecord" Refl
+nItemSnapSlotFk = MkName "ItemSnapshotSlotFk" Refl
+nSnapRecSnapFk = MkName "SnapshotRecordSnapshotFk" Refl
+
+nStudentId, nSittingId, nPubId, nEventId, nQPos, nLabel, nCode, nSnapSeq, nFieldKey : Name
 nStudentId = MkName "studentId" Refl
 nSittingId = MkName "sittingId" Refl
 nPubId = MkName "publicAssignmentId" Refl
@@ -56,10 +62,15 @@ nEventId = MkName "eventId" Refl
 nQPos = MkName "questionPosition" Refl
 nLabel = MkName "label" Refl
 nCode = MkName "code" Refl
+nSnapSeq = MkName "snapshotSeq" Refl
+nFieldKey = MkName "fieldKey" Refl
 
-nReadSlotsByPubId, nReadExports : Name
+nReadSlotsByPubId, nReadExports, nReadAnswersSnaps, nReadAnswersSnapsBySlot, nReadAnswersRecs : Name
 nReadSlotsByPubId = MkName "readOwnSlotsByPublicId" Refl
 nReadExports = MkName "readSittingTimebackExports" Refl
+nReadAnswersSnaps = MkName "readSittingAnswersSnapshots" Refl
+nReadAnswersSnapsBySlot = MkName "readSittingAnswersSnapshotsBySlot" Refl
+nReadAnswersRecs = MkName "readSittingAnswersRecords" Refl
 
 pos4 : PositiveInt
 pos4 = MkPositiveInt 4 Refl
@@ -111,6 +122,27 @@ qRefRel =
         , MkBaseAttribute nQPos tInt8 WritingCaller
         , MkBaseAttribute nLabel tText64 WritingCaller ]))
 
+itemSnapRel : RelationDesc
+itemSnapRel =
+  MkRelation nItemSnap
+    (DefinitionBase (MkNonEmpty nStudentId [nSittingId, nQPos, nSnapSeq]) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nStudentId tInt8 WritingCaller)
+        [ MkBaseAttribute nSittingId tInt8 WritingCaller
+        , MkBaseAttribute nQPos tInt8 WritingCaller
+        , MkBaseAttribute nSnapSeq tInt8 WritingCaller
+        , MkBaseAttribute nLabel tText64 WritingCaller ]))
+
+snapRecRel : RelationDesc
+snapRecRel =
+  MkRelation nSnapRec
+    (DefinitionBase (MkNonEmpty nStudentId [nSittingId, nQPos, nSnapSeq, nFieldKey]) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nStudentId tInt8 WritingCaller)
+        [ MkBaseAttribute nSittingId tInt8 WritingCaller
+        , MkBaseAttribute nQPos tInt8 WritingCaller
+        , MkBaseAttribute nSnapSeq tInt8 WritingCaller
+        , MkBaseAttribute nFieldKey tText64 WritingCaller
+        , MkBaseAttribute nCode tText64 WritingCaller ]))
+
 sittingPubKey : ConstraintDesc
 sittingPubKey =
   MkConstraint nSittingPubKey Disclosed
@@ -129,6 +161,20 @@ qRefLedgerFk =
     (RuleInclusion
       (MkSide nQRef (MkNonEmpty (TermAttribute nStudentId) [TermAttribute nEventId]) [])
       (MkSide nLedger (MkNonEmpty (TermAttribute nStudentId) [TermAttribute nEventId]) []))
+
+itemSnapSlotFk : ConstraintDesc
+itemSnapSlotFk =
+  MkConstraint nItemSnapSlotFk Disclosed
+    (RuleInclusion
+      (MkSide nItemSnap (MkNonEmpty (TermAttribute nStudentId) [TermAttribute nSittingId, TermAttribute nQPos]) [])
+      (MkSide nSittingSlot (MkNonEmpty (TermAttribute nStudentId) [TermAttribute nSittingId, TermAttribute nQPos]) []))
+
+snapRecSnapFk : ConstraintDesc
+snapRecSnapFk =
+  MkConstraint nSnapRecSnapFk Disclosed
+    (RuleInclusion
+      (MkSide nSnapRec (MkNonEmpty (TermAttribute nStudentId) [TermAttribute nSittingId, TermAttribute nQPos, TermAttribute nSnapSeq]) [])
+      (MkSide nItemSnap (MkNonEmpty (TermAttribute nStudentId) [TermAttribute nSittingId, TermAttribute nQPos, TermAttribute nSnapSeq]) []))
 
 -- Case 1a: Sitting(publicAssignmentId = $1, studentId = $2) JOIN SittingSlot(studentId = $2, sittingId = Sitting.sittingId)
 -- ORDER BY label ASC, code ASC, questionPosition ASC
@@ -179,19 +225,97 @@ qReadExports =
       (MkNonEmpty (MkOrdering nEventId Ascending) [MkOrdering nQPos Ascending]))
     [] [] PremiseNone
 
+-- Case 2a: Same-scope unbounded equijoin SittingSlot(studentId=$2, sittingId=$1) JOIN ItemSnapshot(studentId=$2, sittingId=$1, questionPosition)
+-- Both sides share leading (studentId, sittingId) PrefixSeek ordered by questionPosition ASC -> streaming MERGE_JOIN_PLAIN, NEVER O(N^2) NESTED_LOOP_PLAIN.
+qReadAnswersSnaps : QueryDesc
+qReadAnswersSnaps =
+  MkQuery nReadAnswersSnaps Many
+    [ MkParam nSittingId (ParamScalar tInt8)
+    , MkParam nStudentId (ParamScalar tInt8) ]
+    (RelOrder
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nSittingSlot)
+              [ MkBinding nStudentId (ExprParam nStudentId)
+              , MkBinding nSittingId (ExprParam nSittingId) ]
+          , MkAtom (SourceRelation nItemSnap)
+              [ MkBinding nStudentId (ExprParam nStudentId)
+              , MkBinding nSittingId (ExprParam nSittingId)
+              , MkBinding nQPos (ExprAttribute (safeNat 0) nQPos) ] ]
+          []
+          (MkNonEmpty (MkProjected nQPos (HeadTerm (ExprAttribute (safeNat 0) nQPos)))
+            [ MkProjected nSnapSeq (HeadTerm (ExprAttribute (safeNat 1) nSnapSeq))
+            , MkProjected nCode (HeadTerm (ExprAttribute (safeNat 0) nCode))
+            , MkProjected nLabel (HeadTerm (ExprAttribute (safeNat 1) nLabel)) ]))
+        []))
+      (MkNonEmpty (MkOrdering nQPos Ascending) [MkOrdering nSnapSeq Ascending]))
+    [] [] PremiseNone
+
+-- Case 2b: Same-scope unbounded equijoin ordered only by questionPosition (SittingSlot outer -> ItemSnapshot inner MERGE_JOIN_PLAIN(g__1))
+qReadAnswersSnapsBySlot : QueryDesc
+qReadAnswersSnapsBySlot =
+  MkQuery nReadAnswersSnapsBySlot Many
+    [ MkParam nSittingId (ParamScalar tInt8)
+    , MkParam nStudentId (ParamScalar tInt8) ]
+    (RelOrder
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nSittingSlot)
+              [ MkBinding nStudentId (ExprParam nStudentId)
+              , MkBinding nSittingId (ExprParam nSittingId) ]
+          , MkAtom (SourceRelation nItemSnap)
+              [ MkBinding nStudentId (ExprParam nStudentId)
+              , MkBinding nSittingId (ExprParam nSittingId)
+              , MkBinding nQPos (ExprAttribute (safeNat 0) nQPos) ] ]
+          []
+          (MkNonEmpty (MkProjected nQPos (HeadTerm (ExprAttribute (safeNat 0) nQPos)))
+            [ MkProjected nSnapSeq (HeadTerm (ExprAttribute (safeNat 1) nSnapSeq))
+            , MkProjected nCode (HeadTerm (ExprAttribute (safeNat 0) nCode))
+            , MkProjected nLabel (HeadTerm (ExprAttribute (safeNat 1) nLabel)) ]))
+        []))
+      (MkNonEmpty (MkOrdering nQPos Ascending) []))
+    [] [] PremiseNone
+
+-- Case 2c: Same-scope unbounded equijoin SittingSlot(studentId=$2, sittingId=$1) JOIN SnapshotRecord(studentId=$2, sittingId=$1, questionPosition)
+qReadAnswersRecs : QueryDesc
+qReadAnswersRecs =
+  MkQuery nReadAnswersRecs Many
+    [ MkParam nSittingId (ParamScalar tInt8)
+    , MkParam nStudentId (ParamScalar tInt8) ]
+    (RelOrder
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nSittingSlot)
+              [ MkBinding nStudentId (ExprParam nStudentId)
+              , MkBinding nSittingId (ExprParam nSittingId) ]
+          , MkAtom (SourceRelation nSnapRec)
+              [ MkBinding nStudentId (ExprParam nStudentId)
+              , MkBinding nSittingId (ExprParam nSittingId)
+              , MkBinding nQPos (ExprAttribute (safeNat 0) nQPos) ] ]
+          []
+          (MkNonEmpty (MkProjected nQPos (HeadTerm (ExprAttribute (safeNat 0) nQPos)))
+            [ MkProjected nSnapSeq (HeadTerm (ExprAttribute (safeNat 1) nSnapSeq))
+            , MkProjected nFieldKey (HeadTerm (ExprAttribute (safeNat 1) nFieldKey))
+            , MkProjected nCode (HeadTerm (ExprAttribute (safeNat 1) nCode)) ]))
+        []))
+      (MkNonEmpty (MkOrdering nQPos Ascending) [MkOrdering nSnapSeq Ascending, MkOrdering nFieldKey Ascending]))
+    [] [] PremiseNone
+
 joinOrderSchema : SchemaDesc
 joinOrderSchema =
   MkSchema nRoot noNames [] [] []
-    [sittingRel, sittingSlotRel, ledgerRel, qRefRel]
-    [sittingPubKey, slotSittingFk, qRefLedgerFk]
+    [sittingRel, sittingSlotRel, ledgerRel, qRefRel, itemSnapRel, snapRecRel]
+    [sittingPubKey, slotSittingFk, qRefLedgerFk, itemSnapSlotFk, snapRecSnapFk]
     [] [] []
     [ MkPolicy nApp nSitting PolicyAll
     , MkPolicy nApp nSittingSlot PolicyAll
     , MkPolicy nApp nLedger PolicyAll
-    , MkPolicy nApp nQRef PolicyAll ]
-    [qReadSlotsByPubId, qReadExports]
+    , MkPolicy nApp nQRef PolicyAll
+    , MkPolicy nApp nItemSnap PolicyAll
+    , MkPolicy nApp nSnapRec PolicyAll ]
+    [qReadSlotsByPubId, qReadExports, qReadAnswersSnaps, qReadAnswersSnapsBySlot, qReadAnswersRecs]
     [] []
-    [MkPrincipal nApp [] [nReadSlotsByPubId, nReadExports] [] [] [] [] [] []]
+    [MkPrincipal nApp [] [nReadSlotsByPubId, nReadExports, nReadAnswersSnaps, nReadAnswersSnapsBySlot, nReadAnswersRecs] [] [] [] [] [] []]
     [MkLoginRole nAppLogin (MkNonEmpty nApp []) pos4 pos1000]
     [] [] [] [] []
 
@@ -249,7 +373,7 @@ assertLacks label needle hay =
 
 checkJoinOrder : (0 pg : Pg19Assumed) -> Either String ()
 checkJoinOrder pg = do
-  js <- compileJs pg "joinOrder" joinOrderSchema [nReadSlotsByPubId, nReadExports]
+  js <- compileJs pg "joinOrder" joinOrderSchema [nReadSlotsByPubId, nReadExports, nReadAnswersSnaps, nReadAnswersSnapsBySlot, nReadAnswersRecs]
   slotsLine <- findLine "export const readOwnSlotsByPublicId" js
   assertHas "readOwnSlotsByPublicId" "JOIN_ORDER(g__0 g__1)" slotsLine
   assertHas "readOwnSlotsByPublicId" "Sitting__SittingPublicAssignmentIdKey__key" slotsLine
@@ -262,6 +386,20 @@ checkJoinOrder pg = do
   assertHas "readSittingTimebackExports" "TimebackExportQuestionRef__pkey" exportsLine
   assertHas "readSittingTimebackExports" "NESTED_LOOP_PLAIN(g__1)" exportsLine
   assertLacks "readSittingTimebackExports" "JOIN_ORDER(g__1 g__0)" exportsLine
+  snapsLine <- findLine "export const readSittingAnswersSnapshots " js
+  assertHas "readSittingAnswersSnapshots" "MERGE_JOIN_PLAIN(" snapsLine
+  assertHas "readSittingAnswersSnapshots" "ItemSnapshot__pkey" snapsLine
+  assertHas "readSittingAnswersSnapshots" "SittingSlot__pkey" snapsLine
+  assertLacks "readSittingAnswersSnapshots" "NESTED_LOOP_PLAIN(" snapsLine
+  snapsSlotLine <- findLine "export const readSittingAnswersSnapshotsBySlot" js
+  assertHas "readSittingAnswersSnapshotsBySlot" "JOIN_ORDER(g__0 g__1)" snapsSlotLine
+  assertHas "readSittingAnswersSnapshotsBySlot" "MERGE_JOIN_PLAIN(g__1)" snapsSlotLine
+  assertLacks "readSittingAnswersSnapshotsBySlot" "NESTED_LOOP_PLAIN(" snapsSlotLine
+  recsLine <- findLine "export const readSittingAnswersRecords" js
+  assertHas "readSittingAnswersRecords" "MERGE_JOIN_PLAIN(" recsLine
+  assertHas "readSittingAnswersRecords" "SnapshotRecord__pkey" recsLine
+  assertHas "readSittingAnswersRecords" "SittingSlot__pkey" recsLine
+  assertLacks "readSittingAnswersRecords" "NESTED_LOOP_PLAIN(" recsLine
 
 main : IO ()
 main = do

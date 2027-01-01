@@ -448,6 +448,23 @@ materializes NestedLoopMemoize = 1
 materializes MergeJoinMaterialize = 1
 materializes _ = 0
 
+||| Join-method preference rank given the outer input's row class: a bounded outer prefers an index nested loop; an
+||| unbounded outer prefers a streaming merge join over a nested loop when both sides already arrive ordered on the join
+||| key (so PG19 runs one linear pass instead of risking an unparameterized O(N^2) rescan).
+joinMethodCost : RowsClass -> JoinMethod -> Nat
+joinMethodCost BoundedRows NestedLoopPlain = 0
+joinMethodCost BoundedRows HashJoin = 1
+joinMethodCost BoundedRows MergeJoinPlain = 2
+joinMethodCost BoundedRows NestedLoopMemoize = 3
+joinMethodCost BoundedRows NestedLoopMaterialize = 4
+joinMethodCost BoundedRows MergeJoinMaterialize = 5
+joinMethodCost UnboundedRows MergeJoinPlain = 0
+joinMethodCost UnboundedRows HashJoin = 1
+joinMethodCost UnboundedRows NestedLoopPlain = 2
+joinMethodCost UnboundedRows NestedLoopMemoize = 3
+joinMethodCost UnboundedRows NestedLoopMaterialize = 4
+joinMethodCost UnboundedRows MergeJoinMaterialize = 5
+
 joinCost : {0 rg : JoinRegion {r} ip fv n} -> PlanKey -> JoinMethod -> JoinShape -> ProbeMode -> CardBound -> Cand {r} rg -> Cand {r} rg -> PlanCost
 joinCost pk m sh probed rows o i =
   MkPlanCost
@@ -460,7 +477,7 @@ joinCost pk m sh probed rows o i =
     (o.cost.cappedWork + i.cost.cappedWork + (if isConstantBound o.rows then o.rows.factor else 0))
     (o.cost.heapFetches + i.cost.heapFetches)
     (o.cost.materializations + i.cost.materializations + materializes m + (if madeUnique sh then 1 else 0))
-    (o.cost.methodRank + i.cost.methodRank + methodCost m)
+    (o.cost.methodRank + i.cost.methodRank + joinMethodCost (rowsClass o.rows) m)
     pk
   where
     -- the rows the inner side visits under this join: once per outer row for a plain or memoized nested loop (a
@@ -928,22 +945,23 @@ combinePair rg preEdges emptyStore frozen (m, rc0) (s1, s2) =
           oIsUnit = o.sized.deg == 0 && o.sized.count == 1
           nlWork = if oIsUnit then addWork o.cost.work i.cost.work
                    else addWork o.cost.work (timesWork o.sized i.cost.work)
-          mk : JoinMethod -> List (SortKey n) -> Integer -> Growth -> Work -> Nat -> Nat -> Nat -> Cand {r} rg
-          mk m ord om g w passes mats mRank =
+          mk : JoinMethod -> List (SortKey n) -> Integer -> Growth -> Work -> Nat -> Nat -> Cand {r} rg
+          mk m ord om g w passes mats =
             let pk = JoinKey (methodCost m) shCode o.planKey i.planKey
+                mRank = baseMethod + joinMethodCost oClass m
                 cost = MkPlanCost g baseWorst baseMinEq w baseOuters passes baseCapped baseHeap mats mRank pk
              in MkCand (Join m sh.shape sh.preds o.plan i.plan) s params consumed outRels rows sz szHash ord om False False o.lead pk (growthRank g) cost fences
        in case probed of
             True =>
               let gNl = joinGrowthOf NestedLoopPlain Probed ld oClass iClass o.cost.growth i.cost.growth
-                  b1 = keepBestInStore bkt (mk NestedLoopPlain keepOrd keepOm gNl nlWork basePasses baseMats baseMethod)
+                  b1 = keepBestInStore bkt (mk NestedLoopPlain keepOrd keepOm gNl nlWork basePasses baseMats)
                in if andB hashOk (subsetOf i.params o.outRels)
                     then let gMem = joinGrowthOf NestedLoopMemoize Probed ld oClass iClass o.cost.growth i.cost.growth
-                          in keepBestInStore b1 (mk NestedLoopMemoize keepOrd keepOm gMem nlWork basePasses (S baseMats) (baseMethod + 3))
+                          in keepBestInStore b1 (mk NestedLoopMemoize keepOrd keepOm gMem nlWork basePasses (S baseMats))
                     else b1
             False =>
               let gNl = joinGrowthOf NestedLoopPlain NotProbed ld oClass iClass o.cost.growth i.cost.growth
-                  b1 = keepBestInStore bkt (mk NestedLoopPlain keepOrd keepOm gNl nlWork basePasses baseMats baseMethod)
+                  b1 = keepBestInStore bkt (mk NestedLoopPlain keepOrd keepOm gNl nlWork basePasses baseMats)
                   b2 = if i.isMatCte then b1
                        else
                          let gMat = joinGrowthOf NestedLoopMaterialize NotProbed ld oClass iClass o.cost.growth i.cost.growth in
@@ -953,20 +971,20 @@ combinePair rg preEdges emptyStore frozen (m, rc0) (s1, s2) =
                                            ShapeInner => sz
                                            _ => timesMonomial o.sized i.sized
                                matWork = addWork o.cost.work (addWork i.cost.work (oneWork matTerm))
-                            in keepBestInStore b1 (mk NestedLoopMaterialize keepOrd keepOm gMat matWork basePasses (S baseMats) (baseMethod + 4))
+                            in keepBestInStore b1 (mk NestedLoopMaterialize keepOrd keepOm gMat matWork basePasses (S baseMats))
                in if not hashOk then b2
                   else
                     let nonNlWork = if oIsUnit then nlWork else addWork o.cost.work i.cost.work
                         gMax = maxGrowth o.cost.growth i.cost.growth
                         hashPasses = if isBounded i.rows then basePasses else S basePasses
-                        b3 = keepBestInStore b2 (mk HashJoin [] 0 gMax nonNlWork hashPasses (S baseMats) (baseMethod + 1))
+                        b3 = keepBestInStore b2 (mk HashJoin [] 0 gMax nonNlWork hashPasses (S baseMats))
                         ordered = if o.ordMask == 0 || i.ordMask == 0 then False
                                   else any (\(lk, rk) => andB (isOrderPrefix lk o.ordering) (isOrderPrefix rk i.ordering)) equis
                      in if not ordered then b3
                         else
-                          let b4 = keepBestInStore b3 (mk MergeJoinMaterialize keepOrd keepOm gMax nonNlWork basePasses (S baseMats) (baseMethod + 5))
+                          let b4 = keepBestInStore b3 (mk MergeJoinMaterialize keepOrd keepOm gMax nonNlWork basePasses (S baseMats))
                            in if i.restorable
-                                then keepBestInStore b4 (mk MergeJoinPlain keepOrd keepOm gMax nonNlWork basePasses baseMats (baseMethod + 2))
+                                then keepBestInStore b4 (mk MergeJoinPlain keepOrd keepOm gMax nonNlWork basePasses baseMats)
                                 else b4
 
     foldInnerCands : Bool -> Bool -> List (List (SortKey n), List (SortKey n)) -> RelSet n -> RelSet n -> RelSet n
