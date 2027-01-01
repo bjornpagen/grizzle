@@ -502,6 +502,7 @@ const sqlToolSession = (options: SqlToolOptions): SqlToolSession => {
 export interface PgPoolClientLike {
 	readonly query: (query: PgQuery) => Promise<PgResult | Arr.NonEmptyReadonlyArray<PgResult>>
 	readonly release: Pg.PoolClient["release"]
+	readonly on: (event: "error", listener: (err: Error) => void) => unknown
 }
 
 /** Minimal structural `Pg.Pool` surface leased by `poolTransportOf` (real `Pg.Pool` satisfies it directly). */
@@ -530,10 +531,13 @@ const releasePooledClient = (client: PgPoolClientLike, how: "clean" | "destroy")
 
 /**
  * A scoped pooled transport over a node-postgres `Pool` (Vercel Fluid Compute over a transaction pooler such as
- * PlanetScale `:6432`): registers `pool.on("error")` so idle resets never crash Node, calls `host.attachPool(pool)`
- * (`attachDatabasePool` from `@vercel/functions`) once before any checkout, tags first checkout as `Fresh` and
- * subsequent reuses as `Warm`, passes `release(err)` + stream destroy on broken clients, evicts stale `Warm` clients
- * on `acquireFresh` (reads only; writes never call `acquireFresh`), and ends the pool on scope close.
+ * PlanetScale `:6432`): registers `pool.on("error")` so idle resets never crash Node, registers one persistent
+ * `client.on("error")` per checked-out `PoolClient` (since `pg-pool` removes its idle listener on checkout while
+ * `pg` `Client._handleErrorEvent` unconditionally emits `"error"` on socket faults during checkout), calls
+ * `host.attachPool(pool)` (`attachDatabasePool` from `@vercel/functions`) once before any checkout, tags first
+ * checkout as `Fresh` and subsequent reuses as `Warm`, passes `release(err)` + stream destroy on broken clients,
+ * evicts stale `Warm` clients on `acquireFresh` (reads only; writes never call `acquireFresh`), and ends the pool
+ * on scope close.
  */
 export const poolTransportOf = <C extends PgPoolClientLike, P extends PgPoolLike<C>>(
 	pool: P,
@@ -556,12 +560,15 @@ export const poolTransportOf = <C extends PgPoolClientLike, P extends PgPoolLike
 				let cancelled = false
 				pool.connect().then(
 					(client) => {
+						const isWarm = seenClients.has(client)
+						if (!isWarm) {
+							seenClients.add(client)
+							client.on("error", () => undefined)
+						}
 						if (cancelled) {
 							releasePooledClient(client, "destroy")
 							return
 						}
-						const isWarm = seenClients.has(client)
-						seenClients.add(client)
 						resume(
 							Effect.succeed({
 								client,

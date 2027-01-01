@@ -13,6 +13,7 @@
  *
  * Oracle: pure fake `Pg.Pool` + protocol assertions over `read` and `write`.
  */
+import { EventEmitter } from "node:events"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
@@ -100,6 +101,9 @@ interface FakePoolClient {
 	readonly id: number
 	readonly query: (q: PgQuery) => Promise<PgResult>
 	readonly release: Pg.PoolClient["release"]
+	readonly on: (event: "error", listener: (err: Error) => void) => unknown
+	readonly emitError: (err: Error) => void
+	readonly errorListenerCount: () => number
 	readonly connection: { readonly stream: { readonly destroy: () => void } }
 	readonly releasedWith: Array<Error | boolean | undefined>
 	readonly streamDestroyed: () => boolean
@@ -129,6 +133,7 @@ const makeFakePool = (): FakePoolHarness => {
 
 	const makeClient = (): FakePoolClient => {
 		const id = nextId++
+		const emitter = new EventEmitter()
 		const releasedWith: Array<Error | boolean | undefined> = []
 		const queriesSent: Array<string> = []
 		let destroyed = false
@@ -136,6 +141,11 @@ const makeFakePool = (): FakePoolHarness => {
 			id,
 			releasedWith,
 			queriesSent,
+			on: (event, listener) => emitter.on(event, listener),
+			emitError: (err) => {
+				emitter.emit("error", err)
+			},
+			errorListenerCount: () => emitter.listenerCount("error"),
 			streamDestroyed: () => destroyed,
 			connection: {
 				stream: {
@@ -248,7 +258,8 @@ export const vercelPoolReusesWarmClientsDestroysBrokenAndNeverRetriesWrites = pr
 				"readRecoversWarmToFresh",
 				"writeNeverSentTwice",
 				"interruptDestroysLateClient",
-				"vercelBackgroundAbsorbsDefects"
+				"vercelBackgroundAbsorbsDefects",
+				"checkedOutClientErrorDoesNotCrash"
 			] as const)
 		)
 	})),
@@ -459,6 +470,27 @@ export const vercelPoolReusesWarmClientsDestroysBrokenAndNeverRetriesWrites = pr
 								)
 								break
 							}
+							case "checkedOutClientErrorDoesNotCrash": {
+								const lease = yield* transport.acquire
+								const client = harness.clients[0]
+								assert.ok(client !== undefined, "checked-out client exists")
+								assert.equal(
+									client.errorListenerCount(),
+									1,
+									"poolTransportOf attaches one persistent error listener per PoolClient"
+								)
+								client.emitError(new Error("ECONNRESET while checked out"))
+								yield* lease.release("clean")
+								const warm = yield* transport.acquire
+								assert.equal(
+									client.errorListenerCount(),
+									1,
+									"re-acquiring a warm client does not stack duplicate error listeners"
+								)
+								client.emitError(new Error("EPIPE on warm checkout"))
+								yield* warm.release("destroy")
+								break
+							}
 						}
 
 						const layerAttached: Array<Pg.Pool> = []
@@ -492,7 +524,7 @@ export const vercelPoolReusesWarmClientsDestroysBrokenAndNeverRetriesWrites = pr
 			kind: "specification",
 			name: "Vercel Pg.Pool transport: attachPool once, warm reuse, release(err) on failure, read-only Warm->Fresh recovery, write never sent twice, zero leak on interrupt, CopyDb refused"
 		},
-		box: "all 6 Vercel pool scenarios",
+		box: "all 7 Vercel pool scenarios",
 		kept: [],
 		kills: []
 	}
