@@ -197,6 +197,9 @@ data IndexKind : (0 s : CheckedSchema) -> (0 rg : Decl (envOf s) KRelation) -> T
   ||| constraint, whose selection is a conjunction of literal bounds; it serves a seek whose own literal bounds imply
   ||| every conjunct (impliesBound).
   PartialKeyIndex : (key : Decl (envOf s) KConstraint) -> (selection : NonEmpty (LiteralBound s rg)) -> IndexKind s rg
+  ||| A partial unique key over a single sum-arm field whose selection is solely `ESumTag(col) = tag`: created by
+  ||| `Ddl.Objects.partialKeyIndexes`, serves `SumFieldSeek tag field` on `col` as `KeyPrefix`.
+  PartialSumKeyIndex : (key : Decl (envOf s) KConstraint) -> (tag : Desc.Name) -> (field : Desc.Name) -> IndexKind s rg
   ||| A GIN index (`GinTrigram`: `pg_trgm` `gin_trgm_ops`; `GinSearch`: built-in `tsvector` GIN) with `fastupdate = off`.
   GinIndexKind : (ginKind : GinKind) -> (origins : List DeclPath) -> IndexKind s rg
   ||| A partial B-tree expression index on one sum-arm field: `ON tbl ((((col).slot).field)) WHERE ((col).tag = tagCode)`.
@@ -219,6 +222,9 @@ Eq (IndexKind s rg) where
   PlannedIndex a d == PlannedIndex b e = andB (a == b) (d == e)
   PartialKeyIndex k a == PartialKeyIndex l b = case decEq k l of
     Yes _ => neToList a == neToList b
+    No _ => False
+  PartialSumKeyIndex k ta fa == PartialSumKeyIndex l tb fb = case decEq k l of
+    Yes _ => andB (ta == tb) (fa == fb)
     No _ => False
   GinIndexKind ka a == GinIndexKind kb b = andB (ka == kb) (a == b)
   SumFieldIndexKind ta fa oa == SumFieldIndexKind tb fb ob = andB (ta == tb) (andB (fa == fb) (oa == ob))
@@ -243,6 +249,7 @@ isKeyIndex ix = case ix.indexKind of
   PrimaryKeyIndex => True
   UniqueKeyIndex _ => True
   PartialKeyIndex _ _ => True
+  PartialSumKeyIndex _ _ _ => True
   PlannedIndex _ _ => False
   GinIndexKind _ _ => False
   SumFieldIndexKind _ _ _ => False
@@ -485,12 +492,18 @@ servesIndex ix@(MkIndex q cols kind) Refl sh = let pairs = indexPairs ix in case
       (MkNonEmpty c [], [c']) => if c == c' then Found (ExactPrefix, 1) else Missing
       _ => Missing)
     else Missing
+  (PartialSumKeyIndex _ tg fl, TagSumField stg sfl) =>
+    if andB (tg == stg) (fl == sfl) then (case (cols, sh.shapeEq) of
+      (MkNonEmpty c [], [c']) => if c == c' then Found (KeyPrefix, 1) else Missing
+      _ => Missing)
+    else Missing
   (SumFieldIndexKind tg fl _, TagSumField stg sfl) =>
     if andB (tg == stg) (fl == sfl) then (case (cols, sh.shapeEq) of
       (MkNonEmpty c [], [c']) => if c == c' then Found (ExactPrefix, 1) else Missing
       _ => Missing)
     else Missing
   (GinIndexKind _ _, _) => Missing
+  (PartialSumKeyIndex _ _ _, _) => Missing
   (SumFieldIndexKind _ _ _, _) => Missing
   (_, TagGin _) => Missing
   (_, TagSumField _ _) => Missing
@@ -680,17 +693,45 @@ selectionBounds s rg sel = case boundsOf (conjuncts (tupleCheckPred sel)) of
       (Found b, Found bs) => Found (b :: bs)
       _ => Missing
 
--- The partial keys of a relation whose selection is a conjunction of literal bounds (selectionBounds), each its index; a
--- partial key of any other selection stays its DDL's alone (Ddl.Objects.partialKeyIndexes) and serves no seek.
+-- Whether a partial key's selection consists solely of `ESumTag(col) = tag` conjuncts (one or more identical tag
+-- guards, with no other unproved predicates).
+soleSumTagSelection : (s : CheckedSchema) -> (rg : Decl (envOf s) KRelation)
+                   -> Column s rg -> Desc.Name -> TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) rg) -> Bool
+soleSumTagSelection s rg col tg sel = case conjuncts (tupleCheckPred sel) of
+  [] => False
+  (e :: es) => all isTagConjunct (e :: es)
+  where
+    litMatchesHandle : Desc.Name -> Literal -> Bool
+    litMatchesHandle h (LitText t) = t == h.text
+    litMatchesHandle h (LitTyped t) = t == h.text
+    litMatchesHandle _ _ = False
+
+    isTagConjunct : Expr {r = rosterOf (envOf s)} [heading (envOf s) rg] TyBool -> Bool
+    isTagConjunct expr = case literalComparisonRead expr of
+      AgainstLiteral (ESumTag _ (ECol _ (MkColIx p _ _))) CmpEq (TyEnum _) lit =>
+        p == columnPos col && litMatchesHandle tg lit
+      _ => case expr of
+        EIn (ESumTag _ (ECol _ (MkColIx p _ _))) lit [] =>
+          p == columnPos col && litMatchesHandle tg lit
+        _ => False
+
+-- The partial keys of a relation whose selection is a conjunction of literal bounds (selectionBounds) or a sole sum-tag
+-- guard over a single sum-arm field (`PartialSumKeyIndex`), each its index; a partial key of any other selection stays
+-- its DDL's alone (Ddl.Objects.partialKeyIndexes) and serves no seek.
 partialKeysOn : (s : CheckedSchema) -> (rg : Decl (envOf s) KRelation) -> List (Index s)
 partialKeysOn s rg = concatMap one (declarations (envOf s) KConstraint)
   where
     one : Decl (envOf s) KConstraint -> List (Index s)
     one k = case constraintRole s k of
       PartialKeyOf q terms sel => case decEq q rg of
-        Yes _ => case (allPlainKeyTerms terms, selectionBounds s q sel) of
-          (Found cols, Found bs) => [MkIndex q cols (PartialKeyIndex k bs)]
-          _ => []
+        Yes _ => case terms of
+          MkNonEmpty (KeySumField c tg fl) [] =>
+            if soleSumTagSelection s q c tg sel
+              then [MkIndex q (MkNonEmpty c []) (PartialSumKeyIndex k tg fl)]
+              else []
+          _ => case (allPlainKeyTerms terms, selectionBounds s q sel) of
+            (Found cols, Found bs) => [MkIndex q cols (PartialKeyIndex k bs)]
+            _ => []
         No _ => []
       -- a hierarchy's slots over its members (its partial unique index, Ddl.Objects.partialKeyIndexes)
       HierarchyOf h => case decEq h.relation rg of
@@ -775,8 +816,9 @@ record RelSumFields (0 s : CheckedSchema) where
   sfRel : Decl (envOf s) KRelation
   sfCols : TotalMap (Nat, String, String) (Column s sfRel, Desc.Name, Desc.Name, List DeclPath)
 
-plannedSumFields : (s : CheckedSchema) -> List (SeekDemand s) -> List (Index s)
-plannedSumFields s ds = concatMap buildRel (foldr add [] (sortBy byName (filter isSumFieldDemand ds)))
+plannedSumFields : (s : CheckedSchema) -> List (Index s) -> List (SeekDemand s) -> List (Index s)
+plannedSumFields s keys ds =
+  concatMap buildRel (foldr add [] (sortBy byName (filter (\d => isSumFieldDemand d && not (served keys (shapeOf d))) ds)))
   where
     byName : SeekDemand s -> SeekDemand s -> Ordering
     byName a b = compare (declName (envOf s) a.demandRel) (declName (envOf s) b.demandRel)
@@ -950,7 +992,7 @@ dedupCandidates items =
 -- B-tree indexes.
 plannedForWith : IndexHistory -> (s : CheckedSchema) -> List (SeekDemand s) -> List (Index s) -> List (Index s)
 plannedForWith hist s ds keys =
-  concatMap planRelation (groupShapes (sortBy byName (filter (not . isSpecialDemand) ds))) ++ plannedGins s ds ++ plannedSumFields s ds
+  concatMap planRelation (groupShapes (sortBy byName (filter (not . isSpecialDemand) ds))) ++ plannedGins s ds ++ plannedSumFields s keys ds
   where
     byName : SeekDemand s -> SeekDemand s -> Ordering
     byName a b = compare (declName (envOf s) a.demandRel) (declName (envOf s) b.demandRel)
@@ -1075,16 +1117,18 @@ demandFits : (s : CheckedSchema) -> List (Index s) -> SeekDemand s -> Outcome ()
 demandFits s keys d = case d.seekKind of
   GinSeek _ _ => Done ()
   SumFieldSeek tg fl =>
-    let rel = declName (envOf s) d.demandRel in
-    case d.eqCols of
-      [c] => case sumFieldDatum s c tg fl of
-        Datum b al =>
-          let bytes = entryBytes [(b, al)] in
-          case checkBool (pgBtreeMaxItemBytes < saturateCount bytes) of
-            IsTrue past => Refused (MkNonEmpty (MkRefusal (InDescription d.originAt) (KeyTooWide rel (columnText s c) (saturateCount bytes) pgBtreeMaxItemBytes past)) [])
-            IsFalse _ => Done ()
-        _ => Refused (MkNonEmpty (MkRefusal (InDescription d.originAt) (UndigestedText rel (columnText s c))) [])
-      _ => Done ()
+    if served keys (shapeOf d) then Done ()
+    else
+      let rel = declName (envOf s) d.demandRel in
+      case d.eqCols of
+        [c] => case sumFieldDatum s c tg fl of
+          Datum b al =>
+            let bytes = entryBytes [(b, al)] in
+            case checkBool (pgBtreeMaxItemBytes < saturateCount bytes) of
+              IsTrue past => Refused (MkNonEmpty (MkRefusal (InDescription d.originAt) (KeyTooWide rel (columnText s c) (saturateCount bytes) pgBtreeMaxItemBytes past)) [])
+              IsFalse _ => Done ()
+          _ => Refused (MkNonEmpty (MkRefusal (InDescription d.originAt) (UndigestedText rel (columnText s c))) [])
+        _ => Done ()
   BtreeSeek =>
     let sh = shapeOf d in
     if served keys sh then Done ()
@@ -1179,6 +1223,7 @@ export
 indexOnlyCovers : {d : SeekDemand s} -> (seek : PlannedSeek plan d) -> IndexOnlyDecision seek
 indexOnlyCovers seek = case (seekIndex seek).indexKind of
   GinIndexKind _ _ => VisitsHeap
+  PartialSumKeyIndex _ _ _ => VisitsHeap
   SumFieldIndexKind _ _ _ => VisitsHeap
   _ =>
     case d.fetch of
@@ -1386,8 +1431,32 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                     _ => orderOf isText a
                   orderFor (BoundByAtom _) = []
                   ggs = ginGroups f a
-                  keepAloneBtree = not (isNil aloneSeek) || aloneRange /= Unranged || not (isNil (orderFor BoundAlone)) || isNil ggs
-                  probes = (if keepAloneBtree then [probe BoundAlone alone aloneRange] else []) ++ concatMap byOuter byOthers
+                  rawAloneSfs = fixedSumFields f [] a
+                  rawByOtherSfs = concatMap (\o =>
+                                    let given = atomProbeClasses f o
+                                        more = filter (\x => not (elem x rawAloneSfs)) (fixedSumFields f given a) in
+                                    map (\x => (BoundByAtom (atomPosition o), x)) more) (filter (/= a) (atomsOf f))
+                  sumFieldFitsAt : (Bits32, Desc.Name, Desc.Name) -> Bool
+                  sumFieldFitsAt (c, tg, fl) = case indexList (cast c) (neToList (columns s rg)) of
+                    Found col => case sumFieldDatum s col tg fl of
+                      Datum b al => not (pgBtreeMaxItemBytes < saturateCount (entryBytes [(b, al)]))
+                      _ => False
+                    Missing => False
+                  validAloneSfs = filter sumFieldFitsAt rawAloneSfs
+                  validByOtherSfs = filter (\(_, x) => sumFieldFitsAt x) rawByOtherSfs
+                  otherBtrees = concatMap byOuter byOthers
+                  hasAnyOtherSeek = not (isNil aloneSeek) || aloneRange /= Unranged || not (isNil (orderFor BoundAlone))
+                                    || not (isNil ggs) || not (isNil otherBtrees)
+                                    || not (isNil validAloneSfs) || not (isNil validByOtherSfs)
+                  keptAloneSfs = if hasAnyOtherSeek then validAloneSfs else rawAloneSfs
+                  keptByOtherSfs = if hasAnyOtherSeek then validByOtherSfs else rawByOtherSfs
+                  allSfs = map (\x => (BoundAlone, x)) keptAloneSfs ++ keptByOtherSfs
+                  keepAloneBtree = not (isNil aloneSeek) || aloneRange /= Unranged || not (isNil (orderFor BoundAlone)) || (isNil ggs && isNil keptAloneSfs)
+                  probes = (if keepAloneBtree then [probe BoundAlone alone aloneRange] else []) ++ otherBtrees
+                  partialKeys = partialKeysOn s rg
+                  sfKeyed = any (\(_, (c, tg, fl)) => case indexList (cast c) (neToList (columns s rg)) of
+                    Found col => served partialKeys (MkShapeOn [col] [] [] (TagSumField tg fl))
+                    Missing => False) allSfs
                   texts = filter isText (alone ++ concatMap (\(_, cs, _) => cs) byOthers)
                   allOtherSeek = filter (not . isText) (sortedBits (fixedColumns f (concatMap (atomProbeClasses f) (filter (/= a) (atomsOf f))) a))
                   rangeAt : RangeAt -> Outcome (SeekRange s rg)
@@ -1407,7 +1476,7 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                   demandOf lits (cs, rgc, p) = andThen (columnsAt s rg cs) (\eqs => andThen (rangeAt rgc) (\ranged => mapOutcome (\ord =>
                                        let rawDemand = MkSeekDemand rg eqs ranged ord
                                                          (ReadsColumns p (returned reach (allColumns (atomOf a)))) origin node lits BtreeSeek
-                                           keyCovered = keyed cs || (not (isNil lits) && served (partialKeysOn s rg) (shapeOf rawDemand))
+                                           keyCovered = keyed cs || (not (isNil lits) && served partialKeys (shapeOf rawDemand))
                                         in if keyCovered then rawDemand
                                              else let (eqs', ranged', ord', dropped) = fitProbe s eqs ranged ord
                                                       p' = { residual := sortedBits (p.residual ++ map columnAt dropped) } p
@@ -1421,13 +1490,22 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                               (ReadsColumns (MkReadProbe region (atomPosition a) BoundAlone []) (returned reach (allColumns (atomOf a))))
                               origin node [] (GinSeek gk0 (zip restCols (map snd gs))))
                     [] => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation rel))))
-               in if not (isNil texts) && not (keyed allOtherSeek || any (\(cs, _, _) => keyed cs) probes)
+                  sumFieldDemandOf : (ProbeOuter, (Bits32, Desc.Name, Desc.Name)) -> Outcome (SeekDemand s)
+                  sumFieldDemandOf (outer, (c, tg, fl)) = andThen (columnsAt s rg [c]) (\cols => case cols of
+                    [col] =>
+                      Done (MkSeekDemand rg [col] NoRange []
+                              (ReadsColumns (MkReadProbe region (atomPosition a) outer []) (returned reach (allColumns (atomOf a))))
+                              origin node [] (SumFieldSeek tg fl))
+                    _ => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation rel))))
+               in if not (isNil texts) && not (keyed allOtherSeek || sfKeyed || any (\(cs, _, _) => keyed cs) probes)
                     then andThen (columnsAt s rg (sortedBits texts)) (\named =>
                            case map (\c => MkRefusal (InDescription node) (UndigestedText rel (columnText s c))) named of
                              [] => Done []
                              (x :: xs) => Refused (MkNonEmpty x xs))
-                    else andThen boundsOf (\lits => andThen (gatherAll (demandOf lits) probes) (\btrees =>
-                           mapOutcome (btrees ++) (gatherAll ginDemandOf ggs))))
+                    else andThen boundsOf (\lits =>
+                           andThen (gatherAll (demandOf lits) probes) (\btrees =>
+                           andThen (gatherAll ginDemandOf ggs) (\gins =>
+                           mapOutcome ((btrees ++ gins) ++) (gatherAll sumFieldDemandOf allSfs)))))
         _ => Done []
 
 ||| The table atoms of a region that no keyed probe reaches, each its position and relation: the atoms a plan of the
@@ -1449,7 +1527,7 @@ wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter 
     bindsFrom given a = case (atomOf a).atomSource of
       Table rel => case lookupMap rel deps.relations of
         Found rd => let fixed = fixedColumns f given a in case rd.storage of
-          OwnTable => any (\c => not (elem c rd.noByteBound)) fixed || not (isNil (ginGroups f a))
+          OwnTable => any (\c => not (elem c rd.noByteBound)) fixed || not (isNil (ginGroups f a)) || not (isNil (fixedSumFields f given a))
           -- another installation's rows, read through its barrier view by its publisher's key indexes alone (it asks no
           -- seek demand here): bound where a prefix of a declared key is fixed, a range of the publisher's key index
           PublishedRows => any (\k => elem k.neHead fixed) (neToList rd.relKeys)

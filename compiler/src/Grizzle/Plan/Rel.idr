@@ -927,14 +927,16 @@ record SeekColPins where
   constructor MkSeekColPins
   eqPin : Bits32 -> AccessPin
   ginPin : GinKind -> Bits32 -> AccessPin
+  sumFieldPin : Bits32 -> Desc.Name -> Desc.Name -> AccessPin
 
 noSeekPins : SeekColPins
-noSeekPins = MkSeekColPins (const NoPin) (\_, _ => NoPin)
+noSeekPins = MkSeekColPins (const NoPin) (\_, _ => NoPin) (\_, _, _ => NoPin)
 
 factsSeekPins : List Bool -> Facts {r} q at -> AtomAt {r} q at -> SeekColPins
 factsSeekPins rm f ai =
   MkSeekColPins (\c => fromDynPin (effectiveRow rm) (dynFixedColPin f ai c))
                 (\gk, c => fromDynPin (effectiveRow rm) (dynGinColPin f ai c gk))
+                (\c, tg, fl => fromDynPin (effectiveRow rm) (dynSumFieldPin f ai c tg fl))
 
 -- Dynamic pin carried by an expression reading no atom below `n` (`EParam`, `EClaim`, or outer `ECol` mapped through
 -- `rm` — never bare constants or `ETransactionTime`/`now()`).
@@ -991,23 +993,32 @@ builtinDynPin rm n (BSplit a _) = exprDynPin rm n a
 builtinDynPin rm n (BSplitLast a _) = exprDynPin rm n a
 builtinDynPin rm n (BTokens a) = exprDynPin rm n a
 builtinDynPin rm n (BSeries a b) = combineAccessPin (exprDynPin rm n a) (exprDynPin rm n b)
-builtinDynPin rm n (BSumArm _ c _ _) = exprDynPin rm n c
+builtinDynPin rm n (BSumArm _ c _ _ _ _) = exprDynPin rm n c
 
 -- Extract dynamic seek-key pins on row `targetRow` (inside a context with `depth` local rows) from top-level
--- conjuncts `cs` (equality, proven 3-alnum `Contains`, or dynamic `WebsearchMatches`/`PlainMatches` — never bare
--- ranges, `<>`, `OR`, or bare `now()`).
+-- conjuncts `cs` (equality, sum-arm field equality, proven 3-alnum `Contains`, or dynamic `WebsearchMatches`/
+-- `PlainMatches` — never bare ranges, `<>`, `OR`, or bare `now()`).
 conjSeekPins : List Bool -> Nat -> Nat -> List (Expr {r} ctx TyBool) -> SeekColPins
 conjSeekPins rm depth targetRow cs =
   let eqPs = concatMap eqOne cs
       tgPs = concatMap tgOne cs
-      srPs = concatMap srOne cs in
-  MkSeekColPins (lookupPin eqPs) (\gk => case gk of { GinTrigram => lookupPin tgPs; GinSearch => lookupPin srPs })
+      srPs = concatMap srOne cs
+      sfPs = concatMap sfOne cs in
+  MkSeekColPins (lookupPin eqPs)
+                (\gk => case gk of { GinTrigram => lookupPin tgPs; GinSearch => lookupPin srPs })
+                (lookupSfPin sfPs)
   where
     ownCol : {0 tp : ScalarTy r} -> Expr {r} ctx tp -> Lookup Bits32
     ownCol (ECol rw cl) = if rowPos rw == targetRow then Found (cast (colPos cl)) else Missing
     ownCol (EApply (FnAtBase _ _ _) (ArgCons x ArgNil)) = ownCol x
     ownCol (EApply (FnAsRefinement _ _) (ArgCons x ArgNil)) = ownCol x
     ownCol _ = Missing
+
+    ownSumField : {0 tp : ScalarTy r} -> Expr {r} ctx tp -> Lookup (Bits32, Desc.Name, Desc.Name)
+    ownSumField (ESumField x tg fl _) = mapLookup (\c => (c, tg, fl)) (ownCol x)
+    ownSumField (EApply (FnAtBase _ _ _) (ArgCons x ArgNil)) = ownSumField x
+    ownSumField (EApply (FnAsRefinement _ _) (ArgCons x ArgNil)) = ownSumField x
+    ownSumField _ = Missing
 
     sidePin : {0 tpA, tpB : ScalarTy r} -> Expr {r} ctx tpA -> Expr {r} ctx tpB -> List (Bits32, AccessPin)
     sidePin x y =
@@ -1018,9 +1029,22 @@ conjSeekPins rm depth targetRow cs =
           p => [(c, p)]
         Missing => []
 
+    sfSidePin : {0 tpA, tpB : ScalarTy r} -> Expr {r} ctx tpA -> Expr {r} ctx tpB -> List ((Bits32, Desc.Name, Desc.Name), AccessPin)
+    sfSidePin x y =
+      if maskReadsBelow depth (exprMask y) then []
+      else case ownSumField x of
+        Found k => case exprDynPin rm depth y of
+          NoPin => []
+          p => [(k, p)]
+        Missing => []
+
     eqOne : Expr {r} ctx TyBool -> List (Bits32, AccessPin)
     eqOne (EApply (FnCompare CmpEq _) (ArgCons a (ArgCons b ArgNil))) = sidePin a b ++ sidePin b a
     eqOne _ = []
+
+    sfOne : Expr {r} ctx TyBool -> List ((Bits32, Desc.Name, Desc.Name), AccessPin)
+    sfOne (EApply (FnCompare CmpEq _) (ArgCons a (ArgCons b ArgNil))) = sfSidePin a b ++ sfSidePin b a
+    sfOne _ = []
 
     tgOne : Expr {r} ctx TyBool -> List (Bits32, AccessPin)
     tgOne (EApply (FnText Contains) (ArgCons a (ArgCons needle ArgNil))) =
@@ -1036,6 +1060,10 @@ conjSeekPins rm depth targetRow cs =
 
     lookupPin : List (Bits32, AccessPin) -> Bits32 -> AccessPin
     lookupPin ps col = foldl (\acc, (c, p) => if c == col then combineAccessPin acc p else acc) NoPin ps
+
+    lookupSfPin : List ((Bits32, Desc.Name, Desc.Name), AccessPin) -> Bits32 -> Desc.Name -> Desc.Name -> AccessPin
+    lookupSfPin ps col tg fl =
+      foldl (\acc, ((c, tg', fl'), p) => if c == col && tg' == tg && fl' == fl then combineAccessPin acc p else acc) NoPin ps
 
 tableAccessesWith :
   ProbeIndex {s} ip -> PlanInputs {r} {s} ip -> (region : Nat) -> (atom : Nat) -> (visitsOf : List Bits32 -> CardBound) -> (outer : List Nat) -> (atomRel : Nat -> Nat) -> Nat
@@ -1059,7 +1087,9 @@ tableAccessesWith {r} {fv} pidx inp region atom visitsOf outerRels atomRel i rel
      Val cs => case decEq (declName (envOf cs) (seekIndex sk).indexRel) rel of
       No _ => Left (TermBroken (MkIce InPlanRel (Missed (LookupMember MProbe (SubjectRelation rel)))))
       Yes onRel =>
-        let (vis, vc') = lookupVisits (map columnAt d.eqCols) vc in
+        let (vis, vc') = case serving sk of
+              KeyPrefix => (atMost 1, vc)
+              ExactPrefix => lookupVisits (map columnAt d.eqCols) vc in
         let colRef : Column cs (seekIndex sk).indexRel -> DraftCol
             colRef c = MkDraftCol i occ (catAttribute inp.catalogue (Authored (columnName cs c)))
             flipDir : SortDir -> SortDir
@@ -1120,14 +1150,14 @@ tableAccessesWith {r} {fv} pidx inp region atom visitsOf outerRels atomRel i rel
                   foldl (\acc, c => combineAccessPin acc (seekPins.ginPin gk (columnAt c))) NoPin d.eqCols
                 BtreeSeek =>
                   foldl (\acc, c => combineAccessPin acc (seekPins.eqPin c)) NoPin eqKeyCols
-                SumFieldSeek _ _ =>
-                  foldl (\acc, c => combineAccessPin acc (seekPins.eqPin c)) NoPin eqKeyCols
+                SumFieldSeek tg fl =>
+                  foldl (\acc, c => combineAccessPin acc (seekPins.sumFieldPin c tg fl)) NoPin eqKeyCols
             nKind : NeedsPinKind
             nKind = if isNil needs then NeedsEquality
                     else case d.seekKind of
                       GinSeek _ _ => NeedsEquality
                       BtreeSeek => needsKindOf p.outer eqKeyCols
-                      SumFieldSeek _ _ => needsKindOf p.outer eqKeyCols
+                      SumFieldSeek _ _ => NeedsEquality
             walks : List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl))
             walks = map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex sk) (seekMember sk) (MkSeekProof d sk Refl rs) onRel ident scanDir shape reads))
                                  needs nKind vis
@@ -1187,7 +1217,7 @@ callOf rm cat k occOf earlier (BSplit t sep) = CallSplit (termSpell rm cat k occ
 callOf rm cat k occOf earlier (BSplitLast t sep) = CallSplitLast (termSpell rm cat k occOf earlier t) sep
 callOf rm cat k occOf earlier (BTokens t) = CallTokens (termSpell rm cat k occOf earlier t)
 callOf rm cat k occOf earlier (BSeries l h) = CallSeries (termSpell rm cat k occOf earlier l) (termSpell rm cat k occOf earlier h)
-callOf rm cat k occOf earlier (BSumArm ty c g _) = CallSumArm (termSpell rm cat k occOf earlier c) (sumArmUnnest cat.catSums ty g)
+callOf rm cat k occOf earlier (BSumArm ty c _ _ g _) = CallSumArm (termSpell rm cat k occOf earlier c) (sumArmUnnest cat.catSums ty g)
 
 ||| A keyed mark of a region's head as its select list prints it (a mark sublink): its relation's occurrence, relation
 ||| name, table, its columns' names in its heading's order, its planned index seek in `ip`, and its conjuncts over its
@@ -4351,7 +4381,7 @@ mutual
   builtinAtRow target (BSplitLast a _) = colsAtRow target (exprCols a)
   builtinAtRow target (BTokens a) = colsAtRow target (exprCols a)
   builtinAtRow target (BSeries a b) = colsAtRow target (exprCols a ++ exprCols b)
-  builtinAtRow target (BSumArm _ c _ _) = colsAtRow target (exprCols c)
+  builtinAtRow target (BSumArm _ c _ _ _ _) = colsAtRow target (exprCols c)
 
   atomsAtRow : Nat -> Atoms {r} renv cenv out -> List Nat
   atomsAtRow _ AtomsNil = []
@@ -4438,7 +4468,7 @@ mutual
   builtinKey (BSplitLast a sep) = KAtomSplit True sep (exprKey a)
   builtinKey (BTokens a) = KAtomBuiltin 3 Missing [] [] [exprKey a]
   builtinKey (BSeries a b) = KAtomBuiltin 4 Missing [] [] [exprKey a, exprKey b]
-  builtinKey (BSumArm cellTy c tag fields) = KAtomBuiltin 5 (case Desc.mkName tag of { IsName n => Found n; EmptyName => Missing }) (headingColsKey fields) [cellTy] [exprKey c]
+  builtinKey (BSumArm cellTy c _ _ tag fields) = KAtomBuiltin 5 (case Desc.mkName tag of { IsName n => Found n; EmptyName => Missing }) (headingColsKey fields) [cellTy] [exprKey c]
 
   atomsKeys : Atoms {r} renv cenv out -> List (ClosedAtomKey r)
   atomsKeys AtomsNil = []

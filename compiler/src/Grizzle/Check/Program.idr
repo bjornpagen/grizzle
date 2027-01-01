@@ -832,9 +832,9 @@ sumArmOf env ctx c tag =
   let at = under env [AtKey "cell"] in
   andThen (operand at) (\x =>
     let ty = termTy at.term.resolver x in
-    andThen (sumArmAttrs (under env [AtKey "tag"]).term ty (tag.text)) (\fs =>
+    andThen (sumArmInfo (under env [AtKey "tag"]).term ty (tag.text)) (\(tagTy, fs) =>
     andThen (termFor at.term ty x) (\cell =>
-    andThen (armHeading fs) (\h => Done (MkSomeBuiltin (FSumArm h) (BSumArm ty cell (tag.text) h))))))
+    andThen (armHeading fs) (\h => Done (MkSomeBuiltin (FSumArm h) (BSumArm ty cell tagTy (LitText tag.text) (tag.text) h))))))
   where
     operand : Env s -> Outcome (Term {r = (rosterOf (envOf s))} ctx)
     operand a = case envSite a of
@@ -1551,7 +1551,7 @@ builtinName (BSplit _ _) = "split"
 builtinName (BSplitLast _ _) = "splitLast"
 builtinName (BTokens _) = "tokens"
 builtinName (BSeries _ _) = "series"
-builtinName (BSumArm _ _ g _) = g
+builtinName (BSumArm _ _ _ _ g _) = g
 
 -- What each atom of a region reads, in the rule's order, as a refusal names it: a set read as its let (`self`), a slot
 -- as its callee.
@@ -3928,7 +3928,7 @@ builtinRaiseSafe eq (BSplit t _) = exprRaiseSafe eq [] t
 builtinRaiseSafe eq (BSplitLast t _) = exprRaiseSafe eq [] t
 builtinRaiseSafe eq (BTokens t) = exprRaiseSafe eq [] t
 builtinRaiseSafe eq (BSeries l h) = exprRaiseSafe eq [] l && exprRaiseSafe eq [] h
-builtinRaiseSafe eq (BSumArm _ c _ _) = exprRaiseSafe eq [] c
+builtinRaiseSafe eq (BSumArm _ c _ _ _ _) = exprRaiseSafe eq [] c
 
 projRaiseSafe : RefinementEq r -> Proj {r} ctx fs -> Bool
 projRaiseSafe _ ProjNil = True

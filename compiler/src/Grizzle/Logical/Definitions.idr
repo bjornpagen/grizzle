@@ -273,7 +273,7 @@ builtinArgCols (BSplit a _) = exprCols a
 builtinArgCols (BSplitLast a _) = exprCols a
 builtinArgCols (BTokens a) = exprCols a
 builtinArgCols (BSeries a b) = exprCols a ++ exprCols b
-builtinArgCols (BSumArm _ c _ _) = exprCols c
+builtinArgCols (BSumArm _ c _ _ _ _) = exprCols c
 
 groupingDemand : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 fs : List (Attribute r)} -> ColSet -> Grouping {r} ctx fs -> (ColMode, List (Nat, Nat))
 groupingDemand cs g = go Z g

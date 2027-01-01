@@ -91,6 +91,7 @@ ruleBody _   SelectFalse            q = selectFalse q
 ruleBody _   SelectDuplicate        q = selectDuplicate q
 ruleBody _   EmptyRegion            q = emptyRegion q
 ruleBody _   ConstantRow            q = constantRow q
+ruleBody _   SumArmCell             q = sumArmCell q
 ruleBody _   EmptyArm               q = emptyArm q
 ruleBody _   EmptyDependentJoin     q = emptyDependentJoin q
 ruleBody _   EmptyInput             q = emptyInput q

@@ -1069,7 +1069,7 @@ builtinHeadOf (BSplit _ _) Refl = MkHeadingOf piecesHeading
 builtinHeadOf (BSplitLast _ _) Refl = MkHeadingOf splitLastHeading
 builtinHeadOf (BTokens _) Refl = MkHeadingOf tokensHeading
 builtinHeadOf (BSeries _ _) Refl = MkHeadingOf seriesHeading
-builtinHeadOf (BSumArm _ _ _ h) Refl = MkHeadingOf h
+builtinHeadOf (BSumArm _ _ _ _ _ h) Refl = MkHeadingOf h
 
 -- Extract the single occurrence of `AtomLet 0` from `atoms`, returning the remaining atoms (with `renv` lowered) and
 -- a substitution from original `out` into `(l :: otherOut)`. Fails (`Missing`) if `AtomLet 0` appears 0 or 2+ times,

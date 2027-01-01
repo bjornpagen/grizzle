@@ -1303,7 +1303,7 @@ builtinCols (BSplit a _) = exprCols a
 builtinCols (BSplitLast a _) = exprCols a
 builtinCols (BTokens a) = exprCols a
 builtinCols (BSeries a b) = exprCols a ++ exprCols b
-builtinCols (BSumArm _ c _ _) = exprCols c
+builtinCols (BSumArm _ c _ _ _ _) = exprCols c
 
 atomsCols : Nat -> Atoms {r} renv cenv out -> List (Nat, Nat)
 atomsCols _ AtomsNil = []

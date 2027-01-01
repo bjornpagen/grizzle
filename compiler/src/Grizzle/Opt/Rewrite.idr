@@ -70,6 +70,9 @@ data RuleOf : PassId -> Type where
   ||| A one-row constant atom of a region is read as its literals: the atom goes, its row's terms stand for its
   ||| columns.
   ConstantRow            : RuleOf Simplify
+  ||| A total sum-arm builtin (`BSumArm`) of a region is read directly as a tag-equality guard (`ESumTag`) and arm-field
+  ||| extractions (`ESumField`): the builtin atom goes, exposing the sum-arm predicates to closure and index planning.
+  SumArmCell             : RuleOf Simplify
   ||| An empty arm of a union is dropped; a union left with one arm is that arm.
   EmptyArm               : RuleOf Simplify
   ||| A dependent join over an empty left side, and an inner or semijoin over an empty right side, is empty; an
@@ -122,7 +125,7 @@ public export
 passRules : (p : PassId) -> List (RuleOf p)
 passRules Simplify =
   [ SelectFalse, EmptyRegion, EmptyInput, EmptyDependentJoin, EmptyArm, EmptyBinding, SelectTrue, SelectDuplicate
-  , ConstantRow, LetDead, RegionFusion, OrderOfOneRow ]
+  , ConstantRow, SumArmCell, LetDead, RegionFusion, OrderOfOneRow ]
 passRules Existence     = [SemijoinOverArms, SemijoinOneRow, SemijoinGate, SemijoinByInclusion, OwnRowTest]
 passRules Decorrelation = [DecorrelateIndependent, DecorrelateLateral]
 passRules Keys          = [SelfJoinCollapse, KeyedAggregation]
@@ -139,10 +142,11 @@ ruleScheduled EmptyBinding           = There (There (There (There (There Here)))
 ruleScheduled SelectTrue             = There (There (There (There (There (There Here)))))
 ruleScheduled SelectDuplicate        = There (There (There (There (There (There (There Here))))))
 ruleScheduled ConstantRow            = There (There (There (There (There (There (There (There Here)))))))
-ruleScheduled LetDead                = There (There (There (There (There (There (There (There (There Here))))))))
-ruleScheduled RegionFusion           = There (There (There (There (There (There (There (There (There (There Here)))))))))
+ruleScheduled SumArmCell             = There (There (There (There (There (There (There (There (There Here))))))))
+ruleScheduled LetDead                = There (There (There (There (There (There (There (There (There (There Here)))))))))
+ruleScheduled RegionFusion           = There (There (There (There (There (There (There (There (There (There (There Here))))))))))
 ruleScheduled OrderOfOneRow          =
-  There (There (There (There (There (There (There (There (There (There (There Here))))))))))
+  There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))
 ruleScheduled SemijoinOverArms       = Here
 ruleScheduled SemijoinOneRow         = There Here
 ruleScheduled SemijoinGate           = There (There Here)
@@ -182,6 +186,7 @@ ruleTag DecorrelateLateral     = 17
 ruleTag OrderOfOneRow          = 18
 ruleTag SemijoinByInclusion    = 19
 ruleTag OwnRowTest             = 20
+ruleTag SumArmCell             = 21
 
 ||| The rule a tag names, at compile time only (erased: nothing decodes a tag at run time). It exists to prove
 ||| `ruleTag` injective, so a tag reused by a new rule fails `ruleTagRoundtrip`'s clause for it.
@@ -206,7 +211,8 @@ tagRule 16 = MkRuleId DecorrelateIndependent
 tagRule 17 = MkRuleId DecorrelateLateral
 tagRule 18 = MkRuleId OrderOfOneRow
 tagRule 19 = MkRuleId SemijoinByInclusion
-tagRule _  = MkRuleId OwnRowTest
+tagRule 20 = MkRuleId OwnRowTest
+tagRule _  = MkRuleId SumArmCell
 
 0 ruleTagRoundtrip : (rl : RuleOf p) -> tagRule (ruleTag rl) = MkRuleId rl
 ruleTagRoundtrip SelectTrue             = Refl
@@ -230,6 +236,7 @@ ruleTagRoundtrip DecorrelateLateral     = Refl
 ruleTagRoundtrip OrderOfOneRow          = Refl
 ruleTagRoundtrip SemijoinByInclusion    = Refl
 ruleTagRoundtrip OwnRowTest             = Refl
+ruleTagRoundtrip SumArmCell             = Refl
 
 ||| Two rules of one tag are one rule, so `Eq` and `Ord` by tag never merge two rules.
 export
@@ -266,6 +273,7 @@ ruleAxioms (MkRuleId SelectFalse)            = []
 ruleAxioms (MkRuleId SelectDuplicate)        = []
 ruleAxioms (MkRuleId EmptyRegion)            = []
 ruleAxioms (MkRuleId ConstantRow)            = []
+ruleAxioms (MkRuleId SumArmCell)             = []
 ruleAxioms (MkRuleId EmptyArm)               = []
 ruleAxioms (MkRuleId EmptyDependentJoin)     = []
 ruleAxioms (MkRuleId EmptyInput)             = []
@@ -367,7 +375,7 @@ builtinGrade (BSplit t _) = exprGrade t
 builtinGrade (BSplitLast t _) = exprGrade t
 builtinGrade (BTokens t) = exprGrade t
 builtinGrade (BSeries l h) = alsoRaise (exprGrade l) (exprGrade h)
-builtinGrade (BSumArm _ c _ _) = exprGrade c
+builtinGrade (BSumArm _ c _ _ _ _) = exprGrade c
 
 public export
 atomsGradeIn : List RaiseGrade -> Atoms {r} renv cenv out -> RaiseGrade
@@ -531,6 +539,7 @@ data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel {r} renv cenv h -> Rel renv c
   DropsAlwaysTrue  : RaiseSafe {r} SelectTrue q q'
   DropsDuplicate   : RaiseSafe {r} SelectDuplicate q q'
   ReadsConstantRow : RaiseSafe {r} ConstantRow q q'
+  ReadsSumArm      : RaiseSafe {r} SumArmCell q q'
   CollapsesOneRow  : RaiseSafe {r} SelfJoinCollapse q q'
   DropsTotalArms   : {0 kept : List (Rel {r} renv cenv h)} -> (0 dropped : DroppedTotal (a :: b :: rest) kept)
                   -> RaiseSafe EmptyArm (FacetUnion a b rest m) q'

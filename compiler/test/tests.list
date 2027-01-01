@@ -16,6 +16,7 @@ compile run grizzle-compile-let-pin-test PipelineLetPinTest
 compile run grizzle-compile-psql-login-test PipelinePsqlLoginTest
 compile run grizzle-compile-single-schema-test SingleSchemaTest
 compile run grizzle-compile-stored-derived-publish-test StoredDerivedPublishTest
+compile run grizzle-compile-sum-arm-index-test PipelineSumArmIndexTest
 compile run grizzle-compile-text-search-test PipelineTextSearchTest
 core built grizzle-core-axioms AxiomProbes
 core run grizzle-core-desc-gen DescGen

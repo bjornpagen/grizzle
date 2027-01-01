@@ -73,15 +73,24 @@ atomsWeight AtomsNil           = 0
 atomsWeight (AtomsSnoc rest a) = atomsWeight rest + atomWeight a
 atomsWeight (AtomsBuiltin rest _ hd) = atomsWeight rest + 1
 
+||| A region's atoms' weight under `Simplify`: one per plain atom or non-sum builtin, three per `BSumArm` builtin (so
+||| `SumArmCell`, which drops one `BSumArm` and adds one tag-equality conjunct of weight 2, strictly lowers the measure).
+public export
+simplifyAtomsCost : Atoms {r} renv cenv out -> Nat
+simplifyAtomsCost AtomsNil = 0
+simplifyAtomsCost (AtomsSnoc rest _) = S (simplifyAtomsCost rest)
+simplifyAtomsCost (AtomsBuiltin rest (BSumArm _ _ _ _ _ _) _) = 3 + simplifyAtomsCost rest
+simplifyAtomsCost (AtomsBuiltin rest _ _) = S (simplifyAtomsCost rest)
+
 ||| A region's cost under a pass:
-||| - Simplify: two, one per atom, two per conjunct, one where it reads a correlation row;
+||| - Simplify: two, one per atom (three per `BSumArm`), two per conjunct, one where it reads a correlation row;
 ||| - Existence: no measure, its weight;
 ||| - Decorrelation: none;
 ||| - Keys: one per atom.
 public export
 regionCost : PassId -> Atoms {r} renv cenv out -> List e -> ThinMask -> Cost
 regionCost Simplify      atoms sel m =
-  MkCost (2 + atomsCount atoms + 2 * length sel + (if maskIsEmpty m then 0 else 1)) 0
+  MkCost (2 + simplifyAtomsCost atoms + 2 * length sel + (if maskIsEmpty m then 0 else 1)) 0
 regionCost Existence     atoms sel _ = MkCost 0 (atomsWeight atoms + 2 * length sel)
 regionCost Decorrelation _     _   _ = MkCost 0 0
 regionCost Keys          atoms _   _ = MkCost (atomsCount atoms) 0
@@ -290,7 +299,7 @@ armsNoHigher (ArmsMoved _ _ lower) = lowerNoHigher lower
 
 -- Rules of pass `p` that can match the top constructor of `q`, in the exact order of `passRules p`.
 rulesForNode : (p : PassId) -> Rel {r} renv cenv h -> List (RuleOf p)
-rulesForNode Simplify (Join _ _ _ _ _ _) = [SelectFalse, EmptyRegion, SelectTrue, SelectDuplicate, ConstantRow]
+rulesForNode Simplify (Join _ _ _ _ _ _) = [SelectFalse, EmptyRegion, SelectTrue, SelectDuplicate, ConstantRow, SumArmCell]
 rulesForNode Simplify (GroupBy _ _ _ _) = [EmptyInput]
 rulesForNode Simplify (OrderLimit _ _ _) = [EmptyInput, OrderOfOneRow]
 rulesForNode Simplify (FacetUnion _ _ _ _) = [EmptyArm]

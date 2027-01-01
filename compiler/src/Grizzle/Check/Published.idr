@@ -608,7 +608,7 @@ pureBuiltin (BSplit a _) = pureExpr a
 pureBuiltin (BSplitLast a _) = pureExpr a
 pureBuiltin (BTokens a) = pureExpr a
 pureBuiltin (BSeries a b) = pureExpr a && pureExpr b
-pureBuiltin (BSumArm _ c _ _) = pureExpr c
+pureBuiltin (BSumArm _ c _ _ _ _) = pureExpr c
 
 pureOrderKey : {0 r : Roster} -> {0 ctx : List (Heading r)} -> OrderKey {r} ctx -> Bool
 pureOrderKey (MkOrderKey e _) = pureExpr e

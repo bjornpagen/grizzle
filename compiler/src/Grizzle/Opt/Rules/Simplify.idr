@@ -19,8 +19,10 @@ module Grizzle.Opt.Rules.Simplify
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Data.Nat
+import Data.Vect
 import Control.Relation
 import Grizzle.Types
+import Grizzle.Desc.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -217,6 +219,63 @@ constantRow (Join hd atoms sel p sb _) = case detachConstants atoms of
   NoConstantRow             => NoRedex
   DetachedSome _ atoms' s => entailing (mkJoin hd atoms' (substList s sel) (substProj s p) sb) ReadsConstantRow (SameRows Refl)
 constantRow _ = NoRedex
+
+||| Projecting a sum cell's arm fields directly via `ESumField`, in the arm heading's attribute order.
+sumFieldsProj : {0 ctx : List (Heading r)} -> {0 cellTy : ScalarTy r}
+             -> Expr {r} ctx cellTy -> Name -> (fs : List (Attribute r)) -> Lookup (Proj {r} ctx fs)
+sumFieldsProj _ _ [] = Found ProjNil
+sumFieldsProj cell tagName (f :: fs) = case (mkName (attrNameText (attributeName f)), sumFieldsProj cell tagName fs) of
+  (IsName fn, Found rest) => Found (ProjCons (ESumField cell tagName fn (attributeTy f)) rest)
+  _ => Missing
+
+||| A region's atoms with every total `BSumArm` builtin taken out, or that it has none (nothing rebuilt): the new row
+||| context, the atoms left, the substitution reading each taken sum-arm row as `ESumField` projections over its cell
+||| and keeping the other rows, and the tag-equality guards `ESumTag(cell) = tagLit` for each taken sum-arm.
+data DetachSum : (renv : List (Heading r)) -> (cenv : List (Heading r)) -> (out : List (Heading r)) -> Type where
+  NoSumArm       : DetachSum {r} renv cenv out
+  DetachedSumArm : (0 newOut : List (Heading r)) -> Atoms {r} renv cenv newOut -> Subst out newOut
+                -> List (Expr {r} newOut TyBool) -> DetachSum renv cenv out
+
+tryDetachSum : {0 renv, cenv, mid, newMid : List (Heading r)} -> {0 cellTy : ScalarTy r}
+            -> Atoms {r} renv cenv newMid -> Subst mid newMid -> List (Expr {r} newMid TyBool)
+            -> Expr {r} newMid cellTy -> (tagTy : ScalarTy r) -> (tagLit : Literal) -> (tag : String) -> (fields : Heading r)
+            -> DetachSum renv cenv (fields :: mid)
+tryDetachSum atoms' s' guards' cell' tagTy tagLit tag fields =
+  case (graded (exprGrade cell'), mkName tag) of
+    (IsTotal _, IsName tagName) => case sumFieldsProj cell' tagName (attributes fields) of
+      Found proj =>
+        let guard = EApply (FnCompare CmpEq tagTy) (ArgCons (ESumTag tagTy cell') (ArgCons (ELit tagTy tagLit) ArgNil)) in
+        DetachedSumArm newMid atoms' (SubstRow proj s') (guards' ++ [guard])
+      Missing => NoSumArm
+    _ => NoSumArm
+
+detachSumArms : Atoms {r} renv cenv out -> DetachSum renv cenv out
+detachSumArms AtomsNil = NoSumArm
+detachSumArms (AtomsSnoc rest a) = case detachSumArms rest of
+  NoSumArm => NoSumArm
+  DetachedSumArm _ atoms s guards => DetachedSumArm _ (AtomsSnoc atoms a) (SubstKeep s) (thinList (Drop ThinId) guards)
+detachSumArms (AtomsBuiltin rest b@(BSumArm cellTy cell tagTy tagLit tag fields) Refl) =
+  case detachSumArms rest of
+    NoSumArm => tryDetachSum rest (keepAll rest) [] cell tagTy tagLit tag fields
+    DetachedSumArm _ atoms s guards =>
+      case tryDetachSum atoms s guards (substExpr s cell) tagTy tagLit tag fields of
+        NoSumArm => DetachedSumArm _ (AtomsBuiltin atoms (substBuiltin s b) Refl) (SubstKeep s) (thinList (Drop ThinId) guards)
+        detached => detached
+detachSumArms (AtomsBuiltin rest b hd) = case detachSumArms rest of
+  NoSumArm => NoSumArm
+  DetachedSumArm _ atoms s guards => DetachedSumArm _ (AtomsBuiltin atoms (substBuiltin s b) hd) (SubstKeep s) (thinList (Drop ThinId) guards)
+
+||| SumArmCell: a total `BSumArm` builtin of a region yields one row of the arm's fields where `sumTag(cell) = tag` and
+||| none otherwise, so dropping the builtin, guarding with `ESumTag(cell) = tagLit`, and reading its attributes as
+||| `ESumField(cell, tag, field)` keeps exact bindings (bags kept) and exposes sum-arm predicates to closure and index
+||| planning. Measure: each detached `BSumArm` drops 3 and adds one conjunct (+2).
+export
+sumArmCell : (q : Rel {r} renv cenv h) -> Contract SumArmCell q
+sumArmCell (Join hd atoms sel p sb _) = case detachSumArms atoms of
+  NoSumArm => NoRedex
+  DetachedSumArm _ atoms' s guards =>
+    entailing (mkJoin hd atoms' (guards ++ substList s sel) (substProj s p) sb) ReadsSumArm (SameRows Refl)
+sumArmCell _ = NoRedex
 
 ||| A lone arm read as the union it was the only non-empty arm of: the union is a set, so the arm as it is where it is
 ||| a set, or with a set head where it is a bag-headed region (distinct of a projection is the set-headed projection);

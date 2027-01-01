@@ -1409,13 +1409,17 @@ attrRef env ctx i a = case env.context of
 
 
 export
-sumArmAttrs : (TermEnv r) -> (ScalarTy r) -> String -> Outcome (List (String, (ScalarTy r)))
-sumArmAttrs env (TySum q) tag = case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
-  Found (SumType _ _ arms) => case filter (\(t, _) => t == tag) arms of
-    ((_, as) :: _) => Done as
+sumArmInfo : (TermEnv r) -> (ScalarTy r) -> String -> Outcome (ScalarTy r, List (String, (ScalarTy r)))
+sumArmInfo env (TySum q) tag = case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
+  Found (SumType _ tagTy arms) => case filter (\(t, _) => t == tag) arms of
+    ((_, as) :: _) => Done (tagTy, as)
     [] => refuse env (ArmNotDeclared (env.resolver.spell.slotName q) tag)
   _ => ice (Missed (LookupDecl (MkDeclPath DeclSum (env.resolver.spell.slotName q))))
-sumArmAttrs env t _ = refuse env (NotASum (spellIn env.resolver.spell t))
+sumArmInfo env t _ = refuse env (NotASum (spellIn env.resolver.spell t))
+
+export
+sumArmAttrs : (TermEnv r) -> (ScalarTy r) -> String -> Outcome (List (String, (ScalarTy r)))
+sumArmAttrs env ty tag = mapOutcome snd (sumArmInfo env ty tag)
 
 export
 fnOf : TypeResolver r -> String -> Outcome (FunctionSig r)

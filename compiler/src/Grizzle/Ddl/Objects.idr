@@ -722,6 +722,7 @@ indexName s ix@(MkIndex r _ kind) =
       PrimaryKeyIndex => Done (spellIn (UserSchema l) (Derived PrimaryKeyName (OnUser t [])))
       UniqueKeyIndex u => mapOutcome (MkQualIdent (spell (UserSchema l))) (uniqueOf s r u)
       PartialKeyIndex k _ => mapOutcome (MkQualIdent (spell (UserSchema l))) (declaredKeyIdent s r k)
+      PartialSumKeyIndex k _ _ => mapOutcome (MkQualIdent (spell (UserSchema l))) (declaredKeyIdent s r k)
       PlannedIndex _ _ =>
         let cols = neToList (indexColumns s ix) in
         case plannedIndexName (indexOn t cols) (definitionOf logical t cols) of
@@ -802,6 +803,7 @@ indexOf _ _ (MkIndex _ _ PrimaryKeyIndex) = Done []
 indexOf _ _ (MkIndex _ _ (UniqueKeyIndex _)) = Done []
 -- a partial key's index is created by partialKeyIndexes, every partial key's, whether it serves seeks or not
 indexOf _ _ (MkIndex _ _ (PartialKeyIndex _ _)) = Done []
+indexOf _ _ (MkIndex _ _ (PartialSumKeyIndex _ _ _)) = Done []
 indexOf s _ ix@(MkIndex r _ (PlannedIndex _ _)) =
   let q = declName (envOf s) r in
   andThen (indexName s ix) (\n =>

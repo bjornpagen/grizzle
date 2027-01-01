@@ -2628,6 +2628,50 @@ partialTermBoundOf (MkFacts f _ _) (MkAtomAt pos _ off ar) term =
     Missing => Free
     Found n => classBound f (classOfNode f n)
 
+constIsHandle : Desc.Name -> Constant r -> Bool
+constIsHandle tg c = case (constTy c, constLit c) of
+  (TyEnum _, LitText s) => s == tg.text
+  (TyEnum _, LitTyped s) => s == tg.text
+  _ => False
+
+||| The sum-arm fields `(col, tag, field)` of atom `a` whose values are available from `given` (and the bound classes)
+||| before `a` is read AND whose sum column's tag is constrained in this region to the single handle `tag`: the
+||| sum-arm fields a partial expression index seek on `a` can bind by equality.
+export
+fixedSumFields : Facts {r} q at -> (given : List (ClassAt {r} q at)) -> AtomAt {r} q at -> List (Bits32, Desc.Name, Desc.Name)
+fixedSumFields fs@(MkFacts f _ _) given a =
+  let hasGiven = not (isNil given)
+      gmap = if hasGiven then foldl (\m, (MkClassAt (MkClassId rt)) => insertMap rt () m) emptyMap given else emptyMap
+      isFixed : Bits32 -> Bool
+      isFixed rt = memberMap rt f.bounds || (hasGiven && memberMap rt gmap)
+      subjs = sumTagSubjectsOf fs a
+      tagFixedTo : Bits32 -> Desc.Name -> Bool
+      tagFixedTo col tg =
+        any (\subj => case subj of
+          SubjectSumTag _ sc =>
+            sc == col && any (\vs => all (constIsHandle tg) (neToList vs)) (subjectValuesOf fs a subj)
+          _ => False) subjs
+      found = concatMap (\(term, nodeId) => case term of
+        TOpaque (ViewSumField (ViewSlot sa sc) tg fl _) =>
+          let col = cast32 sc in
+          if cast32 sa == atomPosition a && isFixed (classRoot nodeId f.closed) && tagFixedTo col tg
+            then [(col, tg, fl)]
+            else []
+        _ => []) (mapToList f.nodeIndex)
+   in nub found
+
+||| Dynamic pin of a sum-arm field `(col, tg, fl)` of atom `a` via equality in the closure (parameter, claim, or outer
+||| correlation row; never bare constants, `<>`, `OR`, or `now()`).
+export
+dynSumFieldPin : Facts {r} q at -> AtomAt {r} q at -> Bits32 -> Desc.Name -> Desc.Name -> DynPin
+dynSumFieldPin (MkFacts f _ _) a col tg fl =
+  foldl (\acc, (term, nodeId) => case term of
+    TOpaque (ViewSumField (ViewSlot sa sc) tg' fl' _) =>
+      if cast32 sa == atomPosition a && cast32 sc == col && tg' == tg && fl' == fl
+        then combineDynPin acc (lookupOr NoDynPin (lookupMap (classRoot nodeId f.closed) f.dynBounds))
+        else acc
+    _ => acc) NoDynPin (mapToList f.nodeIndex)
+
 ||| A key shrunk to a minimal one: each term, left to right, is dropped when the others left determine it.
 export
 shrinkKey : Facts {r} q at -> List (RegionTerm {r} q at) -> List (RegionTerm {r} q at)

@@ -4011,7 +4011,7 @@ mutual
       builtinHeadingOf (BSplitLast _ _) Refl = MkHeadingOf splitLastHeading
       builtinHeadingOf (BTokens _) Refl = MkHeadingOf tokensHeading
       builtinHeadingOf (BSeries _ _) Refl = MkHeadingOf seriesHeading
-      builtinHeadingOf (BSumArm _ _ _ h) Refl = MkHeadingOf h
+      builtinHeadingOf (BSumArm _ _ _ _ _ h) Refl = MkHeadingOf h
 
 inlineDerivedJoins : Definitions r -> Rel {r} [] [] h -> Rel {r} [] [] h
 inlineDerivedJoins d t = rounds (S (mapSize d)) t
@@ -6154,7 +6154,7 @@ builtinReadsCol rw mods (BSplit a _) = exprReadsCol rw mods a
 builtinReadsCol rw mods (BSplitLast a _) = exprReadsCol rw mods a
 builtinReadsCol rw mods (BTokens a) = exprReadsCol rw mods a
 builtinReadsCol rw mods (BSeries a b) = exprReadsCol rw mods a || exprReadsCol rw mods b
-builtinReadsCol rw mods (BSumArm _ c _ _) = exprReadsCol rw mods c
+builtinReadsCol rw mods (BSumArm _ c _ _ _ _) = exprReadsCol rw mods c
 
 -- Whether a term reads any column in `mods` of base table `t` (conservatively True when out of fuel or under opaque
 -- operators). When `ignoreProj` is True (at the top of an existence test `DJoin DAnti _ right`), a `Join`'s projection

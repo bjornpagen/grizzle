@@ -902,7 +902,7 @@ atomsUsed above (AtomsBuiltin rest b hd) = map (\(r, c) => (r + S above, c)) (bu
     builtinCols (BSplitLast t _) = exprCols t
     builtinCols (BTokens t) = exprCols t
     builtinCols (BSeries l h) = exprCols l ++ exprCols h
-    builtinCols (BSumArm _ c _ _) = exprCols c
+    builtinCols (BSumArm _ c _ _ _ _) = exprCols c
 
 atomsEffects : RefinementEq r -> Atoms {r} renv cenv out -> Effects
 atomsEffects eq AtomsNil = Pure
@@ -915,7 +915,7 @@ atomsEffects eq (AtomsBuiltin rest b hd) = joinEffects (builtinEffects eq b) (at
     builtinEffects eq (BSplitLast t _) = effectsOf eq t
     builtinEffects eq (BTokens t) = effectsOf eq t
     builtinEffects eq (BSeries l h) = joinEffects (effectsOf eq l) (effectsOf eq h)
-    builtinEffects eq (BSumArm _ c _ _) = effectsOf eq c
+    builtinEffects eq (BSumArm _ c _ _ _ _) = effectsOf eq c
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Single-pass claim propagation and read checking across relational operators
