@@ -17,11 +17,12 @@
 ||| for N needs, A accesses and L links between subclasses, the needs and links bounded by the schema's shapes.
 |||
 ||| The coarse plan (`coarsePlan`: every write function holds the whole-relation lock of every relation it
-||| touches, exclusively where it writes or row-locks) is robust and deadlock free for every catalogue: no
-||| counterflow edge between two write functions survives it (both hold the edge's relation, the target
-||| exclusively, since a counterflow edge ends at a write or a locking read), and no row lock is exposed (every
-||| row lock's relation is held exclusively by both calls). It is the tests' oracle: `checkPlan` must accept it
-||| for every catalogue.
+||| touches, exclusively where it writes tuples (`modifiesTuple`) and shared where it only reads or locking-reads)
+||| is robust and deadlock free for every catalogue: no counterflow edge between two write functions survives it
+||| (both hold the edge's relation, the target exclusively, since two locking reads never conflict in `SummaryGraph`
+||| and every counterflow edge ends at a tuple-modifying write), and no row lock is exposed (every conflicting pair
+||| of row locks includes at least one tuple-modifying write, which holds the relation exclusively). It is the
+||| tests' oracle: `checkPlan` must accept it for every catalogue.
 |||
 ||| Aborted calls (RB-11-5). The theorems cover committed transactions, yet a call that fails a check (23514,
 ||| 23505, a refusal) is observable. An aborted call is treated as the committed, read-only prefix of its program up
@@ -77,7 +78,9 @@ record Context where
   constructor MkContext
   graph : SummaryGraph
   effects : TotalMap Nat EffectSet
-  ||| Per program, the lock targets covered by at least one writing access of that program: O(log k) `modeFor`.
+  ||| Per program, the lock targets covered by at least one tuple-modifying write (`modifiesTuple`) of that program:
+  ||| O(log k) `modeFor`. Pure reads and locking reads (`KeyLock`/`PredLock`, i.e. `FOR KEY SHARE`/`FOR SHARE`)
+  ||| are excluded by construction so they always take `SharedLock`.
   writeTargets : TotalMap Nat (TotalMap TargetKey ())
   lockers : RowLockers
   ||| Each program's classes.
@@ -118,7 +121,7 @@ contextOfGraph g =
     writeTargetsOf : EffectSet -> TotalMap TargetKey ()
     writeTargetsOf s =
       foldl (\m, e =>
-        if opWrites e.access.op
+        if modifiesTuple e.access.op
           then let m1 = insertMap (MkTargetKey (RelationLock e.access.rel)) () m
                 in foldl (\acc, b => insertMap (MkTargetKey (GroupAt b.bindGroup b.bindKey)) () acc) m1 e.access.binds
           else m) emptyMap s.effects
@@ -144,9 +147,11 @@ covers : LockTarget -> Access -> Bool
 covers (GroupAt g k) a = any (\b => andB (b.bindGroup == g) (b.bindKey == k)) a.binds
 covers (RelationLock r) a = a.rel == r
 
-||| The mode a program takes a lock in: exclusive where an access the lock covers writes or row-locks (a locking
-||| read is an update of what it reads in the summary graph, so it takes the lock as a writer does), shared where
-||| every such access only reads.
+||| The mode a program takes a lock in: exclusive where an access the lock covers modifies tuples (`modifiesTuple`:
+||| insert, update, delete), shared where every covered access only reads or locking-reads (`KeySel`, `PredSel`,
+||| `KeyLock`, `PredLock`). Two locking reads (`FOR KEY SHARE`/`FOR SHARE`) never conflict with each other in
+||| `SummaryGraph.blocks` or `RowOrder.rowConflict`, while `SharedLock` vs `ExclusiveLock` serializes every locking
+||| read against every tuple-modifying writer.
 modeFor : Context -> Nat -> LockTarget -> LockMode
 modeFor ctx p t = case lookupMap p ctx.writeTargets of
   Missing => ExclusiveLock
@@ -891,7 +896,7 @@ pruneOrder h0 raw =
       wholeRank n = case n.needLock of
         RelationLock r =>
           let c = case lookupMap r exclCounts of { Found k => k; Missing => 0 }
-              w = if opWrites n.needClass.sample.op then the Nat 1 else 0
+              w = if modifiesTuple n.needClass.sample.op then the Nat 1 else 0
            in (c, w)
         GroupAt _ _ => (0, 0)
       sortedWhole = sortBy (\a, b => compare (wholeRank b) (wholeRank a)) wholeNeeds
@@ -1122,7 +1127,7 @@ preStateLocks entries rp =
       preProgIdx = foldl (\m, (i, pf) => if memberMap pf.path prePaths then insertMap i () m else m)
                          emptyMap (zip [0 .. length cat.programs] cat.programs) in
   syncSourceLocks (concatMap snd entries)
-    (\prog, src, e => andB (e.access.rel == src) (orB (opWrites e.access.op) (andB (e.pos == 0) (memberMap prog preProgIdx))))
+    (\prog, src, e => andB (e.access.rel == src) (orB (modifiesTuple e.access.op) (andB (e.pos == 0) (memberMap prog preProgIdx))))
     rp
 
 ||| What planning a catalogue costs, in the terms of its bound (`PlanWork`), summed over its rounds of lock points.
