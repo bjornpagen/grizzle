@@ -9,7 +9,8 @@
  *   2. v2: adds supplied column `tag: g.str.bytes(32)` (refusing `GZ1002` without `--fill` and `GZ1005` on wrong fill
  *      type), adds table CHECK `PricePositive` (`price >= 1`), drops `UNIQUE(code)` and adds online `UNIQUE(code, tag)`
  *      (`CREATE UNIQUE INDEX CONCURRENTLY` -> `ADD CONSTRAINT ... UNIQUE USING INDEX`), and applies cleanly on populated
- *      PG19: existing rows receive `'default-tag'`, `tag` default is dropped (inserts omitting `tag` fail `23502`),
+ *      PG19: existing rows receive `'default-tag'`, `tag` default is kept while prior contract serves beside v2
+ *      (inserts omitting `tag` succeed using `'default-tag'` without `23502`),
  *      `PricePositive` rejects `price <= 0` (`23514`), `UNIQUE(code, tag)` rejects duplicates (`23505`), and valid
  *      client writes commit.
  *   3. v3: drops unused column `obsolete` (refusing `GZ1001` without `--drop`, refusing `GZ0090` while retained v2
@@ -431,7 +432,7 @@ export const onlineTableAlterAndEmptyReshapeOnPg19 = property.exhaust(scenarioBo
 							Str.includes(
 								`ADD COLUMN "tag" text CONSTRAINT "tag__not_null" NOT NULL DEFAULT E'default-tag'`
 							)(v2Sql) &&
-								Str.includes(`ALTER COLUMN "tag" DROP DEFAULT`)(v2Sql) &&
+								!Str.includes(`ALTER COLUMN "tag" DROP DEFAULT`)(v2Sql) &&
 								Str.includes(`DROP CONSTRAINT "Item__ItemCode__key"`)(v2Sql) &&
 								Str.includes(`ADD CONSTRAINT "PricePositive" CHECK`)(v2Sql) &&
 								Str.includes(`NOT VALID;`)(v2Sql) &&
@@ -442,7 +443,7 @@ export const onlineTableAlterAndEmptyReshapeOnPg19 = property.exhaust(scenarioBo
 									`ADD CONSTRAINT "Item__ItemCodeTag__key" UNIQUE USING INDEX "Item__ItemCodeTag__key"`
 								)(v2Sql) &&
 								Str.includes(`VALIDATE CONSTRAINT "PricePositive";`)(v2Sql),
-							`v2 drafts online ADD COLUMN + DROP DEFAULT + CHECK NOT VALID + CONCURRENT UNIQUE + VALIDATE:\n${v2Sql}`
+							`v2 drafts online ADD COLUMN (keeping DEFAULT under ServesBeside) + CHECK NOT VALID + CONCURRENT UNIQUE + VALIDATE:\n${v2Sql}`
 						)
 
 						yield* ok(["generate", "grizzle.config.ts"])
@@ -466,17 +467,22 @@ export const onlineTableAlterAndEmptyReshapeOnPg19 = property.exhaust(scenarioBo
 						const defaultCount = yield* q(
 							`SELECT count(*) FROM pg_catalog.pg_attrdef d JOIN pg_catalog.pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum JOIN pg_catalog.pg_class c ON c.oid = d.adrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '${root}' AND c.relname = 'Item' AND a.attname = 'tag'`
 						)
-						assert.deepEqual(defaultCount, ["0"], "tag default dropped after backfill")
+						assert.deepEqual(
+							defaultCount,
+							["1"],
+							"tag default kept while prior contract serves beside v2"
+						)
 
-						const omitTagErr = yield* qFail(
-							`INSERT INTO "${root}"."Item" (id, code, price, obsolete) VALUES (3, 'c', 50, 'x')`
+						yield* q(
+							`INSERT INTO "${root}"."Item" (id, code, price, obsolete) VALUES (99, 'prior-gen', 50, 'x')`
 						)
-						assert.ok(
-							Str.includes("23502")(omitTagErr) ||
-								Str.includes("not-null")(omitTagErr) ||
-								Str.includes("null value")(omitTagErr),
-							`inserting without tag fails NOT NULL once default is dropped: ${omitTagErr}`
+						const priorGenTag = yield* q(`SELECT tag FROM "${root}"."Item" WHERE id = 99`)
+						assert.deepEqual(
+							priorGenTag,
+							["default-tag"],
+							"prior-generation INSERT omitting tag succeeds via kept DEFAULT without 23502"
 						)
+						yield* q(`DELETE FROM "${root}"."Item" WHERE id = 99`)
 
 						const badPriceErr = yield* qFail(
 							`INSERT INTO "${root}"."Item" (id, code, price, obsolete, tag) VALUES (3, 'c', 0, 'x', 't1')`

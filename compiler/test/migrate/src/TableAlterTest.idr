@@ -13,7 +13,9 @@
 |||    - missing `--fill` refuses `GZ1002`;
 |||    - type mismatch `--fill` refuses `GZ1005`;
 |||    - unused `--fill` refuses `GZ1004`;
-|||    - valid `--fill` drafts `ADD COLUMN ... NOT NULL DEFAULT ...` + `ALTER COLUMN ... DROP DEFAULT`;
+|||    - valid `--fill` drafts `ADD COLUMN ... NOT NULL DEFAULT ...` keeping `DEFAULT` under `ServesBeside`
+|||      (so retained prior-generation INSERTs omitting the new column succeed without 23502) and emitting
+|||      `ALTER COLUMN ... DROP DEFAULT` when retiring the prior generation (`RetiresCommitted`);
 ||| 4. Drop column (`--drop`):
 |||    - missing `--drop` refuses `GZ1001`;
 |||    - `--drop` while retained open-window writeFunction references the column refuses `GZ0090`;
@@ -65,6 +67,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Base.Bytes
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.PgAxiom
 import Grizzle.Json
 import Grizzle.Refusal
@@ -968,6 +971,87 @@ runColumnRenameChecks pg cat rp =
         go nd acc cs@(x :: xs) =
           if isPrefixOf nd cs then (pack (reverse acc), pack cs) else go nd (x :: acc) xs
 
+-- Regression for Migrate.Draft.addColumnOnline:
+--   1. Under `ServesBeside` (`VerdictBeside`), `ADD COLUMN ... NOT NULL DEFAULT <lit>` keeps `DEFAULT <lit>` (no
+--      `DROP DEFAULT`), including for `g.accumulated(g.natural, ...)` (`int8` + `>= 0` `ColumnCheck`), so retained
+--      prior-generation INSERTs omitting the new column succeed without 23502;
+--   2. Under `RetiresCommitted` (`VerdictRetiring`) with `KeepsAlone`, `ADD COLUMN ... NOT NULL DEFAULT <lit>` still
+--      emits `ALTER COLUMN ... DROP DEFAULT`.
+runKeepDefaultChecks : (0 pg : Pg19Assumed) -> List (String, Bool)
+runKeepDefaultChecks pg =
+  let sch = MkSchemaName "TblAlt"
+      namedAttr : String -> Attrs
+      namedAttr s = case identName s of
+        IsIdentName u => attrs [Authored u]
+        NotIdentName _ => allAttrs
+      updGrouped : (r : String) -> {auto 0 ok : followsNameRule (nameRule r) = True} -> String -> Access
+      updGrouped r a =
+        MkAccess (MkRelRef (MkQualName sch (userNameLit r))) (KeyUpd OneRow NonKeyColumns (namedAttr a) (namedAttr a))
+          [MkGroupBinding (Declared (MkQualName sch (userNameLit "g"))) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "k" :& KNil))]
+          ProgramAccess
+      pairWriter : (n : String) -> {auto 0 okN : followsNameRule (nameRule n) = True}
+                -> (a : String) -> {auto 0 okA : followsNameRule (nameRule a) = True} -> String
+                -> (b : String) -> {auto 0 okB : followsNameRule (nameRule b) = True} -> String -> ProgramFacts
+      pairWriter n a x b y = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch (userNameLit n)))
+        (WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty (MkStatement (MkNonEmpty (updGrouped a x) []))
+                                                            [MkStatement (MkNonEmpty (updGrouped b y) [])])) []) [])
+      bothCat = MkCatalogue [pairWriter "forward" "r1" "x" "r2" "x", pairWriter "backward" "r2" "x" "r1" "x"] []
+      backwardCat = MkCatalogue [pairWriter "backward" "r2" "x" "r1" "x"] []
+      adjIdent = ident "adjustmentCount"
+      adjCol = spell (UserColumn adjIdent)
+      natTag = ident "natural"
+      adjCheck = ColumnCheck (columnCheckIdent itemIdent adjIdent natTag) adjCol FromAttributeType (PredCheck (EBinOp OpGte (EUnqualCol adjCol) (ELit (LitInt 0))))
+      baseItem = MkTableObj itemTbl Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4)) [colOf itemIdent codeIdent (TyBuiltin TText)])
+        (pkOf1 itemIdent idIdent) [] Written FullPages
+      addedItem = MkTableObj itemTbl Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+                    [colOf itemIdent codeIdent (TyBuiltin TText), colOf itemIdent adjIdent (TyBuiltin TInt8)])
+        (pkOf1 itemIdent idIdent) [adjCheck] Written FullPages
+      v1Objs = baseEnv ++ [DbTable baseItem]
+      v2Objs = baseEnv ++ [DbTable addedItem]
+      fillZero : MigrationAuth
+      fillZero = fillAuth "TblAlt.Item.adjustmentCount" (FillInteger 0)
+      fillZeroRetire : MigrationAuth
+      fillZeroRetire = { retires := RetiresPredecessor 0 } fillZero in
+  case (planLocks bothCat, planLocks backwardCat) of
+    (Done rpBoth, Done rpBack) =>
+      case draft pg Fresh (freshTarget bothCat rpBoth "kd-v1" v1Objs) noAuthorization of
+        Done (Drafted _ _ s1) =>
+          let s1Keys = map (.key) (snapshotObjects s1)
+              -- ServesBeside: same lock plan (`bothCat`), prior contract kept beside new contract
+              rBeside = draftWithNext pg (Installed s1) (windowTarget bothCat rpBoth "kd-v2" [contractOf "kd-v1"] s1Keys v2Objs) fillZero
+              -- RetiresCommitted: conflicting lock plan (`bothCat` -> `backwardCat`) with RetiresPredecessor 0
+              rRetire = draftWithNext pg (Installed s1) (windowTarget backwardCat rpBack "kd-v2-retire" [] [] v2Objs) fillZeroRetire in
+          [ ("ServesBeside ADD COLUMN natural/accumulated int8 keeps DEFAULT 0 (no DROP DEFAULT) and passes Sequenced",
+              case rBeside of
+                Done (MkPlaced adm d@(Drafted plan _ s2) _) =>
+                  let sql = sqlOf d
+                      isBeside = case verdictOf (Installed s1) adm of { VerdictBeside 0 => True; _ => False }
+                      seqOk = case sequenced {ev = Ev} (snapshotObjects s1) (snapshotObjects s2) (concatMap changesOf (neToList plan)) of
+                        EffectsInOrder _ => True
+                        EffectsOutOfOrder _ => False in
+                  isBeside && seqOk
+                    && isInfixOf "ADD COLUMN \"adjustmentCount\" int8 CONSTRAINT \"adjustmentCount__not_null\" NOT NULL DEFAULT 0;" sql
+                    && not (isInfixOf "DROP DEFAULT" sql)
+                    && isInfixOf "ADD CONSTRAINT \"adjustmentCount__natural__check\" CHECK" sql
+                    && isInfixOf "VALIDATE CONSTRAINT \"adjustmentCount__natural__check\";" sql
+                _ => False)
+          , ("RetiresCommitted ADD COLUMN with --fill still emits ALTER COLUMN DROP DEFAULT",
+              case rRetire of
+                Done (MkPlaced adm d@(Drafted plan _ s2) _) =>
+                  let sql = sqlOf d
+                      isRetiring = case verdictOf (Installed s1) adm of { VerdictRetiring 0 _ => True; _ => False }
+                      seqOk = case sequenced {ev = Ev} (snapshotObjects s1) (snapshotObjects s2) (concatMap changesOf (neToList plan)) of
+                        EffectsInOrder _ => True
+                        EffectsOutOfOrder _ => False in
+                  isRetiring && seqOk
+                    && isInfixOf "ADD COLUMN \"adjustmentCount\" int8 CONSTRAINT \"adjustmentCount__not_null\" NOT NULL DEFAULT 0;" sql
+                    && isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" ALTER COLUMN \"adjustmentCount\" DROP DEFAULT;" sql
+                _ => False) ]
+        _ => [("keepDefault v1 drafts cleanly", False)]
+    _ => [("keepDefault catalogues plan locks", False)]
+
 runSuite : (0 pg : Pg19Assumed) -> List (String, Bool)
 runSuite pg =
   case planLocks emptyCat of
@@ -1029,12 +1113,12 @@ runSuite pg =
             [ ("add supplied column without --fill refuses GZ1002", refusedCode "GZ1002" rNoFill)
             , ("add supplied column with wrong-type --fill refuses GZ1005", refusedCode "GZ1005" rBadFill)
             , ("unused --fill refuses GZ1004", refusedCode "GZ1004" rUnusedFill)
-            , ("online alter drafts ADD COLUMN + DROP DEFAULT + DROP UNIQUE + CHECK NOT VALID + CONCURRENT UNIQUE + USING INDEX + VALIDATE",
+            , ("online alter under ServesBeside drafts ADD COLUMN (keeping DEFAULT) + DROP UNIQUE + CHECK NOT VALID + CONCURRENT UNIQUE + USING INDEX + VALIDATE",
                 case rOkV2 of
                   Done d2@(Drafted _ _ _) =>
                     let sql = sqlOf d2 in
                     isInfixOf "ADD COLUMN \"tag\" text CONSTRAINT \"tag__not_null\" NOT NULL DEFAULT E'init'" sql
-                      && isInfixOf "ALTER COLUMN \"tag\" DROP DEFAULT" sql
+                      && not (isInfixOf "DROP DEFAULT" sql)
                       && isInfixOf "DROP CONSTRAINT \"Item__ItemCode__key\"" sql
                       && isInfixOf "ADD CONSTRAINT \"PriceMin\" CHECK" sql
                       && isInfixOf "NOT VALID" sql
@@ -1173,6 +1257,7 @@ runSuite pg =
       onlineChecks ++ domainChecks ++ reshapeChecks ++ runRefillSourceChecks pg emptyCat rp ++ authChecks ++ runDomainColumnChecks pg emptyCat rp
         ++ runEnumNarrowHeldLockChecks pg emptyCat rp ++ runEnumNarrowIndexDropChecks pg emptyCat rp
         ++ runEnumNarrowInCompositeChecks pg emptyCat rp ++ runColumnRenameChecks pg emptyCat rp
+        ++ runKeepDefaultChecks pg
     _ => [("empty catalogue plans locks", False)]
 
 -- Synthetic ~6,000-object reshape scale & O(N log N) budget test.
