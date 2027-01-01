@@ -54,6 +54,7 @@ import {
 	type Level,
 	type Levels,
 	type Load,
+	type Login,
 	type Nest,
 	type NonEmpty,
 	type Page,
@@ -749,16 +750,6 @@ export const probeCacheOf = <L extends string>(
 		yield* withinLogin(session.login)(leased(session, (lease) => probeCache(session, lease)))
 	})
 
-/** Whether a cold call's handshake requests a background plan-verification pass once the call completes. */
-type DeferredVerify =
-	| { readonly tag: "None" }
-	| { readonly tag: "Run"; readonly mode: PlanAdviceMode }
-
-const noDeferredVerify: DeferredVerify = { tag: "None" }
-
-const scheduleDeferredVerify = (session: Session, pending: DeferredVerify): Effect.Effect<void> =>
-	pending.tag === "Run" ? session.transport.background(verify(session, pending.mode)) : Effect.void
-
 const isHandshakeFailure = (error: unknown): error is Stale | EngineFault | Unavailable =>
 	error instanceof Stale || error instanceof EngineFault || error instanceof Unavailable
 
@@ -781,7 +772,7 @@ const awaitHandshake = (
 ): Effect.Effect<ServerFacts, Stale | EngineFault | Unavailable, Deadline> =>
 	waitWithin(Deferred.await(answer), "the handshake did not finish by the deadline")
 
-/** The server's facts, read once per session; a changed mode is logged and starts the verifier, never refusing. */
+/** The server's facts, read once per session; a changed mode is logged, never refusing or running plan verification in request servers. */
 const factsOf = (
 	session: Session
 ): Effect.Effect<ServerFacts, Stale | EngineFault | Unavailable, Deadline> =>
@@ -867,17 +858,13 @@ const loginRow = (
  * so the caller's first transaction can reuse that same connection instead of opening a second TCP/TLS/SCRAM session.
  * A registered lease stands until fenced, so the session is validated first (the server's facts) and only then is the
  * lease registered; a refusal under the fence's SQLSTATE and constraint (or a drift code) raises `HandshakeNotAnswered`
- * so the caller destroys `lease` and runs `diagnose`. Returns the validated facts and any deferred background verifier
- * pass to schedule after the caller's own transaction finishes.
+ * so the caller destroys `lease` and runs `diagnose`. Plan verification is never started on request servers; build and
+ * staged checks invoke {@link verifyPlans} or `grizzle verify` explicitly.
  */
 const handshakeOn = (
 	session: Session,
 	lease: Lease
-): Effect.Effect<
-	{ readonly facts: ServerFacts; readonly deferredVerify: DeferredVerify },
-	HandshakeNotAnswered | Unavailable,
-	Deadline
-> =>
+): Effect.Effect<ServerFacts, HandshakeNotAnswered | Unavailable, Deadline> =>
 	Effect.gen(function* () {
 		const row = yield* loginRow(session, lease, session.login.handshake, [])
 		const facts = handshakeFacts(row)
@@ -900,36 +887,21 @@ const handshakeOn = (
 				server: facts.mode
 			})
 		}
-		const deferredVerify: DeferredVerify =
-			session.login.verifier.cases.length > 0 &&
-			(facts.mode !== facts.recorded || facts.mode === "Off")
-				? { tag: "Run", mode: facts.mode }
-				: noDeferredVerify
-		return { facts, deferredVerify }
+		return facts
 	})
 
 /** Standalone cold handshake for callers that need `ServerFacts` without running a query transaction (`lockShare`, `load`). */
 const handshake = (
 	session: Session
 ): Effect.Effect<ServerFacts, Stale | EngineFault | Unavailable, Deadline> =>
-	Effect.suspend(() => {
-		let pending: DeferredVerify = noDeferredVerify
-		return leased(session, (lease) =>
-			Effect.map(handshakeOn(session, lease), ({ facts, deferredVerify }) => {
-				pending = deferredVerify
-				return facts
-			})
-		).pipe(
-			Effect.catchTag("HandshakeNotAnswered", (e) => diagnoseHandshake(session, e)),
-			Effect.ensuring(Effect.suspend(() => scheduleDeferredVerify(session, pending)))
-		)
-	})
+	leased(session, (lease) => handshakeOn(session, lease)).pipe(
+		Effect.catchTag("HandshakeNotAnswered", (e) => diagnoseHandshake(session, e))
+	)
 
 /**
  * Provides `ServerFacts` and an open `Lease` to a call: on a warm session (`Known`), leases directly as before; on a
  * cold session (`Unknown`), acquires one lease, runs `handshakeOn` on it, publishes `Known` (and wakes any waiting
- * `Shared` followers immediately), runs the call on that exact same open connection, and schedules any background plan
- * verifier only after the call finishes so the verifier never competes with the first call's latency.
+ * `Shared` followers immediately), and runs the call on that exact same open connection.
  */
 const withLeasedFacts = <A, E, R>(
 	session: Session,
@@ -955,12 +927,10 @@ const withLeasedFacts = <A, E, R>(
 			if (state.facts.tag === "Known") {
 				return runKnown(state.facts.value)
 			}
-			let pending: DeferredVerify = noDeferredVerify
 			return leased(session, (lease) =>
 				Effect.gen(function* () {
-					const { facts, deferredVerify } = yield* handshakeOn(session, lease)
+					const facts = yield* handshakeOn(session, lease)
 					state.facts = { tag: "Known", value: facts }
-					pending = deferredVerify
 					yield* notPast
 					return yield* runFresh(facts, lease)
 				})
@@ -968,8 +938,7 @@ const withLeasedFacts = <A, E, R>(
 				Effect.catchIf(
 					(e): e is HandshakeNotAnswered => e instanceof HandshakeNotAnswered,
 					(e) => diagnoseHandshake(session, e)
-				),
-				Effect.ensuring(Effect.suspend(() => scheduleDeferredVerify(session, pending)))
+				)
 			)
 		}
 		const state = session.state
@@ -983,13 +952,11 @@ const withLeasedFacts = <A, E, R>(
 				const answer = Deferred.makeUnsafe<ServerFacts, Stale | EngineFault | Unavailable>()
 				state.facts = { tag: "Learning", answer }
 				let handshakeSettled = false
-				let pending: DeferredVerify = noDeferredVerify
 				return leased(session, (lease) =>
 					Effect.gen(function* () {
-						const { facts, deferredVerify } = yield* handshakeOn(session, lease)
+						const facts = yield* handshakeOn(session, lease)
 						handshakeSettled = true
 						state.facts = { tag: "Known", value: facts }
-						pending = deferredVerify
 						yield* Deferred.done(answer, Exit.succeed(facts))
 						yield* notPast
 						return yield* runFresh(facts, lease)
@@ -1015,7 +982,7 @@ const withLeasedFacts = <A, E, R>(
 							state.facts = { tag: "Unknown" }
 							return Deferred.done(answer, settled)
 						}
-						return scheduleDeferredVerify(session, pending)
+						return Effect.void
 					})
 				)
 			}
@@ -1244,6 +1211,23 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 		lease.release("destroy")
 	).pipe(Effect.catchCause((cause) => Effect.logWarning("PlanAdviceVerifyFailed", cause)))
 }
+
+/**
+ * Explicitly runs `login`'s plan-verification pass for build, deploy, and staged checks (never invoked automatically
+ * on request-server cold starts): learns the server's `PlanAdviceMode` via handshake and records each case's verdict
+ * in its own bounded short transaction.
+ */
+export const verifyPlans = <L extends string>(
+	login: Login<L, unknown>
+): Effect.Effect<void, Stale | EngineFault | Unavailable, QueryDb<L> | Deadline> =>
+	Effect.gen(function* () {
+		const session = yield* QueryDb.of(login.name)
+		const facts = yield* factsOf(session)
+		if (session.login.verifier.cases.length === 0) {
+			return
+		}
+		yield* verify(session, facts.mode)
+	})
 
 /** Fails a call whose deadline has passed before anything is sent: nothing ran, so a retry is safe. */
 const notPast: Effect.Effect<void, Unavailable, Deadline> = Effect.flatMap(remaining, (left) =>

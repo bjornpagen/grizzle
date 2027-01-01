@@ -77,6 +77,7 @@ export {
 	read,
 	readAtSnapshot,
 	snapshot,
+	verifyPlans,
 	write
 } from "#run/run.ts"
 export { summarizePlan } from "#run/plan-verdict.ts"

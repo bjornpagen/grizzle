@@ -15,7 +15,15 @@
  *
  * Oracle: closed protocol state-machine specification over deterministic `TestClock` runs.
  */
-import { Deadline, principal, QueryDb, read, snapshot, write } from "@bjornpagen/grizzle-run"
+import {
+	Deadline,
+	principal,
+	QueryDb,
+	read,
+	snapshot,
+	verifyPlans,
+	write
+} from "@bjornpagen/grizzle-run"
 import type {
 	Encoded,
 	Login,
@@ -1469,13 +1477,14 @@ export const backgroundVerifierCommitsPerCaseAndYieldsOnLockContention = propert
 					)
 					assert.equal(
 						bgEffects.length,
-						1,
-						"cold handshake schedules one deferred background verify pass"
+						0,
+						"cold handshake NEVER schedules background verify on request servers"
 					)
 					const verifyStart = statements.length
-					for (const eff of bgEffects) {
-						yield* eff
-					}
+					yield* verifyPlans(loginWithCases).pipe(
+						Deadline.within(Duration.seconds(5)),
+						Effect.provideService(QueryDb.of("qti"), session)
+					)
 					const verifySql = statements.slice(verifyStart)
 					const begins = Arr.filter(verifySql, (s) => Str.startsWith("BEGIN")(s)).length
 					const commits = Arr.filter(verifySql, (s) => s === "COMMIT").length

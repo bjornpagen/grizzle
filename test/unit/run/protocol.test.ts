@@ -891,8 +891,9 @@ export const programMembershipPrecedesAnyDatabaseWork = property.exhaust(
 
 /**
  * A cold read or write runs its handshake and its own transaction on one leased connection (never opening a second
- * session), skips the Hyperdrive cache probe on direct `Pooled` poolers while still probing `Hyperdrive`, and schedules
- * the background plan verifier strictly after the call finishes and releases its lease.
+ * session), skips the Hyperdrive cache probe on direct `Pooled` poolers while still probing `Hyperdrive`, and NEVER
+ * schedules the background plan verifier on request servers (plan verification belongs to build/staged checks via
+ * `verifyPlans` / `grizzle verify`).
  */
 export const aColdCallReusesItsHandshakeLeaseSkipsCacheProbeWhenPooledAndDefersVerifier =
 	property.exhaust(
@@ -924,17 +925,13 @@ export const aColdCallReusesItsHandshakeLeaseSkipsCacheProbeWhenPooledAndDefersV
 						const releaseAt = Arr.findFirstIndex(run.events, (e) => e === "release:clean")
 						const verifyAt = Arr.findFirstIndex(run.events, (e) => e === "verify")
 						assert.ok(
-							commitAt._tag === "Some" &&
-								releaseAt._tag === "Some" &&
-								verifyAt._tag === "Some" &&
-								verifyAt.value > commitAt.value &&
-								verifyAt.value > releaseAt.value,
-							`background verifier runs strictly after commit and lease release (${Arr.join(run.events, " -> ")})`
+							commitAt._tag === "Some" && releaseAt._tag === "Some" && verifyAt._tag === "None",
+							`cold call commits cleanly and NEVER schedules background plan verifier (${Arr.join(run.events, " -> ")})`
 						)
 					}),
 			oracle: {
 				kind: "specification",
-				name: "docs/generated-module.md Handshake: single-lease cold call, Hyperdrive-only cache probe, and post-call deferred verifier"
+				name: "docs/generated-module.md Handshake: single-lease cold call, Hyperdrive-only cache probe, and zero background plan verifier on request servers"
 			},
 			box: "all 8 combinations of (scope: PerRequest | Shared, pooler: Hyperdrive | Pooled, call: read | write)",
 			kept: [],
@@ -944,14 +941,6 @@ export const aColdCallReusesItsHandshakeLeaseSkipsCacheProbeWhenPooledAndDefersV
 					original: 'if (session.transport.mode.tag === "Hyperdrive") {',
 					replacement: 'if (session.transport.mode.tag !== "Direct") {',
 					why: "Direct Pooled connections (such as PlanetScale port-6432 PgBouncer) run the Hyperdrive cache probe and contend on the cache_probe row."
-				},
-				{
-					file: "packages/run/src/run.ts",
-					original:
-						'const scheduleDeferredVerify = (session: Session, pending: DeferredVerify): Effect.Effect<void> =>\n\tpending.tag === "Run" ? session.transport.background(verify(session, pending.mode)) : Effect.void',
-					replacement:
-						"const scheduleDeferredVerify = (_session: Session, _pending: DeferredVerify): Effect.Effect<void> =>\n\tEffect.void",
-					why: "The deferred background plan verifier never runs after a cold call completes."
 				}
 			]
 		}

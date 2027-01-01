@@ -5,7 +5,7 @@
  *
  * Oracle: PostgreSQL 19 lock manager + `plan_verdict` rows.
  */
-import { Deadline, NodeDb, principal, read } from "@bjornpagen/grizzle-run"
+import { Deadline, NodeDb, principal, read, verifyPlans } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
@@ -16,7 +16,7 @@ import {
 	Template,
 	type TemplateDatabase
 } from "@bjornpagen/testing/resources"
-import { Array as Arr, Duration, Effect, FileSystem, Layer, Redacted } from "effect"
+import { Array as Arr, Duration, Effect, Fiber, FileSystem, Layer, Redacted } from "effect"
 import * as Pg from "pg"
 import { author, titles, web } from "#run-fixtures/web.schema.g.js"
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
@@ -158,6 +158,10 @@ export const migrateDdlSucceedsWhileBackgroundVerifierRuns = property.exhaust(
 							),
 							services
 						)
+						const callVerify = Effect.provideContext(
+							verifyPlans(webWithCases).pipe(Deadline.within(Duration.seconds(15))),
+							services
+						)
 
 						if (scenario === "preheld-ddl") {
 							yield* queryAdmin(admin, "BEGIN")
@@ -166,10 +170,8 @@ export const migrateDdlSucceedsWhileBackgroundVerifierRuns = property.exhaust(
 								'LOCK TABLE "__grizzle_qti".plan_verdict IN ACCESS EXCLUSIVE MODE'
 							)
 							yield* callRead
-							assert.ok(bgTasks.length > 0, "cold read scheduled background verifier via waitUntil")
-							yield* Effect.forEach(bgTasks, (p) => Effect.promise(() => p), {
-								concurrency: "unbounded"
-							})
+							assert.equal(bgTasks.length, 0, "cold read never schedules background verifier")
+							yield* callVerify
 							yield* queryAdmin(admin, "ROLLBACK")
 							const written = yield* countVerdicts(admin)
 							assert.equal(
@@ -181,9 +183,10 @@ export const migrateDdlSucceedsWhileBackgroundVerifierRuns = property.exhaust(
 						}
 
 						yield* callRead
-						assert.ok(bgTasks.length > 0, "cold read scheduled background verifier via waitUntil")
+						assert.equal(bgTasks.length, 0, "cold read never schedules background verifier")
 
 						if (scenario === "concurrent-ddl") {
+							const verifyFiber = yield* Effect.forkChild(callVerify)
 							yield* queryAdmin(admin, "BEGIN")
 							yield* queryAdmin(admin, "SET LOCAL lock_timeout = '2000ms'")
 							yield* queryAdmin(
@@ -195,15 +198,11 @@ export const migrateDdlSucceedsWhileBackgroundVerifierRuns = property.exhaust(
 								'ALTER TABLE "qti"."Item" DROP CONSTRAINT item_verify_mig_check'
 							)
 							yield* queryAdmin(admin, "COMMIT")
-							yield* Effect.forEach(bgTasks, (p) => Effect.promise(() => p), {
-								concurrency: "unbounded"
-							})
+							yield* Fiber.join(verifyFiber)
 							return
 						}
 
-						yield* Effect.forEach(bgTasks, (p) => Effect.promise(() => p), {
-							concurrency: "unbounded"
-						})
+						yield* callVerify
 						const written = yield* countVerdicts(admin)
 						assert.equal(
 							written,
