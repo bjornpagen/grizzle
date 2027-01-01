@@ -1066,12 +1066,14 @@ conjSeekPins rm depth targetRow cs =
       foldl (\acc, ((c, tg', fl'), p) => if c == col && tg' == tg && fl' == fl then combineAccessPin acc p else acc) NoPin ps
 
 tableAccessesWith :
-  ProbeIndex {s} ip -> PlanInputs {r} {s} ip -> (region : Nat) -> (atom : Nat) -> (visitsOf : List Bits32 -> CardBound) -> (outer : List Nat) -> (atomRel : Nat -> Nat) -> Nat
+  ProbeIndex {s} ip -> PlanInputs {r} {s} ip -> (region : Nat) -> (atom : Nat) -> (atomKeyed : Bool) -> (visitsOf : List Bits32 -> CardBound) -> (outer : List Nat) -> (atomRel : Nat -> Nat) -> Nat
   -> (rel : QualName) -> (occ : OccId) -> (filteredBeyond : List Bits32 -> Bool) -> (anchor : List Bits32) -> (dir : SortDir) -> SeekColPins
   -> (ProbeOuter -> List Bits32 -> NeedsPinKind)
   -> Either PlanRefusal (List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl)))
-tableAccessesWith {r} {fv} pidx inp region atom visitsOf outerRels atomRel i rel occ filteredBeyond anchor dir seekPins needsKindOf =
-  goProbes emptyMap (lookupProbes pidx region (toB32 atom))
+tableAccessesWith {r} {fv} pidx inp region atom atomKeyed visitsOf outerRels atomRel i rel occ filteredBeyond anchor dir seekPins needsKindOf =
+  let rawProbes = lookupProbes pidx region (toB32 atom)
+      probes = if atomKeyed then filter (\pe => not (isNil pe.demand.eqCols && isNil pe.demand.orderCols)) rawProbes else rawProbes
+   in goProbes emptyMap probes
   where
     -- Memoize `visitsOf eqs` across multiple probes on the same atom sharing identical equality columns.
     lookupVisits : List Bits32 -> TotalMap (List Bits32) CardBound -> (CardBound, TotalMap (List Bits32) CardBound)
@@ -1126,7 +1128,7 @@ tableAccessesWith {r} {fv} pidx inp region atom visitsOf outerRels atomRel i rel
             shape = case serving sk of
                       KeyPrefix => KeySeek
                       ExactPrefix => if orB fromAnchor (not (isNil ranged)) then (if plain then RangeSeek else FilteredSeek)
-                                     else if isNil d.eqCols then (if isNil anchor then IndexWalk else FilteredSeek)
+                                     else if isNil d.eqCols then IndexWalk
                                      else (if andB plain (isNil anchor) then PrefixSeek else FilteredSeek)
             -- a read whose index covers every column it binds, orders by, tests and returns reads its entries, never the
             -- heap: an existence probe returns none but what its predicates read (Analysis.Index's `returned`)
@@ -1184,13 +1186,43 @@ tableAccessesWith {r} {fv} pidx inp region atom visitsOf outerRels atomRel i rel
       Left why => Left why
       Right (as, vc') => map (as ++) (goProbes vc' prs)
 
+-- Atoms in `region` reachable from keyed seeds (non-table atoms or table atoms with a BoundAlone probe binding at
+-- least one equality/GIN column) via directed BoundByAtom equality probes. Any table atom in this set already has a
+-- keyed access and never falls back to a WholeScan or unkeyed IndexWalk even when another union arm declares `.scans`.
+keyedAtomsInRegion : ProbeIndex {s} ip -> Nat -> List (Nat, AtomRead r) -> List Nat
+keyedAtomsInRegion pidx region reads =
+  close (length reads) (concatMap seedOf reads)
+  where
+    hasKeyedAlone : Nat -> Bool
+    hasKeyedAlone i =
+      any (\pe => case pe.probe.outer of
+            BoundAlone => not (isNil pe.demand.eqCols)
+            BoundByAtom _ => False) (lookupProbes pidx region (toB32 i))
+
+    probedFrom : List Nat -> Nat -> Bool
+    probedFrom reached i =
+      any (\pe => not (isNil pe.demand.eqCols) && case pe.probe.outer of
+            BoundByAtom b => elem (toNat b) reached
+            BoundAlone => False) (lookupProbes pidx region (toB32 i))
+
+    seedOf : (Nat, AtomRead r) -> List Nat
+    seedOf (i, TableRead _) = if hasKeyedAlone i then [i] else []
+    seedOf (i, _) = [i]
+
+    close : Nat -> List Nat -> List Nat
+    close Z reached = reached
+    close (S k) reached =
+      case filter (\i => not (elem i reached) && probedFrom reached i) (map fst reads) of
+        [] => reached
+        more => close k (reached ++ more)
+
 export
 tableAccesses :
   PlanInputs {r} ip -> (region : Nat) -> (atom : Nat) -> (visitsOf : List Bits32 -> CardBound) -> (outer : List Nat) -> (atomRel : Nat -> Nat) -> Nat
   -> (rel : QualName) -> (occ : OccId) -> (filteredBeyond : List Bits32 -> Bool) -> (anchor : List Bits32) -> (dir : SortDir)
   -> Either PlanRefusal (List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl)))
 tableAccesses inp reg at vis out ar i rel occ fb anc dir =
-  tableAccessesWith (buildProbeIndex inp.demands inp.seeks) inp reg at vis out ar i rel occ fb anc dir noSeekPins (\_, _ => NeedsEquality)
+  tableAccessesWith (buildProbeIndex inp.demands inp.seeks) inp reg at False vis out ar i rel occ fb anc dir noSeekPins (\_, _ => NeedsEquality)
 
 ||| A column a statement names that the catalogue may not hold (a relation parameter's, an output's): spelled by
 ||| Grizzle.Name's one rule for a column, the rule the catalogue spells its own attributes by (Logical.Build.baseRender),
@@ -2262,7 +2294,7 @@ addTests {r} pidx rm inp lf base sizes n occOf columnsOf predBase relBase tests 
                   Missing =>
                     case sized (sz.seekRows 0) of
                       Left why => Left why
-                      Right visits => case tableAccessesWith {fv = 0} {tbl = catTable inp.catalogue rel} pidx inp (base + t.region) 0 visits [] id nx.rel rel occ filtered [] SortAsc cPins (\_, _ => NeedsEquality) of
+                      Right visits => case tableAccessesWith {fv = 0} {tbl = catTable inp.catalogue rel} pidx inp (base + t.region) 0 False visits [] id nx.rel rel occ filtered [] SortAsc cPins (\_, _ => NeedsEquality) of
                         Left why => Left why
                         Right [] => Left (SeekNotPlanned nx.occ)
                         Right (MkDraftAccess (IndexScan seek) _ _ vis _ pin :: _) =>
@@ -2328,7 +2360,7 @@ addTests {r} pidx rm inp lf base sizes n occOf columnsOf predBase relBase tests 
                       if any (\c => elem (bn, c) innerEqCols) eqs then NeedsEquality else NeedsRangeOnly in
                 case sized (sz.seekRows j) of
                   Left why => Left why
-                  Right visits => case tableAccessesWith pidx inp (base + t.region) j visits left (nx.rel +) (nx.rel + j) rel occ (filtered j) [] SortAsc jPins nKindOf of
+                  Right visits => case tableAccessesWith pidx inp (base + t.region) j False visits left (nx.rel +) (nx.rel + j) rel occ (filtered j) [] SortAsc jPins nKindOf of
                     Left why => Left why
                     Right [] => Left (SeekNotPlanned (nx.occ + j))
                     Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h (map (\c => (occ, c)) cols) (MkNonEmpty a as))
@@ -2459,7 +2491,7 @@ markPrintOf pidx inp base sizes n i occ (MkRawTest _ [h] (InnerLast (InnerTable 
           Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
           Found visits =>
             let tbl = catTable inp.catalogue rel in
-            case tableAccessesWith {fv = 0} {tbl = tbl} pidx inp (base + reg) 0 visits [] id 0 rel occ (filtersSeek (S n) n 1 conj 0) [] SortAsc noSeekPins (\_, _ => NeedsEquality) of
+            case tableAccessesWith {fv = 0} {tbl = tbl} pidx inp (base + reg) 0 False visits [] id 0 rel occ (filtersSeek (S n) n 1 conj 0) [] SortAsc noSeekPins (\_, _ => NeedsEquality) of
               Left why => Left why
               Right (MkDraftAccess (IndexScan seek) _ _ _ _ _ :: _) => Right (Seeks (MkSeekMark {own = h} occ rel tbl names seek conj))
               Right (MkDraftAccess (WholeScan _) _ _ _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ _ _ :: _) => Right (Seeks (MkSeekMark {own = h} occ rel tbl names seek conj))
@@ -2517,9 +2549,10 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
               -- build all base-atom draft relations first (no lateral fence dependency), then lay laterals
               -- incrementally using `draftPinLevels` so each lateral sees the exact `PinLevel` of its providers
               baseMemberReads = map (\ra => (fst ra, AtomMember {q} {at} (snd ra))) (atomReadsAt atoms (atomsAt atoms))
+              keyedSet = keyedAtomsInRegion pidx base (zip (natsBelow (length reads)) reads)
               latsList = latReads (length baseMemberReads) lats
               allEarlier = zip (natsBelow n) (map (namesOf inp.catalogue) reads)
-           in case (traverseE (\(i, (rd, _)) => relOf facts (MkLetFences Lin []) n reads locals crossing occOf (i, rd))
+           in case (traverseE (\(i, (rd, _)) => relOf facts (MkLetFences Lin []) n reads keyedSet locals crossing occOf (i, rd))
                               (zip (natsBelow (length baseMemberReads)) baseMemberReads), lateralVisits) of
              (Left why, _) => Left why
              (_, Left why) => Left why
@@ -2934,9 +2967,9 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
          in [MkDraftEdge JoinInner left right (MkPredRef k (Condition (sp c))) keyPairs keyed WholeRegion]
       _ => []
 
-    relOf : Facts {r} q at -> (lf : LetFences {r} ip) -> Nat -> List (AtomRead r) -> List (Nat, Expr {r} out TyBool, Nat) -> List (Expr {r} out TyBool, List Nat) -> (Nat -> OccId) ->
+    relOf : Facts {r} q at -> (lf : LetFences {r} ip) -> Nat -> List (AtomRead r) -> List Nat -> List (Nat, Expr {r} out TyBool, Nat) -> List (Expr {r} out TyBool, List Nat) -> (Nat -> OccId) ->
             (Nat, (AtomRead r)) -> Either PlanRefusal (DraftRel {r} ip lf.count)
-    relOf f _ n reads locals crossing occOf (i, TableRead (MkRelRef rel h _ _)) =
+    relOf f _ n reads keyedSet locals crossing occOf (i, TableRead (MkRelRef rel h _ _)) =
       let occ = occOf i in
       case lookupMap rel inp.imports of
         Found t =>
@@ -3012,22 +3045,22 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
                             nKindOf BoundAlone _ = NeedsEquality
                             nKindOf (BoundByAtom _) eqs =
                               if any (\c => not (elem c aloneEq)) eqs then NeedsEquality else NeedsRangeOnly in
-                        tableAccessesWith pidx inp base i (seekVisits inp.sizes f ai) [] id i rel occ filteredBeyond (anchorCols i) (atomDir i) (factsSeekPins rm f ai) nKindOf
+                        tableAccessesWith pidx inp base i (elem i keyedSet) (seekVisits inp.sizes f ai) [] id i rel occ filteredBeyond (anchorCols i) (atomDir i) (factsSeekPins rm f ai) nKindOf
                       Missing => Right []) of
                 Left why => Left why
                 Right [] => Left (SeekNotPlanned i)
                 Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h cols (MkNonEmpty a as))
-    relOf f _ n reads locals crossing occOf (i, RowsRead p h) =
+    relOf f _ n reads _ locals crossing occOf (i, RowsRead p h) =
       Right (arraysRel inp.catalogue (occOf i) h (OfRows p) (\st => st.stmtRowsParam (rowsKey p) h)
                        (boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses))
     -- a values list: its constants unnested as a rows parameter's arrays are, written in the statement, at most as many
     -- rows as it lists
-    relOf _ _ _ _ _ _ occOf (i, ValuesRead h rows) =
+    relOf _ _ _ _ _ _ _ occOf (i, ValuesRead h rows) =
       Right (arraysRel inp.catalogue (occOf i) h OfConstants (\_ => valuesArrays inp.catalogue h rows) (atMost (length rows)))
     -- a builtin: its call over the atoms before it (its arguments spelled over their rows, row j atom k - 1 - j), one
     -- function scan under each row of the atoms its arguments read (`needs`), at most one row a probe for rest and
     -- splitLast, as many as its arguments decide for split, tokens and series
-    relOf _ _ n reads _ _ occOf (i, BuiltinRead k b) =
+    relOf _ _ n reads _ _ _ occOf (i, BuiltinRead k b) =
       let occ = occOf i
           h = builtinHeading (fnOfBuiltin b)
           earlier = zip (natsBelow k) (map (namesOf inp.catalogue) (take k reads))
@@ -3039,7 +3072,7 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
        in Right (MkDraftRel (BuiltinRows occ (callOf rm inp.catalogue k occOf earlier b)) h (map (\a => (occ, columnIdent a.attributeName)) h.attributes)
                    (MkNonEmpty (MkDraftAccess FunctionScan needs NeedsEquality visits [] bPin) []))
     -- a hoisted let's rows: scan its shared CTE under a statement-unique occurrence alias
-    relOf f _ _ _ _ _ occOf (i, LetRead pos h) = case indexList pos inp.lets of
+    relOf f _ _ _ _ _ _ occOf (i, LetRead pos h) = case indexList pos inp.lets of
       Found lr =>
         let occ = occOf i
             visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
@@ -3049,7 +3082,7 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
       Missing => Left (FormNotPlanned LetBindingRows)
     -- a correlated set: the lateral statement fence its body is laid as (lateralFences), re-run under each row of the
     -- atoms its correlation row reads (`needs`), at most its term's rows each time (termBound)
-    relOf _ lf _ _ _ _ _ (i, LateralRead k _ p _ rh) = case (fenceReadBy i lf.readBy, lateralVisits) of
+    relOf _ lf _ _ _ _ _ _ (i, LateralRead k _ p _ rh) = case (fenceReadBy i lf.readBy, lateralVisits) of
       (_, Left why) => Left why
       (Missing, _) => Left (FormNotPlanned DependentJoinPlanned)
       (Found f, Right vs) => case indexList (minus i atomCount) vs of
@@ -3065,7 +3098,7 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
                        _ => NoPin
            in Right (MkDraftRel (FencedRel sig f) rh t.item.exposes
                        (MkNonEmpty (MkDraftAccess FencedScan needs NeedsEquality visits [] fPin) []))
-    relOf _ _ _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
+    relOf _ _ _ _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
 
 
 

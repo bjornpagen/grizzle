@@ -1357,6 +1357,36 @@ fitProbe s eqs ranged ord =
 ||| asks the relation's key order, so its key index serves it and the probe stops at its first entry; any other walk
 ||| binding no column asks none: it would
 ||| add an index beside its keys' for a read of every row.
+-- Whether the region's bound classes and `given` fix a seek column of the atom (every atom but a table: its rows
+-- are bounded by its input).
+bindsFrom : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at : RegionAt q sub}
+         -> Dependencies -> Facts {r} q at -> List (ClassAt {r} q at) -> AtomAt q at -> Bool
+bindsFrom deps f given a = case (atomOf a).atomSource of
+  Table rel => case lookupMap rel deps.relations of
+    Found rd => let fixed = fixedColumns f given a in case rd.storage of
+      OwnTable => any (\c => not (elem c rd.noByteBound)) fixed || not (isNil (ginGroups f a)) || not (isNil (fixedSumFields f given a))
+      -- another installation's rows, read through its barrier view by its publisher's key indexes alone (it asks no
+      -- seek demand here): bound where a prefix of a declared key is fixed, a range of the publisher's key index
+      PublishedRows => any (\k => elem k.neHead fixed) (neToList rd.relKeys)
+    Missing => False
+  _ => True
+
+-- The reached atoms closed under probes from a reached atom's row, one round per atom at most.
+closeReached : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at : RegionAt q sub}
+            -> Dependencies -> Facts {r} q at -> Nat -> List (AtomAt {r} q at) -> List (AtomAt q at)
+closeReached _ _ Z reached = reached
+closeReached deps f (S k) reached =
+  case filter (\a => andB (not (elem a reached)) (any (\b => bindsFrom deps f (atomProbeClasses f b) a) reached)) (atomsOf f) of
+    [] => reached
+    more => closeReached deps f k (reached ++ more)
+
+||| Atom positions of a region reachable from its keyed seeds (non-table atoms or tables binding a seek column alone)
+||| via keyed probes. Any table atom in this set is reached without a whole-table scan, so declaring `.scans(Rel)` on it
+||| alone is unused (`UnusedScan`).
+export
+keyedAtoms : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at : RegionAt q sub} -> Dependencies -> Facts {r} q at -> List Bits32
+keyedAtoms deps f = map atomPosition (closeReached deps f (length (atomsOf f)) (filter (bindsFrom deps f []) (atomsOf f)))
+
 export
 demandsOfRegion : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at : RegionAt q sub} -> (s : CheckedSchema) -> Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Want WantedKey -> Reach -> Facts {r} q at
                -> Outcome (List (SeekDemand s))
@@ -1383,6 +1413,9 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
         gatherOn d (ColumnKey b c _ e :: rest) =
           if andB (b == atomPosition a) (not (isText c)) then mapLookup ((c, not (sameDir d e)) ::) (gatherOn d rest) else Missing
         gatherOn _ _ = Missing
+
+    keyedPos : List Bits32
+    keyedPos = keyedAtoms deps f
 
     atomDemands : AtomAt {r} q at -> Outcome (List (SeekDemand s))
     atomDemands a =
@@ -1420,11 +1453,25 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                     let seek = filter (not . isText) cs
                         rg = rangeOf seek rgd in
                     if andB (seek == aloneSeek) (rg == aloneRange) then [] else [probe (BoundByAtom b) cs rg]
+                  -- Existing non-partial B-tree key indexes of `rg` (primary key and declared UNIQUE keys, all stored
+                  -- ascending): an unkeyed ReadsAll scan whose wanted order matches a uniform-direction prefix of one
+                  -- walks that key index directly (zero new secondary indexes, avoiding SEQ_SCAN + Sort).
+                  nonPartialKeyCols : List (List Bits32)
+                  nonPartialKeyCols =
+                    map columnAt (neToList (primaryKey s rg))
+                      :: map (\u => map columnAt (neToList u.columns)) (relationUniques s rg)
+                  servedByKeyOrder : List (Bits32, Bool) -> Bool
+                  servedByKeyOrder [] = False
+                  servedByKeyOrder ord =
+                    all (not . snd) ord && any (\kcols => isPrefixOf (map fst ord) kcols) nonPartialKeyCols
                   -- the wanted order, asked of the atom's own probe alone: a probe bound by another atom's row is a nested
                   -- loop's inner side, whose order no plan delivers
                   orderFor : ProbeOuter -> List (Bits32, Bool)
                   orderFor BoundAlone = case (aloneSeek, reach) of
-                    ([], ReadsAll) => []
+                    ([], ReadsAll) =>
+                      if elem (atomPosition a) keyedPos then []
+                      else let ord = orderOf isText a in
+                           if servedByKeyOrder ord then ord else []
                     ([], ReadsExists _) => []
                     -- an existence probe binding nothing walks the key index, stopping at its first entry
                     ([], ReadsAny) => map (\c => (c, False)) (neToList rd.relKeys.neHead)
@@ -1519,29 +1566,8 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
 ||| side where the schema's inclusions order them.
 export
 wholeReads : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at : RegionAt q sub} -> Dependencies -> Facts {r} q at -> List (Bits32, QualName)
-wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter (bindsFrom []) (atomsOf f)))
+wholeReads deps f = go (length (atomsOf f)) (closeReached deps f (length (atomsOf f)) (filter (bindsFrom deps f []) (atomsOf f)))
   where
-    -- whether the region's bound classes and `given` fix a seek column of the atom (every atom but a table: its rows
-    -- are bounded by its input)
-    bindsFrom : List (ClassAt {r} q at) -> AtomAt q at -> Bool
-    bindsFrom given a = case (atomOf a).atomSource of
-      Table rel => case lookupMap rel deps.relations of
-        Found rd => let fixed = fixedColumns f given a in case rd.storage of
-          OwnTable => any (\c => not (elem c rd.noByteBound)) fixed || not (isNil (ginGroups f a)) || not (isNil (fixedSumFields f given a))
-          -- another installation's rows, read through its barrier view by its publisher's key indexes alone (it asks no
-          -- seek demand here): bound where a prefix of a declared key is fixed, a range of the publisher's key index
-          PublishedRows => any (\k => elem k.neHead fixed) (neToList rd.relKeys)
-        Missing => False
-      _ => True
-
-    -- the reached atoms closed under probes from a reached atom's row, one round per atom at most
-    close : Nat -> List (AtomAt {r} q at) -> List (AtomAt q at)
-    close Z reached = reached
-    close (S k) reached =
-      case filter (\a => andB (not (elem a reached)) (any (\b => bindsFrom (atomProbeClasses f b) a) reached)) (atomsOf f) of
-        [] => reached
-        more => close k (reached ++ more)
-
     -- the class of column `c` of atom `a`
     classAt : AtomAt {r} q at -> Bits32 -> Lookup (ClassAt {r} q at)
     classAt a c = indexList (cast c) (columnClasses f a)
@@ -1553,7 +1579,7 @@ wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter 
     includedIn b a = case ((atomOf b).atomSource, (atomOf a).atomSource) of
       (Table rb, Table ra) => case lookupMap rb deps.relations of
         Found rd =>
-          andB (bindsFrom (atomProbeClasses f b) a)
+          andB (bindsFrom deps f (atomProbeClasses f b) a)
                (any (\inc => andB (inc.incDep.from == rb) (andB (inc.incDep.to == ra)
                        (andB (any (\k => all (\c => elem c (fromCols inc.incDep)) (neToList k)) (neToList rd.relKeys))
                              (all (\(cb, ca) => case (classAt b cb, classAt a ca) of
@@ -1577,7 +1603,7 @@ wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter 
     go (S k) reached = case walked (filter (\a => not (elem a reached)) (atomsOf f)) of
       Missing => []
       Found a =>
-        let rest = go k (close (length (atomsOf f)) (a :: reached)) in
+        let rest = go k (closeReached deps f (length (atomsOf f)) (a :: reached)) in
         case (atomOf a).atomSource of
           Table rel => (atomPosition a, rel) :: rest
           _ => rest
@@ -1634,10 +1660,19 @@ termReads s deps scans origin at rg =
     walksInOrder ReadsAll _ = False
     walksInOrder (ReadsExists _) _ = False
 
-    -- the relations of the demands binding no equality column in no order: each seeks its relation under its declared
-    -- scan alone (Plan.Rel restrictionsOf), so it is a read a declaration pays for, as each of wholeReads' relations is
-    unbound : List (SeekDemand s) -> List QualName
-    unbound ds = nub (map (\d => declName (envOf s) d.demandRel) (filter (\d => isNil d.eqCols && isNil d.orderCols) ds))
+    -- the relations of the demands binding no equality column on an atom NOT reached by any keyed probe: under
+    -- ReadsFirst/ReadsAny with walksInOrder, the walk reads only its limit's rows (never pays for a declared whole
+    -- scan); otherwise each unkeyed atom's BoundAlone walk is a whole read that pays for `.scans(...)`, while stale
+    -- `.scans(Rel)` on keyed-reached atoms is refused `UnusedScan`.
+    unboundFor : Reach -> List Bits32 -> List (SeekDemand s) -> List QualName
+    unboundFor reach keyed ds =
+      if walksInOrder reach ds then []
+      else nub (map (\d => declName (envOf s) d.demandRel) (filter isUnkeyedWhole ds))
+      where
+        isUnkeyedWhole : SeekDemand s -> Bool
+        isUnkeyedWhole d = isNil d.eqCols && case d.fetch of
+          ReadsColumns p _ => not (elem p.atom keyed)
+          TargetRow => False
 
     merged : List (TermReads s) -> TermReads s
     merged ts = MkTermReads (concatMap (.demands) ts) (concatMap (.wholes) ts)
@@ -1645,11 +1680,12 @@ termReads s deps scans origin at rg =
     entryReads : (Nat, RegionEntry (whole rg)) -> Outcome (TermReads s)
     entryReads (k, e) = case e.closure of
       Consistent f => andThen (demandsOfRegion s deps origin at k e.want e.reach f) $ \ds =>
-        let ws = nub (map snd (if walksInOrder e.reach ds then [] else wholeReads deps f)) in
+        let keyed = keyedAtoms deps f
+            ws = nub (map snd (if walksInOrder e.reach ds then [] else wholeReads deps f)) in
         case filter undeclared ws of
-          [] => Done (MkTermReads ds (nub (ws ++ unbound ds)))
+          [] => Done (MkTermReads ds (nub (ws ++ unboundFor e.reach keyed ds)))
           (w :: ws') => Refused (neMap (\rel => MkRefusal (InDescription at) (UndeclaredScan origin.declName rel)) (MkNonEmpty w ws'))
-      EmptyRegion e => mapOutcome (\ds => MkTermReads ds (unbound ds)) (walks s deps origin at k (emptyAtoms e))
+      EmptyRegion e => mapOutcome (\ds => MkTermReads ds (unboundFor ReadsAll [] ds)) (walks s deps origin at k (emptyAtoms e))
 
 ||| A program's term's keyed reads (termReads), its whole reads each declared.
 export

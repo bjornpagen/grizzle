@@ -72,6 +72,22 @@ nReadAnswersSnaps = MkName "readSittingAnswersSnapshots" Refl
 nReadAnswersSnapsBySlot = MkName "readSittingAnswersSnapshotsBySlot" Refl
 nReadAnswersRecs = MkName "readSittingAnswersRecords" Refl
 
+nStudent, nStudentEmail, nStudentPubKey, nStudentEmailFk : Name
+nStudent = MkName "Student" Refl
+nStudentEmail = MkName "StudentEmail" Refl
+nStudentPubKey = MkName "StudentPublicUserIdKey" Refl
+nStudentEmailFk = MkName "StudentEmailStudentFk" Refl
+
+nPublicUserId, nEmail : Name
+nPublicUserId = MkName "publicUserId" Refl
+nEmail = MkName "email" Refl
+
+nListAdminUsers, nListAdminStudents, nUnkeyedJoinExports, nMixedUnionSlots : Name
+nListAdminUsers = MkName "listAdminUsers" Refl
+nListAdminStudents = MkName "listAdminStudents" Refl
+nUnkeyedJoinExports = MkName "unkeyedJoinExports" Refl
+nMixedUnionSlots = MkName "mixedUnionSlots" Refl
+
 pos4 : PositiveInt
 pos4 = MkPositiveInt 4 Refl
 
@@ -346,13 +362,32 @@ showAnswerErr label (AnswerRefused rs) =
 showAnswerErr label (AnswerIce ice) = label ++ ": ICE: " ++ renderDoc (iceDoc ice)
 showAnswerErr label _ = label ++ ": unexpected answer"
 
-compileJs : (0 pg : Pg19Assumed) -> String -> SchemaDesc -> List Name -> Either String String
-compileJs pg label sc exports = case stackLayers (MkNonEmpty sc []) of
+compileJsAndDdl : (0 pg : Pg19Assumed) -> String -> SchemaDesc -> List Name -> Either String (String, String)
+compileJsAndDdl pg label sc exports = case stackLayers (MkNonEmpty sc []) of
   Left _ => Left (label ++ ": failed to stack layers")
   Right d => case readRequest (generateBytes d (emitQueries exports)) of
     RequestUnreadable u => Left (label ++ ": unreadable request: " ++ u.message)
     ReadRequest req => case answer pg req of
-      AnswerGenerated out => Right (joinBy "\n" (map (\(_, MkModulePair js _) => js) (mapToList out.modules)))
+      AnswerGenerated out =>
+        let js = joinBy "\n" (map (\(_, MkModulePair m _) => m) (mapToList out.modules))
+            ddl = joinBy "\n" (map (\(_, MkModulePair _ d') => d') (mapToList out.modules))
+         in Right (js, ddl)
+      other => Left (showAnswerErr label other)
+
+compileJs : (0 pg : Pg19Assumed) -> String -> SchemaDesc -> List Name -> Either String String
+compileJs pg label sc exports = map fst (compileJsAndDdl pg label sc exports)
+
+compileRefused : (0 pg : Pg19Assumed) -> String -> SchemaDesc -> List Name -> String -> Either String ()
+compileRefused pg label sc exports wantCode = case stackLayers (MkNonEmpty sc []) of
+  Left _ => Left (label ++ ": failed to stack layers")
+  Right d => case readRequest (generateBytes d (emitQueries exports)) of
+    RequestUnreadable u => Left (label ++ ": unreadable request: " ++ u.message)
+    ReadRequest req => case answer pg req of
+      AnswerRefused rs =>
+        let codes = map (\l => refusalCode l.refusal) (neToList rs)
+         in if elem wantCode codes then Right ()
+            else Left (label ++ ": expected refusal " ++ wantCode ++ ", got: " ++ showAnswerErr label (AnswerRefused rs))
+      AnswerGenerated _ => Left (label ++ ": expected refusal " ++ wantCode ++ ", but compilation succeeded")
       other => Left (showAnswerErr label other)
 
 findLine : String -> String -> Either String String
@@ -401,10 +436,181 @@ checkJoinOrder pg = do
   assertHas "readSittingAnswersRecords" "SittingSlot__pkey" recsLine
   assertLacks "readSittingAnswersRecords" "NESTED_LOOP_PLAIN(" recsLine
 
+studentRel : RelationDesc
+studentRel =
+  MkRelation nStudent
+    (DefinitionBase (MkNonEmpty nStudentId []) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nStudentId tInt8 WritingCaller)
+        [ MkBaseAttribute nPublicUserId tInt8 WritingCaller
+        , MkBaseAttribute nLabel tText64 WritingCaller ]))
+
+studentEmailRel : RelationDesc
+studentEmailRel =
+  MkRelation nStudentEmail
+    (DefinitionBase (MkNonEmpty nStudentId []) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nStudentId tInt8 WritingCaller)
+        [ MkBaseAttribute nEmail tText64 WritingCaller ]))
+
+studentPubKey : ConstraintDesc
+studentPubKey =
+  MkConstraint nStudentPubKey Disclosed
+    (RuleKey (MkSide nStudent (MkNonEmpty (TermAttribute nPublicUserId) []) []))
+
+studentEmailFk : ConstraintDesc
+studentEmailFk =
+  MkConstraint nStudentEmailFk Disclosed
+    (RuleInclusion
+      (MkSide nStudentEmail (MkNonEmpty (TermAttribute nStudentId) []) [])
+      (MkSide nStudent (MkNonEmpty (TermAttribute nStudentId) []) []))
+
+-- Case 3a: stale .scans(SittingSlot) on a keyed join where SittingSlot has no own param binding
+-- (Sitting(publicAssignmentId=$1) JOIN SittingSlot(studentId=Sitting.studentId, sittingId=Sitting.sittingId)):
+-- SittingSlot is reached via Sitting's keyed probe, so .scans(SittingSlot) MUST be refused GZ0310 (UnusedScan).
+qReadSlotsByPubIdOnly : QueryDesc
+qReadSlotsByPubIdOnly =
+  MkQuery nReadSlotsByPubId Many
+    [ MkParam nPubId (ParamScalar tInt8) ]
+    (RelRules (MkNonEmpty
+      (MkRule
+        [ MkAtom (SourceRelation nSitting)
+            [ MkBinding nPubId (ExprParam nPubId) ]
+        , MkAtom (SourceRelation nSittingSlot)
+            [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+            , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ] ]
+        []
+        (MkNonEmpty (MkProjected nQPos (HeadTerm (ExprAttribute (safeNat 1) nQPos)))
+          [ MkProjected nLabel (HeadTerm (ExprAttribute (safeNat 1) nLabel)) ]))
+      []))
+    [] [nSittingSlot] PremiseNone
+
+staleScanJoinSchema : SchemaDesc
+staleScanJoinSchema =
+  MkSchema nRoot noNames [] [] []
+    [sittingRel, sittingSlotRel]
+    [sittingPubKey, slotSittingFk]
+    [] [] []
+    [ MkPolicy nApp nSitting PolicyAll
+    , MkPolicy nApp nSittingSlot PolicyAll ]
+    [qReadSlotsByPubIdOnly]
+    [] []
+    [MkPrincipal nApp [] [nReadSlotsByPubId] [] [] [] [] [] []]
+    [MkLoginRole nAppLogin (MkNonEmpty nApp []) pos4 pos1000]
+    [] [] [] [] []
+
+-- Case 3b: unkeyed join with .scans([Ledger, QRef]) (like self-joined-pin.desc), mixed keyed+unkeyed union sharing
+-- .scans(SittingSlot), and listAdminUsers / listAdminStudents keyset-paged on secondary unique key publicUserId DESC.
+qUnkeyedJoinExports : QueryDesc
+qUnkeyedJoinExports =
+  MkQuery nUnkeyedJoinExports Many []
+    (RelRules (MkNonEmpty
+      (MkRule
+        [ MkAtom (SourceRelation nLedger) []
+        , MkAtom (SourceRelation nQRef)
+            [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+            , MkBinding nEventId (ExprAttribute (safeNat 0) nEventId) ] ]
+        []
+        (MkNonEmpty (MkProjected nEventId (HeadTerm (ExprAttribute (safeNat 0) nEventId)))
+          [ MkProjected nQPos (HeadTerm (ExprAttribute (safeNat 1) nQPos)) ]))
+      []))
+    [] [nLedger, nQRef] PremiseNone
+
+qMixedUnionSlots : QueryDesc
+qMixedUnionSlots =
+  MkQuery nMixedUnionSlots Many
+    [ MkParam nPubId (ParamScalar tInt8) ]
+    (RelRules (MkNonEmpty
+      (MkRule
+        [ MkAtom (SourceRelation nSitting)
+            [ MkBinding nPubId (ExprParam nPubId) ]
+        , MkAtom (SourceRelation nSittingSlot)
+            [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId)
+            , MkBinding nSittingId (ExprAttribute (safeNat 0) nSittingId) ] ]
+        []
+        (MkNonEmpty (MkProjected nQPos (HeadTerm (ExprAttribute (safeNat 1) nQPos)))
+          [ MkProjected nLabel (HeadTerm (ExprAttribute (safeNat 1) nLabel)) ]))
+      [ MkRule
+        [ MkAtom (SourceRelation nSittingSlot) [] ]
+        []
+        (MkNonEmpty (MkProjected nQPos (HeadTerm (ExprAttribute (safeNat 0) nQPos)))
+          [ MkProjected nLabel (HeadTerm (ExprAttribute (safeNat 0) nLabel)) ]) ]))
+    [] [nSittingSlot] PremiseNone
+
+qListAdminUsers : QueryDesc
+qListAdminUsers =
+  MkQuery nListAdminUsers Many []
+    (RelPage
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nStudent) []
+          , MkAtom (SourceRelation nStudentEmail)
+              [ MkBinding nStudentId (ExprAttribute (safeNat 0) nStudentId) ] ]
+          []
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nPublicUserId (HeadTerm (ExprAttribute (safeNat 0) nPublicUserId))
+            , MkProjected nEmail (HeadTerm (ExprAttribute (safeNat 1) nEmail)) ]))
+        []))
+      (MkNonEmpty (MkOrdering nPublicUserId Descending) [MkOrdering nStudentId Descending])
+      PageKeyset)
+    [] [nStudent, nStudentEmail] PremiseNone
+
+qListAdminStudents : QueryDesc
+qListAdminStudents =
+  MkQuery nListAdminStudents Many []
+    (RelPage
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nStudent) [] ]
+          []
+          (MkNonEmpty (MkProjected nStudentId (HeadTerm (ExprAttribute (safeNat 0) nStudentId)))
+            [ MkProjected nPublicUserId (HeadTerm (ExprAttribute (safeNat 0) nPublicUserId))
+            , MkProjected nLabel (HeadTerm (ExprAttribute (safeNat 0) nLabel)) ]))
+        []))
+      (MkNonEmpty (MkOrdering nPublicUserId Descending) [MkOrdering nStudentId Descending])
+      PageKeyset)
+    [] [nStudent] PremiseNone
+
+scansAndKeyOrderSchema : SchemaDesc
+scansAndKeyOrderSchema =
+  MkSchema nRoot noNames [] [] []
+    [sittingRel, sittingSlotRel, ledgerRel, qRefRel, studentRel, studentEmailRel]
+    [sittingPubKey, slotSittingFk, qRefLedgerFk, studentPubKey, studentEmailFk]
+    [] [] []
+    [ MkPolicy nApp nSitting PolicyAll
+    , MkPolicy nApp nSittingSlot PolicyAll
+    , MkPolicy nApp nLedger PolicyAll
+    , MkPolicy nApp nQRef PolicyAll
+    , MkPolicy nApp nStudent PolicyAll
+    , MkPolicy nApp nStudentEmail PolicyAll ]
+    [qUnkeyedJoinExports, qMixedUnionSlots, qListAdminUsers, qListAdminStudents]
+    [] []
+    [MkPrincipal nApp [] [nUnkeyedJoinExports, nMixedUnionSlots, nListAdminUsers, nListAdminStudents] [] [] [] [] [] []]
+    [MkLoginRole nAppLogin (MkNonEmpty nApp []) pos4 pos1000]
+    [] [] [] [] []
+
+checkScansAndKeyOrder : (0 pg : Pg19Assumed) -> Either String ()
+checkScansAndKeyOrder pg = do
+  compileRefused pg "staleScanJoin" staleScanJoinSchema [nReadSlotsByPubId] "GZ0310"
+  js <- compileJs pg "scansAndKeyOrder" scansAndKeyOrderSchema
+          [nUnkeyedJoinExports, nMixedUnionSlots, nListAdminUsers, nListAdminStudents]
+  mixedLine <- findLine "export const mixedUnionSlots" js
+  assertHas "mixedUnionSlots" "Sitting__SittingPublicAssignmentIdKey__key" mixedLine
+  assertHas "mixedUnionSlots" "SittingSlot__pkey" mixedLine
+  assertHas "mixedUnionSlots" "JOIN_ORDER(g__2@q__4 g__3@q__4)" mixedLine
+  assertHas "mixedUnionSlots" "NESTED_LOOP_PLAIN(g__3@q__4)" mixedLine
+  assertLacks "mixedUnionSlots" "SEQ_SCAN(g__3" mixedLine
+  usersLine <- findLine "export const listAdminUsers" js
+  assertHas "listAdminUsers" "Student__StudentPublicUserIdKey__key" usersLine
+  assertLacks "listAdminUsers" "SEQ_SCAN(" usersLine
+  assertLacks "listAdminUsers" "Student__pkey" usersLine
+  studentsLine <- findLine "export const listAdminStudents" js
+  assertHas "listAdminStudents" "Student__StudentPublicUserIdKey__key" studentsLine
+  assertLacks "listAdminStudents" "SEQ_SCAN(" studentsLine
+  assertLacks "listAdminStudents" "Student__pkey" studentsLine
+
 main : IO ()
 main = do
   pg <- assumePg19
-  case checkJoinOrder pg of
+  case (do checkJoinOrder pg; checkScansAndKeyOrder pg) of
     Right () => putStrLn "PipelineHardeningTest: PASS"
     Left err => do
       putStrLn ("FAIL: " ++ err)
