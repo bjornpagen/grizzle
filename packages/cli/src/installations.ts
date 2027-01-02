@@ -69,7 +69,7 @@ import {
 	type SnapshotFileName,
 	snapshotPlainName
 } from "#cli/snapshot-file.ts"
-import { readSnapshot } from "#cli/snapshot.ts"
+import { readSnapshot, readSnapshotMetadata } from "#cli/snapshot.ts"
 import { loadStep, type StepArgument } from "#cli/step.ts"
 
 /** An engine fault: the engine's bug, never the author's. */
@@ -189,6 +189,25 @@ export const readSnapshotAt = (text: string, root: string, index: number) => {
 	return read
 }
 
+const readSnapshotMetadataAt = (text: string, root: string, index: number) => {
+	const read = readSnapshotMetadata(text)
+	if (read.kind !== "read") {
+		return read
+	}
+	const generation = read.value["generation"]
+	if (
+		read.value.root !== root ||
+		!Predicate.hasProperty(generation, "ordinal") ||
+		generation.ordinal !== index
+	) {
+		return {
+			kind: "misplaced" as const,
+			detail: `expected a snapshot of ${root}, generation ${index}`
+		}
+	}
+	return read
+}
+
 /**
  * Validates directory entries of `migrations/<root>/`: rejects loose snapshot/interface files, misnamed folders,
  * repeated ordinals, ordinal gaps, folders holding both `snapshot.json` and `snapshot.json.gz`, and folders missing
@@ -280,7 +299,8 @@ const readCommittedFolder = (
 	project: Project,
 	root: string,
 	e: ResolvedEntryName,
-	index: number
+	index: number,
+	parseObjects: boolean
 ): Effect.Effect<CommittedFolder, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
@@ -294,7 +314,9 @@ const readCommittedFolder = (
 			return yield* cliError(new SnapshotMalformed({ snapshot, detail: decoded.failure }))
 		}
 		const text = decoded.success
-		const read = readSnapshotAt(text, root, index)
+		const read = parseObjects
+			? readSnapshotAt(text, root, index)
+			: readSnapshotMetadataAt(text, root, index)
 		if (read.kind === "malformed") {
 			return yield* cliError(new SnapshotMalformed({ snapshot, detail: read.detail }))
 		}
@@ -374,12 +396,13 @@ const verifyNonHeadCommittedFolder = (
  */
 const committedFolders = (
 	project: Project,
-	root: string
+	root: string,
+	parseAllObjects: boolean
 ): Effect.Effect<ReadonlyArray<CommittedFolder>, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const sequence = yield* orderedFolderEntries(project, root)
 		return yield* Effect.forEach(sequence, (e, index) =>
-			readCommittedFolder(project, root, e, index)
+			readCommittedFolder(project, root, e, index, parseAllObjects || index + 1 === sequence.length)
 		)
 	})
 
@@ -505,7 +528,7 @@ export const installationsOf = (
 				root,
 				input: d.input,
 				text: d.text,
-				folders: yield* committedFolders(project, root)
+				folders: yield* committedFolders(project, root, false)
 			})
 		}
 		const [first, ...rest] = out
@@ -554,7 +577,7 @@ export const migrateInstallationsOf = (
 				root,
 				input: d.input,
 				text: d.text,
-				folders: yield* committedFolders(project, root)
+				folders: yield* committedFolders(project, root, true)
 			})
 		}
 		const [first, ...rest] = out
@@ -599,7 +622,7 @@ export const readyInstallationsOf = (
 			const headRead: { readonly head: CommittedHead; readonly history: HistoryText } =
 				Option.isSome(lastEntry)
 					? yield* Effect.flatMap(
-							readCommittedFolder(project, root, lastEntry.value, entries.length - 1),
+							readCommittedFolder(project, root, lastEntry.value, entries.length - 1, true),
 							(
 								committed
 							): Effect.Effect<

@@ -7,7 +7,7 @@ import { canonical } from "@bjornpagen/grizzle-schema/wire"
  * integrity constraints, each declared constraint and each relation's key (constraintsOf). Nothing here checks a value:
  * PostgreSQL alone checks every domain, pattern and constraint, and a call one refuses answers DomainRefused or Refused.
  */
-import { type Read, readCanonical } from "@bjornpagen/grizzle-text/protocol"
+import { type Read, readCanonical, readCanonicalFields } from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, Data, Record as Rec, Result } from "effect"
 import {
 	decodeSnapshotBytesAuto,
@@ -222,16 +222,10 @@ const normalizeLegacyDesc = (description: unknown): unknown => {
 	}
 }
 
-/** The description's sets must already be in the schema writer's order, under the declared installation. */
-export const readSnapshot = (
-	text: string
+const validateSnapshotTop = (
+	top: Record<string, unknown>
 ): Read<Snapshot> | { readonly kind: "misplaced"; readonly detail: string } => {
-	const read = readCanonical(text)
-	if (read.kind === "malformed") {
-		return read
-	}
-	const top = read.value
-	if (!isNode(top) || top["format"] !== "grizzle.snapshot" || top["version"] !== 5) {
+	if (top["format"] !== "grizzle.snapshot" || top["version"] !== 5) {
 		return {
 			kind: "misplaced",
 			detail:
@@ -253,6 +247,44 @@ export const readSnapshot = (
 		return { kind: "misplaced", detail: "expected the snapshot's own schema description" }
 	}
 	return { kind: "read", value: { ...top, root: description.root, description } }
+}
+
+/** The description's sets must already be in the schema writer's order, under the declared installation. */
+export const readSnapshot = (
+	text: string
+): Read<Snapshot> | { readonly kind: "misplaced"; readonly detail: string } => {
+	const read = readCanonical(text)
+	if (read.kind === "malformed") {
+		return read
+	}
+	const top = read.value
+	if (!isNode(top)) {
+		return {
+			kind: "misplaced",
+			detail:
+				"expected a version 5 grizzle snapshot (an older one: purge and regenerate at the pin that wrote it)"
+		}
+	}
+	return validateSnapshotTop(top)
+}
+
+/**
+ * Validates canonical JSON across every byte and decodes only snapshot metadata (`format`, `version`, `root`,
+ * `generation`, `description`), skipping AST allocation of the large `objects` array for non-head history folders.
+ */
+export const readSnapshotMetadata = (
+	text: string
+): Read<Snapshot> | { readonly kind: "misplaced"; readonly detail: string } => {
+	const read = readCanonicalFields(text, ["description", "format", "generation", "root", "version"])
+	if (read.kind === "malformed") {
+		return read
+	}
+	const fields = read.value
+	const top: Record<string, unknown> = {}
+	for (const [k, v] of fields) {
+		top[k] = v
+	}
+	return validateSnapshotTop(top)
 }
 
 const snapshotOf = (text: string): Result.Result<Snapshot, SnapshotUnreadable> => {
