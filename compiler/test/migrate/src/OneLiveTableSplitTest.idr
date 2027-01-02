@@ -297,6 +297,39 @@ allTxAtMostOneLiveExclusive old new txs =
       let (ae, pr') = txLiveExclusiveTables pr t in
       length ae <= 1 && go pr' ts
 
+-- True iff in every transaction that locks a live table ACCESS EXCLUSIVE, no subsequent statement in that
+-- transaction creates a policy or enables RLS on a different (e.g. newly created) table.
+noNewTablePoliciesAfterLiveExclusive : List StoredObject -> List StoredObject -> List (Transaction Ev) -> Bool
+noNewTablePoliciesAfterLiveExclusive old new txs =
+  let fks = filter (\o => case o.kind of { KForeignKey => True; _ => False }) old
+      doms = concatMap (\o => case o.kind of { KDomain => [o.key]; _ => [] }) (old ++ new)
+      dh = domainHoldersOf old new
+      p0 = MkPrefix (concatMap storedFk fks) [] [] doms dh in
+  goTxs p0 txs
+  where
+    policyOrRlsTable : DdlChange Ev -> Maybe ObjKey
+    policyOrRlsTable (Create (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) _) = Just (typeRelKey t)
+    policyOrRlsTable (Create (DbRlsEnable t) _) = Just (typeRelKey t)
+    policyOrRlsTable _ = Nothing
+
+    goTx : CreatedSet -> List ObjKey -> Prefix -> List (DdlChange Ev) -> (Bool, Prefix)
+    goTx _ _ pr [] = (True, pr)
+    goTx created held pr (c :: cs) =
+      let createdFor = withCreated c created
+          ae = exclusiveLiveTables pr createdFor c
+          bad = case (held, policyOrRlsTable c) of
+                  (_ :: _, Just tbl) => not (any (== tbl) held)
+                  _ => False
+          held' = held ++ filter (\t => not (any (== t) held)) ae
+          (restOk, pr') = goTx (afterCreated c createdFor) held' (advance pr c) cs in
+      (not bad && restOk, pr')
+
+    goTxs : Prefix -> List (Transaction Ev) -> Bool
+    goTxs _ [] = True
+    goTxs pr (t :: ts) =
+      let (ok, pr') = goTx NoCreated [] pr (changesOf t) in
+      ok && goTxs pr' ts
+
 -- True iff every transaction containing a ValidateConstraint contains ONLY ValidateConstraint statements on a single table.
 allValidatesIsolated : List (Transaction Ev) -> Bool
 allValidatesIsolated = all okTx
@@ -525,6 +558,35 @@ runChecks pg cat rp =
                 Refused rs => any (\x => case x.kind of { NotImplemented (StatementOutsideTransaction (MultipleExclusiveTables _ _ _ _)) => True; _ => False }) (neToList rs)
                 _ => False) ]
         _ => [("8. v1 drafts cleanly", False)]
+      -- 9. Exact Migration 7 shape: new table FreshT ("Alpha" < "FreshT") with multiple policies alongside a policy on
+      --    live Alpha (and a variant where FreshT also adds a FK to live Alpha + transactional index): live Alpha's
+      --    ACCESS EXCLUSIVE transaction must NEVER stay open while building FreshT's policies.
+      v2FreshAndAlpha = v1Base ++
+        [ DbTable freshBase
+        , DbRlsEnable freshTbl
+        , selPolicy freshIdent freshTbl workerIdent workerReadRef
+        , selPolicy freshIdent freshTbl readerIdent readerReadRef
+        , selPolicy alphaIdent alphaTbl readerIdent readerReadRef ]
+      fkFreshAlpha = DbForeignKey (MkForeignKeyObj (foreignKeyIdent freshIdent (ident "FreshAlpha")) freshTbl alphaTbl (PlainRef (MkNonEmpty (valCol, idCol) []) Refl NoAction))
+      v2FreshFkAndAlpha = v2FreshAndAlpha ++ [fkFreshAlpha]
+      case9 : List (String, Bool)
+      case9 =
+        let run9 : String -> List (DbObject Ev) -> List (String, Bool)
+            run9 tag v2 = case draft pg Fresh (freshTarget cat rp (tag ++ "-v1") v1Base) noAuthorization of
+              Done (Drafted _ _ s1) =>
+                case draft pg (Installed s1) (nextTarget cat rp (tag ++ "-v2") v2) noAuthorization of
+                  Done d@(Drafted plan _ s2) =>
+                    let txs = neToList plan
+                        old = snapshotObjects s1
+                        new = snapshotObjects s2 in
+                    [ (tag ++ ": at most 1 live table ACCESS EXCLUSIVE per TX and sequenced",
+                        allTxAtMostOneLiveExclusive old new txs && isSeqOk s1 s2 d)
+                    , (tag ++ ": live table ACCESS EXCLUSIVE TX never stays open to build policies on new table FreshT",
+                        noNewTablePoliciesAfterLiveExclusive old new txs) ]
+                  _ => [(tag ++ " drafts cleanly", False)]
+              _ => [(tag ++ " v1 drafts cleanly", False)] in
+        run9 "9a. new FreshT policies + live Alpha policy" v2FreshAndAlpha
+          ++ run9 "9b. new FreshT (with FK to Alpha) policies + live Alpha policy" v2FreshFkAndAlpha
       gateChecks : List (String, Bool)
       gateChecks =
         [ ("7a. Gate refuses two live tables' AddNotValid CHECK in one TX (MultipleExclusiveTables)",
@@ -537,7 +599,7 @@ runChecks pg cat rp =
             isPlanFailsWith isValNotIso (decidePlan table [] [] UnknownHolders (txAddAlpha ++ txValWithOther)))
         , ("7e. Gate refuses AlterDomainValidateWidened followed by CreatePolicy on live table in one TX (StopsTrafficWhileTouchingRows)",
             isPlanFailsWith isStopsTouching (decidePlan table [] [domKey] dhAlpha (txDomPre ++ txDomValThenPol))) ] in
-  case1 ++ case2 ++ case3 ++ case4 ++ case5 ++ case6 ++ gateChecks ++ case8
+  case1 ++ case2 ++ case3 ++ case4 ++ case5 ++ case6 ++ gateChecks ++ case8 ++ case9
 
 export
 main : IO ()

@@ -3308,17 +3308,54 @@ splitValidatesByTable cs =
       (ord', grp', oth)
     step (ord, grp, oth) c = (ord, grp, c :: oth)
 
--- Whether a non-table-locking statement should not ride inside a preceding live-table ACCESS EXCLUSIVE transaction
--- (so creating/replacing functions or grants never holds ACCESS EXCLUSIVE on a live table across RTTs).
+-- Whether a statement that takes no ACCESS EXCLUSIVE on any live table (quiet DDL or catalog-only DDL on a table
+-- created earlier in the same transaction) should not ride after a live-table ACCESS EXCLUSIVE lock in the same
+-- transaction, avoiding holding ACCESS EXCLUSIVE on a live table across extra RTTs (such as building policies on a
+-- newly created table while an existing table stays locked).
 isQuietTrailingOp : DdlChange ev -> Bool
-isQuietTrailingOp (Create (DbFunction _) _)      = True
-isQuietTrailingOp (Create (DbWriteFunction _) _) = True
-isQuietTrailingOp (Create (DbGrant _ _) _)       = True
+isQuietTrailingOp (Create (DbFunction _) _)       = True
+isQuietTrailingOp (Create (DbWriteFunction _) _)  = True
+isQuietTrailingOp (Create (DbGrant _ _) _)        = True
 isQuietTrailingOp (Create (DbPublicRevoke _ _) _) = True
-isQuietTrailingOp (ReplaceFunction _)            = True
-isQuietTrailingOp (ReplaceGrant _)               = True
-isQuietTrailingOp (RevokeExecute _ _)            = True
-isQuietTrailingOp _                              = False
+isQuietTrailingOp (Create (DbRlsEnable _) _)      = True
+isQuietTrailingOp (Create (DbRlsPolicy _) _)      = True
+isQuietTrailingOp (Create (DbTable _) _)          = True
+isQuietTrailingOp (Create (DbView _) _)           = True
+isQuietTrailingOp (Create (DbDomain _) _)         = True
+isQuietTrailingOp (Create (DbComposite _) _)      = True
+isQuietTrailingOp (Create (DbSchema _) _)         = True
+isQuietTrailingOp (Create (DbRole _) _)           = True
+isQuietTrailingOp (Create (DbMembership _) _)     = True
+isQuietTrailingOp (ReplaceFunction _)             = True
+isQuietTrailingOp (ReplaceGrant _)                = True
+isQuietTrailingOp (RevokeExecute _ _)             = True
+isQuietTrailingOp _                               = False
+
+-- Whether any statement in `cs` relies on a table currently in `created` remaining in `CreatedSet` so a
+-- non-CatalogOnly effect (such as transactional `CreateIndex` or `AddForeignKeyValid` on a newly created empty table)
+-- stays accepted by `Migrate.Gate`.
+needsCreatedOf : Prefix -> CreatedSet -> List (DdlChange ev) -> Bool
+needsCreatedOf _ NoCreated _ = False
+needsCreatedOf p created cs = go p cs
+  where
+    inCreated : ObjKey -> Bool
+    inCreated k = case lookupCreated k created of
+      ExistingTable _ => False
+      _ => True
+
+    usesCreated : Prefix -> DdlChange ev -> Bool
+    usesCreated pr ch =
+      let k = opKindOf ch
+          row = axiomOf k
+          ts = allSubjects pr ch in
+      any (\e => not (isCatalogOnlyCost e.cost) && any inCreated (tablesFor e.subject ts)) row.effects
+        || (case k of
+              AddForeignKey Validated => any inCreated (tablesFor Target ts)
+              _ => False)
+
+    go : Prefix -> List (DdlChange ev) -> Bool
+    go _ [] = False
+    go pr (x :: xs) = usesCreated pr x || go (advance pr x) xs
 
 -- Split any transactional segment across `-- grizzle: new-transaction` boundaries so each emitted transaction acquires
 -- ACCESS EXCLUSIVE on at most one live (existing, non-view) table, while keeping live-data guards (`GZ010`, validated
@@ -3368,7 +3405,7 @@ splitExclusiveSegments olds news segs =
           let createdFor = withCreated c created
               ae = exclusiveLiveTables p createdFor c
               canSplit = (not (null curRev)) && (case guardEnd of { Nothing => True; Just gi => idx > gi })
-              needSplit = canSplit && (conflictsHold held ae || (hasHeld held && null ae && isQuietTrailingOp c)) in
+              needSplit = canSplit && (conflictsHold held ae || (hasHeld held && null ae && isQuietTrailingOp c && not (needsCreatedOf p created (c :: rest)))) in
           if needSplit
             then
               let acc1 = reverse curRev :: accRev
