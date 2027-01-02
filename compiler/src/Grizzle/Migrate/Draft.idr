@@ -2320,8 +2320,10 @@ survivingGrants cands goalByKey =
     Found o => if storedOf {ev} o == old then (old :: ds, o :: cs) else (ds, cs)
     Missing => (ds, cs)) ([], []) cands
 
--- Classify one changed KView: ConsumerBarrierView (ReplaceView), v5->v6 ReaderBarrierView (TransferReplaceView),
--- or v6 ReaderBarrierView whose columns/query changed (drop grants + drop view before alters, recreate after alters).
+-- Classify one changed KView: SourceBarrierView / ConsumerBarrierView (ReplaceView), v5->v6 ReaderBarrierView
+-- (TransferReplaceView), v6 ReaderBarrierView whose SQL statements are unchanged (ReplaceView, e.g. only its
+-- reader-owner grant deps changed), or v6 ReaderBarrierView whose columns/query changed (drop grants + drop view
+-- before alters, recreate after alters).
 planViewChange : AlterIndex ev -> StoredObject -> AlterPlan ev
 planViewChange ix old@(MkStoredObject k KView ds _ _ _ _ _ _) =
   case lookupMap k ix.goalByKey of
@@ -2335,6 +2337,8 @@ planViewChange ix old@(MkStoredObject k KView ds _ _ _ _ _ _) =
     Found (DbView v@(MkViewObj _ ReaderBarrierView (ReaderOwns _ _) _)) =>
       if not (any isRole ds)
         then { inPlaceOthers := [TransferReplaceView v], protectedOldDeps := ds } emptyAlterPlan
+        else if neToList old.statements == neToList (storedOf {ev} (DbView v)).statements
+          then { inPlaceOthers := [ReplaceView v], protectedOldDeps := ds } emptyAlterPlan
         else
           let hasRetainedDep = memberMap k ix.keptByDep
               hasOtherDep = memberMap k ix.newsNonGrantByDep in
@@ -3697,8 +3701,10 @@ closeCatPostCreates objs seeds =
       else s) seeds objs
 
 isCatPostInPlace : DdlChange ev -> Bool
-isCatPostInPlace (AlterPolicy _) = True
-isCatPostInPlace _               = False
+isCatPostInPlace (AlterPolicy _)         = True
+isCatPostInPlace (ReplaceView _)         = True
+isCatPostInPlace (TransferReplaceView _) = True
+isCatPostInPlace _                       = False
 
 -- The next catalog's object an in-place alter of `inPlaceOthers` restates: what its statement reads is that object's
 -- dependencies.
@@ -3750,12 +3756,13 @@ orderRefillsAndFilled creating refills filledK =
 --      `DropIndexOnline` such as subsumed-index cleanup, so a covering index is always valid before the subsumed one
 --      drops; each in its own `-- grizzle: no-transaction` file);
 --   5. `TX_POST_CAT` (catalog-only `FirstStop`): `uniqueAttach`, `domainValidates`, `FirstStop` `catPostCreates`
---      (new Written tables, plain indexes, valid/NOT VALID FKs, RLS), `reboundFks` (`AddNotValid`), `AlterPolicy`;
+--      (new Written tables, plain indexes, valid/NOT VALID FKs, RLS), `reboundFks` (`AddNotValid`), `AlterPolicy`,
+--      `ReplaceView`, `TransferReplaceView`;
 --      when a `postAlterDrop` takes a catalog lock (`isCatPostDrop`), every in-place alter too, before those drops,
 --      and with them here every create an in-place alter of this segment reads (`inPlaceGoal`'s dependencies);
 --   6. `TX_FINAL` (all `NoStop` row-touching + `quiet` objects, committed atomically with generation history):
 --      `checkValidates`, `ValidateConstraint` for `NOT VALID` FKs, `quiet` creates (functions, writeFunctions, views,
---      grants), `quiet` in-place alters (`ReplaceView`/`ReplaceFunction`/`ReplaceGrant`/`AlterLoginLimit`),
+--      grants), `quiet` in-place alters (`ReplaceFunction`/`ReplaceGrant`/`AlterLoginLimit`/`SetPageFill`),
 --      topologically ordered `refills` + new `FilledBy` tables, `steps`, and `quiet` `postAlterDrops`;
 --   7. (Only when a dropped catalog-locking object such as a base table was an old dependency of a `RefillStored`
 --      table): `TX_POST_REFILL_DROP` runs after `RefillStored` releases that old dependency, followed by `steps`.

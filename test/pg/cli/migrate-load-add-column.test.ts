@@ -21,8 +21,17 @@
  *      zero `GZ0920`, create new input and parameter `st__*` tables beside the v1 ones (4 `st__*` tables total), apply
  *      cleanly on PG19, and BOTH retained v1 `commitGuarded` AND v2 `commitGuarded` commit cleanly.
  *
- * Oracle: PostgreSQL 19 `pg_class` (`__grizzle__LoadAdd.st__*`, `pg_class.oid`), `pg_attrdef`, live retained v1 and
- * current v2 `G.load` clients, and CLI exit codes (zero `GZ0920`).
+ * - `reader-barrier-view-add-column`:
+ *   1. v1 installs `LoadAdd.Item(id, code)` alongside a `g.guarded(ItemSummary)` released derived relation served
+ *      through a `g.psqlLogin` (`ReaderBarrierView` `"__grizzle__LoadAdd__read"."ItemSummary"`) and seeds rows via
+ *      `g.load`.
+ *   2. v2 adds NOT NULL column `tag: g.str.bytes(32)` to `Item` via `--fill` while `ItemSummary`'s SQL stays unchanged.
+ *      Verifies `grizzle plan` and `grizzle migrate new` succeed with zero `GZ0920 ViewIdentityLost`, emit zero
+ *      `DROP VIEW` of `ItemSummary`, apply cleanly on live PG19 preserving `ItemSummary`'s `pg_class.oid`, and keep
+ *      `ItemSummary` readable with exact rows after migration.
+ *
+ * Oracle: PostgreSQL 19 `pg_class` (`__grizzle__LoadAdd.st__*`, `__grizzle__LoadAdd__read."ItemSummary"`,
+ * `pg_class.oid`), `pg_attrdef`, live retained v1 and current v2 `G.load` clients, and CLI exit codes (zero `GZ0920`).
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -31,7 +40,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Order, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import { asSuperuser, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -184,6 +193,97 @@ export const app = g.principal(
 export const load_app = g.loginRole("load_app", ${root}, [app], 4, 10_000)
 `
 
+const readerBarrierSchema = (
+	hasTag: boolean
+): string => `import * as g from "@bjornpagen/grizzle/schema"
+
+export const Bucket = g.relation(
+	"Bucket",
+	{
+		id: g.int8,
+		label: g.str.bytes(64)
+	},
+	(b) => [b.id]
+)
+
+export const Item = g.relation(
+	"Item",
+	{
+		id: g.int8,
+		bucketId: g.int8,
+		code: g.str.bytes(64)${hasTag ? ",\n\t\ttag: g.str.bytes(32)" : ""}
+	},
+	(i) => [i.id]
+)
+
+export const ActiveItem = g.derivedRelationKeyed(
+	"ActiveItem",
+	(r) => {
+		const { i } = r.vars({ i: Item })
+		return r
+			.atom(Item, { id: i.id, bucketId: i.bucketId, code: i.code${hasTag ? ", tag: i.tag" : ""} })
+			.project({ id: i.id, bucketId: i.bucketId, code: i.code${hasTag ? ", tag: i.tag" : ""} })
+	},
+	(i) => [i.id]
+)
+
+export const ItemSummary = g.derivedRelationKeyed(
+	"ItemSummary",
+	(r) => {
+		const { b } = r.vars({ b: Bucket })
+		return r
+			.atom(Bucket, { id: b.id, label: b.label })
+			.select(r.antijoin(ActiveItem, { bucketId: b.id }))
+			.project({ id: b.id, label: b.label })
+	},
+	(s) => [s.id]
+)
+
+export const ${root} = g.schema("${root}", [Bucket, Item, ActiveItem, ItemSummary], [])
+
+export const loadItems = g.updateProgram(
+	"loadItems",
+	${root},
+	g.load,
+	g
+		.transition(${root})
+		.params({ rows: g.tuplesOf(Item) })
+		.changes((u, p) => [u.insert(Item, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
+export const app = g.principal(
+	"app",
+	${root},
+	[],
+	[],
+	[loadItems],
+	[],
+	[],
+	[g.policy(Item, g.allTuples)],
+	[],
+	[]
+)
+
+export const analyst = g.principal(
+	"analyst",
+	${root},
+	[],
+	[],
+	[],
+	[g.guarded(ItemSummary)],
+	[],
+	[],
+	[],
+	[]
+)
+
+export const load_app = g.loginRole("load_app", ${root}, [app], 4, 10_000)
+export const sql_reader = g.psqlLogin("sql_reader", ${root}, [analyst], 4, 10_000)
+`
+
 const clientScript = (checkoutRoot: string, modulePath: string, deploymentId: string): string => `
 import * as G from "${checkoutRoot}/packages/run/src/index.ts"
 import { Effect } from "effect"
@@ -207,7 +307,11 @@ const layer = G.NodeDb.layer({
 const runOp = () => {
 	if (req.op === "loadItems") {
 		const docs = req.docs.map((d) => ({
-			rows: d.rows.map((r) => ({ ...r, id: BigInt(r.id) }))
+			rows: d.rows.map((r) => ({
+				...r,
+				id: BigInt(r.id),
+				...(r.bucketId !== undefined ? { bucketId: BigInt(r.bucketId) } : {})
+			}))
 		}))
 		return G.load(T.loadItems, {}, docs, who)
 	}
@@ -267,7 +371,11 @@ const runOk = Effect.fn("runOk")(function* (
 	return r
 })
 
-const scenarioKinds = ["load-add-column-serves-beside", "guarded-load-scalar-param-change"] as const
+const scenarioKinds = [
+	"load-add-column-serves-beside",
+	"guarded-load-scalar-param-change",
+	"reader-barrier-view-add-column"
+] as const
 type ScenarioKind = (typeof scenarioKinds)[number]
 
 const scenarioBox = finite<ScenarioKind>((source) => source.draw(element(scenarioKinds)))
@@ -473,6 +581,103 @@ export const loadStagingTablesAddColumnServesBesideOnPg19 = property.exhaust(sce
 						return
 					}
 
+					if (scenario === "reader-barrier-view-add-column") {
+						yield* fs.writeFileString(`${dir}/load-add.schema.ts`, readerBarrierSchema(false))
+						yield* ok(["migrate", "new", "grizzle.config.ts", "v1"])
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+
+						yield* q(
+							`INSERT INTO "${root}"."Bucket" (id, label) VALUES (1, 'has-items'), (2, 'empty-bucket')`
+						)
+						const seedV1 = yield* callClient(v2Mod, "load-v1", {
+							op: "loadItems",
+							docs: [{ rows: [{ id: 1, bucketId: 1, code: "alpha" }] }]
+						})
+						assert.ok(
+							Str.includes('"ok":true')(seedV1) && Str.includes('"tag":"committed"')(seedV1),
+							`v1 g.load commits seed rows: ${seedV1}`
+						)
+
+						const viewOidBefore = yield* q(
+							`SELECT c.oid::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '__grizzle__${root}__read' AND c.relname = 'ItemSummary'`
+						)
+						assert.equal(viewOidBefore.length, 1, "v1 installs ItemSummary ReaderBarrierView")
+
+						yield* fs.writeFileString(`${dir}/load-add.schema.ts`, readerBarrierSchema(true))
+
+						const plannedRb = yield* ok([
+							"plan",
+							"grizzle.config.ts",
+							"--fill",
+							`${root}.Item.tag="default-tag"`
+						])
+						assert.ok(
+							!Arr.some(plannedRb.lines, Str.includes("GZ0920")),
+							`reader-barrier plan succeeds without GZ0920: ${Arr.join(plannedRb.lines, "\n")}`
+						)
+
+						const draftedRb = yield* ok([
+							"migrate",
+							"new",
+							"grizzle.config.ts",
+							"v2_add_tag",
+							"--fill",
+							`${root}.Item.tag="default-tag"`
+						])
+						assert.ok(
+							!Arr.some(draftedRb.lines, Str.includes("GZ0920")),
+							`reader-barrier migrate new succeeds without GZ0920: ${Arr.join(draftedRb.lines, "\n")}`
+						)
+
+						const rbFiles = yield* readFolderSql(`${dir}/migrations/${root}/2_v2_add_tag`)
+						const rbSql = Arr.join(
+							Arr.map(rbFiles, (f) => f.sql),
+							"\n"
+						)
+						const addColIdx = Str.indexOf(
+							`ADD COLUMN "tag" text CONSTRAINT "tag__not_null" NOT NULL DEFAULT E'default-tag'`
+						)(rbSql)
+						const grantTagIdx = Str.indexOf(
+							`GRANT SELECT ("tag") ON TABLE "${root}"."Item" TO "${root}__reader_owner";`
+						)(rbSql)
+						const replaceViewIdx = Str.indexOf(
+							`CREATE OR REPLACE VIEW "__grizzle__${root}__read"."ItemSummary"`
+						)(rbSql)
+						assert.ok(
+							!Str.includes(`DROP VIEW "__grizzle__${root}__read"."ItemSummary"`)(rbSql) &&
+								Option.isSome(addColIdx) &&
+								Option.isSome(grantTagIdx) &&
+								Option.isSome(replaceViewIdx) &&
+								addColIdx.value < grantTagIdx.value &&
+								grantTagIdx.value < replaceViewIdx.value,
+							`v2 emits ADD COLUMN < GRANT SELECT(tag) < CREATE OR REPLACE VIEW with zero DROP VIEW:\n${rbSql}`
+						)
+
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+						assert.deepEqual(yield* genCount(), ["2"], "reader-barrier v2 generation committed")
+
+						const viewOidAfter = yield* q(
+							`SELECT c.oid::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '__grizzle__${root}__read' AND c.relname = 'ItemSummary'`
+						)
+						assert.deepEqual(
+							viewOidAfter,
+							viewOidBefore,
+							"v2 preserves ItemSummary ReaderBarrierView OID via ReplaceView"
+						)
+
+						const summaryRows = yield* q(
+							`SELECT id || '|' || label FROM "__grizzle__${root}__read"."ItemSummary" ORDER BY id`
+						)
+						assert.deepEqual(
+							summaryRows,
+							["2|empty-bucket"],
+							"ItemSummary ReaderBarrierView reads exact rows after migration"
+						)
+						return
+					}
+
 					yield* fs.writeFileString(`${dir}/load-add.schema.ts`, guardedSchema(false))
 					yield* ok(["migrate", "new", "grizzle.config.ts", "v1"])
 					yield* ok(["generate", "grizzle.config.ts"])
@@ -582,7 +787,7 @@ export const loadStagingTablesAddColumnServesBesideOnPg19 = property.exhaust(sce
 		kind: "specification",
 		name: "Grizzle.Lower.LoadStage content-addressed st__* input and parameter staging tables under ServesBeside online ADD COLUMN --fill"
 	},
-	box: "(scenario: load-add-column-serves-beside | guarded-load-scalar-param-change)",
+	box: "(scenario: load-add-column-serves-beside | guarded-load-scalar-param-change | reader-barrier-view-add-column)",
 	kept: [],
 	kills: []
 })

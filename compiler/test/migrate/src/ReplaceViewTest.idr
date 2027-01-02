@@ -36,6 +36,7 @@ import Grizzle.Desc.History
 import Grizzle.Check.Codebook
 import Grizzle.Check.Published
 import Grizzle.Ddl.Role
+import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Graph
@@ -78,6 +79,15 @@ idIdent = ident "id"
 
 titleIdent : IdentName
 titleIdent = ident "title"
+
+tagIdent : IdentName
+tagIdent = ident "tag"
+
+summaryIdent : IdentName
+summaryIdent = ident "Summary"
+
+filledIdent : IdentName
+filledIdent = ident "Filled"
 
 itemQual : QualName
 itemQual = MkQualName (MkSchemaName "Qsk") (userNameLit "Item")
@@ -211,6 +221,83 @@ contentDiffersAt : ObjKey -> GraphDiff -> Bool
 contentDiffersAt k (Malformed (MkNonEmpty (ContentDiffers c) [])) = c == k
 contentDiffersAt _ _ = False
 
+-- ReaderBarrierView over `Qsk.Item`: v1 grants SELECT(id) to `Qsk__reader_owner`; v2 adds NOT NULL column `tag`
+-- to `Qsk.Item` via `--fill` and adds SELECT(tag) to the view's `ReaderOwns` reach while its SQL query stays identical.
+readerSummaryViewIdent : QualIdent
+readerSummaryViewIdent = spellIn (ReaderSchema qsk) (UserRelation summaryIdent)
+
+readerOwnerRoleObj : RoleObj
+readerOwnerRoleObj = MkRoleObj (spell (Grizzle.Name.ReaderOwnerRole qsk)) ReaderOwnerRole ()
+
+readerOwnerRef : RoleRef ReaderOwnerRole
+readerOwnerRef = roleRef readerOwnerRoleObj
+
+psqlLoginObj : RoleObj
+psqlLoginObj = MkRoleObj (spell (Grizzle.Name.PsqlLoginRole qsk (ident "sql"))) PsqlLoginRole
+                 (MkPsqlSession (MkConnLimit 4 Refl Refl) (MkPositiveInt 10000 Refl))
+
+psqlLoginRoleRef : RoleRef PsqlLoginRole
+psqlLoginRoleRef = roleRef psqlLoginObj
+
+readerBarrierObjects : (withTag : Bool) -> (withFilled : Bool) -> List (DbObject Ev)
+readerBarrierObjects withTag withFilled =
+  let base = spellIn (UserSchema qsk) (UserRelation itemIdent)
+      cId = StoredColumn (spell (UserColumn idIdent)) (TyBuiltin TInt4) (spell (TableConstraint itemIdent (NotNullOf idIdent))) Supplied
+      cTitle = StoredColumn (spell (UserColumn titleIdent)) (TyBuiltin TInt4) (spell (TableConstraint itemIdent (NotNullOf titleIdent))) Supplied
+      cTag = StoredColumn (spell (UserColumn tagIdent)) (TyBuiltin TText) (spell (TableConstraint itemIdent (NotNullOf tagIdent))) Supplied
+      cols = if withTag then MkNonEmpty cId [cTitle, cTag] else MkNonEmpty cId [cTitle]
+      tbl = MkTableObj base Logged cols
+              (primaryKeyIdent itemIdent, PlainKey (MkNonEmpty (spell (UserColumn idIdent)) []) Refl)
+              [] Written FullPages
+      reach : List (GrantObj ReaderOwnerRole)
+      reach = [ GrantUsage (spell (UserSchema qsk)) readerOwnerRef
+              , GrantUsage (spell (ReaderSchema qsk)) readerOwnerRef
+              , GrantSelect base (spell (UserColumn idIdent)) readerOwnerRef ]
+                ++ (if withTag then [GrantSelect base (spell (UserColumn tagIdent)) readerOwnerRef] else [])
+      summaryView = DbView (MkViewObj readerSummaryViewIdent ReaderBarrierView (ReaderOwns readerOwnerRef reach)
+                             (projectCols (spell (Alias 0)) base (MkNonEmpty idIdent [])))
+      loginGrants : List (GrantObj PsqlLoginRole)
+      loginGrants = [ GrantUsage (spell (ReaderSchema qsk)) psqlLoginRoleRef
+                    , GrantSelect readerSummaryViewIdent (spell (UserColumn idIdent)) psqlLoginRoleRef ]
+      filledObjs : List (DbObject Ev)
+      filledObjs =
+        if withFilled
+          then
+            let fq = spellIn (UserSchema qsk) (UserRelation filledIdent)
+                fcId = StoredColumn (spell (UserColumn idIdent)) (TyBuiltin TInt4) (spell (TableConstraint filledIdent (NotNullOf idIdent))) Supplied in
+            [DbTable (MkTableObj fq Logged (MkNonEmpty fcId [])
+                (primaryKeyIdent filledIdent, PlainKey (MkNonEmpty (spell (UserColumn idIdent)) []) Refl)
+                [] (FilledBy [base] (projectCols (spell (Alias 0)) base (MkNonEmpty idIdent []))) FullPages)]
+          else [] in
+  [ DbSchema (spell (UserSchema qsk))
+  , DbSchema (spell (ReaderSchema qsk))
+  , DbRole readerOwnerRoleObj
+  , DbRole psqlLoginObj
+  , DbTable tbl ]
+    ++ filledObjs
+    ++ map (DbGrant ReaderOwnerRole) reach
+    ++ [summaryView]
+    ++ map (DbGrant PsqlLoginRole) loginGrants
+
+fillAuth : String -> FillValue -> MigrationAuth
+fillAuth colStr val = case parseTarget colStr of
+  Found (MkTarget (AttrTarget r c)) =>
+    MkMigrationAuth [] [] [MkFillEntry [AtKey "fills", AtIndex 0] r c val] [] NoRetirement [] False
+  _ => noAuthorization
+
+isDropReaderSummary : DdlChange Ev -> Bool
+isDropReaderSummary (DropStored o) = o.key == typeRelKey readerSummaryViewIdent
+isDropReaderSummary _ = False
+
+isAddTagCol : DdlChange Ev -> Bool
+isAddTagCol (AddColumn q c _ _ _ _) = q == spellIn (UserSchema qsk) (UserRelation itemIdent) && c == spell (UserColumn tagIdent)
+isAddTagCol _ = False
+
+isGrantTagToReaderOwner : DdlChange Ev -> Bool
+isGrantTagToReaderOwner (Create (DbGrant ReaderOwnerRole (GrantSelect q c _)) _) =
+  q == spellIn (UserSchema qsk) (UserRelation itemIdent) && c == spell (UserColumn tagIdent)
+isGrantTagToReaderOwner _ = False
+
 dropAuth : String -> MigrationAuth
 dropAuth s = case parseTarget s of
   Found t => MkMigrationAuth [] [MkDropEntry [AtKey "drops", AtIndex 0] t] [] [] NoRetirement [] False
@@ -330,8 +417,48 @@ checksWith pg cat rp =
                         Left _ => False
                     _ => False) ]
             Left _ => [("coordinated narrowing drafts Qsk then Ask in one verified transaction with ReplaceView", False)]
-        _ => [("fresh Qsk and Ask snapshots build for coordinated check", False)] in
-  barrierChecks ++ [invokerCheck, sourceControlCheck] ++ sourceRetentionChecks ++ coordinatedChecks
+        _ => [("fresh Qsk and Ask snapshots build for coordinated check", False)]
+
+      -- 6. ReaderBarrierView whose deps gain a new column SELECT grant via --fill while its SQL stays identical
+      --    must emit ReplaceView (no DROP VIEW, no GZ0920 ViewIdentityLost), ordered after AddColumn and the new
+      --    column grant, and cleanly separated from TX_FINAL row-touching FilledBy scans.
+      rbV1 = freshTarget cat rp qsk "rb-0" (readerBarrierObjects False False)
+      rbV2 = mkTarget cat rp qsk "rb-1" (readerBarrierObjects True False) []
+      rbV2Filled = mkTarget cat rp qsk "rb-1" (readerBarrierObjects True True) []
+      rbFill = fillAuth "Qsk.Item.tag" (FillText "default-tag")
+      readerBarrierChecks = case draft pg Fresh rbV1 noAuthorization of
+        Done (Drafted _ _ srb0) =>
+          let basicChecks = case draft pg (Installed srb0) rbV2 rbFill of
+                Done d@(Drafted _ _ _) =>
+                  let cs = draftChanges d
+                      sql = concatMap folderFileText (draftFiles d)
+                      addPos = findIndexWhere isAddTagCol cs
+                      grantPos = findIndexWhere isGrantTagToReaderOwner cs
+                      replacePos = findIndexWhere isReplaceView cs in
+                  [ ("unchanged-SQL ReaderBarrierView gaining a column grant via --fill drafts ReplaceView (no GZ0920)",
+                      any isReplaceView cs)
+                  , ("ReaderBarrierView ReplaceView prints CREATE OR REPLACE VIEW with zero DROP VIEW",
+                      isInfixOf "CREATE OR REPLACE VIEW" sql && not (any isDropReaderSummary cs))
+                  , ("ReaderBarrierView ReplaceView runs after AddColumn and after GRANT SELECT on the new column",
+                      case (addPos, grantPos, replacePos) of
+                        (Found a, Found g, Found r) => a < g && g < r
+                        _ => False) ]
+                _ => [("unchanged-SQL ReaderBarrierView gaining a column grant via --fill drafts ReplaceView (no GZ0920)", False)]
+              filledCheck = case draft pg (Installed srb0) rbV2Filled rbFill of
+                Done d@(Drafted _ _ _) =>
+                  let cs = draftChanges d
+                      addPos = findIndexWhere isAddTagCol cs
+                      grantPos = findIndexWhere isGrantTagToReaderOwner cs
+                      replacePos = findIndexWhere isReplaceView cs in
+                  ("ReaderBarrierView ReplaceView beside a row-touching FilledBy table passes Gate (TX_POST_CAT) in order",
+                    not (any isDropReaderSummary cs)
+                      && (case (addPos, grantPos, replacePos) of
+                            (Found a, Found g, Found r) => a < g && g < r
+                            _ => False))
+                _ => ("ReaderBarrierView ReplaceView beside a row-touching FilledBy table passes Gate (TX_POST_CAT) in order", False) in
+          basicChecks ++ [filledCheck]
+        _ => [("fresh ReaderBarrierView installation drafts", False)] in
+  barrierChecks ++ [invokerCheck, sourceControlCheck] ++ sourceRetentionChecks ++ coordinatedChecks ++ readerBarrierChecks
 
 export
 main : IO ()
