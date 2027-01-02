@@ -12,6 +12,7 @@ module PipelineHardeningTest
 
 import Data.List
 import Data.String
+import Data.Vect
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
@@ -165,6 +166,9 @@ nResultsParam = MkName "results" Refl
 nCatsParam = MkName "cats" Refl
 nGradesParam = MkName "grades" Refl
 nAdjsParam = MkName "adjustments" Refl
+
+pos1 : PositiveInt
+pos1 = MkPositiveInt 1 Refl
 
 pos4 : PositiveInt
 pos4 = MkPositiveInt 4 Refl
@@ -1291,10 +1295,212 @@ checkStorageDecisions pg = do
   stoppedEvtLine <- findLine "export const readStoppedByEvent" js
   assertHas "readStoppedByEvent" "TeacherStoppedByEvent__pkey" stoppedEvtLine
 
+-- ===================================================================================================================
+-- 4. Den resource-slot Constant-leaf (`RelValues`) storage regression (CanonEmbed / CanonWholeDocPangram, GZ0090):
+--    `d703d6e194`'s `armMaintainable` / `testedMaintainable` and `ef644a7169`'s `plainJoinInput` rejected
+--    `Leaf _ Constant _ _` (`RelValues`), demoting Den's `<Flow>FreeFirstSlot` (`Slot \ Hold`) and
+--    `<Flow>FreeAgainSlot` (`(HoldRelease ⋈ Slot) \ Hold`) from Stored to Computed and triggering
+--    `GZ0090 ExistenceOverOtherTerm` inside `<Flow>Starved` / `ClaimAttempt`.
+-- ===================================================================================================================
+
+nSlot, nHold, nHoldRelease, nFreeFirstSlot, nFreeAgainSlot, nKindNeeds, nStarved : Name
+nSlot = MkName "Slot" Refl
+nHold = MkName "Hold" Refl
+nHoldRelease = MkName "HoldRelease" Refl
+nFreeFirstSlot = MkName "FreeFirstSlot" Refl
+nFreeAgainSlot = MkName "FreeAgainSlot" Refl
+nKindNeeds = MkName "KindNeeds" Refl
+nStarved = MkName "Starved" Refl
+
+nResource, nSlotCol, nTurnCol, nNextCol, nKindCol, nFirstFreeQ, nUnstarvedQ, nRecordHoldU, nHoldsParam : Name
+nResource = MkName "resource" Refl
+nSlotCol = MkName "slot" Refl
+nTurnCol = MkName "turn" Refl
+nNextCol = MkName "next" Refl
+nKindCol = MkName "kind" Refl
+nFirstFreeQ = MkName "firstFree" Refl
+nUnstarvedQ = MkName "unstarved" Refl
+nRecordHoldU = MkName "recordHold" Refl
+nHoldsParam = MkName "holds" Refl
+
+slotValuesRel : RelationDesc
+slotValuesRel =
+  MkRelation nSlot
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nResource [nSlotCol]))
+      (MkNonEmpty (MkAttribute nResource tInt8) [MkAttribute nSlotCol tInt8])
+      (RelValues (MkNonEmpty (MkAttribute nResource tInt8) [MkAttribute nSlotCol tInt8]) Refl
+        [ [vInt "0", vInt "0"], [vInt "0", vInt "1"] ])
+      [])
+
+holdBaseRel : RelationDesc
+holdBaseRel =
+  MkRelation nHold
+    (DefinitionBase (MkNonEmpty nResource [nSlotCol, nTurnCol]) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nResource tInt8 WritingCaller)
+        [ MkBaseAttribute nSlotCol tInt8 WritingCaller
+        , MkBaseAttribute nTurnCol tInt8 WritingCaller ]))
+
+holdReleaseBaseRel : RelationDesc
+holdReleaseBaseRel =
+  MkRelation nHoldRelease
+    (DefinitionBase (MkNonEmpty nResource [nSlotCol, nTurnCol]) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute nResource tInt8 WritingCaller)
+        [ MkBaseAttribute nSlotCol tInt8 WritingCaller
+        , MkBaseAttribute nTurnCol tInt8 WritingCaller
+        , MkBaseAttribute nNextCol tInt8 WritingCaller ]))
+
+freeFirstSlotRel : RelationDesc
+freeFirstSlotRel =
+  MkRelation nFreeFirstSlot
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nResource [nSlotCol]))
+      (MkNonEmpty (MkAttribute nResource tInt8) [MkAttribute nSlotCol tInt8])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nSlot) [] ]
+          [ ExprAntijoin (SourceRelation nHold)
+              [ MkBinding nResource (ExprAttribute (safeNat 0) nResource)
+              , MkBinding nSlotCol (ExprAttribute (safeNat 0) nSlotCol)
+              , MkBinding nTurnCol (ExprLiteral (vInt "0")) ] ]
+          (MkNonEmpty (MkProjected nResource (HeadTerm (ExprAttribute (safeNat 0) nResource)))
+            [ MkProjected nSlotCol (HeadTerm (ExprAttribute (safeNat 0) nSlotCol)) ]))
+        []))
+      [])
+
+freeAgainSlotRel : RelationDesc
+freeAgainSlotRel =
+  MkRelation nFreeAgainSlot
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nResource [nSlotCol, nTurnCol]))
+      (MkNonEmpty (MkAttribute nResource tInt8)
+        [ MkAttribute nSlotCol tInt8, MkAttribute nTurnCol tInt8, MkAttribute nNextCol tInt8 ])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nHoldRelease) []
+          , MkAtom (SourceRelation nSlot)
+              [ MkBinding nResource (ExprAttribute (safeNat 0) nResource)
+              , MkBinding nSlotCol (ExprAttribute (safeNat 0) nSlotCol) ] ]
+          [ ExprAntijoin (SourceRelation nHold)
+              [ MkBinding nResource (ExprAttribute (safeNat 0) nResource)
+              , MkBinding nSlotCol (ExprAttribute (safeNat 0) nSlotCol)
+              , MkBinding nTurnCol (ExprAttribute (safeNat 0) nNextCol) ] ]
+          (MkNonEmpty (MkProjected nResource (HeadTerm (ExprAttribute (safeNat 0) nResource)))
+            [ MkProjected nSlotCol (HeadTerm (ExprAttribute (safeNat 0) nSlotCol))
+            , MkProjected nTurnCol (HeadTerm (ExprAttribute (safeNat 0) nTurnCol))
+            , MkProjected nNextCol (HeadTerm (ExprAttribute (safeNat 0) nNextCol)) ]))
+        []))
+      [])
+
+kindNeedsRel : RelationDesc
+kindNeedsRel =
+  MkRelation nKindNeeds
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nKindCol [nResource]))
+      (MkNonEmpty (MkAttribute nKindCol tInt8) [MkAttribute nResource tInt8])
+      (RelValues (MkNonEmpty (MkAttribute nKindCol tInt8) [MkAttribute nResource tInt8]) Refl
+        [ [vInt "0", vInt "0"] ])
+      [])
+
+starvedRel : RelationDesc
+starvedRel =
+  MkRelation nStarved
+    (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty nKindCol []))
+      (MkNonEmpty (MkAttribute nKindCol tInt8) [])
+      (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation nKindNeeds) [] ]
+          [ ExprAntijoin (SourceRelation nFreeFirstSlot)
+              [ MkBinding nResource (ExprAttribute (safeNat 0) nResource) ]
+          , ExprAntijoin (SourceRelation nFreeAgainSlot)
+              [ MkBinding nResource (ExprAttribute (safeNat 0) nResource) ] ]
+          (MkNonEmpty (MkProjected nKindCol (HeadTerm (ExprAttribute (safeNat 0) nKindCol))) []))
+        []))
+      [])
+
+qFirstFree : QueryDesc
+qFirstFree =
+  MkQuery nFirstFreeQ Many [ MkParam nResource (ParamScalar tInt8) ]
+    (RelTake
+      (RelOrder
+        (RelRules (MkNonEmpty
+          (MkRule
+            [ MkAtom (SourceRelation nFreeFirstSlot) [ MkBinding nResource (ExprParam nResource) ] ]
+            []
+            (MkNonEmpty (MkProjected nSlotCol (HeadTerm (ExprAttribute (safeNat 0) nSlotCol)))
+              [ MkProjected nTurnCol (HeadTerm (ExprLiteral (vInt "0"))) ]))
+          [ MkRule
+              [ MkAtom (SourceRelation nFreeAgainSlot) [ MkBinding nResource (ExprParam nResource) ] ]
+              []
+              (MkNonEmpty (MkProjected nSlotCol (HeadTerm (ExprAttribute (safeNat 0) nSlotCol)))
+                [ MkProjected nTurnCol (HeadTerm (ExprAttribute (safeNat 0) nNextCol)) ]) ]))
+        (MkNonEmpty (MkOrdering nTurnCol Ascending) [ MkOrdering nSlotCol Ascending ]))
+      (CountLiteral (MkSafeInt 1 Refl)))
+    [] [] PremiseNone
+
+qUnstarved : QueryDesc
+qUnstarved =
+  MkQuery nUnstarvedQ Many [ MkParam nKindCol (ParamScalar tInt8) ]
+    (RelRules (MkNonEmpty
+      (MkRule
+        [ MkAtom (SourceRelation nKindNeeds) [ MkBinding nKindCol (ExprParam nKindCol) ] ]
+        [ ExprAntijoin (SourceRelation nStarved) [ MkBinding nKindCol (ExprParam nKindCol) ] ]
+        (MkNonEmpty (MkProjected nKindCol (HeadTerm (ExprAttribute (safeNat 0) nKindCol))) []))
+      []))
+    [] [] PremiseNone
+
+uRecordHold : UpdateProgramDesc
+uRecordHold =
+  oneStratumProgram nRecordHoldU ModeCall
+    [ MkParam nHoldsParam (ParamRelation (MkNonEmpty (MkAttribute nResource tInt8)
+        [ MkAttribute nSlotCol tInt8, MkAttribute nTurnCol tInt8 ])) ]
+    (MkNonEmpty (oneBranch ChangeInsert nHold (TuplesParam nHoldsParam) []) [])
+    [] [] []
+
+nHoldReleaseNextKey : Name
+nHoldReleaseNextKey = MkName "HoldReleaseNextKey" Refl
+
+holdReleaseNextKeyCon : ConstraintDesc
+holdReleaseNextKeyCon =
+  MkConstraint nHoldReleaseNextKey Hidden
+    (RuleKey (MkSide nHoldRelease (MkNonEmpty (TermAttribute nResource) [TermAttribute nSlotCol, TermAttribute nNextCol]) []))
+
+denResourceSchema : SchemaDesc
+denResourceSchema =
+  MkSchema nRoot noNames [] [] []
+    [ slotValuesRel, holdBaseRel, holdReleaseBaseRel
+    , freeFirstSlotRel, freeAgainSlotRel, kindNeedsRel, starvedRel ]
+    [ holdReleaseNextKeyCon ] [] [] []
+    [ MkPolicy nApp nHold PolicyAll
+    , MkPolicy nApp nHoldRelease PolicyAll ]
+    [ qFirstFree, qUnstarved ]
+    []
+    [ uRecordHold ]
+    [ MkPrincipal nApp [] [ nFirstFreeQ, nUnstarvedQ ] [ nRecordHoldU ] [] [] [] [] [] ]
+    [ MkLoginRole nAppLogin (MkNonEmpty nApp []) pos4 pos1000 ]
+    [] [] [] [] []
+
+checkDenResourceStorage : (0 pg : Pg19Assumed) -> Either String ()
+checkDenResourceStorage pg = do
+  d <- either (\_ => Left "denResourceSchema: failed to stack layers") Right (stackLayers (MkNonEmpty denResourceSchema []))
+  ci <- case checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap [])) of
+          Done c => Right c
+          Refused rs => Left ("denResourceSchema check refused: " ++ joinBy "; " (map (\r => refusalCode r ++ " " ++ renderDoc (refusalMessage r)) (neToList rs)))
+          Internal ice => Left ("denResourceSchema check ICE: " ++ renderDoc (iceDoc ice))
+  let got = map (\x => (x.name.name.userNameText, showStorage x.storage)) (storagePlanOf (installationLogical ci)).decisions
+      expect : String -> String -> Either String ()
+      expect rel want = case lookupAssoc rel got of
+        Found actual => if actual == want then Right ()
+                        else Left ("denResourceSchema storage decision for " ++ rel ++ ": expected " ++ want ++ ", got " ++ actual)
+        Missing => Left ("denResourceSchema missing storage decision for " ++ rel ++ " in " ++ show got)
+  expect "FreeFirstSlot" "stored:keyed"
+  expect "FreeAgainSlot" "stored:keyed"
+  expect "Starved" "stored:keyed"
+  js <- compileJs pg "denResourceSchema" denResourceSchema [ nFirstFreeQ, nUnstarvedQ ]
+  _ <- findLine "export const firstFree" js
+  _ <- findLine "export const unstarved" js
+  Right ()
+
 main : IO ()
 main = do
   pg <- assumePg19
-  case (do checkJoinOrder pg; checkScansAndKeyOrder pg; checkStorageDecisions pg) of
+  case (do checkJoinOrder pg; checkScansAndKeyOrder pg; checkStorageDecisions pg; checkDenResourceStorage pg) of
     Right () => putStrLn "PipelineHardeningTest: PASS"
     Left err => do
       putStrLn ("FAIL: " ++ err)

@@ -773,7 +773,7 @@ catalogueSeekIndexes pc =
     ++ concatMap (\d => occurrenceIndexes d.occurrences) pc.publicationReads
     ++ occurrenceIndexes pc.publicationKeyOccurrences
     ++ concatMap (\d => occurrenceIndexes d.occurrences) pc.fillReads
-    ++ concatMap (\m => concatMap (\(_, st) => stmtIndexes st) m.statements) pc.maintenance
+    ++ concatMap (\m => concatMap (\(_, st) => stmtIndexes st) m.statements ++ concatMap (\(_, st) => stmtIndexes st) m.cascades) pc.maintenance
     ++ concatMap writeIndexes pc.writes
 
 ||| The fixed point of index planning, checked: every planned index of the plan (no key's, which enforces its key sought

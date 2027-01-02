@@ -532,7 +532,7 @@ singleTableTest _ = False
 -- storing it will never trigger `GZ0090 MaintainArmShape` during maintenance planning.
 mutual
   plainJoinInput : OpShape -> Bool
-  plainJoinInput (Leaf _ (Table _ _) _ _) = True
+  plainJoinInput (Leaf _ _ _ _) = True
   plainJoinInput (Join _ _ inputs) = plainJoinInputs inputs
   plainJoinInput (Inline _ _ _ def) = plainJoinInput def
   plainJoinInput _ = False
@@ -542,7 +542,7 @@ mutual
   plainJoinInputs (x :: xs) = andB (plainJoinInput x) (plainJoinInputs xs)
 
   testedMaintainable : OpShape -> Bool
-  testedMaintainable (Leaf _ (Table _ _) _ _) = True
+  testedMaintainable (Leaf _ _ _ _) = True
   testedMaintainable (Join _ _ [x]) = testedMaintainable x
   testedMaintainable (Join _ _ inputs) = plainJoinInputs inputs
   testedMaintainable (Semi _ _ l r) = andB (testedMaintainable l) (singleTableTest r)
