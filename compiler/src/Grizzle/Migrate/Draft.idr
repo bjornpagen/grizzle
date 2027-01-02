@@ -2530,17 +2530,19 @@ planDomainChange narrowsValidated postPreHolders goalByKey old@(MkStoredObject k
     _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
 planDomainChange _ _ _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
 
-addColumnOnline : MigrationAuth -> QualName -> QualIdent -> StoredObject -> ColumnObj
+addColumnOnline : Bool -> MigrationAuth -> QualName -> QualIdent -> StoredObject -> ColumnObj
                -> (List (DdlChange ev), List (QualName, CatalogName), List Refusal)
-addColumnOnline auth relQual tblName old (StoredColumn cn ty nn Supplied) =
+addColumnOnline keepDefault auth relQual tblName old (StoredColumn cn ty nn Supplied) =
   let colStr = identText cn in
   case findFirst (\f => sameRelation f.relation relQual && f.column == colStr) auth.fills of
     Missing => ([], [], [MkRefusal (InDescription []) (FillRequired (AttrTarget relQual colStr))])
     Found fe => case fillSqlLit ty fe.value of
       Left expects => ([], [(relQual, catalogName cn)], [MkRefusal (InAuthorization fe.fillAt) (FillTypeMismatch (AttrTarget relQual colStr) expects)])
       Right lit =>
-        ([AddColumn tblName cn ty nn lit (grantsOnColumn tblName cn []), DropDefault tblName cn], [(relQual, catalogName cn)], [])
-addColumnOnline _ _ _ old _ = ([], [], [changedRefusal old])
+        let addCol = AddColumn tblName cn ty nn lit (grantsOnColumn tblName cn [])
+            changes = if keepDefault then [addCol] else [addCol, DropDefault tblName cn] in
+        (changes, [(relQual, catalogName cn)], [])
+addColumnOnline _ _ _ _ old _ = ([], [], [changedRefusal old])
 
 -- Each of a table's dropped columns beside the table's dependencies once it is gone (DropColumn's `after`): `before`
 -- until the last is dropped, so no type is accounted released while a column yet to drop may hold it, `after` from
@@ -2724,11 +2726,12 @@ samePageFill stmts pages =
 --           RenameColumn/RenameConstraint, and/or RefillStored (+ ClearStoredTable if holding a changed domain);
 --   Mode 2: Base Written table explicitly authorized via `--reshape <schema>.<table>` -> ReshapeEmptyTable (+ SetPageFill);
 --   Mode 1: Populated base Written table -> online SetPageFill, RenameColumn+RenameConstraint (--rename),
---           AddColumn+DropDefault (--fill), DropColumn (--drop), DropConstraint (CHECK/ColumnCheck/UNIQUE),
+--           AddColumn (keeping DEFAULT while any predecessor contract stays accepted, or +DropDefault when retiring),
+--           DropColumn (--drop), DropConstraint (CHECK/ColumnCheck/UNIQUE),
 --           AddNotValid+ValidateConstraint (CHECK/ColumnCheck), CreateIndexOnline+AddUniqueUsingIndex (plain UNIQUE).
-planTableChange : MigrationAuth -> TotalMap ObjKey () -> TotalMap ObjKey (List AppliedColRename) -> AlterIndex ev
+planTableChange : Bool -> MigrationAuth -> TotalMap ObjKey () -> TotalMap ObjKey (List AppliedColRename) -> AlterIndex ev
                -> StoredObject -> AlterPlan ev
-planTableChange auth changedDomainSet colRenamesByTable ix
+planTableChange keepDefault auth changedDomainSet colRenamesByTable ix
   old@(MkStoredObject k@(TypeRelKey tqCat) KTable ds ostmts dropSql (TableParts lp ocols opk oks ofill) ow nm _) =
   case lookupMap k ix.goalByKey of
     Found o@(DbTable t) =>
@@ -2910,7 +2913,7 @@ planTableChange auth changedDomainSet colRenamesByTable ix
                              else { usedRenames := usedRenEntries, alterRefusals := [changedRefusal old] } emptyAlterPlan
                     else
                       -- 1. Added supplied columns via --fill
-                      let addResults = map (addColumnOnline auth relQual t.name old) addedCols
+                      let addResults = map (addColumnOnline keepDefault auth relQual t.name old) addedCols
                           addChanges = concatMap fst addResults
                           usedFills = concatMap (fst . snd) addResults
                           addRefusals = concatMap (snd . snd) addResults
@@ -2977,11 +2980,11 @@ planTableChange auth changedDomainSet colRenamesByTable ix
             _ => { usedRenames := usedRenEntries, alterRefusals := [changedRefusal old] } emptyAlterPlan
         _ => { usedRenames := usedRenEntries, alterRefusals := [changedRefusal old] } emptyAlterPlan
     _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
-planTableChange _ _ _ _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
+planTableChange _ _ _ _ _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
 
-classifyNonDomain : MigrationAuth -> TotalMap ObjKey () -> TotalMap ObjKey (List AppliedColRename) -> AlterIndex ev
+classifyNonDomain : Bool -> MigrationAuth -> TotalMap ObjKey () -> TotalMap ObjKey (List AppliedColRename) -> AlterIndex ev
                  -> StoredObject -> AlterPlan ev
-classifyNonDomain auth changedDomainSet colRenamesByTable ix o = case o.kind of
+classifyNonDomain keepDefault auth changedDomainSet colRenamesByTable ix o = case o.kind of
   KRole => case loginAltered ix.goalByKey o of
     Found c => { inPlaceOthers := [c], protectedOldDeps := o.deps } emptyAlterPlan
     Missing => { alterRefusals := [changedRefusal o] } emptyAlterPlan
@@ -2993,7 +2996,7 @@ classifyNonDomain auth changedDomainSet colRenamesByTable ix o = case o.kind of
     Missing => { alterRefusals := [changedRefusal o] } emptyAlterPlan
   KView => planViewChange ix o
   KFunction => planFunctionChange ix o
-  KTable => planTableChange auth changedDomainSet colRenamesByTable ix o
+  KTable => planTableChange keepDefault auth changedDomainSet colRenamesByTable ix o
   _ => { alterRefusals := [changedRefusal o] } emptyAlterPlan
 
 rebindForeignKey : TotalMap ObjKey StoredObject
@@ -3050,16 +3053,16 @@ reboundForeignKeys : (olds : List StoredObject) -> (goal : List (DbObject ev)) -
 -- `txPreFirst` tells of the alters of everything but the domains, their FKs re-bound, whether TX_PRE is the first
 -- transaction of their plan (a domain change adds no statement before TX_PRE): only there is a narrowed enumeration
 -- CHECK added validated.
-planAllAlters : MigrationAuth -> TotalMap ObjKey (List AppliedColRename) -> (txPreFirst : AlterPlan ev -> Bool)
+planAllAlters : Bool -> MigrationAuth -> TotalMap ObjKey (List AppliedColRename) -> (txPreFirst : AlterPlan ev -> Bool)
              -> DropHolders -> List StoredObject -> List StoredObject -> List StoredObject -> List StoredObject
              -> List (DbObject ev) -> List StoredObject -> AlterPlan ev
-planAllAlters _ _ _ _ _ _ _ _ _ [] = emptyAlterPlan
-planAllAlters auth colRenamesByTable txPreFirst holders olds news keptFromOld dropped goal changed =
+planAllAlters _ _ _ _ _ _ _ _ _ _ [] = emptyAlterPlan
+planAllAlters keepDefault auth colRenamesByTable txPreFirst holders olds news keptFromOld dropped goal changed =
   let ix = buildAlterIndex holders olds news keptFromOld goal
       changedDomains = filter (\o => case o.kind of { KDomain => True; _ => False }) changed
       changedDomainSet = mapFromList (map (\o => (o.key, ())) changedDomains)
       nonDomains = filter (\o => case o.kind of { KDomain => False; _ => True }) changed
-      basePlan = foldl (\acc, o => mergeAlterPlan acc (classifyNonDomain auth changedDomainSet colRenamesByTable ix o)) emptyAlterPlan nonDomains
+      basePlan = foldl (\acc, o => mergeAlterPlan acc (classifyNonDomain keepDefault auth changedDomainSet colRenamesByTable ix o)) emptyAlterPlan nonDomains
       -- Compute domain holders after TX_PRE only when at least one domain changed (dropped tables not in protectedOldDeps/refillOldDeps removed; tablePre column/constraint drops and reshaped tables updated)
       domainPlan = case changedDomains of
         [] => emptyAlterPlan
@@ -4098,11 +4101,11 @@ place (Installed s) t auth =
             Apart cs _ => retireRefusal (RetireUndeclared n (neMap besideConflict cs))
 
 draftWithNextBody : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target ev) -> MigrationAuth
-                 -> (goalObjs : List (DbObject ev)) -> (keeps : Keeps) -> (0 admitted : Admitted previous target)
+                 -> (goalObjs : List (DbObject ev)) -> (keeps : Keeps) -> (keepDefault : Bool) -> (0 admitted : Admitted previous target)
                  -> (steps : List (DdlChange ev)) -> (nextObjs : List StoredObject)
                  -> (0 nextEq : nextObjs = nextObjects previous target)
                  -> Outcome (Draft previous target, Subset (List StoredObject) (\os => os = nextObjects previous target))
-draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs nextEq =
+draftWithNextBody pg previous target auth goalObjs keeps keepDefault admitted steps nextObjs nextEq =
   andThen (nextSnapshot previous target nextObjs keeps auth.contract steps) (\decided =>
   let next = nextOf decided
       olds0 = previousObjects previous
@@ -4141,7 +4144,7 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
           txPreFirst = \alters : AlterPlan ev => null moves && (case ordered (.key) (.deps) (dropInputsOf (dedupByKey (.key) alters.rebuiltDrops)) of
             Done dropOrder => txPreIsFirst (reverse dropOrder) alters
             _ => False)
-          ap0 = planAllAlters auth resolvedRens.byTable txPreFirst holders olds news keptFromOld dropped goalObjs changed
+          ap0 = planAllAlters keepDefault auth resolvedRens.byTable txPreFirst holders olds news keptFromOld dropped goalObjs changed
           ap = { indexRenames $= (++ idxRens) } ap0
           installs = concatMap (\c => case c of { Install n => [(n.key, ())]; _ => [] }) content
           creating = unionMapWith (\a, _ => a) createdKeys (mapFromList installs)
@@ -4221,12 +4224,16 @@ draftWithNext pg previous target auth =
     then Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
     else
   andThen (place previous target auth) (\(keeps, admitted) =>
-  let Element (goalObjs, nextObjs) stateEq =
+  let keepDefault = case (verdictOf previous admitted, keeps) of
+        (VerdictBeside _, _) => True
+        (_, KeepsAlone _) => False
+        _ => True
+      Element (goalObjs, nextObjs) stateEq =
         the (Subset (List (DbObject ev), List StoredObject) (\s => s = planTargetState previous target))
             (Element (planTargetState previous target) Refl) in
   andThen (traverseO (stepCall target.description target.root goalObjs target.catalogue) auth.steps) (\steps =>
     mapOutcome (\(d, next) => MkPlaced admitted d next)
-      (draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs (cong snd stateEq))))
+      (draftWithNextBody pg previous target auth goalObjs keeps keepDefault admitted steps nextObjs (cong snd stateEq))))
 
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
 ||| installs, under the author's authorization, its data steps run after every creation and before every drop (a folder
