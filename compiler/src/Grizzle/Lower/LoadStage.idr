@@ -25,6 +25,7 @@ import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Desc.Ast
 import Grizzle.Sql.Ast
+import Grizzle.Sql.Print
 import Grizzle.Scalar.Sql
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Claim
@@ -521,15 +522,21 @@ headingStaged _ _ _ _ _ _ [] _ = Done []
 headingStaged cs render ds so cells at (a :: as) next =
   andThen (attrStaged cs render ds so cells at a next) (\(sc, next') => mapOutcome (sc ::) (headingStaged cs render ds so cells at as next'))
 
--- A stage table's name: its content the program and the input it stages.
-stageObj : DeclPath -> Name -> Obj
-stageObj p param =
-  Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("stage\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n" ++ param.text ++ "\n")))
+-- Canonical per-column encoding for content-addressed staging table and key hashes.
+stageColsText : List (SqlIdent, SqlType) -> String
+stageColsText = concatMap (\(c, ty) => identText c ++ "\t" ++ printType ty ++ "\n")
+
+-- A stage table's name: its content the program, the input it stages, and its staged column definitions.
+stageObj : DeclPath -> Name -> List (SqlIdent, SqlType) -> Obj
+stageObj p param cols =
+  Content StagingTable (contentOf StagingTable (bytesFromUtf8
+    ("stage\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n" ++ param.text ++ "\n" ++ stageColsText cols)))
 
 -- A stage's key's name, content-named beside its table (a schema holds one index of a name).
-stageKeyObj : DeclPath -> Name -> Obj
-stageKeyObj p param =
-  Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("stage-key\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n" ++ param.text ++ "\n")))
+stageKeyObj : DeclPath -> Name -> List (SqlIdent, SqlType) -> Obj
+stageKeyObj p param cols =
+  Content StagingTable (contentOf StagingTable (bytesFromUtf8
+    ("stage-key\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n" ++ param.text ++ "\n" ++ stageColsText cols)))
 
 -- A stage's DDL: UNLOGGED, keyed by (__xact, __o), every column NOT NULL.
 stageTable : RootName -> QualIdent -> SqlIdent -> List (StagedColumns r) -> Outcome TableObj
@@ -586,10 +593,14 @@ scalarParams = go 0
     go k (ScalarParam n t :: ps) = (ByName n, spell (ParamName (cast (S k))), t) :: go (S k) ps
     go k (RowsParam _ _ :: ps) = go (S k) ps
 
--- The parameter stage's name and its key's, content-named by the program.
-paramsObj, paramsKeyObj : DeclPath -> Obj
-paramsObj p = Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("params\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n")))
-paramsKeyObj p = Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("params-key\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n")))
+-- The parameter stage's name and its key's, content-named by the program and its scalar parameter columns.
+paramsObj, paramsKeyObj : DeclPath -> List (SqlIdent, SqlType) -> Obj
+paramsObj p cols =
+  Content StagingTable (contentOf StagingTable (bytesFromUtf8
+    ("params\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n" ++ stageColsText cols)))
+paramsKeyObj p cols =
+  Content StagingTable (contentOf StagingTable (bytesFromUtf8
+    ("params-key\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n" ++ stageColsText cols)))
 
 -- The parameter stage: its DDL (UNLOGGED, keyed by its transaction, a NOT NULL column a scalar parameter, of the
 -- write function's parameter's type), the stage its guards read (a parameter its column under the alias), and the
@@ -597,10 +608,11 @@ paramsKeyObj p = Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("p
 paramsStageOf : CatalogRender r -> DeclPath -> List (ParamKey, SqlIdent, ScalarTy r) -> (TableObj, Stage r, ParamsFill)
 paramsStageOf render p scalars =
   let root = render.sqlNames.root
-      table = spellIn (InternalsSchema root) (paramsObj p)
-      ref = Internals root (paramsObj p)
-      key = spellIn (InternalsSchema root) (paramsKeyObj p)
       cols = map (\(i, (n, v, t)) => (n, v, spell (FenceColumn (cast i)), sqlTypeOf render.catSpell render.sqlNames t)) (numbered 0 scalars)
+      colDefs = map (\(_, _, c, ty) => (c, ty)) cols
+      table = spellIn (InternalsSchema root) (paramsObj p colDefs)
+      ref = Internals root (paramsObj p colDefs)
+      key = spellIn (InternalsSchema root) (paramsKeyObj p colDefs)
       own = map (\(i, (_, _, c, ty)) => StoredColumn c ty (spell (LowerAlias (cast (S i)))) Supplied) (numbered 0 cols)
       tobj = MkTableObj table Unlogged (MkNonEmpty (XactColumn xactCol (spell (LowerAlias 0))) own) (key.name, PlainKey (MkNonEmpty xactCol []) Refl) [] Written FullPages
       spelling = \a => MkStmtSpelling
@@ -658,8 +670,9 @@ loadStagesOf cs render rowType objs lawImports overParams w =
                  IsName n => Done n
                  EmptyName => ice (Missed (LookupMember MParameter WholeInstallation))) $ \n =>
       andThen (headingStaged cs render objs.domains objs.sums cells w.at h.attributes 0) (\staged =>
-        let o = stageObj w.path n
-            k = stageKeyObj w.path n in
+        let cols = concatMap (.columns) staged
+            o = stageObj w.path n cols
+            k = stageKeyObj w.path n cols in
         Done [MkInputStage n h (spellIn (InternalsSchema render.sqlNames.root) o) (Internals render.sqlNames.root o) (spellIn (InternalsSchema render.sqlNames.root) k) staged])
     -- the write function's arguments of one parameter: a scalar's the apply function's own, a relation input's its
     -- stage's columns (argsOfInput)

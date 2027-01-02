@@ -53,6 +53,7 @@ import Grizzle.Lower.Program
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Graph
 import Grizzle.Migrate.Draft
+import Grizzle.Ddl.Alter
 
 %default total
 
@@ -420,6 +421,144 @@ draftCycleChecks pg =
         _ => [("both v1 and v2 lower cleanly", False)]
     _ => [("both v1 and v2 check cleanly", False)]
 
+-- Content-address integrity & ServesBeside online ADD COLUMN --fill checks for `g.load` staging tables
+-- (`Lower.LoadStage`: `stageObj`/`stageKeyObj` and `paramsObj`/`paramsKeyObj`):
+--   - `loadV1`: base `LoadItem(id, code)`, `Claim(task, holder)`, `Ended(task, holder)` + `g.load` `loadItems`
+--     and guarded `g.load` `commitGuarded` (creating 2 input stages + 1 parameter stage = 3 `st__*` tables).
+--   - `loadV1Extra`: identical staged shapes plus an unrelated `Extra` table -> identical `st__*` keys.
+--   - `loadV2`: adds `LoadItem.tag`, `Claim.epoch`, `Ended.epoch`, and scalar param `epoch` on `commitGuarded`
+--     -> all 3 `st__*` keys differ from `loadV1`, zero `ContentDiffers` across all 9 pairs, and `Migrate.Draft.draft`
+--     succeeds under `ServesBeside` keeping `DEFAULT 0` and retaining all 3 v1 `st__*` tables beside the 3 new ones.
+loadStageChecks : (0 pg : Pg19Assumed) -> List (String, Bool)
+loadStageChecks pg =
+  let itemRelN   = nm "LoadItem"
+      claimRelN  = nm "LoadClaim"
+      endedRelN  = nm "LoadEnded"
+      extraRelN  = nm "LoadExtra"
+      tagNm      = nm "tag"
+      taskNm     = nm "task"
+      holderNm   = nm "holder"
+      epochNm    = nm "epoch"
+      loadItemsW = nm "loadItems"
+      commitGW   = nm "commitGuarded"
+      loaderP    = nm "loader"
+      mkLoadDesc : Bool -> Bool -> SemanticDesc
+      mkLoadDesc isV2 withExtra =
+        let itemCols  = MkNonEmpty (col idNm) (col codeNm :: (if isV2 then [col tagNm] else []))
+            claimCols = MkNonEmpty (col taskNm) (col holderNm :: (if isV2 then [col epochNm] else []))
+            endedCols = MkNonEmpty (col taskNm) (col holderNm :: (if isV2 then [col epochNm] else []))
+            itemHd    = MkNonEmpty (attr idNm) (attr codeNm :: (if isV2 then [attr tagNm] else []))
+            rels      = [ baseRel itemRelN  (MkNonEmpty idNm [])   itemCols
+                        , baseRel claimRelN (MkNonEmpty taskNm []) claimCols
+                        , baseRel endedRelN (MkNonEmpty taskNm []) endedCols ]
+                        ++ (if withExtra then [baseRel extraRelN (MkNonEmpty idNm []) (MkNonEmpty (col idNm) [])] else [])
+            loadItemsP =
+              oneStratumProgram loadItemsW ModeLoad [MkParam rowsNm (ParamRelation itemHd)]
+                (MkNonEmpty (oneBranch ChangeInsert itemRelN (TuplesParam rowsNm) []) []) [] [] []
+            claimBinds = [MkBinding taskNm (ExprParam taskNm), MkBinding holderNm (ExprParam holderNm)]
+                         ++ (if isV2 then [MkBinding epochNm (ExprParam epochNm)] else [])
+            endedProj  = MkNonEmpty (MkProjected taskNm (HeadTerm (ExprParam taskNm)))
+                           (MkProjected holderNm (HeadTerm (ExprParam holderNm))
+                             :: (if isV2 then [MkProjected epochNm (HeadTerm (ExprParam epochNm))] else []))
+            itemProj   = MkNonEmpty (MkProjected idNm (HeadTerm (a0 idNm)))
+                           (MkProjected codeNm (HeadTerm (a0 codeNm))
+                             :: (if isV2 then [MkProjected tagNm (HeadTerm (a0 tagNm))] else []))
+            commitParams =
+              [MkParam taskNm (ParamScalar int4Ty), MkParam holderNm (ParamScalar int4Ty)]
+                ++ (if isV2 then [MkParam epochNm (ParamScalar int4Ty)] else [])
+                ++ [MkParam rowsNm (ParamRelation itemHd)]
+            commitGP =
+              oneStratumProgram commitGW ModeLoad commitParams
+                (MkNonEmpty
+                  (oneBranch ChangeInsert endedRelN
+                    (TuplesExpr (RelRules (MkNonEmpty
+                      (MkRule [MkAtom (SourceRelation claimRelN) claimBinds]
+                              [ExprAntijoin (SourceRelation endedRelN) [MkBinding taskNm (ExprParam taskNm)]]
+                              endedProj) []))) [])
+                  [ oneBranch ChangeInsert itemRelN
+                      (TuplesExpr (RelRules (MkNonEmpty
+                        (MkRule [MkAtom (SourceRelationParam rowsNm) [], MkAtom (SourceRelation claimRelN) claimBinds]
+                                [ExprAntijoin (SourceRelation endedRelN) [MkBinding taskNm (ExprParam taskNm)]]
+                                itemProj) []))) [] ])
+                [] [] []
+            pols = [ MkPolicy loaderP itemRelN PolicyAll
+                   , MkPolicy loaderP claimRelN PolicyAll
+                   , MkPolicy loaderP endedRelN PolicyAll ]
+            pr   = MkPrincipal loaderP [] [] [loadItemsW, commitGW] [] [] [] [] []
+            logR = MkLoginRole appLogin (MkNonEmpty loaderP []) (MkPositiveInt 4 Refl) (MkPositiveInt 10000 Refl) in
+        oneLayer (MkSchema rootNm noNames [] [] [] rels [] [] [] [] pols [] [] [loadItemsP, commitGP] [pr] [logR] [] [] [] [] [])
+      compileDesc : String -> SemanticDesc -> Either String (Compiled, (ci : CheckedInstallation ** LoweredPrograms ci))
+      compileDesc lbl d = case checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap [])) of
+        Done ci => case lower BootstrapSuperuser AdviceOff ci noBundleImports of
+          Done lp => Right (MkCompiled lbl AdviceOff d (nub (map storedOf (loweredObjects lp))), (ci ** lp))
+          Refused rs => Left (lbl ++ " lower refused")
+          Internal _ => Left (lbl ++ " lower ICE")
+        Refused rs => Left (lbl ++ " check refused")
+        Internal _ => Left (lbl ++ " check ICE")
+      stageKeysOf : Compiled -> List ObjKey
+      stageKeysOf c = map (.key) (filter (\o => o.kind == KTable && isStageTbl o) c.objects)
+        where
+          isStageTbl : StoredObject -> Bool
+          isStageTbl o = case o.key of
+            TypeRelKey q => isPrefixOf "st__" (catalogText q.name)
+            _ => False
+      fillEntryAt : Nat -> String -> FillValue -> List FillEntry
+      fillEntryAt i colStr val = case parseTarget colStr of
+        Found (MkTarget (AttrTarget r c)) => [MkFillEntry [AtKey "fills", AtIndex i] r c val]
+        _ => []
+      fillsAuth : MigrationAuth
+      fillsAuth =
+        MkMigrationAuth [] []
+          (fillEntryAt 0 "Cai.LoadItem.tag" (FillInteger 0)
+            ++ fillEntryAt 1 "Cai.LoadClaim.epoch" (FillInteger 0)
+            ++ fillEntryAt 2 "Cai.LoadEnded.epoch" (FillInteger 0))
+          [] NoRetirement [] False
+  in case (compileDesc "load-v1" (mkLoadDesc False False),
+           compileDesc "load-v1-extra" (mkLoadDesc False True),
+           compileDesc "load-v2" (mkLoadDesc True False)) of
+       (Right (c1, (_ ** lp1)), Right (c1e, _), Right (c2, (_ ** lp2))) =>
+         let cs : List Compiled
+             cs = [c1, c1e, c2]
+             violations = concatMap (\a => concatMap (\b => checkPair a b) cs) cs
+             st1  = stageKeysOf c1
+             st1e = stageKeysOf c1e
+             st2  = stageKeysOf c2
+             d1 = c1.desc
+             d2 = c2.desc
+             ct1 = contractOf "load-v1"
+             ct2 = contractOf "load-v2"
+             t1 = MkTarget rt d1 d1 AdviceOff ct1 [] (loweredObjects lp1) (loweredCatalogue lp1) (loweredRobust lp1)
+                    (CommittedPlan [] [] emptyMap) (loweredCodebook lp1) [] [] []
+             draftOk = case draft pg Fresh t1 noAuthorization of
+               Done (Drafted _ _ s1) =>
+                 let s1Keys = map (.key) (snapshotObjects s1)
+                     t2Open = MkTarget rt d2 d2 AdviceOff ct2 [ct1] (loweredObjects lp2) (loweredCatalogue lp2) (loweredRobust lp2)
+                                (CommittedPlan s1Keys [] emptyMap) (loweredCodebook lp2) [] [] [] in
+                 case draft pg (Installed s1) t2Open fillsAuth of
+                   Done dOpen@(Drafted _ _ s2) =>
+                     let sqlOpen = concatMap folderFileText (draftFiles dOpen)
+                         s2Keys = map (.key) (snapshotObjects s2)
+                         t2Close = MkTarget rt d2 d2 AdviceOff ct2 [] (loweredObjects lp2) (loweredCatalogue lp2) (loweredRobust lp2)
+                                     (CommittedPlan [] [] emptyMap) (loweredCodebook lp2) [] [] [] in
+                     isInfixOf "ADD COLUMN \"tag\" int4 CONSTRAINT \"tag__not_null\" NOT NULL DEFAULT 0" sqlOpen
+                       && not (isInfixOf "DROP DEFAULT" sqlOpen)
+                       && all (\k => elem k s2Keys) st1
+                       && all (\k => elem k s2Keys) st2
+                       && case draft pg (Installed s2) t2Close ({ contract := True } noAuthorization) of
+                            Done (Drafted _ _ _) => True
+                            _ => False
+                   _ => False
+               _ => False
+         in [ ("g.load staging tables: all 9 pairs preserve content-address integrity with zero ContentDiffers",
+                isNil violations)
+            , ("g.load staging tables: unchanged staged columns keep identical st__* keys (2 input + 1 params)",
+                length st1 == 3 && sort st1 == sort st1e)
+            , ("g.load staging tables: adding column + scalar param gives 3 fresh st__* keys disjoint from v1",
+                length st2 == 3 && all (\k => not (elem k st1)) st2)
+            , ("g.load staging tables: Migrate.Draft v1 -> v2 --fill under ServesBeside succeeds with zero GZ0920, keeps DEFAULT, retains v1+v2 st__* tables, and --contract succeeds",
+                draftOk) ]
+       _ => [("g.load staging table variants compile cleanly", False)]
+
 covering
 main : IO ()
 main = do
@@ -476,6 +615,7 @@ main = do
                   && sort (maintainCallKeys v3Off) == sort (maintainCallKeys v3RevOff)
                   && sort (rankKeys v3Off) == sort (rankKeys v3RevOff)) ]
             ++ draftCycleChecks pg
+            ++ loadStageChecks pg
           failures = filter (not . snd) checks
       traverse_ (\v => putStrLn ("FAIL violation: " ++ v)) pairViolations
       traverse_ (\(lbl, _) => putStrLn ("FAIL " ++ lbl)) failures
