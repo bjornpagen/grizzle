@@ -879,24 +879,31 @@ relationWide ctx n = case n.needLock of
   RelationLock _ => True
   GroupAt _ _ => False
 
--- Order needs for pruning so high-contention whole-relation locks (those held exclusively by the most programs, and
--- exclusive writer needs before shared reader needs) are dropped first, preserving shared-vs-exclusive patterns like
+-- Order needs for pruning so high-contention whole-relation locks (those whose relation the most of their holders write
+-- or row-lock, and such needs before pure readers') are dropped first, preserving shared-vs-exclusive patterns like
 -- Den's `Shared(Admission)` vs `Exclusive(Admission)`; among keyed needs, `UniqueExisting` is tried before `Declared`.
-pruneOrder : Holdings -> List LockNeed -> List LockNeed
-pruneOrder h0 raw =
+-- The order reads the accesses, never the modes the locks are taken in: which locks a plan keeps then does not depend on
+-- how strongly a locking read takes them, so a generation installed when locking reads held their locks exclusively
+-- keeps the same locks as this planner's and the two serve side by side (`checkAcross`).
+pruneOrder : Context -> Holdings -> List LockNeed -> List LockNeed
+pruneOrder ctx h0 raw =
   let ns = dedupOrder raw
-      exclCounts : TotalMap RelRef Nat
-      exclCounts = foldl (\m, (_, xs) =>
-                     foldl (\acc, x => case (x.heldMode, x.target) of
-                       (ExclusiveLock, RelationLock r) => insertWithMap (+) r (the Nat 1) acc
-                       _ => acc) m xs) emptyMap (mapToList h0.held)
+      writesOrRowLocks : Nat -> RelRef -> Bool
+      writesOrRowLocks p r = case lookupMap p ctx.effects of
+        Found es => any (\e => andB (e.access.rel == r) (opWrites e.access.op)) es.effects
+        Missing => False
+      contention : TotalMap RelRef Nat
+      contention = foldl (\m, (p, xs) =>
+                     foldl (\acc, x => case x.target of
+                       RelationLock r => if writesOrRowLocks p r then insertWithMap (+) r (the Nat 1) acc else acc
+                       GroupAt _ _ => acc) m xs) emptyMap (mapToList h0.held)
       wholeNeeds = filter (\n => case n.needLock of { RelationLock _ => True; GroupAt _ _ => False }) ns
       keyedNeeds = filter (\n => case n.needLock of { RelationLock _ => False; GroupAt _ _ => True }) ns
       wholeRank : LockNeed -> (Nat, Nat)
       wholeRank n = case n.needLock of
         RelationLock r =>
-          let c = case lookupMap r exclCounts of { Found k => k; Missing => 0 }
-              w = if modifiesTuple n.needClass.sample.op then the Nat 1 else 0
+          let c = case lookupMap r contention of { Found k => k; Missing => 0 }
+              w = if opWrites n.needClass.sample.op then the Nat 1 else 0
            in (c, w)
         GroupAt _ _ => (0, 0)
       sortedWhole = sortBy (\a, b => compare (wholeRank b) (wholeRank a)) wholeNeeds
@@ -965,7 +972,7 @@ planWithCoord cat coord lps =
   let ctx = contextWithCoord cat coord lps
       (robust, h1, p1) = breakCycles ctx (S (length ctx.graph.links)) (emptyMap, noHoldings, 0)
       (ordered, h0, p2) = orderRows ctx (S (3 * lockedRelationCount ctx.lockers)) (robust, h1, p1)
-      order = pruneOrder h0 ordered
+      order = pruneOrder ctx h0 ordered
       kept0 = foldl (\m, x => insertMap x () m) emptyMap order
       w0 = MkPlanWork (ctx.accessCount + length ctx.graph.links) (length ordered) (S p2) 0 0 0
    in case cycleState h0 ctx.graph of

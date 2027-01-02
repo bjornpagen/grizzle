@@ -1121,8 +1121,34 @@ lockingReadSharedRelationCat = MkCatalogue
   , writer "updateTestVersion"
       (stmt (acc "testVersion" (KeyUpd OneRow NonKeyColumns key (named ["standing"]))) [])
       [ stmt (acc "sitting" (PredSel (named ["version"]) (named ["version", "s"]))) [] ]
+  , mover "moveSitting", mover "swapSitting"
   ]
   [ MkConstraintFacts (con "sittingVersionFk") NativeInclusion ]
+  where
+    -- Writers of `sitting` that only read `testVersion`, so the lock of `sitting` is the most contended one and `testVersion`'s is the one kept.
+    mover : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> ProgramFacts
+    mover n = writer n
+      (stmt (acc "testVersion" (PredSel (named ["standing"]) (named ["version", "standing"]))) [])
+      [ stmt (acc "sitting" (KeyUpd OneRow NonKeyColumns key (named ["version"]))) [] ]
+
+||| Three assigners read and row-lock `testVersion` and write `sitting`; two editors read `sitting` and write
+||| `testVersion`. Either relation's lock serves the cycle. Five programs write or row-lock `testVersion`, three write
+||| `sitting`, so `testVersion`'s is dropped, as it was when locking reads held their locks exclusively: a plan that
+||| kept `testVersion`'s instead could not serve beside the generation installed then.
+lockingReadKeepsChoiceCat : Catalogue
+lockingReadKeepsChoiceCat = MkCatalogue
+  [ assigner "assignFirst", assigner "assignSecond", assigner "assignThird"
+  , editor "editFirst", editor "editSecond" ] []
+  where
+    assigner : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> ProgramFacts
+    assigner n = writer n
+      (stmt (acc "testVersion" (PredSel (named ["standing"]) (named ["version", "standing"]))) [])
+      [ stmt (acc "testVersion" (KeyLock OneRow ForKeyShare (named ["version"])))
+             [ acc "sitting" (KeyUpd OneRow NonKeyColumns key (named ["version"])) ] ]
+    editor : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> ProgramFacts
+    editor n = writer n
+      (stmt (acc "sitting" (PredSel (named ["version"]) (named ["version", "s"]))) [])
+      [ stmt (acc "testVersion" (KeyUpd OneRow NonKeyColumns key (named ["standing"]))) [] ]
 
 expectNoRelLocksFor : String -> Catalogue -> List Nat -> List Outcome
 expectNoRelLocksFor name cat progs = planned cat k name
@@ -1317,6 +1343,12 @@ cases =
            , MkOutcome "Locking read whole relation: every dropped lock caught" (isNil uncaught) (concat (intersperse ", " uncaught)) ])
        "Locking read whole relation"
   ++ expectUnlockedRefused "Locking read whole relation" lockingReadSharedRelationCat
+  ++ planned lockingReadKeepsChoiceCat (\rp =>
+       let got = planLocksHeld rp.plan
+           on = \r => any (\(_, h) => h.target == RelationLock r) got
+        in [ MkOutcome "Locking read keeps the choice of locks: the most row-locked relation's lock is dropped"
+               (not (on (rel "testVersion")) && on (rel "sitting")) (showLocks got) ])
+       "Locking read keeps the choice of locks"
 
 -- The planner's budget ----------------------------------------------------------------------------------------
 
