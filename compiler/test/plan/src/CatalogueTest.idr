@@ -158,10 +158,10 @@ scansOf rg (Join _ _ _ o i) = scansOf rg o ++ scansOf rg i
 scansOf rg (Scan rel k) = scanned (relAt rg rel).source (accessAt (relAt rg rel).accesses k)
   where
     scanned : (source : RelSource {r} fv) -> Access {r} ip n source -> List ScanFacts
-    scanned (TableRel o q _) acc = case acc.scan of
-      IndexScan ts => [MkScanFacts (cast o.occNumber) q.name.userNameText (map columnAt (neToList ts.index.indexCols)) (Found ts.shape) (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
-      WholeScan _ => [MkScanFacts (cast o.occNumber) q.name.userNameText [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
-    scanned _ acc = [MkScanFacts 0 "" [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
+    scanned (TableRel o q t) acc = case acc.scan of
+      IndexScan ts => [MkScanFacts (cast o.occNumber) q.name.userNameText (map columnAt (neToList ts.index.indexCols)) (Found ts.shape) (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst (TableRel o q t) acc)]
+      WholeScan _ => [MkScanFacts (cast o.occNumber) q.name.userNameText [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst (TableRel o q t) acc)]
+    scanned src acc = [MkScanFacts 0 "" [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst src acc)]
 
 allScansOf : PlanEntry {r} ip h -> List ScanFacts
 allScansOf e = concatMap (\(_, p) => case p of { ProblemPart pp => scansOf pp.top.region pp.top.plan ++ fenceScans pp.fences; RowPart _ => []; SharedPart _ _ _ => [] }) (entryProblems e)

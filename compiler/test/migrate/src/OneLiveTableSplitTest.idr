@@ -240,10 +240,11 @@ reshapeAuth ts =
   MkMigrationAuth [] [] [] rs NoRetirement [] True
 
 isViewOpLocal : DdlOpKind -> Bool
-isViewOpLocal CreateView  = True
-isViewOpLocal ReplaceView = True
-isViewOpLocal DropView    = True
-isViewOpLocal _           = False
+isViewOpLocal CreateView       = True
+isViewOpLocal ReplaceView      = True
+isViewOpLocal AlterViewBarrier = True
+isViewOpLocal DropView         = True
+isViewOpLocal _                = False
 
 -- Existing (live) tables taking ACCESS EXCLUSIVE in one transaction.
 txLiveExclusiveTables : Prefix -> Transaction Ev -> (List ObjKey, Prefix)
@@ -337,6 +338,10 @@ isSeqOk prev next (Drafted plan _ _) =
     EffectsInOrder _ => True
     EffectsOutOfOrder _ => False
 isSeqOk _ _ _ = False
+
+isPlanPasses : PlanDecision fks ds dh txs -> Bool
+isPlanPasses (PlanPasses _) = True
+isPlanPasses (PlanFails _)  = False
 
 isPlanFailsWith : (Unsafety -> Bool) -> PlanDecision fks ds dh txs -> Bool
 isPlanFailsWith p (PlanFails rs) = any p (neToList rs)
@@ -500,6 +505,14 @@ runChecks pg cat rp =
       domChkObj = MkNamedCheck domChkName (PredCheck (EEqAny EDomainValue (EArray (TyBuiltin TInt2) [ELit (LitInt 0), ELit (LitInt 1), ELit (LitInt 2)])))
       txDomPre = oneTx [AlterDomainAddNotValid {ev = Ev} kindDomQual domChkObj]
       txDomValThenPol = oneTx [AlterDomainValidateWidened {ev = Ev} kindDomQual domChkName, Create (selPolicy betaIdent betaTbl readerIdent readerReadRef) Refl]
+      mkBarrierView : String -> QualIdent -> ViewObj
+      mkBarrierView tag srcTbl =
+        let vn = spellIn (PublishedSchema rt) (Content SourceContent (contentOf SourceContent (bytesFromUtf8 tag)))
+            q = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol (spell (Alias 0)) idCol) (Labelled idCol) ::: []) [FromTable (Named srcTbl) (spell (Alias 0))] NoWhere [] NoHaving)) [] NoLimit NoOffset in
+        case checkBool (allowsBarrierless SourceBarrierView q) of
+          IsTrue prf => MkViewObj vn SourceBarrierView Barrierless (PublisherOwns (publisherRole rt) []) q (\_ => prf)
+          IsFalse _ => MkViewObj vn SourceBarrierView Barriered (PublisherOwns (publisherRole rt) []) q absurd
+      txAlterBarrierPlusAlpha = oneTx [AlterViewBarrier {ev = Ev} (mkBarrierView "avb-1" alphaTbl), AlterViewBarrier {ev = Ev} (mkBarrierView "avb-2" betaTbl), AddNotValid {ev = Ev} ckAlpha]
       -- 8. Reshaping two live tables in one folder is refused by the gate (cannot split TX 0 GZ010 guards, nor lock 2 live tables ACCESS EXCLUSIVE in TX 0)
       alphaRetyped = MkTableObj alphaTbl Logged
         (MkNonEmpty (colOf alphaIdent idIdent (TyBuiltin TInt8)) [colOf alphaIdent valIdent (TyBuiltin TInt4), colOf alphaIdent codeIdent (TyBuiltin TText), colOf alphaIdent kindIdent (TyNamed kindDomQual)])
@@ -536,7 +549,10 @@ runChecks pg cat rp =
         , ("7d. Gate refuses ValidateConstraint combined with non-ValidateConstraint in one TX (ValidateNotIsolated)",
             isPlanFailsWith isValNotIso (decidePlan table [] [] UnknownHolders (txAddAlpha ++ txValWithOther)))
         , ("7e. Gate refuses AlterDomainValidateWidened followed by CreatePolicy on live table in one TX (StopsTrafficWhileTouchingRows)",
-            isPlanFailsWith isStopsTouching (decidePlan table [] [domKey] dhAlpha (txDomPre ++ txDomValThenPol))) ] in
+            isPlanFailsWith isStopsTouching (decidePlan table [] [domKey] dhAlpha (txDomPre ++ txDomValThenPol)))
+        , ("7f. Gate allows AlterViewBarrier on two views beside one live table's AddNotValid CHECK (isViewOp = True)",
+            isPlanPasses (decidePlan table [] [] UnknownHolders (txAlterBarrierPlusAlpha ++ oneTx [ValidateConstraint ckAlpha]))
+              && allTxAtMostOneLiveExclusive [] [] (txAlterBarrierPlusAlpha ++ oneTx [ValidateConstraint ckAlpha])) ] in
   case1 ++ case2 ++ case3 ++ case4 ++ case5 ++ case6 ++ gateChecks ++ case8
 
 export

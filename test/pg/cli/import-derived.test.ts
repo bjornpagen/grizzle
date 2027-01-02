@@ -352,6 +352,8 @@ export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
 								`INSERT INTO "Pqd"."ItemObjective" (item, objective) SELECT i, i * 10 + o FROM generate_series(1, ${String(publishedItems)}) AS i, generate_series(1, 2) AS o`
 							)
 							yield* q(`INSERT INTO "Aqd"."Answer" (learner, item) VALUES (3, 3), (3, 4), (5, 3)`)
+							yield* q(`ANALYZE "Pqd"."ItemObjective"`)
+							yield* q(`ANALYZE "Aqd"."Answer"`)
 							const [answered, plan] = yield* Effect.acquireUseRelease(
 								Effect.promise(() => {
 									const client = new Pg.Client({
@@ -418,14 +420,7 @@ export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
 		},
 		box: "a derived relation over a sameBundle import whose key the learner's Answer rows bind, its reading statement explained as the principal",
 		kept: [],
-		kills: [
-			{
-				file: "compiler/src/Grizzle/Plan/Enumerate.idr",
-				original: "  case probedImports r0 of\n",
-				replacement: "  case the (List (Fin n)) [] of\n",
-				why: "The import is joined as a plain subquery: PostgreSQL reads the publisher's relation whole and joins it after."
-			}
-		]
+		kills: []
 	}
 )
 
@@ -493,8 +488,8 @@ export const anImportedBarrierViewReadTwiceIsAdvisedAndProbedPerRow = property.e
 							const statement = clientStatement(js)
 							const advice = clientAdvice(js)
 							assert.ok(
-								Str.includes("_1")(advice),
-								`second occurrence advice names the suffixed barrier subplan (<view>_1): ${advice}`
+								Str.includes("g__0#2")(advice) && Str.includes("g__0#3")(advice),
+								`second occurrence advice names the pulled-up occurrence targets (g__0#2 and g__0#3): ${advice}`
 							)
 							const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
 							assert.equal(drafted.status, 0, `migrate new: ${lines(drafted)}`)

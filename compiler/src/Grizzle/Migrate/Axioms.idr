@@ -273,3 +273,6 @@ axiomOf SetTypeSchema =
 axiomOf SetPageFill =
   inTx [eff Target ShareUpdateExclusive CatalogOnly]
     "commands/tablecmds.c AlterTableGetLockLevel AT_SetRelOptions/AT_ResetRelOptions (fillfactor): ShareUpdateExclusiveLock, updates pg_class.reloptions only"
+axiomOf AlterViewBarrier =
+  inTx [eff Target AccessExclusive CatalogOnly]
+    "commands/tablecmds.c AlterTableGetLockLevel AT_SetRelOptions/AT_ResetRelOptions (security_barrier on a view): AccessExclusiveLock on the view alone, updates pg_class.reloptions only"

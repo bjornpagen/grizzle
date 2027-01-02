@@ -295,12 +295,12 @@ barrierView =
 barrierViewObj : QualIdent -> DbObject Ev
 barrierViewObj src =
   let imp = importRole rt in
-  DbView (MkViewObj barrierView ConsumerBarrierView (ImporterOwns imp [GrantUsage (spell (PublishedSchema pubRt)) imp, GrantSelect src idCol imp]) (copyIdSelect src))
+  DbView (MkViewObj barrierView ConsumerBarrierView Barriered (ImporterOwns imp [GrantUsage (spell (PublishedSchema pubRt)) imp, GrantSelect src idCol imp]) (copyIdSelect src) absurd)
 
 srcViewObj : QualIdent -> DbObject Ev
 srcViewObj q =
   let pub = publisherRole pubRt in
-  DbView (MkViewObj q SourceBarrierView (PublisherOwns pub [GrantUsage pubSchema pub, GrantSelect itemTbl idCol pub]) (copyIdSelect itemTbl))
+  DbView (MkViewObj q SourceBarrierView Barriered (PublisherOwns pub [GrantUsage pubSchema pub, GrantSelect itemTbl idCol pub]) (copyIdSelect itemTbl) absurd)
 
 barrierLaw : LawCheck
 barrierLaw =

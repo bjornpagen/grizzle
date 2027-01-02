@@ -189,13 +189,14 @@ data ImportPlan : Type where
   SeeksKey : QualIdent -> (columns : List Bits32) -> ImportPlan
   SeeksDerived : (whole : List AdviceItem) -> (prefixes : List DerivedSeek) -> ImportPlan
 
-||| An imported relation as a principal's statement reads it: that principal's barrier view, how its publisher holds its
-||| rows.
+||| An imported relation as a principal's statement reads it: that principal's view, how its publisher holds its rows,
+||| and whether either the publisher source view or the consumer import view carries `security_barrier = true`.
 public export
 record ImportTarget where
   constructor MkImportTarget
   view : QualIdent
   plan : ImportPlan
+  barrier : ViewBarrier
 
 ||| A hoisted `Let` binding in scope: its shared CTE name, its planned worst-case growth class, and whether it carries
 ||| parent rows (`nestOrdinal` under `ModeCarryParents`). Every region reading the let emits a `CteRel` referencing
@@ -577,7 +578,7 @@ liftDraftSource _ (TableRel o q t) = TableRel o q t
 liftDraftSource _ (ArrayRows o s) = ArrayRows o s
 liftDraftSource _ (BuiltinRows o c) = BuiltinRows o c
 liftDraftSource g (FencedRel sig f) = FencedRel sig (g f)
-liftDraftSource _ (ImportView o q v rd) = ImportView o q v rd
+liftDraftSource _ (ImportView o q v rd b) = ImportView o q v rd b
 liftDraftSource _ (CteRel o nm p) = CteRel o nm p
 
 liftDraftScan : (g : Fin a -> Fin b) -> {0 src : RelSource {r} a} -> ScanFor {r} ip src -> ScanFor {r} ip (liftDraftSource g src)
@@ -586,7 +587,7 @@ liftDraftScan _ (WholeScan d) = WholeScan d
 liftDraftScan _ ValuesScan = ValuesScan
 liftDraftScan _ FunctionScan = FunctionScan
 liftDraftScan _ FencedScan = FencedScan
-liftDraftScan _ ViewScan = ViewScan
+liftDraftScan _ (ViewScan eq) = ViewScan eq
 liftDraftScan _ (CteScan gr) = CteScan gr
 
 liftDraftAccess : (g : Fin a -> Fin b) -> {0 src : RelSource {r} a} -> DraftAccess {r} ip a src -> DraftAccess {r} ip b (liftDraftSource g src)
@@ -1265,8 +1266,8 @@ record SeekMark {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (out :
   seek : TableSeek ip relation
   conj : List (Expr {r} (own :: out) TyBool)
 
-||| An imported-relation mark of a region's head as its select list prints it: its occurrence, relation, barrier view,
-||| column names in heading order, publisher import read, and conjuncts over its own row (row 0) and the region's.
+||| An imported-relation mark of a region's head as its select list prints it: its occurrence, relation, view, column
+||| names in heading order, publisher import read, conjuncts over its own row (row 0) and the region's, and barrier mode.
 public export
 record ImportMark {0 r : Roster} (out : List (Heading r)) where
   constructor MkImportMark
@@ -1277,6 +1278,7 @@ record ImportMark {0 r : Roster} (out : List (Heading r)) where
   names : List SqlIdent
   read : ImportRead relation
   conj : List (Expr {r} (own :: out) TyBool)
+  barrier : ViewBarrier
 
 ||| A mark as its select list prints it: a keyed probe of one local relation (per row), a probe of one imported relation
 ||| through its barrier view, or a closed side, a statement of its own read as its statement's shared test, by the shared
@@ -1418,7 +1420,7 @@ selectList {r} rm cat n occOf columnsOf hd mctx marks p = go hd.attributes p
             reads = nubBy (\x, y => fst x == fst y) (readsAt (k + n) (exprMask e) ++ concatMap markReads order)
             printed = concatMap (\j => case markAt j of
               Found (Seeks m) => [MarkBySeek m.occurrence m.relation m.table m.seek]
-              Found (OfImport m) => [MarkByImport m.occurrence m.relation m.view m.read]
+              Found (OfImport m) => [MarkByImport m.occurrence m.relation m.view m.read m.barrier]
               Found (OfShared name) => [MarkOfShared name]
               Missing => []) order in
         Right (MkItemSpell reads (\st, cols, shared => treeSql (rendered st cols) (markStmt st cols shared) tree), printed)
@@ -2016,22 +2018,22 @@ boundOfRow0 = concatMap one . concatMap conjuncts
 
 -- Choose how a single-atom import probe (constant probe or select-list mark) reads `rel` given the columns of `rel`
 -- bound by equality: a key seek (`KeyedImport` / `KeyedDerivedImport`) when a leading key prefix is bound, a declared
--- whole scan (`WholeImport` / `DerivedImport`) when the program declared a whole scan of `rel`, or `SeekNotPlanned`.
+-- whole scan (`WholeImport` / `DerivedImport`) when the program declared a whole scan of `rel`, or `ImportSeekUnindexed`.
 importReadFor : DeclaredScans -> (rel : QualName) -> Nat -> ImportTarget -> List Bits32 -> Either PlanRefusal (ImportRead rel)
-importReadFor scans rel occIdx impTarget boundCols = case impTarget.plan of
+importReadFor scans rel _ impTarget boundCols = case impTarget.plan of
   SeeksKey ix keyCols => case keyCols of
     c :: _ => if elem c boundCols then Right (KeyedImport ix)
               else wholeOrRefuse WholeImport
     [] => wholeOrRefuse WholeImport
   SeeksDerived wholeAdvice prefixes =>
-    case last' (filter (\p => all (\c => elem c boundCols) p.columns) prefixes) of
+    case last' (filter (\p => not (isNil p.columns) && all (\c => elem c boundCols) p.columns) prefixes) of
       Just p => Right (KeyedDerivedImport p.advice)
       Nothing => wholeOrRefuse (DerivedImport wholeAdvice)
   where
     wholeOrRefuse : ((0 _ : ScanDeclared rel) -> ImportRead rel) -> Either PlanRefusal (ImportRead rel)
     wholeOrRefuse mk = case scanDecision scans rel of
       Declared declared => Right (mk declared)
-      Undeclared => Left (SeekNotPlanned occIdx)
+      Undeclared => Left (ImportSeekUnindexed rel)
 
 ||| The region's existence tests added: test j at the next occurrence and predicate ordinal; a correlated one its
 ||| atoms relations of the region (from `relBase` on) under one semijoin or antijoin edge, the relations it reads outside
@@ -2120,7 +2122,8 @@ addTests {r} pidx rm inp lf base sizes n occOf columnsOf predBase relBase tests 
       Missing => []
 
     -- Columns of inner atom `j` (at stack position `own0 + j`) bound by an equality in `cs` against an expression
-    -- reading no column of atom `j` itself, beside any other inner atoms (at or above `own0`) that expression reads.
+    -- reading no column of atom `j` itself, beside every region relation (outer `< own0` or sibling inner `>= own0`)
+    -- that expression reads (`[]` when bound purely by parameters, literals, claims, or enclosing correlation rows).
     boundOfInner : {0 ctx' : List (Heading r)} -> Stack -> Nat -> Nat -> List (Expr {r} ctx' TyBool) -> List (Bits32, List Nat)
     boundOfInner st' own0 j = concatMap one
       where
@@ -2136,8 +2139,8 @@ addTests {r} pidx rm inp lf base sizes n occOf columnsOf predBase relBase tests 
         side x y =
           let ys = atomsReadBy st'.depth (exprMask y) in
           if elem me ys then []
-          else let extra = map st'.relAt (filter (>= own0) ys) in
-               map (\c => (c, extra)) (ownCol x)
+          else let deps = map st'.relAt ys in
+               map (\c => (c, deps)) (ownCol x)
         one : Expr {r} ctx' TyBool -> List (Bits32, List Nat)
         one e = case equalityRead e of
           EqualityOf a b => side a b ++ side b a
@@ -2289,7 +2292,7 @@ addTests {r} pidx rm inp lf base sizes n occOf columnsOf predBase relBase tests 
                                          case last' (filter (\p => all (\c => elem c bCols) p.columns) prefixes) of
                                            Just p => foldl (\acc, c => combineAccessPin acc (cPins.eqPin c)) NoPin p.columns
                                            Nothing => NoPin in
-                        map (\impRead => ({ probes := [ByImport (MkImportProbe (probedBy t.kind) occ rel impTarget.view impRead (MkPredRef nx.pred (Condition spell)) impVis (if isWholeImportRead impRead then NoPin else impPin))] } noTests, nx'))
+                        map (\impRead => ({ probes := [ByImport (MkImportProbe (probedBy t.kind) occ rel impTarget.view impRead (MkPredRef nx.pred (Condition spell)) impVis (if isWholeImportRead impRead then NoPin else impPin) impTarget.barrier)] } noTests, nx'))
                             (importReadFor inp.scans rel nx.occ impTarget bCols)
                   Missing =>
                     case sized (sz.seekRows 0) of
@@ -2324,33 +2327,38 @@ addTests {r} pidx rm inp lf base sizes n occOf columnsOf predBase relBase tests 
                   Left why => Left why
                   Right visits =>
                     let bindings = boundOfInner st' st.depth j t.conj
-                        draft : List Nat -> List Bits32 -> AccessPin -> ImportRead rel -> Either PlanRefusal (DraftRel {r} ip lf.count)
-                        draft needs boundCs ownPin rd = Right (MkDraftRel (ImportView occ rel impTarget.view rd) h (map (\c => (occ, c)) cols)
-                                                         (MkNonEmpty (MkDraftAccess ViewScan needs NeedsEquality (visits boundCs) [] ownPin) [])) in
+                        colNeeds : Bits32 -> List Nat
+                        colNeeds col = case filter (\(c, _) => c == col) bindings of
+                          [] => []
+                          ((_, ns) :: more) => foldl (\best, (_, xs) => if length xs < length best then xs else best) ns more
+                        draft : Nat -> List Nat -> List Bits32 -> AccessPin -> ImportRead rel -> Either PlanRefusal (DraftRel {r} ip lf.count)
+                        draft eqs needs boundCs ownPin rd = Right (MkDraftRel (ImportView occ rel impTarget.view rd impTarget.barrier) h (map (\c => (occ, c)) cols)
+                                                         (MkNonEmpty (MkDraftAccess (ViewScan eqs) needs NeedsEquality (visits boundCs) [] ownPin) [])) in
                     case impTarget.plan of
                       SeeksKey ix keyCols => case keyCols of
                         c :: _ => case filter (\(col, _) => col == c) bindings of
-                          ((_, extra) :: _) =>
+                          (_ :: _) =>
                             let bcs = map fst bindings
                                 pref = takeWhile (\col => elem col bcs) keyCols
+                                prefNeeds = nub (concatMap colNeeds pref)
                                 pin = foldl (\acc, col => combineAccessPin acc (jPins.eqPin col)) NoPin pref in
-                            draft (nub (left ++ extra)) bcs pin (KeyedImport ix)
+                            draft (length pref) prefNeeds bcs pin (KeyedImport ix)
                           [] => case scanDecision inp.scans rel of
-                            Declared declared => draft left [] NoPin (WholeImport declared)
-                            Undeclared => Left (SeekNotPlanned (nx.occ + j))
+                            Declared declared => draft 0 [] [] NoPin (WholeImport declared)
+                            Undeclared => Left (ImportSeekUnindexed rel)
                         [] => case scanDecision inp.scans rel of
-                          Declared declared => draft left [] NoPin (WholeImport declared)
-                          Undeclared => Left (SeekNotPlanned (nx.occ + j))
+                          Declared declared => draft 0 [] [] NoPin (WholeImport declared)
+                          Undeclared => Left (ImportSeekUnindexed rel)
                       SeeksDerived wholeAdvice prefixes =>
                         let boundCols = map fst bindings in
-                        case last' (filter (\p => all (\c => elem c boundCols) p.columns) prefixes) of
+                        case last' (filter (\p => not (isNil p.columns) && all (\c => elem c boundCols) p.columns) prefixes) of
                           Just p =>
-                            let extra = concatMap snd (filter (\(col, _) => elem col p.columns) bindings)
+                            let prefNeeds = nub (concatMap colNeeds p.columns)
                                 pin = foldl (\acc, col => combineAccessPin acc (jPins.eqPin col)) NoPin p.columns in
-                            draft (nub (left ++ extra)) p.columns pin (KeyedDerivedImport p.advice)
+                            draft (length p.columns) prefNeeds p.columns pin (KeyedDerivedImport p.advice)
                           Nothing => case scanDecision inp.scans rel of
-                            Declared declared => draft left [] NoPin (DerivedImport wholeAdvice declared)
-                            Undeclared => Left (SeekNotPlanned (nx.occ + j))
+                            Declared declared => draft 0 [] [] NoPin (DerivedImport wholeAdvice declared)
+                            Undeclared => Left (ImportSeekUnindexed rel)
               Missing =>
                 let (outerEqCols, innerEqCols) = eqColsAgainst st' st.depth j t.conj
                     nKindOf : ProbeOuter -> List Bits32 -> NeedsPinKind
@@ -2438,10 +2446,25 @@ finishRegion : {w, fv : Nat} -> FenceSeeding -> (region : JoinRegion {r} ip fv (
             -> Tele (Fence {r} ip) fv -> Either PlanRefusal (Prepared {r} ip region.output)
 finishRegion seeding region sqlParts next d laid =
   case partitionFences seeding next region laid of
+    FenceRefused (UnpushedBarrierImport idx) => case importRelAt idx of
+      Found rel => Left (ImportSeekUnindexed rel)
+      Missing => Left (FenceUnbuilt (UnpushedBarrierImport idx))
     FenceRefused why => Left (FenceUnbuilt why)
     Fenced p kind out =>
       Right (MkPrepared (MkArmInput (MkPlanName (next.planNumber + toB32 p.fenceCount))
                                     (ProblemBody (MkProblemInput p out sqlParts (replace {p = RowsDistinct {r} q} (sym kind) d)))))
+  where
+    firstBarriered : Lookup QualName
+    firstBarriered = firstFound (\rr => case rr.source of
+      ImportView _ rel _ _ Barriered => if any (\a => not (isNone a.needs)) (neToList rr.accesses) then Found rel else Missing
+      _ => Missing) (toList region.rels)
+
+    importRelAt : Nat -> Lookup QualName
+    importRelAt idx = case finBelow (S w) idx of
+      Found f => case (index f region.rels).source of
+        ImportView _ rel _ _ _ => Found rel
+        _ => firstBarriered
+      Missing => firstBarriered
 
 ||| A region's head over its rows and its marks': the marks' rows `mctx` above the region's (mark j row j), each mark's
 ||| test over the region's rows, and the head's terms. A head of no mark is its terms over the region's rows.
@@ -2480,7 +2503,7 @@ markPrintOf pidx inp base sizes n i occ (MkRawTest _ [h] (InnerLast (InnerTable 
   let names = map (\a => catAttribute inp.catalogue a.attributeName) h.attributes in
   case lookupMap rel inp.imports of
     Found impTarget =>
-      map (\rd => OfImport (MkImportMark {own = h} occ rel impTarget.view names rd conj))
+      map (\rd => OfImport (MkImportMark {own = h} occ rel impTarget.view names rd conj impTarget.barrier))
           (importReadFor inp.scans rel i impTarget (boundOfRow0 conj))
     Missing => case indexList (pred reg) sizes of
       Missing => Left (TermBroken (MkIce InPlanRel (Unproduced ShapeExistsWithoutRegion WholeInstallation)))
@@ -2981,56 +3004,73 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
                           Found ai => factsSeekPins rm f ai
                           Missing => noSeekPins
               cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
-              draft : AccessPin -> ImportRead rel -> Either PlanRefusal (DraftRel {r} ip fv)
-              draft pin rd = Right (MkDraftRel (ImportView occ rel t.view rd) h cols (MkNonEmpty (MkDraftAccess ViewScan [] NeedsEquality visits [] pin) []))
-              -- each other atom whose row binds what `bound` needs of the import, with the columns it fixes: a probe of
-              -- the barrier view per row of that atom, which Plan.Enumerate lays as a lateral fence of the import alone
-              -- (PostgreSQL pushes no join qual into the security_barrier view's subquery, allpaths.c set_subquery_pathlist)
+              leadingPrefix : List Bits32 -> List Bits32 -> List Bits32
+              leadingPrefix kcs cs = takeWhile (\col => elem col cs) kcs
+              perProbe : List Bits32 -> CardBound
+              perProbe fx = case atomAt f i of
+                              Found ai => seekVisits inp.sizes f ai fx
+                              Missing => visits
+              ownPin : List Bits32 -> List Bits32 -> AccessPin
+              ownPin kcs fx =
+                foldl (\acc, col => combineAccessPin acc (impPins.eqPin col)) NoPin (leadingPrefix kcs fx)
+              draft : Nat -> AccessPin -> ImportRead rel -> Either PlanRefusal (DraftRel {r} ip fv)
+              draft eqs pin rd = Right (MkDraftRel (ImportView occ rel t.view rd t.barrier) h cols (MkNonEmpty (MkDraftAccess (ViewScan eqs) [] NeedsEquality visits [] pin) []))
+              -- each other atom whose row binds what `bound` needs of the import, with the columns it fixes: for a
+              -- `Barrierless` import PG pulls up the view so join keys push directly into the publisher's index via
+              -- `NestedLoopPlain`; for a `Barriered` import Plan.Enumerate isolates it into a `PerRow` `LATERAL` fence
+              -- (or refuses `ImportJoinUnindexed` when unfenceable).
               byAtoms : (List Bits32 -> Bool) -> List (Nat, List Bits32)
               byAtoms bound = case atomAt f i of
                 Found ai => filter (\(_, cs) => bound cs)
                               (map (\o => (toNat (atomPosition o), fixedColumns f (atomProbeClasses f o) ai)) (filter (/= ai) (atomsOf f)))
                 Missing => []
+              draftWith : ImportRead rel -> List Bits32 -> Nat -> AccessPin -> List (Nat, List Bits32) -> Either PlanRefusal (DraftRel {r} ip fv)
+              draftWith rd keyCols aloneEq pin extras =
+                let alone = MkDraftAccess (ViewScan aloneEq) [] NeedsEquality visits [] pin
+                    more = map (\(x, fx) => MkDraftAccess (ViewScan (length (leadingPrefix keyCols fx))) [x] NeedsEquality (perProbe fx) [] (ownPin keyCols fx)) extras in
+                Right (MkDraftRel (ImportView occ rel t.view rd t.barrier) h cols (MkNonEmpty alone more))
               probed : ImportRead rel -> List Bits32 -> List (Nat, List Bits32) -> Either PlanRefusal (DraftRel {r} ip fv)
               probed rd keyCols ((b, cs) :: more) =
-                let perProbe = \fx => case atomAt f i of
-                                        Found ai => seekVisits inp.sizes f ai fx
-                                        Missing => visits
-                    ownPin = \fx =>
-                      let boundPrefix = takeWhile (\col => elem col fx) keyCols in
-                      foldl (\acc, col => combineAccessPin acc (impPins.eqPin col)) NoPin boundPrefix
-                    acc = \(x, fx) => MkDraftAccess ViewScan [x] NeedsEquality (perProbe fx) [] (ownPin fx) in
-                Right (MkDraftRel (ImportView occ rel t.view rd) h cols (MkNonEmpty (acc (b, cs)) (map acc more)))
-              probed _ _ [] = Left (SeekNotPlanned i) in
-          -- a read binding a prefix of the import's key seeks the publisher's key index: by its own bound columns, or per
-          -- row of an atom binding it (a lateral probe); any other scans the relation whole, written only under the
-          -- program's declared scan of it (Analysis.Index refused every undeclared one already)
+                let acc = \(x, fx) => MkDraftAccess (ViewScan (length (leadingPrefix keyCols fx))) [x] NeedsEquality (perProbe fx) [] (ownPin keyCols fx) in
+                Right (MkDraftRel (ImportView occ rel t.view rd t.barrier) h cols (MkNonEmpty (acc (b, cs)) (map acc more)))
+              probed _ _ [] = Left (ImportSeekUnindexed rel) in
+          -- a read binding a prefix of the import's key seeks the publisher's key index: by its own bound columns, or
+          -- with additional leading key columns bound by another atom (pushed directly when `Barrierless`, or isolated
+          -- into a `PerRow` `LATERAL` fence when `Barriered`); any other scans the relation whole only under the
+          -- program's declared scan of it, otherwise refusing `ImportJoinUnindexed`.
           case t.plan of
             SeeksKey ix keyCols => case keyCols of
-              c :: _ => if elem c fixed
-                          then let boundPrefix = takeWhile (\col => elem col fixed) keyCols
-                                   pin = foldl (\acc, col => combineAccessPin acc (impPins.eqPin col)) NoPin boundPrefix in
-                               draft pin (KeyedImport ix)
-                          else case byAtoms (elem c) of
-                bs@(_ :: _) => probed (KeyedImport ix) keyCols bs
-                [] => case scanDecision inp.scans rel of
-                  Declared declared => draft NoPin (WholeImport declared)
-                  Undeclared => Left (SeekNotPlanned i)
+              c :: _ =>
+                let fixedPrefix = leadingPrefix keyCols fixed
+                    fixedLen = length fixedPrefix
+                    betterAtoms = byAtoms (\cs => length (leadingPrefix keyCols cs) > fixedLen) in
+                if elem c fixed
+                  then draftWith (KeyedImport ix) keyCols fixedLen (ownPin keyCols fixed) betterAtoms
+                  else case byAtoms (elem c) of
+                    bs@(_ :: _) => probed (KeyedImport ix) keyCols bs
+                    [] => case scanDecision inp.scans rel of
+                      Declared declared => draft 0 NoPin (WholeImport declared)
+                      Undeclared => Left (ImportSeekUnindexed rel)
               [] => case scanDecision inp.scans rel of
-                Declared declared => draft NoPin (WholeImport declared)
-                Undeclared => Left (SeekNotPlanned i)
+                Declared declared => draft 0 NoPin (WholeImport declared)
+                Undeclared => Left (ImportSeekUnindexed rel)
             -- a derived publication bound at a prefix of its key is read as its publisher planned the longest prefix
-            -- bound (alone, or per row of the atom binding the longest one); one bound at none is read whole, as its
-            -- publisher planned that
-            SeeksDerived wholeAdvice prefixes => case last' (filter (\p => all (\c => elem c fixed) p.columns) prefixes) of
-              Just p =>
-                let pin = foldl (\acc, col => combineAccessPin acc (impPins.eqPin col)) NoPin p.columns in
-                draft pin (KeyedDerivedImport p.advice)
-              Nothing => case last' (filter (\p => not (isNil (byAtoms (\cs => all (\c => elem c cs) p.columns)))) prefixes) of
-                Just p => probed (KeyedDerivedImport p.advice) p.columns (byAtoms (\cs => all (\c => elem c cs) p.columns))
-                Nothing => case scanDecision inp.scans rel of
-                  Declared declared => draft NoPin (DerivedImport wholeAdvice declared)
-                  Undeclared => Left (SeekNotPlanned i)
+            -- bound (alone, or per row of an atom extending the prefix); one bound at none is read whole only when
+            -- declared, otherwise refusing `ImportJoinUnindexed`.
+            SeeksDerived wholeAdvice prefixes =>
+              let nonEmptyPrefixes = filter (\p => not (isNil p.columns)) prefixes
+                  fixedMatch = last' (filter (\p => all (\c => elem c fixed) p.columns) nonEmptyPrefixes)
+                  fixedLen = case fixedMatch of { Just p => length p.columns; Nothing => 0 }
+                  atomMatch = last' (filter (\p => length p.columns > fixedLen && not (isNil (byAtoms (\cs => all (\c => elem c cs) p.columns)))) nonEmptyPrefixes) in
+              case (fixedMatch, atomMatch) of
+                (Just p, Nothing) =>
+                  let pin = foldl (\acc, col => combineAccessPin acc (impPins.eqPin col)) NoPin p.columns in
+                  draft (length p.columns) pin (KeyedDerivedImport p.advice)
+                (_, Just q) =>
+                  probed (KeyedDerivedImport q.advice) q.columns (byAtoms (\cs => all (\c => elem c cs) q.columns))
+                (Nothing, Nothing) => case scanDecision inp.scans rel of
+                  Declared declared => draft 0 NoPin (DerivedImport wholeAdvice declared)
+                  Undeclared => Left (ImportSeekUnindexed rel)
         Missing =>
           -- a non-equality conjunct of this atom alone, or of it and another atom (a join predicate filtering its rows
           -- after the read), that is no comparison of a column the seek ranges over

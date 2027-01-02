@@ -65,6 +65,7 @@ data ProblemFault
   | ArmLabelsDiffer PlanName
   | ArmOrdered PlanName
   | OrderLabelUnknown
+  | BarrierImportUnpushed ProblemSpot Nat
 
 ||| Why a statement has no plan. Each is an internal compiler error (the region builder and the analyses hand the
 ||| planner only problems that have one), except `FormNotPlanned`: a form this slice of planRel does not plan yet,
@@ -82,6 +83,7 @@ data PlanRefusal
   | PositionedNotBounded PositionedFault
   | RegionUnclosed
   | SeekNotPlanned Nat
+  | ImportSeekUnindexed QualName
   | PositionPastRegion Nat
   | ArmNotSet
   | TermRefused (NonEmpty Refusal)
@@ -108,7 +110,7 @@ relReads (TableRel o _ _) = OwnOccurrence o
 relReads (ArrayRows o _) = OwnOccurrence o
 relReads (BuiltinRows o _) = OwnOccurrence o
 relReads (FencedRel _ f) = ThroughFence (finToNat f)
-relReads (ImportView o _ _ _) = OwnOccurrence o
+relReads (ImportView o _ _ _ _) = OwnOccurrence o
 relReads (CteRel o _ _) = OwnOccurrence o
 
 ||| A fence's region, where its body is one (a statement fence's regions are its own statement's).
@@ -135,7 +137,19 @@ regionFaults {r} statementFence spot rg =
   ++ concatMap escapes (fenceReads rg)
   ++ concatMap ownLocal rg.locals
   ++ concatMap oneOccurrenceEdge rg.edges
+  ++ concatMap unpushedBarrier (everyRel n)
   where
+    ||| A `security_barrier` imported view in any finalized problem region can never carry an access whose seek needs
+    ||| sibling relations (`not (isNone a.needs)`): PostgreSQL cannot push join predicates past `security_barrier`.
+    unpushedBarrier : Fin n -> List ProblemFault
+    unpushedBarrier rel =
+      let rr = index rel rg.rels in
+      case rr.source of
+        ImportView _ _ _ _ Barriered =>
+          if any (\a => not (isNone a.needs)) (neToList rr.accesses)
+            then [BarrierImportUnpushed spot (finToNat rel)]
+            else []
+        _ => []
     ||| A conjunct over one occurrence (a claim binding among them) is applied on that occurrence's own relation,
     ||| never above a fence holding it: a local predicate of one occurrence is its relation's, and no edge reads one. A
     ||| statement fence's read holds no occurrence of its body's: the occurrence it exposes is the reading relation's own.
@@ -215,7 +229,7 @@ problemFaults {r} out p =
                                           TableRel o _ _ => [o]
                                           ArrayRows o _ => [o]
                                           BuiltinRows o _ => [o]
-                                          ImportView o _ _ _ => [o]
+                                          ImportView o _ _ _ _ => [o]
                                           CteRel o _ _ => [o]
                                           FencedRel _ _ => []) (toList rg.rels)
 
@@ -483,7 +497,7 @@ regionSigOf forFence rg fenceAlts =
                    mat = case rr.source of { FencedRel sig _ => sig.kind == MaterializedCte; _ => False }
                    accs = map (\a =>
                                 MkAccessSig (degreeOf i a) (accessEqCount a) (setKey a.needs) a.visits
-                                       (accessGrowth OConst a) (fetchesHeap a) (restorable a) (orderMaskOf ints a.order))
+                                       (accessGrowth OConst rr.source a) (fetchesHeap a) (restorable a) (orderMaskOf ints a.order))
                               (neToList rr.accesses)
                 in MkRelSig fi mat accs (DeferredBound (Delay (rg.rowsOf (single i) noRels)))) (everyRel n)
       edgeS = map (\e =>
@@ -556,7 +570,7 @@ noJoinRefusal {r} spot rg = NoJoinPlan spot (map member (everyRel n)) (map edgeO
                   ArrayRows o _ => SourceRows (occ o)
                   FencedRel _ f => SourceFence (finToNat f)
                   BuiltinRows o _ => SourceBuiltin (occ o)
-                  ImportView o q _ _ => SourceImport (occ o) q
+                  ImportView o q _ _ _ => SourceImport (occ o) q
                   CteRel o _ _ => SourceRows (occ o)
        in MkRegionMember (finToNat i) src (map (\a => map finToNat (members a.needs)) (neToList rr.accesses))
     edgeOf' : Edge {r} n -> RegionEdge

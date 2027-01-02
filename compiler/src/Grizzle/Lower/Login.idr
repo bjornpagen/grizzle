@@ -308,18 +308,18 @@ dummyLit _ _ (TyNumeric _ _) = Just (LitNumeric False 0 0)
 dummyLit doms domCount t = dummyOf t doms domCount t
 
 requiredScanJson : AdviceItem -> Maybe Json
-requiredScanJson (IndexScanItem (MkAdviceTarget a _) ix) =
-  Just (JObject [("Alias", JString (identText a)), ("Index Name", JString (identText ix.name)), ("Node Type", JString "Index Scan")])
-requiredScanJson (IndexOnlyScanItem (MkAdviceTarget a _) ix) =
-  Just (JObject [("Alias", JString (identText a)), ("Index Name", JString (identText ix.name)), ("Node Type", JString "Index Only Scan")])
-requiredScanJson (BitmapHeapScanItem (MkAdviceTarget a _)) =
-  Just (JObject [("Alias", JString (identText a)), ("Node Type", JString "Bitmap Heap Scan")])
-requiredScanJson (TidScanItem (MkAdviceTarget a _)) =
-  Just (JObject [("Alias", JString (identText a)), ("Node Type", JString "Tid Scan")])
+requiredScanJson (IndexScanItem t ix) =
+  Just (JObject [("Alias", JString (identText (targetAlias t))), ("Index Name", JString (identText ix.name)), ("Node Type", JString "Index Scan")])
+requiredScanJson (IndexOnlyScanItem t ix) =
+  Just (JObject [("Alias", JString (identText (targetAlias t))), ("Index Name", JString (identText ix.name)), ("Node Type", JString "Index Only Scan")])
+requiredScanJson (BitmapHeapScanItem t) =
+  Just (JObject [("Alias", JString (identText (targetAlias t))), ("Node Type", JString "Bitmap Heap Scan")])
+requiredScanJson (TidScanItem t) =
+  Just (JObject [("Alias", JString (identText (targetAlias t))), ("Node Type", JString "Tid Scan")])
 requiredScanJson _ = Nothing
 
 allowedSeqScanAlias : AdviceItem -> Maybe String
-allowedSeqScanAlias (SeqScanItem (MkAdviceTarget a _)) = Just (identText a)
+allowedSeqScanAlias (SeqScanItem t) = Just (identText (targetAlias t))
 allowedSeqScanAlias _ = Nothing
 
 dedupStrings : List String -> List String

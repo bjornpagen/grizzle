@@ -566,6 +566,42 @@ externalOffersOf root bundleRoots view columns maybeBasePk recipients =
                 :: map (\c => GrantReferences base (spell (UserColumn c)) offRole) (neToList pkCols) in
       DbRole (offerRoleObj root recRoot) :: granted (viewGrants ++ refGrants)
 
+-- Construct a `ViewObj` as `Barrierless` when `want == Barrierless` and `allowsBarrierless sec query = True`;
+-- otherwise construct it as `Barriered`.
+mkPublishedView : QualIdent -> (sec : ViewSecurity) -> (want : ViewBarrier) -> ViewOwner sec -> SelectStmt 0 -> ViewObj
+mkPublishedView name sec Barrierless owner query = case checkBool (allowsBarrierless sec query) of
+  IsTrue prf => MkViewObj name sec Barrierless owner query (\_ => prf)
+  IsFalse _  => MkViewObj name sec Barriered owner query absurd
+mkPublishedView name sec Barriered owner query = MkViewObj name sec Barriered owner query absurd
+
+-- Whether the publisher's source view for `k` is `Barrierless` (base table or stored derived relation in a same-bundle
+-- publisher, or `extPub.barrier` in an external catalog) or `Barriered`.
+publisherBarrier : List (RootName, CheckedInstallation) -> List ExternalCatalog -> ImportContract -> ViewBarrier
+publisherBarrier publishers externals k =
+  case findFirst (\m => fst m == contractPublisher k) publishers of
+    Found (_, pubInst) =>
+      let pubLs = installationLogical pubInst
+          pubS = schemaOf pubLs
+          pubSp = storagePlanOf pubLs in
+      case findFirst (\p => declName (envOf pubS) p == contractPublication k) (declarations (envOf pubS) KPublication) of
+        Missing => Barriered
+        Found pubDecl =>
+          let r = publicationRelation pubS pubDecl
+              rel = declName (envOf pubS) r in
+          case definition pubS r of
+            DerivedBody _ =>
+              if isStored pubSp rel then
+                case relationGates pubS r of
+                  [] => Barrierless
+                  _ :: _ => Barriered
+              else Barriered
+            _ => Barrierless
+    Missing => case findFirst (\ext => ext.root == contractPublisher k) externals of
+      Found ext => case findExternalPublication (contractPublication k) ext of
+        Found extPub => extPub.barrier
+        Missing => Barriered
+      Missing => Barriered
+
 -- One publication's source view at its current definition (named by its content: Check.Published.sourceViewName), in
 -- its publisher's published schema, the publisher role's grants that the view's creation reads through (on its relation's
 -- published columns, a stored derived table's columns, or a non-stored derived relation's underlying read tables), its
@@ -595,13 +631,14 @@ sourceOf root bundleRoots s sp derived p =
             let allCols = neMap (Grizzle.Check.Catalogue.columnName s) (Grizzle.Check.Catalogue.columns s r)
                 base = spellIn (UserSchema layer) (UserRelation table)
                 reach = reading base allCols owner
-                offers = externalOffersOf root bundleRoots view columns Nothing recs in
-            Done (granted reach ++ [publisherPolicy table base owner, DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting (spell (Alias 0)) base allCols))] ++ offers)))
+                offers = externalOffersOf root bundleRoots view columns Nothing recs
+                stmt = projecting (spell (Alias 0)) base allCols in
+            Done (granted reach ++ [publisherPolicy table base owner, DbView (mkPublishedView view SourceBarrierView Barrierless (PublisherOwns owner reach) stmt)] ++ offers)))
       else case findFirst (\d => d.publication == pub) derived of
         Found d =>
           andThen (mapOutcome (\xs => (concatMap Builtin.fst xs, concatMap Builtin.snd xs)) (traverseO (readsOf (envOf s) owner) d.reads)) (\(reach, policies) =>
             let offers = externalOffersOf root bundleRoots view columns Nothing recs in
-            Done (granted reach ++ policies ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) d.body)] ++ offers))
+            Done (granted reach ++ policies ++ [DbView (MkViewObj view SourceBarrierView Barriered (PublisherOwns owner reach) d.body absurd)] ++ offers))
         Missing => Internal (MkIce InDdlPublished (Missed (LookupDecl (MkDeclPath DeclPublication pub))))
     _ =>
       andThen (admittedPgLayer (envOf s) rel) (\layer =>
@@ -613,8 +650,9 @@ sourceOf root bundleRoots s sp derived p =
           basePk = if closedBasePublished s r && all (\c => elem (identNameText c) pubColNames) (neToList pkCols)
                      then Just (base, pkCols)
                      else Nothing
-          offers = externalOffersOf root bundleRoots view columns basePk recs in
-      Done (granted reach ++ [publisherPolicy table base owner, DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting (spell (Alias 0)) base columns))] ++ offers)))
+          offers = externalOffersOf root bundleRoots view columns basePk recs
+          stmt = projecting (spell (Alias 0)) base columns in
+      Done (granted reach ++ [publisherPolicy table base owner, DbView (mkPublishedView view SourceBarrierView Barrierless (PublisherOwns owner reach) stmt)] ++ offers)))
 
 -- One import's offer and barrier views: its import role's USAGE and SELECT on the imported columns of its publisher's
 -- source view (plain `GrantExternalSelect` without `actingFor <publisher>__publisher` when the publisher is an
@@ -626,7 +664,8 @@ bindingsOf : (RootName -> QualName -> Lookup PriorSumLayout) -> RootName -> Chec
           -> List (RootName, CheckedInstallation) -> List ExternalCatalog -> ImportContract -> Outcome (List (DbObject ev))
 bindingsOf priorSumsFor consumerRoot consumerInst publishers externals k =
   let views = barrierViews k
-      isExternal = any (\ext => ext.root == contractPublisher k) externals in
+      isExternal = any (\ext => ext.root == contractPublisher k) externals
+      pubBarrier = publisherBarrier publishers externals k in
   andThen (traverseO (admitted . AttributeOf (contractRelation k)) (contractHeading k)) (\cols =>
   case cols of
     [] => Internal (MkIce InDdlPublished (WasEmpty (EmptyOf MColumn) (SubjectRelation (contractRelation k))))
@@ -635,30 +674,30 @@ bindingsOf priorSumsFor consumerRoot consumerInst publishers externals k =
           source = contractSource k
           owner = importRole (contractConsumer k)
           offer = if isExternal then readingExternal source columns owner else reading source columns owner in
-      andThen (traverseO (oneView columns source owner offer) views) (\perView =>
+      andThen (traverseO (oneView pubBarrier columns source owner offer) views) (\perView =>
       mapOutcome (\(lawSchemas, lawObjs) =>
         let extraUsage = map (\sc => GrantUsage sc owner) (nubIdents [] (concatMap Builtin.fst perView ++ lawSchemas)) in
         granted (offer ++ extraUsage) ++ concatMap Builtin.snd perView ++ lawObjs)
-        (lawView columns source owner offer)))
+        (lawView pubBarrier columns source owner offer)))
   where
-    oneView : NonEmpty IdentName -> QualIdent -> RoleRef ImportRole -> List (GrantObj ImportRole)
+    oneView : ViewBarrier -> NonEmpty IdentName -> QualIdent -> RoleRef ImportRole -> List (GrantObj ImportRole)
            -> (u ** BarrierViewRef u k) -> Outcome (List SqlIdent, List (DbObject ev))
-    oneView columns source owner offer (u ** v) =
+    oneView pubBarrier columns source owner offer (u ** v) =
       mapOutcome (\(stmt, typeSchemas) =>
         let reach = offer ++ map (\sc => GrantUsage sc owner) typeSchemas in
         (typeSchemas,
-         DbView (MkViewObj (barrierViewName v) ConsumerBarrierView (ImporterOwns owner reach) stmt)
+         DbView (mkPublishedView (barrierViewName v) ConsumerBarrierView pubBarrier (ImporterOwns owner reach) stmt)
          :: granted (reading (barrierViewName v) columns (principalRole (principalRead (contractConsumer k) u)))))
         (projectBarrier priorSumsFor consumerRoot consumerInst publishers externals k (barrierViewName v).name source columns)
 
-    lawView : NonEmpty IdentName -> QualIdent -> RoleRef ImportRole -> List (GrantObj ImportRole)
+    lawView : ViewBarrier -> NonEmpty IdentName -> QualIdent -> RoleRef ImportRole -> List (GrantObj ImportRole)
            -> Outcome (List SqlIdent, List (DbObject ev))
-    lawView columns source owner offer = case contractLawView k of
+    lawView pubBarrier columns source owner offer = case contractLawView k of
       Nothing => Done ([], [])
       Just lv =>
         mapOutcome (\(stmt, typeSchemas) =>
           let reach = offer ++ map (\sc => GrantUsage sc owner) typeSchemas in
-          (typeSchemas, [DbView (MkViewObj lv ConsumerBarrierView (ImporterOwns owner reach) stmt)]))
+          (typeSchemas, [DbView (mkPublishedView lv ConsumerBarrierView pubBarrier (ImporterOwns owner reach) stmt)]))
           (projectBarrier priorSumsFor consumerRoot consumerInst publishers externals k lv.name source columns)
 
 -- One inclusion into an import's key as its foreign key: on the child's table, named by its constraint as a native

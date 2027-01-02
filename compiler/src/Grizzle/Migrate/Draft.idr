@@ -2320,19 +2320,29 @@ survivingGrants cands goalByKey =
     Found o => if storedOf {ev} o == old then (old :: ds, o :: cs) else (ds, cs)
     Missing => (ds, cs)) ([], []) cands
 
--- Classify one changed KView: ConsumerBarrierView (ReplaceView), v5->v6 ReaderBarrierView (TransferReplaceView),
--- or v6 ReaderBarrierView whose columns/query changed (drop grants + drop view before alters, recreate after alters).
+-- Classify one changed KView: SourceBarrierView / ConsumerBarrierView whose `security_barrier` option alone changed
+-- (`AlterViewBarrier`), SourceBarrierView / ConsumerBarrierView with a body change (`ReplaceView`), v5->v6
+-- ReaderBarrierView (`TransferReplaceView`), or v6 ReaderBarrierView whose columns/query changed (drop grants + drop
+-- view before alters, recreate after alters).
 planViewChange : AlterIndex ev -> StoredObject -> AlterPlan ev
 planViewChange ix old@(MkStoredObject k KView ds _ _ _ _ _ _) =
   case lookupMap k ix.goalByKey of
-    Found (DbView v@(MkViewObj _ SourceBarrierView (PublisherOwns owner _) _)) =>
+    Found (DbView v@(MkViewObj _ SourceBarrierView _ (PublisherOwns owner _) _ _)) =>
       let ownerRole = roleKey (roleIdent owner)
           oldTbls = mapFromList (map (\d => (d, ())) (filter isRelation ds))
-          pubPolicies = map (.key) (filter (\p => elem ownerRole p.deps && any (\d => memberMap d oldTbls) p.deps) ix.oldPolicies) in
-      { inPlaceOthers := [ReplaceView v], protectedOldDeps := ds ++ pubPolicies } emptyAlterPlan
-    Found (DbView v@(MkViewObj _ ConsumerBarrierView (ImporterOwns _ _) _)) =>
-      { inPlaceOthers := [ReplaceView v], protectedOldDeps := ds } emptyAlterPlan
-    Found (DbView v@(MkViewObj _ ReaderBarrierView (ReaderOwns _ _) _)) =>
+          pubPolicies = map (.key) (filter (\p => elem ownerRole p.deps && any (\d => memberMap d oldTbls) p.deps) ix.oldPolicies)
+          change : DdlChange ev
+          change = if onlyBarrierOptionChanged old (storedOf {ev} (DbView v))
+                     then AlterViewBarrier v
+                     else ReplaceView v in
+      { inPlaceOthers := [change], protectedOldDeps := ds ++ pubPolicies } emptyAlterPlan
+    Found (DbView v@(MkViewObj _ ConsumerBarrierView _ (ImporterOwns _ _) _ _)) =>
+      let change : DdlChange ev
+          change = if onlyBarrierOptionChanged old (storedOf {ev} (DbView v))
+                     then AlterViewBarrier v
+                     else ReplaceView v in
+      { inPlaceOthers := [change], protectedOldDeps := ds } emptyAlterPlan
+    Found (DbView v@(MkViewObj _ ReaderBarrierView _ (ReaderOwns _ _) _ _)) =>
       if not (any isRole ds)
         then { inPlaceOthers := [TransferReplaceView v], protectedOldDeps := ds } emptyAlterPlan
         else
@@ -3261,11 +3271,12 @@ isExistingRls _ _ = False
 stopsTrafficOp : DdlChange ev -> Bool
 stopsTrafficOp c = any (\e => not (online e.mode)) (axiomOf (opKindOf c)).effects
 
--- A view replaced in place by `alters` (`ReplaceView` / `TransferReplaceView`): a `CheckLaw` reading it must run
--- after `alters`, never hoisted into `earlyChecks` before its definition updates.
+-- A view replaced or altered in place by `alters` (`ReplaceView` / `TransferReplaceView` / `AlterViewBarrier`): a
+-- `CheckLaw` reading it must run after `alters`, never hoisted into `earlyChecks` before its definition updates.
 replacedViewKey : DdlChange ev -> List (ObjKey, ())
 replacedViewKey (ReplaceView v)         = [(typeRelKey v.name, ())]
 replacedViewKey (TransferReplaceView v) = [(typeRelKey v.name, ())]
+replacedViewKey (AlterViewBarrier v)    = [(typeRelKey v.name, ())]
 replacedViewKey _                       = []
 
 -- Whether a step is a `CallProgram` data step (which may modify existing rows and requires all new RLS policies and
@@ -3660,14 +3671,16 @@ closeCatPostCreates objs seeds =
       else s) seeds objs
 
 isCatPostInPlace : DdlChange ev -> Bool
-isCatPostInPlace (AlterPolicy _) = True
-isCatPostInPlace _               = False
+isCatPostInPlace (AlterPolicy _)      = True
+isCatPostInPlace (AlterViewBarrier _) = True
+isCatPostInPlace _                    = False
 
 -- The next catalog's object an in-place alter of `inPlaceOthers` restates: what its statement reads is that object's
 -- dependencies.
 inPlaceGoal : DdlChange ev -> List (DbObject ev)
 inPlaceGoal (ReplaceView v)         = [DbView v]
 inPlaceGoal (TransferReplaceView v) = [DbView v]
+inPlaceGoal (AlterViewBarrier v)    = [DbView v]
 inPlaceGoal (ReplaceFunction fn)    = [DbFunction fn]
 inPlaceGoal (ReplaceGrant {k} g)    = [DbGrant k g]
 inPlaceGoal (AlterPolicy p)         = [DbRlsPolicy p]

@@ -799,7 +799,17 @@ planned at (Left (PositionedNotBounded why)) = refuseAt at (PositionedUnbounded 
 planned _ (Left (TermRefused rs)) = Refused rs
 planned _ (Left (TermBroken ice)) = Internal ice
 planned at (Left RegionUnclosed) = refuseAt at (NotImplemented PlanUnclosedSelection)
+planned at (Left (ImportSeekUnindexed rel)) = refuseAt at (ImportJoinUnindexed rel)
 planned at (Left (FenceUnbuilt (FenceUngrounded _))) = refuseAt at (NotImplemented PlanUngroundedFence)
+planned at (Left (FenceUnbuilt (UnpushedBarrierImport _))) = Internal (MkIce InPlanCatalogue (Rejected ImportBarrierUnpushed (SubjectNode at)))
+planned at (Left (PlanInvalid _ ms)) =
+  if any (\m => case m of { ImportSeekUnpushed _ => True; _ => False }) (forget ms)
+    then Internal (MkIce InPlanCatalogue (Rejected ImportBarrierUnpushed (SubjectNode at)))
+    else Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
+planned at (Left (ProblemMalformed fs)) =
+  if any (\f => case f of { BarrierImportUnpushed _ _ => True; _ => False }) (forget fs)
+    then Internal (MkIce InPlanCatalogue (Rejected ImportBarrierUnpushed (SubjectNode at)))
+    else Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
 planned at (Left (NoJoinPlan _ members edges)) = Internal (MkIce InPlanCatalogue (NoJoinPlan members edges (SubjectNode at)))
 planned at (Left _) = Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
 
@@ -1246,7 +1256,7 @@ probeOccurrence (ByShared _ _) = []
 markOccurrence : {0 cs : CheckedSchema} -> {0 ixp : IndexPlan cs} -> MarkSql ixp -> List ((Occurrence {r}) ixp)
 markOccurrence (MarkBySeek occ rel tbl sk) =
   [MkOccurrence occ (OwnRelation rel tbl) (IndexSeek sk.index sk.member sk.spelled sk.shape) Unlocked []]
-markOccurrence (MarkByImport occ rel v _) = [MkOccurrence occ (Imported rel v) RowsScan Unlocked []]
+markOccurrence (MarkByImport occ rel v _ _) = [MkOccurrence occ (Imported rel v) RowsScan Unlocked []]
 markOccurrence (MarkOfShared _) = []
 
 -- Every relation occurrence of a region's chosen plan, with its owner, probe and scan predicates; a fence's
@@ -1272,7 +1282,7 @@ mutual
         WholeScan _ => one occ (OwnRelation rel spelled) TableScan
       scanned (ArrayRows occ _) _ = one occ StatementRows RowsScan
       scanned (BuiltinRows occ _) _ = one occ StatementRows RowsScan
-      scanned (ImportView occ rel v _) _ = one occ (Imported rel v) RowsScan
+      scanned (ImportView occ rel v _ _) _ = one occ (Imported rel v) RowsScan
       scanned (CteRel _ _ _) _ = Done []
 
   fenceOccurrences : {fv : Nat} -> (ixp : IndexPlan cs) -> Tele (FencePlan {r} ixp) fv -> Fin fv -> Outcome (List ((Occurrence {r}) ixp))
@@ -1346,6 +1356,7 @@ record ImportBarriers where
   views : TotalMap UserName QualIdent
   lawView : Maybe QualIdent
   plan : ImportPlan
+  barrier : ViewBarrier
 
 ||| Each imported relation's barrier views (Ddl.Published, one per principal its publication is offered to): its
 ||| publisher, and each offered principal's view by the principal's name. An installation importing nothing has none.
@@ -1367,7 +1378,7 @@ lawImportTargets iv = mapFromList (concatMap one (mapToList iv.byRelation))
   where
     one : (QualName, ImportBarriers) -> List (QualName, ImportTarget)
     one (q, b) = case b.lawView of
-      Just v => [(q, MkImportTarget v b.plan)]
+      Just v => [(q, MkImportTarget v b.plan b.barrier)]
       Nothing => []
 
 -- Each child of a nested statement planned over its parent's rows, a read's (whole or paged) and a write's read-back's
@@ -1425,7 +1436,7 @@ planReadyMemo memo names sp iv rd seeks =
       let u = (readPrincipal p).declName.name in
       mapOutcome mapFromList (gatherAll (\q => case lookupMap q iv.byRelation of
         Found b => case lookupMap u b.views of
-          Found view => Done (q, MkImportTarget view b.plan)
+          Found view => Done (q, MkImportTarget view b.plan b.barrier)
           Missing => refuseAt rd.at (NotARecipient (identNameText iv.consumer) u.userNameText (identNameText b.publisher) b.publication)
         Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))) reads)
     rootSeeks : Seeks ixp rd.rootDemands
@@ -10449,7 +10460,7 @@ planWriteMemo rp memo names sp iv sz fns wr ss =
       let u = (writePrincipal p).declName.name in
       mapOutcome mapFromList (gatherAll (\q => case lookupMap q iv.byRelation of
         Found b => case lookupMap u b.views of
-          Found view => Done (q, MkImportTarget view b.plan)
+          Found view => Done (q, MkImportTarget view b.plan b.barrier)
           Missing => refuseAt w.at (NotARecipient (identNameText iv.consumer) u.userNameText (identNameText b.publisher) b.publication)
         Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))) reads)
 
@@ -11731,7 +11742,17 @@ planCatalogueWith : IndexHistory -> (ls : LogicalSet) -> (ap : AccessProofs (Set
                  -> Outcome (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws)
 planCatalogueWith idxHist ls ap sp indexName iv laws =
   let storage = storagePlanOf ls
-      sz = catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls))
+      -- Every key-indexed imported relation (`SeeksKey`: published base table or stored derived table) is backed by a
+      -- physical publisher table with a PostgreSQL UNIQUE/PRIMARY KEY index on its declared key. Including it as a
+      -- `BaseExtent` lets `Analysis.Bounds` prove `atMost 1` on key-bound probes instead of treating it as an
+      -- uncatalogued bag (which inflated multi-hop barrierless import chains to N^k and skewed DPhyp join orders).
+      -- Non-stored derived publications (`SeeksDerived`) stay out of `BaseExtent` so derived-body extents are never
+      -- under-bounded.
+      importedExtents =
+        concatMap (\(q, b) => case b.plan of
+                                SeeksKey _ _ => [BaseExtent q]
+                                SeeksDerived _ _ => []) (mapToList iv.byRelation)
+      sz = catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls) ++ importedExtents)
       pcache = probeSchemaCacheOf ls in
   andThen (dependenciesOf (schemaOf ls)) $ \deps =>
   andThen (orderedChecks (schemaOf ls)) $ \checks =>

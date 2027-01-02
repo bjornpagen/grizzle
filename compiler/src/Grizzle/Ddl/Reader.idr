@@ -490,7 +490,7 @@ bareViewObjects root logins built =
       if not (uniqueName counts e.relation) then []
       else
         let viewName = spellIn (ReaderSchema root) (UserRelation e.relation)
-            view = DbView (MkViewObj viewName ReaderBarrierView (ReaderOwns (roleRef (ownerObj root)) e.reach) e.viewQuery)
+            view = DbView (MkViewObj viewName ReaderBarrierView Barriered (ReaderOwns (roleRef (ownerObj root)) e.reach) e.viewQuery absurd)
             grants = concatMap (\reader => map (\col => DbGrant PsqlLoginRole (GrantSelect viewName col reader)) (neToList e.columns)) (neToList readers)
         in view :: grants
 

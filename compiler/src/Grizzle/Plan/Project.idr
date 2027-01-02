@@ -396,7 +396,7 @@ buildScopeIndex rg held = foldl addRel emptyMap (reverse held)
         FencedRel sig _ => addFenceExposes sig m
         TableRel o _ _ => addOwn o rr.columns m
         ArrayRows o _ => addOwn o rr.columns m
-        ImportView o _ _ _ => addOwn o rr.columns m
+        ImportView o _ _ _ _ => addOwn o rr.columns m
         BuiltinRows o _ => addOwn o rr.columns m
         CteRel o _ _ => addOwn o rr.columns m
 
@@ -443,7 +443,7 @@ relAlias rr = case rr.source of
   ArrayRows o _ => Right (aliasIdent o)
   BuiltinRows o _ => Right (aliasIdent o)
   FencedRel sig _ => Right (fenceIdent sig.name)
-  ImportView o _ _ _ => Right (aliasIdent o)
+  ImportView o _ _ _ _ => Right (aliasIdent o)
   CteRel o _ _ => Right (aliasIdent o)
 
 positionOf : (OccId, SqlIdent) -> List (OccId, SqlIdent) -> Lookup Nat
@@ -468,7 +468,7 @@ colExpr {r} (MkScope {fv} {width} rg _ _) m occ col =
                                                          ByOwnLabel => col))
       TableRel o _ _ => own o rr
       ArrayRows o _ => own o rr
-      ImportView o _ _ _ => own o rr
+      ImportView o _ _ _ _ => own o rr
       BuiltinRows o _ => own o rr
       CteRel o _ _ => own o rr
   where
@@ -1073,8 +1073,8 @@ mutual
     let rr = index k rg.rels in
       case rr.source of
         TableRel o _ q => Right (FromTable (Named q) (aliasIdent o))
-        -- read as itself, never under OFFSET 0: PostgreSQL pushes the read's predicates into the barrier view (Plan.Node)
-        ImportView o _ v _ => Right (FromTable (Named v) (aliasIdent o))
+        -- read as itself, never under OFFSET 0: PostgreSQL pushes predicates into a barrier view or pulls up a barrierless one (Plan.Node)
+        ImportView o _ v _ _ => Right (FromTable (Named v) (aliasIdent o))
         ArrayRows o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
         BuiltinRows o call => builtinItem (spellIn st here) (aliasIdent o) call
         CteRel o cte _ => Right (FromCte (fenceIdent cte) (aliasIdent o))
@@ -1509,6 +1509,126 @@ statementOf st shape offset e = statementWithWrap st (wrapNameOf e) shape offset
 targetOf : PlanOf -> JoinRegion {r} ip fv n -> Fin n -> Out AdviceTarget
 targetOf po rg k = map (\a => MkAdviceTarget a po) (relAlias (index k rg.rels))
 
+||| The exact pg_plan_advice target for every relation in join plan `p` of region `rg` under query block `po`,
+||| mirroring PostgreSQL 19's `rtable` construction (`FROM` RTEs left-to-right, then `pull_up_subqueries` on
+||| `Barrierless` `ImportView`s left-to-right, then pulled-up `WHERE [NOT] EXISTS` sublinks left-to-right).
+regionTargets : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat}
+             -> PlanOf -> (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> (Fin n -> Out AdviceTarget)
+regionTargets {r} {fv} {n} po rg p =
+  let (outerTs, c1) = simOuter 0 p
+      (pullTs, _) = simPulled c1 p
+      assigned = outerTs ++ pullTs in
+  \k => case findFirst (\(k', _) => k' == k) assigned of
+    Found (_, t) => Right t
+    Missing => targetOf po rg k
+  where
+    fromRels : JoinPlan {r} rg -> List (Fin n)
+    fromRels (Scan k _) = [k]
+    fromRels (Join _ ShapeInner _ o i) = fromRels o ++ fromRels i
+    fromRels (Join _ ShapeAnti _ o _) = fromRels o
+    fromRels (Join _ ShapeSemi _ o _) = fromRels o
+    fromRels (Join _ ShapeSemiUniqueInner _ o _) = fromRels o
+    fromRels (Join _ ShapeSemiUniqueOuter _ _ i) = fromRels i
+
+    ownOcc : RelSource {r} fv -> Maybe OccId
+    ownOcc (TableRel o _ _) = Just o
+    ownOcc (ArrayRows o _) = Just o
+    ownOcc (BuiltinRows o _) = Just o
+    ownOcc (CteRel o _ _) = Just o
+    ownOcc (ImportView o _ _ _ Barriered) = Just o
+    ownOcc _ = Nothing
+
+    addOuter : Bits32 -> List (Fin n) -> (List (Fin n, AdviceTarget), Bits32)
+    addOuter c [] = ([], c)
+    addOuter c (k :: ks) = case (index k rg.rels).source of
+      FencedRel sig _ =>
+        let (rest, c') = addOuter c ks in
+        ((k, MkAdviceTarget (fenceIdent sig.name) po) :: rest, c')
+      ImportView o _ _ _ Barrierless =>
+        let c1 = if o.occNumber == 0 then c + 1 else c in
+        addOuter c1 ks
+      src => case ownOcc src of
+        Just o =>
+          if o.occNumber == 0
+            then let c1 = c + 1
+                     (rest, c') = addOuter c1 ks in
+                 ((k, mkAdviceTargetOcc (aliasIdent o) c1 po) :: rest, c')
+            else let (rest, c') = addOuter c ks in
+                 ((k, MkAdviceTarget (aliasIdent o) po) :: rest, c')
+        Nothing => addOuter c ks
+
+    addPulled : Bits32 -> List (Fin n) -> (List (Fin n, AdviceTarget), Bits32)
+    addPulled c [] = ([], c)
+    addPulled c (k :: ks) = case (index k rg.rels).source of
+      ImportView _ _ _ _ Barrierless =>
+        let c1 = c + 1
+            (rest, c') = addPulled c1 ks in
+        ((k, mkAdviceTargetOcc (spell (Alias 0)) c1 po) :: rest, c')
+      _ => addPulled c ks
+
+    -- PostgreSQL 19 `subquery_planner` runs `pull_up_sublinks` completely before `pull_up_subqueries`:
+    -- Pass 1 assigns outer RTEs across `FROM` and every pulled-up `EXISTS`/`NOT EXISTS` sublink;
+    -- Pass 2 then walks `FROM` and every pulled-up sublink in the same order for pulled-up `Barrierless` imports.
+    mutual
+      simOuter : Bits32 -> JoinPlan {r} rg -> (List (Fin n, AdviceTarget), Bits32)
+      simOuter c0 q =
+        let (outerTs, c1) = addOuter c0 (fromRels q)
+            (subTs, c2) = simOuterSublinks c1 q in
+        (outerTs ++ subTs, c2)
+
+      simOuterSublinks : Bits32 -> JoinPlan {r} rg -> (List (Fin n, AdviceTarget), Bits32)
+      simOuterSublinks c (Scan _ _) = ([], c)
+      simOuterSublinks c (Join _ ShapeInner _ o i) =
+        let (to, c1) = simOuterSublinks c o
+            (ti, c2) = simOuterSublinks c1 i in
+        (to ++ ti, c2)
+      simOuterSublinks c (Join _ ShapeAnti _ o i) =
+        let (to, c1) = simOuterSublinks c o
+            (ti, c2) = simOuter c1 i in
+        (to ++ ti, c2)
+      simOuterSublinks c (Join _ ShapeSemi _ o i) =
+        let (to, c1) = simOuterSublinks c o
+            (ti, c2) = simOuter c1 i in
+        (to ++ ti, c2)
+      simOuterSublinks c (Join _ ShapeSemiUniqueInner _ o i) =
+        let (to, c1) = simOuterSublinks c o
+            (ti, c2) = simOuter c1 i in
+        (to ++ ti, c2)
+      simOuterSublinks c (Join _ ShapeSemiUniqueOuter _ o i) =
+        let (ti, c1) = simOuterSublinks c i
+            (to, c2) = simOuter c1 o in
+        (ti ++ to, c2)
+
+    mutual
+      simPulled : Bits32 -> JoinPlan {r} rg -> (List (Fin n, AdviceTarget), Bits32)
+      simPulled c0 q =
+        let (pullTs, c1) = addPulled c0 (fromRels q)
+            (subTs, c2) = simPulledSublinks c1 q in
+        (pullTs ++ subTs, c2)
+
+      simPulledSublinks : Bits32 -> JoinPlan {r} rg -> (List (Fin n, AdviceTarget), Bits32)
+      simPulledSublinks c (Scan _ _) = ([], c)
+      simPulledSublinks c (Join _ ShapeInner _ o i) =
+        let (to, c1) = simPulledSublinks c o
+            (ti, c2) = simPulledSublinks c1 i in
+        (to ++ ti, c2)
+      simPulledSublinks c (Join _ ShapeAnti _ o i) =
+        let (to, c1) = simPulledSublinks c o
+            (ti, c2) = simPulled c1 i in
+        (to ++ ti, c2)
+      simPulledSublinks c (Join _ ShapeSemi _ o i) =
+        let (to, c1) = simPulledSublinks c o
+            (ti, c2) = simPulled c1 i in
+        (to ++ ti, c2)
+      simPulledSublinks c (Join _ ShapeSemiUniqueInner _ o i) =
+        let (to, c1) = simPulledSublinks c o
+            (ti, c2) = simPulled c1 i in
+        (to ++ ti, c2)
+      simPulledSublinks c (Join _ ShapeSemiUniqueOuter _ o i) =
+        let (ti, c1) = simPulledSublinks c i
+            (to, c2) = simPulled c1 o in
+        (ti ++ to, c2)
+
 methodTag : JoinMethod -> JoinMethodTag
 methodTag HashJoin = HashJoinTag
 methodTag NestedLoopPlain = NestedLoopPlainTag
@@ -1546,7 +1666,7 @@ spine {r} tgt (Join _ _ _ o i) =
 
 -- Whether an advice target is under a plan other than the outermost.
 subplanTarget : AdviceTarget -> Bool
-subplanTarget t = case t.planOf of { Outermost => False; Subplan _ => True; SubplanNth _ _ => True }
+subplanTarget t = case targetPlan t of { Outermost => False; Subplan _ => True; SubplanNth _ _ => True }
 
 sideSubplan : InnerSide -> Bool
 sideSubplan (InnerRel t) = subplanTarget t
@@ -1599,17 +1719,26 @@ importScanItems importPlan o v read =
     DerivedImport items _ => NoGatherItem view :: map (rerootItemPlan bp) items
     KeyedDerivedImport items => NoGatherItem view :: map (rerootItemPlan bp) items
 
+-- Scan advice items for a Barrierless import whose publisher base table has been pulled up directly into target `t`
+-- (`g__0#N@po`): indexed seek on `ix`, sequential scan on a declared whole read, or fallback for derived (always
+-- Barriered in practice).
+pullupScanItems : AdviceTarget -> ImportRead rel -> List AdviceItem
+pullupScanItems t (KeyedImport ix) = [IndexScanItem t ix, NoGatherItem t]
+pullupScanItems t (WholeImport _) = [SeqScanItem t, NoGatherItem t]
+pullupScanItems t (DerivedImport items _) = map (rerootItemPlan (targetPlan t)) items
+pullupScanItems t (KeyedDerivedImport items) = map (rerootItemPlan (targetPlan t)) items
+
 ||| The items each join and scan of a plan states: a method per inner side, the semijoin form, a scan item per table
-||| scan, NO_GATHER per relation. `importPlan` gives each barrier view occurrence its body subplan name (first `v`,
+||| scan, NO_GATHER per relation. `importPlan` gives each barriered view occurrence its body subplan name (first `v`,
 ||| second `v_1`, ..., as PostgreSQL's `choose_plan_name` names repeated barrier views in one statement).
 nodeItems : (OccId -> SqlIdent -> PlanOf) -> (rg : JoinRegion {r} ip fv n) -> (Fin n -> Out AdviceTarget) -> JoinPlan {r} rg -> Out (List AdviceItem)
 nodeItems {r} importPlan rg tgt (Scan k ak) =
   let a = accessOf rg k ak in
-    map (\t => scanItem t a.access.scan ++ [NoGatherItem t] ++ importItems (index k rg.rels).source) (tgt k)
+    map (\t => case (index k rg.rels).source of
+      ImportView _ _ _ read Barrierless => pullupScanItems t read
+      ImportView o _ v read Barriered => NoGatherItem t :: importScanItems importPlan o v read
+      _ => scanItem t a.access.scan ++ [NoGatherItem t]) (tgt k)
   where
-    importItems : RelSource {r} fv -> List AdviceItem
-    importItems (ImportView o _ v read) = importScanItems importPlan o v read
-    importItems _ = []
     scanItem : AdviceTarget -> ScanFor {r} ip source -> List AdviceItem
     scanItem t (IndexScan ts) = case ts.index.indexKind of
       GinIndexKind _ _ => [BitmapHeapScanItem t]
@@ -1618,7 +1747,7 @@ nodeItems {r} importPlan rg tgt (Scan k ak) =
     scanItem _ ValuesScan = []
     scanItem _ FunctionScan = []
     scanItem _ FencedScan = []
-    scanItem _ ViewScan = []
+    scanItem _ (ViewScan _) = []
     scanItem _ (CteScan _) = []
 nodeItems importPlan rg tgt (Join m sh _ o i) =
   andThen (nodeItems importPlan rg tgt o) (\io =>
@@ -1658,10 +1787,15 @@ probeAdvice _ k (BySeek p) =
                GinIndexKind _ _ => BitmapHeapScanItem t
                _ => seekItem p.seek.reads t p.seek.spelled in
   [scan, NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
-probeAdvice ipf k (ByImport p) =
-  let t = MkAdviceTarget (aliasIdent p.occurrence) (Subplan (viewPlanName p.occurrence)) in
-  importScanItems ipf p.occurrence p.view p.read
-    ++ [NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
+probeAdvice ipf k (ByImport p) = case p.barrier of
+  Barriered =>
+    let t = MkAdviceTarget (aliasIdent p.occurrence) (Subplan (viewPlanName p.occurrence)) in
+    importScanItems ipf p.occurrence p.view p.read
+      ++ [NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
+  Barrierless =>
+    let baseT = mkAdviceTargetOcc (spell (Alias 0)) (if p.occurrence.occNumber == 0 then 2 else 1) (Subplan (viewPlanName p.occurrence)) in
+    pullupScanItems baseT p.read
+      ++ [NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
 probeAdvice _ k (ByShared _ name) = sublinkNamedAdvice k name
 
 ||| An existence test over a relation parameter's rows (a constant predicate), its sublink the `k`th: its unnest's
@@ -1680,9 +1814,12 @@ markAdvice _ k (MarkBySeek occ _ _ seek) =
                GinIndexKind _ _ => BitmapHeapScanItem t
                _ => IndexScanItem t seek.spelled in
   [scan, NoGatherItem t]
-markAdvice ipf k (MarkByImport occ _ view read) =
+markAdvice ipf k (MarkByImport occ _ view read Barriered) =
   let t = MkAdviceTarget (aliasIdent occ) (sublinkPlan k) in
   importScanItems ipf occ view read ++ [NoGatherItem t]
+markAdvice _ k (MarkByImport occ _ _ read Barrierless) =
+  let baseT = mkAdviceTargetOcc (spell (Alias 0)) (if occ.occNumber == 0 then 2 else 1) (sublinkPlan k) in
+  pullupScanItems baseT read
 markAdvice _ k (MarkOfShared name) = sublinkNamedAdvice k name
 
 ||| A select list's marks' advice, numbered on from `k` in the order it prints them, and the next number.
@@ -1733,8 +1870,8 @@ isJoin (Join _ _ _ _ _) = True
 ||| One join problem's advice: the joins PostgreSQL makes (`sublinked`), so a tested fence's test is no join of it.
 problemAdvice : {n : Nat} -> (OccId -> SqlIdent -> PlanOf) -> PlanOf -> RegionPlan {r} ip fv n -> Out (List AdviceItem)
 problemAdvice importPlan po rp =
-  let tgt = targetOf po rp.region
-      joined = fst (sublinked rp.region rp.plan)
+  let joined = fst (sublinked rp.region rp.plan)
+      tgt = regionTargets po rp.region joined
    in case (spine tgt joined, nodeItems importPlan rp.region tgt joined) of
         (Right s, Right items) =>
           Right ((if isJoin joined then [JoinOrder s] else []) ++ items)
@@ -1746,17 +1883,22 @@ numbersFrom : Bits32 -> Nat -> List Bits32
 numbersFrom _ Z = []
 numbersFrom i (S m) = i :: numbersFrom (i + 1) m
 
--- Every barrier-view occurrence in a statement, in PostgreSQL's subquery_planner planning order:
+-- Every barriered view occurrence in a statement, in PostgreSQL's subquery_planner planning order:
 --   1. shared test CTEs
 --   2. each problem's MaterializedCte fences (SS_process_ctes)
 --   3. select-list marks (SS_process_sublinks over targetList)
 --   4. WHERE sublinks (SS_process_sublinks over quals: TestedOffsetZero fences, then constant ByImport probes)
---   5. FROM-clause subqueries (set_subquery_pathlist: ImportView and non-CTE/non-Tested fences in FROM order).
+--   5. FROM-clause subqueries (set_subquery_pathlist: Barriered ImportView and non-CTE/non-Tested fences in FROM order).
+-- Barrierless imports are pulled up directly into their enclosing query block and allocate no `<view>_<k>` subplan.
 marksImportOccs : List (MarkSql ip) -> List (OccId, SqlIdent)
-marksImportOccs = concatMap (\m => case m of { MarkByImport occ _ v _ => [(occ, v.name)]; _ => [] })
+marksImportOccs = concatMap (\m => case m of { MarkByImport occ _ v _ Barriered => [(occ, v.name)]; _ => [] })
 
 probesImportOccs : List (ConstProbe {r} ip) -> List (OccId, SqlIdent)
-probesImportOccs = concatMap (\p => case p of { ByImport q => [(q.occurrence, q.view.name)]; _ => [] })
+probesImportOccs = concatMap (\p => case p of
+  ByImport q => case q.barrier of
+    Barriered => [(q.occurrence, q.view.name)]
+    Barrierless => []
+  _ => [])
 
 mutual
   entryImportOccs : PlanEntry {r} ip h -> List (OccId, SqlIdent)
@@ -1804,7 +1946,7 @@ mutual
 
   planFromImportOccs : {fv, n : Nat} -> Tele (FencePlan {r} ip) fv -> (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> List (OccId, SqlIdent)
   planFromImportOccs env rg (Scan k _) = case (index k rg.rels).source of
-    ImportView o _ v _ => [(o, v.name)]
+    ImportView o _ v _ Barriered => [(o, v.name)]
     FencedRel sig f => if sig.kind == MaterializedCte || sig.kind == TestedOffsetZero then [] else fenceImportOccs env f
     _ => []
   planFromImportOccs env rg (Join _ ShapeSemiUniqueOuter _ o i) = planFromImportOccs env rg i ++ planFromImportOccs env rg o

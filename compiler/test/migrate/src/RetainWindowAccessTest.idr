@@ -592,7 +592,7 @@ checksWith pg cat rp =
       pubReach = [GrantUsage mainSchema pubR, GrantSelect disposableTbl idCol pubR]
       pubView = pubSrcView "disp-pub-v1"
       pubViewKey = typeRelKey pubView
-      pubViewObj = DbView (MkViewObj pubView SourceBarrierView (PublisherOwns pubR pubReach) (selectFrom disposableTbl))
+      pubViewObj = DbView (MkViewObj pubView SourceBarrierView Barriered (PublisherOwns pubR pubReach) (selectFrom disposableTbl) absurd)
       pubV1Objs = commonBase ++ [dispTblObj, DbSchema pubSchema, DbRole (publisherRoleObj rt)]
                     ++ map (DbGrant PublisherRole) pubReach ++ [pubViewObj]
       consumerDropChecks = case draft pg Fresh (freshTarget cat rp "c-pub-v1" pubV1Objs) noAuthorization of
@@ -734,7 +734,7 @@ checksWith pg cat rp =
       storedPubViewKey : ObjKey
       storedPubViewKey = typeRelKey storedPubView
       storedPubViewObj : DbObject Ev
-      storedPubViewObj = DbView (MkViewObj storedPubView SourceBarrierView (PublisherOwns pubR storedPubReach) (selectFrom storedTbl))
+      storedPubViewObj = DbView (MkViewObj storedPubView SourceBarrierView Barriered (PublisherOwns pubR storedPubReach) (selectFrom storedTbl) absurd)
       storedPubV1Objs : List (DbObject Ev)
       storedPubV1Objs = commonBase ++ [DbSchema pubSchema, DbRole (publisherRoleObj rt)]
                           ++ map (DbGrant PublisherRole) storedPubReach ++ [storedPubViewObj]

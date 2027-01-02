@@ -1195,8 +1195,8 @@ runSuite pg =
           (PlainRef (MkNonEmpty (codeCol, codeCol) []) Refl NoAction))
         readViewV1 = DbView (MkViewObj
           (spellIn (ReaderSchema rt) (UserRelation itemIdent))
-          ReaderBarrierView (ReaderOwns readerOwnerRef [])
-          (selectColFrom itemTbl idCol))
+          ReaderBarrierView Barriered (ReaderOwns readerOwnerRef [])
+          (selectColFrom itemTbl idCol) absurd)
         reshapeEnv = baseEnv ++ [DbSchema readerSchema, DbRole readerOwnerRoleObj, DbRole psqlLoginObj]
         rV1Objs = reshapeEnv ++ [DbTable parentV1, DbTable childTblObj, fkToCode, readViewV1, srfFn (TyBuiltin TInt4), DbWriteFunction (mkWriteFn "r-v1" (Just (itemTbl, idCol)))]
 
@@ -1209,8 +1209,8 @@ runSuite pg =
           [] Written FullPages
         readViewV2 = DbView (MkViewObj
           (spellIn (ReaderSchema rt) (UserRelation itemIdent))
-          ReaderBarrierView (ReaderOwns readerOwnerRef [])
-          (selectColFrom itemTbl codeCol))
+          ReaderBarrierView Barriered (ReaderOwns readerOwnerRef [])
+          (selectColFrom itemTbl codeCol) absurd)
         rV2Objs = reshapeEnv ++ [DbTable parentV2, DbTable childTblObj, fkToCode, readViewV2, srfFn (TyBuiltin TInt8)]
 
         reshapeChecks = case draft pg Fresh (freshTarget emptyCat rp "r-v1" rV1Objs) noAuthorization of
@@ -1319,8 +1319,8 @@ scaleReaderPair idx v2 =
     Just rel =>
       let tq = spellIn (UserSchema rt) (UserRelation rel)
           v = DbView (MkViewObj (spellIn (ReaderSchema rt) (UserRelation rel))
-                ReaderBarrierView (ReaderOwns readerOwnerRef [])
-                (selectColFrom tq (if v2 then codeCol else idCol)))
+                ReaderBarrierView Barriered (ReaderOwns readerOwnerRef [])
+                (selectColFrom tq (if v2 then codeCol else idCol)) absurd)
           fnQ = spellIn (ReaderSchema rt) (ReaderEntry (ident "bp") rel)
           ty = if v2 then TyBuiltin TInt8 else TyBuiltin TInt4
           fn = DbFunction (mintReader fnQ [] (ResultTable (MkNonEmpty (MkCompositeField idCol ty) []))

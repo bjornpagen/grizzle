@@ -621,7 +621,7 @@ export const storedDerivedAntijoinPublicationServesIndependentConsumerByPrimaryK
 							)
 							assert.ok(
 								Str.includes(
-									`CREATE VIEW "__grizzle__StPub__published".${livePub.sourceView} WITH (security_barrier = true) AS SELECT`
+									`CREATE VIEW "__grizzle__StPub__published".${livePub.sourceView} AS SELECT`
 								)(pubSql) && Str.includes('FROM "StPub"."LiveEntry" AS g__0')(pubSql),
 								`liveEntries source view must read directly from "StPub"."LiveEntry" without re-expanding the antijoin:\n${pubSql}`
 							)

@@ -3807,7 +3807,7 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
     readerOwnerSchemas o@(DbFunction f) = case fnSecurity f of
       DefinerOwnedBy owner _ => if owner == roleIdent readerOwner then schemasOfKeys (objDeps o) else []
       Invoker => []
-    readerOwnerSchemas o@(DbView (MkViewObj _ ReaderBarrierView (ReaderOwns r _) _)) =
+    readerOwnerSchemas o@(DbView (MkViewObj _ ReaderBarrierView _ (ReaderOwns r _) _ _)) =
       if roleIdent r == roleIdent readerOwner then schemasOfKeys (objDeps o) else []
     readerOwnerSchemas _ = []
 
@@ -4137,12 +4137,116 @@ releasedReadsOf pc = map one (plannedDerivedReads pc)
 ||| Each import of the consumer `cs`, from the contracts whose consumer it is: each offered principal's barrier view, how
 ||| its publisher holds its rows (a table, sought by the publisher's index of the publication's declared key the
 ||| contract's binding is; or a derived relation, read by its publisher's planned publication read, whose advice the
-||| reader re-roots, as its publisher's own lowering planned it: PublisherPlans) and the import's own key positions.
-importViewsOf : (cs : CheckedSchema) -> BundleImports -> Outcome ImportViews
-importViewsOf cs b =
+||| reader re-roots, as its publisher's own lowering planned it: PublisherPlans), the import's own key positions, and
+||| whether its barrier view omits `security_barrier` (`Barrierless`) or keeps it (`Barriered`).
+importViewsOf : (cs : CheckedSchema) -> Codebook -> BundleImports -> Outcome ImportViews
+importViewsOf cs conCb b =
   let root = schemaRoot (envOf cs) in
   mapOutcome (MkImportViews root . mapFromList) (traverseO one (filter (\k => contractConsumer k == root) b.contracts))
   where
+    liveSlots : List Grizzle.Desc.History.Slot -> List (Nat, String)
+    liveSlots = go 0
+      where
+        go : Nat -> List Grizzle.Desc.History.Slot -> List (Nat, String)
+        go _ [] = []
+        go i (Grizzle.Desc.History.Live h :: rest) = (i, h) :: go (S i) rest
+        go i (Grizzle.Desc.History.Retired :: rest) = go (S i) rest
+
+    setDivergesSlots : List Grizzle.Desc.History.Slot -> Slot (rosterOf (envOf cs)) KEnum -> Bool
+    setDivergesSlots pubSlots cEn =
+      let cQual = (spellerOf (rosterNames (envOf cs))).slotName cEn in
+      case enumCodesOf conCb cQual of
+        Missing => True
+        Found cc => any (\(pc, h) => case codeOf cc h of { Found c => pc /= c; Missing => True }) (liveSlots pubSlots)
+
+    setDivergesSame : (pubS : CheckedSchema) -> Codebook -> Nat
+                   -> ScalarTy (rosterOf (envOf cs)) -> ScalarTy (rosterOf (envOf pubS)) -> Bool
+    setDivergesSame _ _ Z _ _ = True
+    setDivergesSame pubS pubCb (S fuel) (TyRefinement cRef) pTy =
+      setDivergesSame pubS pubCb fuel (refinementBaseTy cs (MkDecl cRef)) pTy
+    setDivergesSame pubS pubCb (S fuel) cTy (TyRefinement pRef) =
+      setDivergesSame pubS pubCb fuel cTy (refinementBaseTy pubS (MkDecl pRef))
+    setDivergesSame pubS pubCb (S _) (TySet cEn) (TySet pEn) =
+      let pQual = (spellerOf (rosterNames (envOf pubS))).slotName pEn in
+      case enumCodesOf pubCb pQual of
+        Missing => True
+        Found pc => setDivergesSlots pc.slots cEn
+    setDivergesSame pubS pubCb (S fuel) (TySum cSlot) (TySum pSlot) =
+      checkArms (neToList (sumArmFields pubS (MkDecl pSlot))) (neToList (sumArmFields cs (MkDecl cSlot)))
+      where
+        checkFields : List (Name, Typed (rosterOf (envOf pubS))) -> List (Name, Typed (rosterOf (envOf cs))) -> Bool
+        checkFields _ [] = False
+        checkFields pfs ((cfn, cft) :: rest) =
+          let here = case findFirst (\(pfn, _) => pfn.text == cfn.text) pfs of
+                Missing => False
+                Found (_, pft) => setDivergesSame pubS pubCb fuel cft.ty pft.ty in
+          if here then True else checkFields pfs rest
+
+        checkArms : List (Name, List (Name, Typed (rosterOf (envOf pubS))))
+                 -> List (Name, List (Name, Typed (rosterOf (envOf cs)))) -> Bool
+        checkArms _ [] = False
+        checkArms pas ((ch, cfs) :: rest) =
+          let here = case findFirst (\(ph, _) => ph.text == ch.text) pas of
+                Missing => False
+                Found (_, pfs) => checkFields pfs cfs in
+          if here then True else checkArms pas rest
+    setDivergesSame _ _ _ _ _ = False
+
+    setDivergesExt : Nat -> ScalarTy (rosterOf (envOf cs)) -> ExternalColLayout -> Bool
+    setDivergesExt Z _ _ = True
+    setDivergesExt (S fuel) (TyRefinement cRef) lay =
+      setDivergesExt fuel (refinementBaseTy cs (MkDecl cRef)) lay
+    setDivergesExt (S _) (TySet cEn) (ExtColEnum pubSlots) = setDivergesSlots pubSlots cEn
+    setDivergesExt (S fuel) (TySum cSlot) (ExtColSum pubArms) =
+      checkArms (neToList (sumArmFields cs (MkDecl cSlot)))
+      where
+        checkFields : List (String, ExternalColLayout) -> List (Name, Typed (rosterOf (envOf cs))) -> Bool
+        checkFields _ [] = False
+        checkFields pfs ((cfn, cft) :: rest) =
+          let here = case findFirst (\(pfn, _) => pfn == cfn.text) pfs of
+                Missing => False
+                Found (_, pLay) => setDivergesExt fuel cft.ty pLay in
+          if here then True else checkFields pfs rest
+
+        checkArms : List (Name, List (Name, Typed (rosterOf (envOf cs)))) -> Bool
+        checkArms [] = False
+        checkArms ((ch, cfs) :: rest) =
+          let here = case findFirst (\pa => pa.handle == ch.text) pubArms of
+                Missing => False
+                Found pa => case pa.fields of
+                  ExtFieldless => False
+                  ExtSlotted _ pfs => checkFields pfs cfs in
+          if here then True else checkArms rest
+    setDivergesExt _ _ _ = False
+
+    divergedFuel : Nat
+    divergedFuel = S (S (2 * (declarationCount (envOf cs) KSum + declarationCount (envOf cs) KRefinement)))
+
+    contractConAttrs : ImportContract -> List (Attribute (rosterOf (envOf cs)))
+    contractConAttrs k = case relationNamed cs (contractRelation k) of
+      Found r => attributes (heading (envOf cs) r)
+      Missing => []
+
+    hasDivergedSetSame : (pubS : CheckedSchema) -> Codebook -> Decl (envOf pubS) KRelation -> ImportContract -> Bool
+    hasDivergedSetSame pubS pubCb pubRel k =
+      let conAttrs = contractConAttrs k
+          pubAttrs = attributes (heading (envOf pubS) pubRel)
+          colNames = map (\a => attrNameText a.columnName) (contractHeading k) in
+      any (\nm => case (findFirst (\a => attrNameText a.attributeName == nm) conAttrs,
+                        findFirst (\a => attrNameText a.attributeName == nm) pubAttrs) of
+                    (Found ca, Found pa) => setDivergesSame pubS pubCb divergedFuel ca.attributeTy pa.attributeTy
+                    _ => False) colNames
+
+    hasDivergedSetExt : ExternalPublication -> ImportContract -> Bool
+    hasDivergedSetExt pub k =
+      let conAttrs = contractConAttrs k
+          extCols = neToList pub.columns
+          colNames = map (\a => attrNameText a.columnName) (contractHeading k) in
+      any (\nm => case (findFirst (\a => attrNameText a.attributeName == nm) conAttrs,
+                        findFirst (\ec => attrNameText ec.column.columnName == nm) extCols) of
+                    (Found ca, Found ec) => setDivergesExt divergedFuel ca.attributeTy ec.layout
+                    _ => False) colNames
+
     -- the import's columns, by name, as positions in its heading
     importColumns : ImportContract -> Lookup (List (String, Bits32))
     importColumns k = case relationNamed cs (contractRelation k) of
@@ -4177,7 +4281,8 @@ importViewsOf cs b =
         Missing => findFirst (\ix => all (\c => elem (columnPos c) keyPos) (neToList ix.indexCols)) relIxs
 
     -- how the publisher holds the publication's rows (same-bundle `b.members` or external catalog `b.externals`)
-    planOf : ImportContract -> Outcome ImportPlan
+    -- and whether the consumer's barrier view omits `security_barrier` (`Barrierless`) for PostgreSQL 19 pull-up
+    planOf : ImportContract -> Outcome (ImportPlan, ViewBarrier)
     planOf k =
       let bound = map (\a => attrNameText a.columnName) (neToList (contractBinding k)) in
       case findFirst (\m => fst m == contractPublisher k) b.members of
@@ -4188,7 +4293,8 @@ importViewsOf cs b =
           case findFirst (\p => declName (envOf ps) p == contractPublication k) (declarations (envOf ps) KPublication) of
             Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractPublication k))))
             Found p =>
-              let relName = declName (envOf ps) (publicationRelation ps p)
+              let pubRel = publicationRelation ps p
+                  relName = declName (envOf ps) pubRel
                   named = \key => map (\c => identNameText (columnName ps c)) (neToList key)
                   tableKeyPlan : Outcome ImportPlan
                   tableKeyPlan =
@@ -4203,13 +4309,20 @@ importViewsOf cs b =
                               Just ps' => mapOutcome (\q => SeeksKey q ps') (indexName ps ix)
                               Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
                             Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
-                        Missing => ice (Missed (LookupMember MKey (SubjectRelation relName))) in
-              case definition ps (publicationRelation ps p) of
+                        Missing => ice (Missed (LookupMember MKey (SubjectRelation relName)))
+                  tableBarrier : ViewBarrier
+                  tableBarrier =
+                    if hasDivergedSetSame ps (installationCodebook pub.installation) pubRel k
+                      then Barriered
+                      else Barrierless in
+              case definition ps pubRel of
                 DerivedBody _ =>
                   if isStored psp relName
-                    then tableKeyPlan
-                    else derivedPlan k pub.plans (map (\c => identNameText (columnName ps c)) (neToList (primaryKey ps (publicationRelation ps p))))
-                _ => tableKeyPlan
+                    then let bar = if isNil (relationGates ps pubRel) then tableBarrier else Barriered in
+                         mapOutcome (\pl => (pl, bar)) tableKeyPlan
+                    else mapOutcome (\pl => (pl, Barriered))
+                           (derivedPlan k pub.plans (map (\c => identNameText (columnName ps c)) (neToList (primaryKey ps pubRel))))
+                _ => mapOutcome (\pl => (pl, tableBarrier)) tableKeyPlan
         Missing => case findFirst (\ext => ext.root == contractPublisher k) b.externals of
           Missing => ice (Missed (LookupMember MInstallation WholeInstallation))
           Found ext => case findExternalPublication (contractPublication k) ext of
@@ -4223,24 +4336,25 @@ importViewsOf cs b =
                     let orderedPrefixes = sortBy (comparing (.bound)) prefixAdvices in
                     if any namesSubplan (wholeAdvice ++ concatMap (.advice) orderedPrefixes)
                       then notYet [] DerivedImportWithSubplans
-                      else mapOutcome (SeeksDerived wholeAdvice)
+                      else mapOutcome (\ds => (SeeksDerived wholeAdvice ds, Barriered))
                              (traverseO (\a => case traverse (\n => lookup n cols) (take a.bound declared) of
                                                  Just ps' => Done (MkDerivedSeek ps' a.advice)
                                                  Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k)))))
                                         orderedPrefixes)
               ExtBase _ rel _ keyIndexes =>
-                let named = \kix : ExternalKeyIndex => map identNameText (neToList kix.columns) in
+                let named = \kix : ExternalKeyIndex => map identNameText (neToList kix.columns)
+                    extBarrier = if pub.barrier == Barrierless && not (hasDivergedSetExt pub k) then Barrierless else Barriered in
                 case findFirst (\kix => andB (all (\n => elem n bound) (named kix)) (length (named kix) == length bound)) keyIndexes of
                   Missing => ice (Missed (LookupMember MKey (SubjectRelation rel)))
                   Found kix => case importColumns k of
                     Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
                     Found cols => case traverse (\n => lookup n cols) (named kix) of
-                      Just ps' => Done (SeeksKey kix.indexName ps')
+                      Just ps' => Done (SeeksKey kix.indexName ps', extBarrier)
                       Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
     one : ImportContract -> Outcome (QualName, ImportBarriers)
     one k = let vs = barrierViews k in
-        mapOutcome (\plan => (contractRelation k, MkImportBarriers (contractPublisher k) (contractPublication k)
-                  (mapFromList (map (\(u ** v) => (u.identUser, barrierViewName v)) vs)) (contractLawView k) plan)) (planOf k)
+        mapOutcome (\(plan, barrier) => (contractRelation k, MkImportBarriers (contractPublisher k) (contractPublication k)
+                  (mapFromList (map (\(u ** v) => (u.identUser, barrierViewName v)) vs)) (contractLawView k) plan barrier)) (planOf k)
 
 ||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
 ||| storage, access proofs, spelling and planned catalogue, handed to `k`.
@@ -4251,7 +4365,7 @@ planWith : IndexHistory -> (QualName -> Lookup PriorSumLayout) -> (i : CheckedIn
             -> List (LoadSeeks (schemaOf (installationLogical i)) (catalogueIndexes pc)) -> Outcome a)
         -> Outcome a
 planWith idxHist priorSums i imports k =
-  andThen (importViewsOf (schemaOf (installationLogical i)) imports) (\iv =>
+  andThen (importViewsOf (schemaOf (installationLogical i)) (installationCodebook i) imports) (\iv =>
   andThen (entailConstraints (schemaOf (installationLogical i)) (installationLogical i)) (\plans =>
   let sp = storagePlanOf (installationLogical i) in
   andThen (proveAccess plans sp (installationLogical i)) (\proofs =>
@@ -4381,7 +4495,15 @@ buildExternalCatalog priorSums ordinal contract i plans =
             [] => ice (WasEmpty (EmptyOf MColumn) (SubjectDecl (MkDeclPath DeclPublication pubName)))
             (c0 :: cs) =>
               andThen (backingOf (schemaOf ls) (storagePlanOf ls) p pubName) (\backing =>
-                Done (MkExternalPublication pubName def sv (MkNonEmpty c0 cs) keys recs closedLaw backing)))
+                let pubRel = publicationRelation (schemaOf ls) p
+                    pubRelName = declName (envOf (schemaOf ls)) pubRel
+                    pubBarrier = case definition (schemaOf ls) pubRel of
+                      DerivedBody _ =>
+                        if isStored (storagePlanOf ls) pubRelName && isNil (relationGates (schemaOf ls) pubRel)
+                          then Barrierless
+                          else Barriered
+                      _ => Barrierless in
+                Done (MkExternalPublication pubName def sv (MkNonEmpty c0 cs) keys recs closedLaw backing pubBarrier)))
       where
         backingOf : (s : CheckedSchema) -> StoragePlan -> (p : Decl (envOf s) KPublication) -> QualName -> Outcome ExternalBacking
         backingOf s sp p pubName =

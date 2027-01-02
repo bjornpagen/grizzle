@@ -1308,3 +1308,15 @@ checkWithinLimits s =
       No _ => case decEq (maxCols < columns w) True of
         Yes past => LimitsExceeded (TooManyColumns (columns w) maxCols past)
         No _ => LimitsOk (MkWithinLimits s)
+
+||| Whether a view carries PostgreSQL's `WITH (security_barrier = true)` option (`Barriered`) or omits it
+||| (`Barrierless`) so PostgreSQL can pull up pure column-projection published/import views and push join keys
+||| into underlying B-tree indexes.
+public export
+data ViewBarrier = Barrierless | Barriered
+
+public export
+Eq ViewBarrier where
+  Barrierless == Barrierless = True
+  Barriered == Barriered = True
+  _ == _ = False

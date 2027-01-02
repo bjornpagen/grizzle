@@ -748,9 +748,9 @@ parameters (fx : Fixture)
   importRel : Nat -> UserName -> RegionRel {r = R0} TestPlan 0 n
   importRel o v =
     let occ = occOf o
-     in (MkRegionRel (ImportView occ (MkQualName (MkSchemaName "s") v) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) (KeyedImport (MkQualIdent (spell (SubplanName 0)) (spell (Alias 300)))))
+     in (MkRegionRel (ImportView occ (MkQualName (MkSchemaName "s") v) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) (KeyedImport (MkQualIdent (spell (SubplanName 0)) (spell (Alias 300)))) Barriered)
                  (headingOf o) [(occ, spell (FenceColumn 0))]
-                 (MkNonEmpty (MkAccess ViewScan noRels NeedsEquality (MkCardBound 1 [] exponentOne) [] NoPin) []))
+                 (MkNonEmpty (MkAccess (ViewScan 1) noRels NeedsEquality (MkCardBound 1 [] exponentOne) [] NoPin) []))
 
   ||| Imports 0 and 1 joined on c_0: an inner join, or (anti) the rows of 0 with no match in 1.
   importsRegion : Bool -> JoinRegion {r = R0} TestPlan 0 2
@@ -766,6 +766,165 @@ parameters (fx : Fixture)
 
   mkProb : {fv, n : Nat} -> (rg : JoinRegion {r = R0} TestPlan fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Tele (Fence {r = R0} TestPlan) fv -> Problem {r = R0} TestPlan
   mkProb rg fits fs = MkProblem rg fits fs (regionPinOracle rg fs)
+
+  importRelWith : {n : Nat} -> Nat -> UserName -> ViewBarrier -> RelSet n -> CardBound -> RegionRel {r = R0} TestPlan 0 n
+  importRelWith o v bar needs vis =
+    let occ = occOf o in
+    MkRegionRel
+      (ImportView occ (MkQualName (MkSchemaName "s") v)
+        (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o))))))
+        (KeyedImport (MkQualIdent (spell (SubplanName 0)) (spell (Alias 300)))) bar)
+      (headingOf o) [(occ, spell (FenceColumn 0))]
+      (MkNonEmpty (MkAccess (ViewScan 1) needs NeedsEquality vis [] NoPin) [])
+
+  importBarrierChecks : Either String ()
+  importBarrierChecks = do
+    -- 1. 4-way barrierless import join (members shape: 0 -> 1 -> 2 -> 3): plain JOINs, zero LATERAL fences.
+    let rels4 : Vect 4 (RegionRel {r = R0} TestPlan 0 4) =
+          [ importRelWith 0 (userNameLit "m") Barrierless noRels (atMost 1)
+          , importRelWith 1 (userNameLit "v") Barrierless (single 0) (atMost 1)
+          , importRelWith 2 (userNameLit "d") Barrierless (single 1) (atMost 1)
+          , importRelWith 3 (userNameLit "c") Barrierless (single 2) (atMost 1) ]
+    case partitionFences DefaultSeeding (MkPlanName 100)
+           (MkJoinRegion (headingOf 0) unbounded rels4 [equi 0 0 1, equi 1 1 2, equi 2 2 3] [] [] [] [] AllRows BagRows) Lin of
+      FenceRefused _ => Left "4-way barrierless import join was unexpectedly refused by partitionFences"
+      Fenced p4 kind4 _ => do
+        if p4.fenceCount /= 0
+          then Left ("4-way barrierless import join expected 0 fences, got " ++ show p4.fenceCount)
+          else Right ()
+        e4 <- case selectPlan {q = chainQuery} p4 (chainSql 4) (replace {p = RowsDistinct {r = R0} chainQuery} (sym kind4) RowsMayRepeat) of
+                Left _ => Left "4-way barrierless import join selectPlan failed"
+                Right e => Right e
+        case projectPlan unspelled AsPlanned e4 of
+          ProjectionFailed _ => Left "4-way barrierless import join projectPlan failed"
+          Projected stmt _ =>
+            let sql = printSelect stmt in
+            if isInfixOf "LATERAL" sql || not (isInfixOf "JOIN" sql)
+              then Left ("4-way barrierless import join expected plain JOINs with zero LATERAL, got: " ++ sql)
+              else Right ()
+    -- 2. Negative validatePlan / dphyp / regionFaults checks on a plain Join over a Barriered ImportView.
+    let relsBad : Vect 2 (RegionRel {r = R0} TestPlan 0 2) =
+          [ importRelWith 0 (userNameLit "a") Barrierless noRels (atMost 1)
+          , importRelWith 1 (userNameLit "b") Barriered (single 0) (atMost 1) ]
+        rgBad : JoinRegion {r = R0} TestPlan 0 2 =
+          MkJoinRegion (headingOf 0) unbounded relsBad [equi 0 0 1] [] [] [] [] AllRows BagRows
+        badPlan : JoinPlan {r = R0} rgBad =
+          Join NestedLoopPlain ShapeInner [MkPredRef 0 (equiSpell 0 1)]
+            (Scan 0 (firstRef (relAt rgBad 0).accesses))
+            (Scan 1 (firstRef (relAt rgBad 1).accesses))
+    case validatePlan rgBad badPlan of
+      Valid _ => Left "validatePlan unexpectedly accepted a plain Join over a Barriered ImportView"
+      Invalid ms =>
+        if any (\m => case m of { ImportSeekUnpushed 1 => True; _ => False }) (forget ms)
+          then Right ()
+          else Left "validatePlan rejected plain Join over Barriered ImportView without ImportSeekUnpushed 1"
+    if not (isNil (dphyp rgBad Refl []))
+      then Left "dphyp unexpectedly produced a plan scanning an unfenced Barriered ImportView with needs /= noRels"
+      else Right ()
+    case selectPlan {q = chainQuery}
+           (mkProb (MkJoinRegion (headingOf 0) unbounded relsBad [equi 0 0 1] [] [] [] [] AllRows BagRows) Refl Lin)
+           (chainSql 2) RowsMayRepeat of
+      Left (ProblemMalformed fs) =>
+        if any (\f => case f of { BarrierImportUnpushed TopRegion 1 => True; _ => False }) (forget fs)
+          then Right ()
+          else Left "selectPlan ProblemMalformed did not report BarrierImportUnpushed TopRegion 1"
+      _ => Left "selectPlan unexpectedly accepted an unfenced Barriered ImportView with needs /= noRels"
+    -- 3. Mixed Barriered (LiveEntry at 1) + downstream Barrierless (2 -> 3): exactly 1 PerRow LATERAL fence, zero cycle.
+    let relsMix : Vect 4 (RegionRel {r = R0} TestPlan 0 4) =
+          [ importRelWith 0 (userNameLit "m") Barrierless noRels (atMost 1)
+          , importRelWith 1 (userNameLit "l") Barriered (single 0) (atMost 1)
+          , importRelWith 2 (userNameLit "v") Barrierless (single 1) (atMost 1)
+          , importRelWith 3 (userNameLit "d") Barrierless (single 2) (atMost 1) ]
+    case partitionFences DefaultSeeding (MkPlanName 120)
+           (MkJoinRegion (headingOf 0) unbounded relsMix [equi 0 0 1, equi 1 1 2, equi 2 2 3] [] [] [] [] AllRows BagRows) Lin of
+      FenceRefused _ => Left "mixed Barriered + downstream Barrierless chain was unexpectedly refused"
+      Fenced pMix kindMix _ => do
+        if pMix.fenceCount /= 1
+          then Left ("mixed Barriered + Barrierless chain expected 1 fence, got " ++ show pMix.fenceCount)
+          else Right ()
+        case selectPlan {q = chainQuery} pMix (chainSql 4) (replace {p = RowsDistinct {r = R0} chainQuery} (sym kindMix) RowsMayRepeat) of
+          Left _ => Left "mixed Barriered + Barrierless chain selectPlan failed"
+          Right _ => Right ()
+    -- 4. Chained 2-hop Barriered imports (0 -> Barriered 1 -> Barriered 2): peeled into 2 PerRow fences.
+    let relsChain : Vect 3 (RegionRel {r = R0} TestPlan 0 3) =
+          [ importRelWith 0 (userNameLit "a") Barrierless noRels (atMost 1)
+          , importRelWith 1 (userNameLit "b") Barriered (single 0) (atMost 1)
+          , importRelWith 2 (userNameLit "c") Barriered (single 1) (atMost 1) ]
+    case partitionFences DefaultSeeding (MkPlanName 140)
+           (MkJoinRegion (headingOf 0) unbounded relsChain [equi 0 0 1, equi 1 1 2] [] [] [] [] AllRows BagRows) Lin of
+      FenceRefused _ => Left "2-hop chained Barriered imports were unexpectedly refused"
+      Fenced pCh kindCh _ => do
+        if pCh.fenceCount /= 2
+          then Left ("2-hop chained Barriered imports expected 2 fences, got " ++ show pCh.fenceCount)
+          else Right ()
+        case selectPlan {q = chainQuery} pCh (chainSql 3) (replace {p = RowsDistinct {r = R0} chainQuery} (sym kindCh) RowsMayRepeat) of
+          Left _ => Left "2-hop chained Barriered imports selectPlan failed"
+          Right _ => Right ()
+    -- 5. Single-relation AntiEdge into a keyed Barriered import peels into a TestedOffsetZero fence (allowing PG 19
+    --    to push the correlated outer Param key equality across `security_barrier` into an Index Scan).
+    let antiEdge : Edge {r = R0} 2 =
+          AntiEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredRef 0 (equiSpell 0 1))
+            (HasEquiKeys (MkEquiPair (colOf 0) (colOf 1) (union (single 0) (single 1)) ::: []))
+    case partitionFences DefaultSeeding (MkPlanName 160)
+           (MkJoinRegion (headingOf 0) unbounded relsBad [antiEdge] [] [] [] [] AllRows BagRows) Lin of
+      FenceRefused _ => Left "AntiEdge into keyed Barriered ImportView was unexpectedly refused"
+      Fenced pAnti kindAnti _ => do
+        if pAnti.fenceCount /= 1
+          then Left ("AntiEdge into keyed Barriered ImportView expected 1 TestedOffsetZero fence, got " ++ show pAnti.fenceCount)
+          else Right ()
+        eAnti <- case selectPlan {q = chainQuery} pAnti importsSql (replace {p = RowsDistinct {r = R0} chainQuery} (sym kindAnti) RowsMayRepeat) of
+                   Left _ => Left "AntiEdge into keyed Barriered ImportView selectPlan failed"
+                   Right e => Right e
+        case projectPlan unspelled AsPlanned eAnti of
+          ProjectionFailed _ => Left "AntiEdge into keyed Barriered ImportView projectPlan failed"
+          Projected stmt _ =>
+            let sql = printSelect stmt in
+            if not (isInfixOf "NOT EXISTS" sql) || not (isInfixOf "OFFSET 0" sql)
+              then Left ("AntiEdge into keyed Barriered ImportView expected NOT EXISTS with OFFSET 0 TestedOffsetZero fence, got: " ++ sql)
+              else Right ()
+    -- 6. Unfenceable NoEquiKeys inner edge into Barriered import -> FenceRefused (UnpushedBarrierImport 1).
+    let nonEquiEdge : Edge {r = R0} 2 =
+          InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredRef 0 (equiSpell 0 1)) NoEquiKeys
+        rgNonEqui : JoinRegion {r = R0} TestPlan 0 2 =
+          MkJoinRegion (headingOf 0) unbounded relsBad [nonEquiEdge] [] [] [] [] AllRows BagRows
+    case partitionFences DefaultSeeding (MkPlanName 170) rgNonEqui Lin of
+      FenceRefused (UnpushedBarrierImport 1) => Right ()
+      _ => Left "NoEquiKeys edge into Barriered ImportView was not refused UnpushedBarrierImport 1"
+    -- 7. Bounded-first frontier peeling on diamond Barriered chain (0 -> 1 [atMost 1], 0 -> 2 [unbounded], 1 -> 2 [atMost 1]):
+    --    relation 1 peels in layer 1 (bounded) so relation 2 waits for layer 2 and receives BOTH 0 and 1 (bounded atMost 1)
+    --    rather than fencing eagerly in layer 1 on its unbounded access from 0 alone.
+    let occ2 = occOf 2
+        rel2Multi : RegionRel {r = R0} TestPlan 0 3 =
+          MkRegionRel
+            (ImportView occ2 (MkQualName (MkSchemaName "s") (userNameLit "vd"))
+              (MkQualIdent (spell (SubplanName 0)) (spell (Alias 102)))
+              (KeyedImport (MkQualIdent (spell (SubplanName 0)) (spell (Alias 300)))) Barriered)
+            (headingOf 2) [(occ2, spell (FenceColumn 0))]
+            (MkNonEmpty (MkAccess (ViewScan 1) (single 0) NeedsEquality (MkCardBound 1 [] exponentOne) [] NoPin)
+              [MkAccess (ViewScan 2) (single 1) NeedsEquality (atMost 1) [] NoPin])
+        relsDiamond : Vect 3 (RegionRel {r = R0} TestPlan 0 3) =
+          [ importRelWith 0 (userNameLit "u") Barrierless noRels (atMost 1)
+          , importRelWith 1 (userNameLit "le") Barriered (single 0) (atMost 1)
+          , rel2Multi ]
+    case partitionFences DefaultSeeding (MkPlanName 180)
+           (MkJoinRegion (headingOf 0) unbounded relsDiamond [equi 0 0 1, equi 1 0 2, equi 2 1 2] [] [] [] [] AllRows BagRows) Lin of
+      FenceRefused _ => Left "diamond Barriered chain was unexpectedly refused"
+      Fenced pDia kindDia _ => do
+        if pDia.fenceCount /= 2
+          then Left ("diamond Barriered chain expected 2 fences, got " ++ show pDia.fenceCount)
+          else Right ()
+        eDia <- case selectPlan {q = chainQuery} pDia (chainSql 3) (replace {p = RowsDistinct {r = R0} chainQuery} (sym kindDia) RowsMayRepeat) of
+                  Left _ => Left "diamond Barriered chain selectPlan failed"
+                  Right e => Right e
+        case projectPlan unspelled AsPlanned eDia of
+          ProjectionFailed _ => Left "diamond Barriered chain projectPlan failed"
+          Projected stmt _ =>
+            let sql = printSelect stmt in
+            -- Both equi 1 (0=2) and equi 2 (1=2) must be pushed into relation 2's LATERAL fence, so the parent
+            -- has only `ON true` lateral joins (no leftover `g__2` equality in the parent WHERE/JOIN).
+            if not (isInfixOf "q__180" sql) || not (isInfixOf "q__181" sql) || not (isInfixOf "q__180.c__0 = g__2.c__0" sql || isInfixOf "g__2.c__0 = q__180.c__0" sql)
+              then Left ("diamond Barriered chain expected layer-2 fence q__181 to receive layer-1 fence q__180's join key, got: " ++ sql)
+              else Right ()
 
   printedImports : Bool -> Either String String
   printedImports anti =
@@ -1300,9 +1459,9 @@ parameters (fx : Fixture)
         impV = tableOf 50
         impIdx = tableOf 51
         impPred : PredRef R0 = MkPredRef 0 (Condition (MkSpell [] (\_, _ => Done (ELit (LitBool True)))))
-        pImpUnp : ConstProbe {r = R0} TestPlan = ByImport (MkImportProbe ProbeHolds (occOf 50) impQ impV (KeyedImport impIdx) impPred oneN NoPin)
-        pImpConst : ConstProbe {r = R0} TestPlan = ByImport (MkImportProbe ProbeHolds (occOf 51) impQ impV (KeyedImport impIdx) impPred (atMost 1) NoPin)
-        pImpDyn : ConstProbe {r = R0} TestPlan = ByImport (MkImportProbe ProbeHolds (occOf 52) impQ impV (KeyedImport impIdx) impPred oneN DirectPin)
+        pImpUnp : ConstProbe {r = R0} TestPlan = ByImport (MkImportProbe ProbeHolds (occOf 50) impQ impV (KeyedImport impIdx) impPred oneN NoPin Barriered)
+        pImpConst : ConstProbe {r = R0} TestPlan = ByImport (MkImportProbe ProbeHolds (occOf 51) impQ impV (KeyedImport impIdx) impPred (atMost 1) NoPin Barriered)
+        pImpDyn : ConstProbe {r = R0} TestPlan = ByImport (MkImportProbe ProbeHolds (occOf 52) impQ impV (KeyedImport impIdx) impPred oneN DirectPin Barriered)
         repImpUnp = judgePinReport (MkPlanEntry {h = headingOf 0} (OneRow (MkConstRow oneSql [] [pImpUnp] AllRows DirectPin)) [])
         repImpConst = judgePinReport (MkPlanEntry {h = headingOf 0} (OneRow (MkConstRow oneSql [] [pImpConst] AllRows DirectPin)) [])
         repImpDyn = judgePinReport (MkPlanEntry {h = headingOf 0} (OneRow (MkConstRow oneSql [] [pImpDyn] AllRows DirectPin)) [])
@@ -1362,6 +1521,10 @@ parameters (fx : Fixture)
 
   runChecks : IO ()
   runChecks = do
+    case importBarrierChecks of
+      Left why => do putStrLn ("import barrier checks: FAIL " ++ why)
+                     exitWith (ExitFailure 1)
+      Right () => putStrLn "import barrier checks (4-way barrierless, validatePlan, mixed, chained, antijoin): OK"
     case seekPinChecks of
       Left why => do putStrLn ("unified seek-pin checks: FAIL " ++ why)
                      exitWith (ExitFailure 1)

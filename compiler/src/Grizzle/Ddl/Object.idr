@@ -263,12 +263,110 @@ data ViewOwner : ViewSecurity -> Type where
   GateOwns      : ViewOwner CallGateView
 
 public export
+Uninhabited (Barriered = Barrierless) where
+  uninhabited Refl impossible
+
+public export
+Uninhabited (Barrierless = Barriered) where
+  uninhabited Refl impossible
+
+mutual
+  ||| Whether an SQL expression contains no subquery, aggregate, window function, or side-effecting setting assignment
+  ||| (specifically rejecting `EArraySubquery` — used by diverged `TySet` recoding in `Ddl.Published` — and `EInitPlan`,
+  ||| so any subquery-bearing projection stays `Barriered`).
+  public export
+  exprHasNoSubquery : SqlExpr 0 n -> Bool
+  exprHasNoSubquery (ELit _)                     = True
+  exprHasNoSubquery (EParam _)                   = True
+  exprHasNoSubquery (ECol _ _)                   = True
+  exprHasNoSubquery (EUnqualCol _)               = True
+  exprHasNoSubquery (EVar _)                     = True
+  exprHasNoSubquery EDomainValue                 = True
+  exprHasNoSubquery ESessionUser                 = True
+  exprHasNoSubquery (EExcluded _)                = True
+  exprHasNoSubquery (EFieldAccess e _)           = exprHasNoSubquery e
+  exprHasNoSubquery (ESumArm e _)                = exprHasNoSubquery e
+  exprHasNoSubquery (EArrayFirst e)              = exprHasNoSubquery e
+  exprHasNoSubquery (EUnOp _ e)                  = exprHasNoSubquery e
+  exprHasNoSubquery (EBinOp _ a b)               = andB (exprHasNoSubquery a) (exprHasNoSubquery b)
+  exprHasNoSubquery (ECast e _)                  = exprHasNoSubquery e
+  exprHasNoSubquery (EFnCall _ as)               = exprsHaveNoSubquery as
+  exprHasNoSubquery (ESetConfig _ _ _)           = False
+  exprHasNoSubquery (ECurrentSetting _)          = True
+  exprHasNoSubquery (ECurrentSettingMissingOk _) = True
+  exprHasNoSubquery (EArrayLower e)              = exprHasNoSubquery e
+  exprHasNoSubquery (EArrayNdims e)              = exprHasNoSubquery e
+  exprHasNoSubquery (EArrayNoNulls _ e)          = exprHasNoSubquery e
+  exprHasNoSubquery EAggCountStar                = False
+  exprHasNoSubquery (EAggNullable _)             = False
+  exprHasNoSubquery (EAggOfGroup _)              = False
+  exprHasNoSubquery (ECoalesce a b)              = andB (exprHasNoSubquery a) (exprHasNoSubquery b)
+  exprHasNoSubquery (ECase ((c, v) ::: ws) e)    =
+    andB (andB (exprHasNoSubquery c) (exprHasNoSubquery v)) (andB (pairsHaveNoSubquery ws) (exprHasNoSubquery e))
+  exprHasNoSubquery (ECaseSimple x ((c, v) ::: ws) e) =
+    andB (exprHasNoSubquery x)
+         (andB (andB (exprHasNoSubquery c) (exprHasNoSubquery v)) (andB (pairsHaveNoSubquery ws) (exprHasNoSubquery e)))
+  exprHasNoSubquery (EArray _ es)                = exprsHaveNoSubquery es
+  exprHasNoSubquery (ERow (f ::: fs))            = andB (exprHasNoSubquery f) (exprsHaveNoSubquery fs)
+  exprHasNoSubquery (EArraySubquery _)           = False
+  exprHasNoSubquery (EInitPlan _)                = False
+  exprHasNoSubquery (EEqAny a b)                 = andB (exprHasNoSubquery a) (exprHasNoSubquery b)
+  exprHasNoSubquery (EInList a (b ::: bs))       = andB (exprHasNoSubquery a) (andB (exprHasNoSubquery b) (exprsHaveNoSubquery bs))
+  exprHasNoSubquery (EBetween a b c)             = andB (exprHasNoSubquery a) (andB (exprHasNoSubquery b) (exprHasNoSubquery c))
+  exprHasNoSubquery (ELike a b c)                = andB (exprHasNoSubquery a) (andB (exprHasNoSubquery b) (exprHasNoSubquery c))
+  exprHasNoSubquery (EIsNfc e)                   = exprHasNoSubquery e
+  exprHasNoSubquery (ERunning _ _ _)             = False
+  exprHasNoSubquery (ERunningBefore _ _ _)       = False
+  exprHasNoSubquery (EWindow _ _)                = False
+
+  public export
+  exprsHaveNoSubquery : List (SqlExpr 0 NotNull) -> Bool
+  exprsHaveNoSubquery []        = True
+  exprsHaveNoSubquery (e :: es) = andB (exprHasNoSubquery e) (exprsHaveNoSubquery es)
+
+  public export
+  pairsHaveNoSubquery : List (SqlExpr 0 NotNull, SqlExpr 0 NotNull) -> Bool
+  pairsHaveNoSubquery []             = True
+  pairsHaveNoSubquery ((a, b) :: ws) = andB (andB (exprHasNoSubquery a) (exprHasNoSubquery b)) (pairsHaveNoSubquery ws)
+
+public export
+selectItemHasNoSubquery : SelectItem 0 -> Bool
+selectItemHasNoSubquery (SelectExpr e _) = exprHasNoSubquery e
+selectItemHasNoSubquery (SelectTerm _ _) = False
+selectItemHasNoSubquery SelectStar       = False
+
+public export
+selectItemsHaveNoSubquery : List (SelectItem 0) -> Bool
+selectItemsHaveNoSubquery []        = True
+selectItemsHaveNoSubquery (i :: is) = andB (selectItemHasNoSubquery i) (selectItemsHaveNoSubquery is)
+
+||| Whether a view query is a pure single-table column projection (no CTEs, no DISTINCT, single named table in FROM, no
+||| WHERE/GROUP BY/HAVING/ORDER BY/LIMIT/OFFSET, and no subquery/aggregate/window expression in its select list —
+||| specifically rejecting diverged `TySet` `EArraySubquery` items).
+public export
+isPureColumnProjection : SelectStmt 0 -> Bool
+isPureColumnProjection
+  (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (i ::: is) [FromTable (Named _) _] NoWhere [] NoHaving)) [] NoLimit NoOffset) =
+  andB (selectItemHasNoSubquery i) (selectItemsHaveNoSubquery is)
+isPureColumnProjection _ = False
+
+||| Whether a view of security class `sec` and body `query` may omit `WITH (security_barrier = true)`: true only for
+||| `SourceBarrierView` and `ConsumerBarrierView` over a pure column projection (`isPureColumnProjection query = True`).
+public export
+allowsBarrierless : ViewSecurity -> SelectStmt 0 -> Bool
+allowsBarrierless SourceBarrierView   query = isPureColumnProjection query
+allowsBarrierless ConsumerBarrierView query = isPureColumnProjection query
+allowsBarrierless _                   _     = False
+
+public export
 record ViewObj where
   constructor MkViewObj
-  name     : QualIdent
-  security : ViewSecurity
-  owner    : ViewOwner security
-  query    : SelectStmt 0
+  name          : QualIdent
+  security      : ViewSecurity
+  barrier       : ViewBarrier
+  owner         : ViewOwner security
+  query         : SelectStmt 0
+  0 barrierSafe : barrier = Barrierless -> allowsBarrierless security query = True
 
 public export
 data PolicyCommand = ForSelect | ForInsert | ForUpdate | ForDelete

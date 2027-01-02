@@ -431,8 +431,8 @@ internalsObjects r logins advice =
   let schema = spell (InternalsSchema r)
       roleObj = MkRoleObj (spell (InternalsRole r)) InternalsRole ()
       owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole ()))
-      callGate = MkViewObj (callGateName r) CallGateView GateOwns
-        (selectWhere (trueItem ::: []) [from r TableAcceptedContract g0] (WhereExpr (Holds (ELit (LitBool False)) ::: []))) in
+      callGate = MkViewObj (callGateName r) CallGateView Barriered GateOwns
+        (selectWhere (trueItem ::: []) [from r TableAcceptedContract g0] (WhereExpr (Holds (ELit (LitBool False)) ::: []))) absurd in
   [DbSchema schema, DbRole roleObj, DbGrant InternalsRole (GrantUsage schema owner)]
     ++ internalLifecycleTypeObjects r
     ++ map DbTable (internalTables r) ++ map DbForeignKey (internalForeignKeys r)

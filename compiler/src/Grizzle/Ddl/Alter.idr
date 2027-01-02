@@ -177,6 +177,10 @@ data DdlChange : (0 ev : Evidence) -> Type where
   ReplaceView              : ViewObj -> DdlChange ev
   ||| Transfers an installer-owned reader view to its barrier owner and replaces it in place (v5 -> v6 upgrade).
   TransferReplaceView      : ViewObj -> DdlChange ev
+  ||| Toggles `security_barrier` on an existing view in place (`ALTER VIEW <name> RESET (security_barrier)` or
+  ||| `SET (security_barrier = true)`), catalog-only under `AccessExclusiveLock` on the view alone without
+  ||| re-analyzing its query or locking base tables.
+  AlterViewBarrier         : (view : ViewObj) -> DdlChange ev
   ReplaceFunction          : FunctionObj -> DdlChange ev
   ||| Re-applies an existing grant under its current owner's spelling (e.g. after transferring view ownership).
   ReplaceGrant             : {k : RoleKind} -> GrantObj k -> DdlChange ev
@@ -335,6 +339,7 @@ printChange (SetPageFill t FullPages)   = one (alterTable t (kw KReset <~> paren
 printChange (SetPageFill t (FillTo n _ _)) = one (alterTable t (kw KSet <~> parens (assign (kw KFillfactor) (nat n))))
 printChange (ReplaceView v)             = neMap render (viewSql CreateOrReplace v)
 printChange (TransferReplaceView v)     = neMap render (transferViewSql v)
+printChange (AlterViewBarrier v)        = neMap render (alterViewBarrierSql v)
 printChange (ReplaceFunction f)         = neMap render (functionSql CreateOrReplace f)
 printChange (ReplaceGrant {k} g)        = neMap render (ddlSql {ev} (DbGrant k g))
 printChange (RevokeExecute f r)         =

@@ -406,29 +406,65 @@ createWords CreateOrReplace k = kws [KCreate, KOr, KReplace, k]
 ||| A view's statements. An invoker view is one statement. A barrier view is created as its owner (Neon barrier-1
 ||| verdict Q2): the installer takes the owner's role for SET alone (no inheritance), gives the owner CREATE on the
 ||| view's schema, creates the view under SET LOCAL ROLE so PostgreSQL checks the owner's reach as it makes it, and
-||| takes back the role, the schema's CREATE and its membership. It runs inside the folder's transaction.
+||| takes back the role, the schema's CREATE and its membership. It runs inside the folder's transaction. Pure column
+||| projections marked `Barrierless` omit `WITH (security_barrier = true)` so PostgreSQL can pull them up for index
+||| pushdown; `Barriered` views emit `WITH (security_barrier = true)`, and `InstallerOwns` keeps
+||| `WITH (security_invoker = true, security_barrier = true)`.
 export
 viewSql : CreateMode -> ViewObj -> NonEmpty Sql
-viewSql mode (MkViewObj name _ owner query) = case owner of
-  InstallerOwns => neSingleton (create (commaSep [assign (kw KSecurityInvoker) (kw KTrue), barrier]))
+viewSql mode (MkViewObj name _ barrierMode owner query _) = case owner of
+  InstallerOwns => neSingleton (createWith (commaSep [assign (kw KSecurityInvoker) (kw KTrue), barrierOpt]))
   PublisherOwns r _ => asOwner (roleIdent r)
   ImporterOwns r _ => asOwner (roleIdent r)
   ReaderOwns r _ => asOwner (roleIdent r)
-  GateOwns => neSingleton (create barrier)
+  GateOwns => neSingleton (createWith barrierOpt)
   where
-    barrier : Sql
-    barrier = assign (kw KSecurityBarrier) (kw KTrue)
-    create : Sql -> Sql
-    create opts = createWords mode KView <~> qual name <~> kw KWith <~> parens opts <~> kw KAs <~> selectSql query
+    barrierOpt : Sql
+    barrierOpt = assign (kw KSecurityBarrier) (kw KTrue)
+    createWith : Sql -> Sql
+    createWith opts = createWords mode KView <~> qual name <~> kw KWith <~> parens opts <~> kw KAs <~> selectSql query
+    createPlain : Sql
+    createPlain = createWords mode KView <~> qual name <~> kw KAs <~> selectSql query
+    ownedCreate : Sql
+    ownedCreate = case barrierMode of
+      Barrierless => createPlain
+      Barriered   => createWith barrierOpt
     asOwner : SqlIdent -> NonEmpty Sql
     asOwner o =
       MkNonEmpty (kw KGrant <~> ident o <~> kws [KTo, KCurrentUser] <~> commaSep [kws [KWith, KInherit, KFalseWord], kws [KSet, KTrueWord]])
         [ kws [KGrant, KCreate, KOn, KSchema] <~> ident name.schema <~> kw KTo <~> ident o
         , kws [KSet, KLocal, KRole] <~> ident o
-        , create barrier
+        , ownedCreate
         , kws [KReset, KRole]
         , kws [KRevoke, KCreate, KOn, KSchema] <~> ident name.schema <~> kw KFrom <~> ident o
         , kw KRevoke <~> ident o <~> kws [KFrom, KCurrentUser] ]
+
+||| Toggles `security_barrier` on an existing view in place without rewriting its query (`ALTER VIEW <name> RESET
+||| (security_barrier)` for `Barrierless`, `ALTER VIEW <name> SET (security_barrier = true)` for `Barriered`), running
+||| under `SET LOCAL ROLE` as the view's owner for role-owned barrier views (no `GRANT CREATE ON SCHEMA` is needed for
+||| `ALTER VIEW`).
+export
+alterViewBarrierSql : ViewObj -> NonEmpty Sql
+alterViewBarrierSql (MkViewObj name _ barrierMode owner _ _) = case owner of
+  InstallerOwns     => neSingleton alterStmt
+  GateOwns          => neSingleton alterStmt
+  PublisherOwns r _ => asOwner True (roleIdent r)
+  ImporterOwns r _  => asOwner True (roleIdent r)
+  ReaderOwns r _    => asOwner False (roleIdent r)
+  where
+    alterStmt : Sql
+    alterStmt = case barrierMode of
+      Barrierless => kws [KAlter, KView] <~> qual name <~> kw KReset <~> parens (kw KSecurityBarrier)
+      Barriered   => kws [KAlter, KView] <~> qual name <~> kw KSet <~> parens (assign (kw KSecurityBarrier) (kw KTrue))
+    asOwner : Bool -> SqlIdent -> NonEmpty Sql
+    asOwner tempUsage o =
+      MkNonEmpty (kw KGrant <~> ident o <~> kws [KTo, KCurrentUser] <~> commaSep [kws [KWith, KInherit, KFalseWord], kws [KSet, KTrueWord]])
+        ((if tempUsage then [kws [KGrant, KUsage, KOn, KSchema] <~> ident name.schema <~> kw KTo <~> ident o] else [])
+          ++ [ kws [KSet, KLocal, KRole] <~> ident o
+             , alterStmt
+             , kws [KReset, KRole] ]
+          ++ (if tempUsage then [kws [KRevoke, KUsage, KOn, KSchema] <~> ident name.schema <~> kw KFrom <~> ident o] else [])
+          ++ [ kw KRevoke <~> ident o <~> kws [KFrom, KCurrentUser] ])
 
 ||| Replaces an existing installer-owned v5 reader `InvokerView` with its v6 `ReaderOwnerRole`-owned
 ||| `ReaderBarrierView` (`DROP VIEW` as installer clears legacy `security_invoker`, domain-typed SRF columns, and
@@ -436,7 +472,7 @@ viewSql mode (MkViewObj name _ owner query) = case owner of
 ||| same transaction, followed by `ReplaceGrant` re-issuing column SELECT grants as `<root>__reader_owner`).
 export
 transferViewSql : ViewObj -> NonEmpty Sql
-transferViewSql v@(MkViewObj name _ (ReaderOwns _ _) _) =
+transferViewSql v@(MkViewObj name _ _ (ReaderOwns _ _) _ _) =
   MkNonEmpty (kws [KDrop, KView] <~> qual name) (neToList (viewSql CreateNew v))
 transferViewSql v = viewSql CreateOrReplace v
 

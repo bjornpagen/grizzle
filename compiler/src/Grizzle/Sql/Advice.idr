@@ -10,10 +10,10 @@ import Grizzle.Sql.Ast
 %default total
 
 -- pg_plan_advice's text, as data (PostgreSQL 19.0 contrib/pg_plan_advice, pgpa_parser.y and pgpa_scanner.l). grizzle
--- emits only what its plans decide: one target per decomposable item, every relation's alias unique in its statement
--- (so no `#occurrence`), no partitions (no `/partition`), a subplan's name only where the target sits in one. The
--- advice and the SQL are two projections of one plan (Plan.Project), and the advice is part of the statement's
--- content address.
+-- emits only what its plans decide: one target per decomposable item, with `#occurrence` when a pulled-up barrierless
+-- import repeats an alias (e.g. `g__0#2`) in one query block, no partitions (no `/partition`), a subplan's name only
+-- where the target sits in one. The advice and the SQL are two projections of one plan (Plan.Project), and the advice
+-- is part of the statement's content address.
 
 ||| Where a target sits: the outermost query, the named subplan (a fenced sub-problem: a MATERIALIZED CTE or a LATERAL
 ||| subquery under OFFSET 0, or a barrier view's first body subplan), or PostgreSQL's `n`th duplicate (`n >= 1`) of a
@@ -21,12 +21,62 @@ import Grizzle.Sql.Ast
 public export
 data PlanOf = Outermost | Subplan SqlIdent | SubplanNth SqlIdent Bits32
 
-||| An advice target: a relation's statement-unique alias, and its plan.
+export
+Eq PlanOf where
+  Outermost == Outermost = True
+  Subplan a == Subplan b = a == b
+  SubplanNth a i == SubplanNth b j = a == b && i == j
+  _ == _ = False
+
+export
+Ord PlanOf where
+  compare Outermost Outermost = EQ
+  compare Outermost _ = LT
+  compare _ Outermost = GT
+  compare (Subplan a) (Subplan b) = compare a b
+  compare (Subplan _) (SubplanNth _ _) = LT
+  compare (SubplanNth _ _) (Subplan _) = GT
+  compare (SubplanNth a i) (SubplanNth b j) = case compare a b of
+    EQ => compare i j
+    o => o
+
+||| An advice target: a relation's alias, optional occurrence number (`1` for `MkAdviceTarget`, `> 1` for
+||| `MkAdviceTargetOcc` when pulled-up barrierless imports share alias `g__0` in one query block), and its plan.
 public export
-record AdviceTarget where
-  constructor MkAdviceTarget
-  alias : SqlIdent
-  planOf : PlanOf
+data AdviceTarget : Type where
+  MkAdviceTarget : (alias : SqlIdent) -> (planOf : PlanOf) -> AdviceTarget
+  MkAdviceTargetOcc : (alias : SqlIdent) -> (occ : Bits32) -> (planOf : PlanOf) -> AdviceTarget
+
+public export
+targetAlias : AdviceTarget -> SqlIdent
+targetAlias (MkAdviceTarget a _) = a
+targetAlias (MkAdviceTargetOcc a _ _) = a
+
+public export
+targetOcc : AdviceTarget -> Bits32
+targetOcc (MkAdviceTarget _ _) = 1
+targetOcc (MkAdviceTargetOcc _ n _) = if n <= 1 then 1 else n
+
+public export
+targetPlan : AdviceTarget -> PlanOf
+targetPlan (MkAdviceTarget _ p) = p
+targetPlan (MkAdviceTargetOcc _ _ p) = p
+
+public export
+mkAdviceTargetOcc : SqlIdent -> Bits32 -> PlanOf -> AdviceTarget
+mkAdviceTargetOcc a n p = if n <= 1 then MkAdviceTarget a p else MkAdviceTargetOcc a n p
+
+export
+Eq AdviceTarget where
+  x == y = targetAlias x == targetAlias y && targetOcc x == targetOcc y && targetPlan x == targetPlan y
+
+export
+Ord AdviceTarget where
+  compare x y = case compare (targetAlias x) (targetAlias y) of
+    EQ => case compare (targetOcc x) (targetOcc y) of
+      EQ => compare (targetPlan x) (targetPlan y)
+      o => o
+    o => o
 
 ||| A JOIN_ORDER member: a relation, a fixed inner sub-join `( )`, or an unordered one `{ }` (whose members are
 ||| relations only: curly lists hold no sublists in pgpa_parser.y).
@@ -92,6 +142,7 @@ adviceModeText AdviceOn = "on"
 -- names are unique in the whole statement, never nested (pgpa_identifier.c, `alias@plan_name`).
 rerootTarget : PlanOf -> AdviceTarget -> AdviceTarget
 rerootTarget p (MkAdviceTarget a Outermost) = MkAdviceTarget a p
+rerootTarget p (MkAdviceTargetOcc a n Outermost) = mkAdviceTargetOcc a n p
 rerootTarget _ t = t
 
 rerootSide : PlanOf -> InnerSide -> InnerSide
@@ -152,10 +203,16 @@ quoteIdentSuffixed i n =
     Bare => identText i ++ suffix
     Quoted => "\"" ++ pack (concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack (identText i))) ++ suffix ++ "\""
 
+printTargetHead : AdviceTarget -> String
+printTargetHead t =
+  let occ = targetOcc t in
+  if occ > 1 then quoteIdent (targetAlias t) ++ "#" ++ show occ else quoteIdent (targetAlias t)
+
 printTarget : AdviceTarget -> String
-printTarget (MkAdviceTarget a Outermost) = quoteIdent a
-printTarget (MkAdviceTarget a (Subplan p)) = quoteIdent a ++ "@" ++ quoteIdent p
-printTarget (MkAdviceTarget a (SubplanNth p n)) = quoteIdent a ++ "@" ++ quoteIdentSuffixed p n
+printTarget t = case targetPlan t of
+  Outermost => printTargetHead t
+  Subplan p => printTargetHead t ++ "@" ++ quoteIdent p
+  SubplanNth p n => printTargetHead t ++ "@" ++ quoteIdentSuffixed p n
 
 printQual : QualIdent -> String
 printQual (MkQualIdent s n) = quoteIdent s ++ "." ++ quoteIdent n
@@ -207,8 +264,8 @@ printAdvice (MkAdvice is) = spaced (map printItem is)
 ------------------------------------------------------------------------------------------------------------------------
 -- Parsing: the verifier compares supplied and generated advice as parsed decision sets, never as strings. The parser
 -- reads pg_plan_advice's grammar (pgpa_scanner.l, pgpa_parser.y) for the items above: a multi-target item is split one
--- target per decision; `#1` is dropped (the one occurrence); anything else (another tag, a partition, a later
--- occurrence, an empty item) is unreadable. Each round consumes a token, so the token count bounds the work.
+-- target per decision; optional `#<n>` (`n >= 1`) records the occurrence number; anything else (another tag, a
+-- partition, `#0`, an empty item) is unreadable. Each round consumes a token, so the token count bounds the work.
 
 -- A token of the advice text.
 data Tok = TIdent String | TInt String | TOpen | TClose | TCurlyOpen | TCurlyClose | TAt | THash | TDot
@@ -274,6 +331,7 @@ public export
 record ParsedTarget where
   constructor MkParsedTarget
   alias : ParsedIdent
+  occ : Bits32
   planOf : ParsedPlan
 
 ||| An index, schema-qualified or not.
@@ -316,22 +374,37 @@ identOf : Tok -> Lookup ParsedIdent
 identOf (TIdent w) = Found (MkParsedIdent w)
 identOf _ = Missing
 
--- A target: ident [# 1] [@ ident].
+parsePosBits32 : String -> Lookup Bits32
+parsePosBits32 s = case unpack s of
+  [] => Missing
+  cs => go 0 cs
+  where
+    go : Integer -> List Char -> Lookup Bits32
+    go acc [] = if acc >= 1 && acc <= 4294967295 then Found (cast acc) else Missing
+    go acc (c :: rest) =
+      if isDigit c then
+        let acc' = acc * 10 + cast (ord c - ord '0') in
+        if acc' > 4294967295 then Missing else go acc' rest
+      else Missing
+
+-- A target: ident [# <n>=1..] [@ ident].
 target : List Tok -> Reading ParsedTarget
 target (t :: rest) = case identOf t of
     Missing => Unread
     Found a => occurrence a rest
   where
-    plan : ParsedIdent -> List Tok -> Reading ParsedTarget
-    plan a (TAt :: p :: rest') = case identOf p of
-      Found pn => Read (MkParsedTarget a (ParsedSubplan pn)) rest'
+    plan : ParsedIdent -> Bits32 -> List Tok -> Reading ParsedTarget
+    plan a occ (TAt :: p :: rest') = case identOf p of
+      Found pn => Read (MkParsedTarget a occ (ParsedSubplan pn)) rest'
       Missing => Unread
-    plan a rest' = Read (MkParsedTarget a ParsedOutermost) rest'
+    plan a occ rest' = Read (MkParsedTarget a occ ParsedOutermost) rest'
 
     occurrence : ParsedIdent -> List Tok -> Reading ParsedTarget
-    occurrence a (THash :: TInt "1" :: rest') = plan a rest'
+    occurrence a (THash :: TInt digits :: rest') = case parsePosBits32 digits of
+      Found occ => plan a occ rest'
+      Missing => Unread
     occurrence _ (THash :: _) = Unread
-    occurrence a rest' = plan a rest'
+    occurrence a rest' = plan a 1 rest'
 target [] = Unread
 
 -- One or more targets up to the closing token.

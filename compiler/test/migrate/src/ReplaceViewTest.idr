@@ -129,17 +129,26 @@ sourceViewIdent : String -> QualIdent
 sourceViewIdent tag =
   spellIn (PublishedSchema qsk) (Content SourceContent (sourceViewName qsk itemsPub (sha256Utf8 tag)))
 
-publisherObjects : (withItem : Bool) -> (tag : String) -> NonEmpty IdentName -> List (DbObject Ev)
-publisherObjects withItem tag cols =
+mkViewChecked : QualIdent -> (sec : ViewSecurity) -> ViewBarrier -> ViewOwner sec -> SelectStmt 0 -> ViewObj
+mkViewChecked nm sec Barrierless own q = case checkBool (allowsBarrierless sec q) of
+  IsTrue prf => MkViewObj nm sec Barrierless own q (\_ => prf)
+  IsFalse _  => MkViewObj nm sec Barriered own q absurd
+mkViewChecked nm sec Barriered own q = MkViewObj nm sec Barriered own q absurd
+
+publisherObjectsWith : ViewBarrier -> (withItem : Bool) -> (tag : String) -> NonEmpty IdentName -> List (DbObject Ev)
+publisherObjectsWith barrier withItem tag cols =
   let owner = publisherRole qsk
       base = spellIn (UserSchema qsk) (UserRelation itemIdent)
       srcView = sourceViewIdent tag
       reach = GrantUsage (spell (UserSchema qsk)) owner :: map (\c => GrantSelect base (spell (UserColumn c)) owner) (neToList cols)
-      srcObj = DbView (MkViewObj srcView SourceBarrierView (PublisherOwns owner reach) (projectCols (spell (Alias 0)) base cols)) in
+      srcObj = DbView (mkViewChecked srcView SourceBarrierView barrier (PublisherOwns owner reach) (projectCols (spell (Alias 0)) base cols)) in
   [DbSchema (spell (UserSchema qsk)), DbRole (publisherRoleObj qsk), DbSchema (spell (PublishedSchema qsk))]
     ++ (if withItem then [DbTable pubTable] else [])
     ++ map (DbGrant PublisherRole) reach
     ++ [srcObj]
+
+publisherObjects : (withItem : Bool) -> (tag : String) -> NonEmpty IdentName -> List (DbObject Ev)
+publisherObjects = publisherObjectsWith Barrierless
 
 -- Consumer `Ask` objects: import role, imports schema, read role, offer on `srcView`, barrier view pb__, grant to analyst.
 barrierViewIdent : QualIdent
@@ -147,13 +156,13 @@ barrierViewIdent =
   let read = ReadOf ask analyst (MkPublishedRef itemsPub narrowCols (neSingleton (neSingleton 0))) in
   spellIn (ImportsSchema ask) (Content BarrierContent (readViewName qsk read))
 
-consumerObjects : (srcTag : String) -> List (DbObject Ev)
-consumerObjects srcTag =
+consumerObjectsWith : ViewBarrier -> (srcTag : String) -> List (DbObject Ev)
+consumerObjectsWith barrier srcTag =
   let imp = importRole ask
       readR = principalRole (principalRead ask analyst)
       srcView = sourceViewIdent srcTag
       offer = [GrantUsage (spell (PublishedSchema qsk)) imp, GrantSelect srcView (spell (UserColumn idIdent)) imp]
-      bv = DbView (MkViewObj barrierViewIdent ConsumerBarrierView (ImporterOwns imp offer)
+      bv = DbView (mkViewChecked barrierViewIdent ConsumerBarrierView barrier (ImporterOwns imp offer)
                      (projectCols barrierViewIdent.name srcView (MkNonEmpty idIdent [])))
       readGrants = [GrantUsage (spell (ImportsSchema ask)) readR, GrantSelect barrierViewIdent (spell (UserColumn idIdent)) readR] in
   [ DbRole (importRoleObj ask)
@@ -163,13 +172,16 @@ consumerObjects srcTag =
     ++ [bv]
     ++ map (DbGrant ReadRole) readGrants
 
+consumerObjects : (srcTag : String) -> List (DbObject Ev)
+consumerObjects = consumerObjectsWith Barrierless
+
 -- Non-barrier InvokerView control: changing its definition under its own key must still be refused GZ0090.
 invokerObjects : Bool -> List (DbObject Ev)
 invokerObjects flag =
   let vName = spellIn (UserSchema ask) (UserRelation (ident "v"))
       item = SelectExpr (ELit (LitBool flag)) (Labelled (spell (Alias 0)))
       q = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (item ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset in
-  [DbSchema (spell (UserSchema ask)), DbView (MkViewObj vName InvokerView InstallerOwns q)]
+  [DbSchema (spell (UserSchema ask)), DbView (MkViewObj vName InvokerView Barriered InstallerOwns q absurd)]
 
 -- SourceBarrierView control: ps__* is content-addressed (Migrate.Graph.ownContent), so changing its query under the
 -- same key must fail closed (`ContentDiffers` -> `SnapshotsDoNotDiff` ICE), never emitting `ReplaceView`.
@@ -181,7 +193,22 @@ sourceChangedObjects flag =
       q = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (item ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset in
   [ DbRole (publisherRoleObj qsk)
   , DbSchema (spell (PublishedSchema qsk))
-  , DbView (MkViewObj srcView SourceBarrierView (PublisherOwns owner []) q) ]
+  , DbView (MkViewObj srcView SourceBarrierView Barriered (PublisherOwns owner []) q absurd) ]
+
+-- SourceBarrierView body+barrier control: same key, deps, drop, and owner, changing BOTH security_barrier and the
+-- projected column expression under the same key -> must still fail closed (`ContentDiffers` -> `SnapshotsDoNotDiff`).
+sourceBodyAndBarrierChanged : ViewBarrier -> IdentName -> List (DbObject Ev)
+sourceBodyAndBarrierChanged barrier projectedCol =
+  let owner = publisherRole qsk
+      base = spellIn (UserSchema qsk) (UserRelation itemIdent)
+      srcView = sourceViewIdent "fixed-col"
+      reach = [GrantUsage (spell (UserSchema qsk)) owner, GrantSelect base (spell (UserColumn idIdent)) owner, GrantSelect base (spell (UserColumn titleIdent)) owner]
+      item = SelectExpr (ECol (spell (Alias 0)) (spell (UserColumn projectedCol))) (Labelled (spell (UserColumn idIdent)))
+      q = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (item ::: []) [FromTable (Named base) (spell (Alias 0))] NoWhere [] NoHaving)) [] NoLimit NoOffset
+      srcObj = DbView (mkViewChecked srcView SourceBarrierView barrier (PublisherOwns owner reach) q) in
+  [DbSchema (spell (UserSchema qsk)), DbRole (publisherRoleObj qsk), DbSchema (spell (PublishedSchema qsk)), DbTable pubTable]
+    ++ map (DbGrant PublisherRole) reach
+    ++ [srcObj]
 
 mkTarget : (cat : Catalogue) -> RobustPlan cat -> RootName -> String -> List (DbObject Ev) -> List ObjKey -> Target Ev
 mkTarget cat rp r label objs readByOthers =
@@ -194,6 +221,10 @@ freshTarget cat rp r label objs =
 isReplaceView : DdlChange Ev -> Bool
 isReplaceView (ReplaceView _) = True
 isReplaceView _ = False
+
+isAlterViewBarrier : DdlChange Ev -> Bool
+isAlterViewBarrier (AlterViewBarrier _) = True
+isAlterViewBarrier _ = False
 
 isDropBarrier : DdlChange Ev -> Bool
 isDropBarrier (DropStored o) = o.key == typeRelKey barrierViewIdent
@@ -330,8 +361,79 @@ checksWith pg cat rp =
                         Left _ => False
                     _ => False) ]
             Left _ => [("coordinated narrowing drafts Qsk then Ask in one verified transaction with ReplaceView", False)]
-        _ => [("fresh Qsk and Ask snapshots build for coordinated check", False)] in
+        _ => [("fresh Qsk and Ask snapshots build for coordinated check", False)]
+
+      -- 6. AlterViewBarrier: toggling security_barrier on SourceBarrierView and ConsumerBarrierView emits in-place
+      --    ALTER VIEW ... RESET (security_barrier) / SET (security_barrier = true) without DROP or CREATE OR REPLACE,
+      --    while changing both barrier AND body under the same SourceBarrierView key still fails closed.
+      qskBar0 = freshTarget cat rp qsk "qsk-bar-0" (publisherObjectsWith Barriered True "v0" (MkNonEmpty idIdent [titleIdent]))
+      qskBar1 = mkTarget cat rp qsk "qsk-bar-0" (publisherObjectsWith Barrierless True "v0" (MkNonEmpty idIdent [titleIdent])) []
+      qskBar2 = mkTarget cat rp qsk "qsk-bar-0" (publisherObjectsWith Barriered True "v0" (MkNonEmpty idIdent [titleIdent])) []
+      sourceBarrierToggleChecks = case draft pg Fresh qskBar0 noAuthorization of
+        Done (Drafted _ _ sb0) => case draft pg (Installed sb0) qskBar1 noAuthorization of
+          Done d1@(Drafted _ _ sb1) =>
+            let cs1 = draftChanges d1
+                sql1 = concatMap folderFileText (draftFiles d1) in
+            [ ("SourceBarrierView Barriered -> Barrierless drafts AlterViewBarrier (RESET security_barrier) without CREATE OR REPLACE or GRANT CREATE",
+                any isAlterViewBarrier cs1
+                  && not (any isReplaceView cs1)
+                  && isInfixOf "ALTER VIEW" sql1
+                  && isInfixOf "RESET (security_barrier)" sql1
+                  && isInfixOf "SET LOCAL ROLE" sql1
+                  && not (isInfixOf "GRANT CREATE ON SCHEMA" sql1)
+                  && not (isInfixOf "CREATE OR REPLACE VIEW" sql1))
+            , ("SourceBarrierView Barrierless -> Barriered drafts AlterViewBarrier (SET security_barrier = true)",
+                case draft pg (Installed sb1) qskBar2 noAuthorization of
+                  Done d2@(Drafted _ _ _) =>
+                    let cs2 = draftChanges d2
+                        sql2 = concatMap folderFileText (draftFiles d2) in
+                    any isAlterViewBarrier cs2
+                      && not (any isReplaceView cs2)
+                      && isInfixOf "ALTER VIEW" sql2
+                      && isInfixOf "SET (security_barrier = true)" sql2
+                  _ => False) ]
+          _ => [("SourceBarrierView Barriered -> Barrierless drafts AlterViewBarrier", False)]
+        _ => [("fresh Barriered SourceBarrierView drafts", False)]
+
+      askBar0 = freshTarget cat rp ask "ask-bar-0" (consumerObjectsWith Barriered "v0")
+      askBar1 = mkTarget cat rp ask "ask-bar-0" (consumerObjectsWith Barrierless "v0") []
+      askBar2 = mkTarget cat rp ask "ask-bar-0" (consumerObjectsWith Barriered "v0") []
+      consumerBarrierToggleChecks = case draft pg Fresh askBar0 noAuthorization of
+        Done (Drafted _ _ cb0) => case draft pg (Installed cb0) askBar1 noAuthorization of
+          Done d1@(Drafted _ _ cb1) =>
+            let cs1 = draftChanges d1
+                sql1 = concatMap folderFileText (draftFiles d1) in
+            [ ("ConsumerBarrierView Barriered -> Barrierless drafts AlterViewBarrier (RESET security_barrier) with no DROP VIEW",
+                any isAlterViewBarrier cs1
+                  && not (any isReplaceView cs1)
+                  && not (any isDropBarrier cs1)
+                  && isInfixOf "ALTER VIEW" sql1
+                  && isInfixOf "RESET (security_barrier)" sql1
+                  && not (isInfixOf "CREATE OR REPLACE VIEW" sql1))
+            , ("ConsumerBarrierView Barrierless -> Barriered drafts AlterViewBarrier (SET security_barrier = true)",
+                case draft pg (Installed cb1) askBar2 noAuthorization of
+                  Done d2@(Drafted _ _ _) =>
+                    let cs2 = draftChanges d2
+                        sql2 = concatMap folderFileText (draftFiles d2) in
+                    any isAlterViewBarrier cs2
+                      && not (any isReplaceView cs2)
+                      && not (any isDropBarrier cs2)
+                      && isInfixOf "ALTER VIEW" sql2
+                      && isInfixOf "SET (security_barrier = true)" sql2
+                  _ => False) ]
+          _ => [("ConsumerBarrierView Barriered -> Barrierless drafts AlterViewBarrier", False)]
+        _ => [("fresh Barriered ConsumerBarrierView drafts", False)]
+
+      sourceBodyAndBarrierControl = case draft pg Fresh (freshTarget cat rp qsk "src-bb-0" (sourceBodyAndBarrierChanged Barriered idIdent)) noAuthorization of
+        Done (Drafted _ _ sbb0) =>
+          let nextTarget = mkTarget cat rp qsk "src-bb-0" (sourceBodyAndBarrierChanged Barrierless titleIdent) []
+              fixedColKey = typeRelKey (sourceViewIdent "fixed-col") in
+          ("SourceBarrierView changing both barrier and SELECT body under same key still fails closed (ContentDiffers -> SnapshotsDoNotDiff)",
+            contentDiffersAt fixedColKey (diffStored (snapshotObjects sbb0) (nextObjects (Installed sbb0) nextTarget))
+              && rejectedSnapshotsDoNotDiff (draft pg (Installed sbb0) nextTarget noAuthorization))
+        _ => ("fresh SourceBarrierView body+barrier control drafts", False) in
   barrierChecks ++ [invokerCheck, sourceControlCheck] ++ sourceRetentionChecks ++ coordinatedChecks
+    ++ sourceBarrierToggleChecks ++ consumerBarrierToggleChecks ++ [sourceBodyAndBarrierControl]
 
 export
 main : IO ()

@@ -345,8 +345,8 @@ allChecks =
       c14fn = expectBeyond "Definer JudgeSource missing SELECT(engine)" ["box__internals", "box.item", "SELECT(`engine`)"]
                 (heldBy (judgeFn :: internalsPartial) [] [])
       pubView : DbObject NoBodies
-      pubView = DbView (MkViewObj (spellIn (PublishedSchema root) (Fixed WatchFloorTable)) SourceBarrierView
-                  (PublisherOwns publisherRoleRef []) (selectCols [colId, colEngine]))
+      pubView = DbView (MkViewObj (spellIn (PublishedSchema root) (Fixed WatchFloorTable)) SourceBarrierView Barriered
+                  (PublisherOwns publisherRoleRef []) (selectCols [colId, colEngine]) absurd)
       pubPartial : List (DbObject NoBodies)
       pubPartial =
         [ itemTableObj

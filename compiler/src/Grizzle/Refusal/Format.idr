@@ -1247,6 +1247,10 @@ refusalDoc (ForeignRootRead rule scope imp pub via chain) =
     <+> " from reaching foreign-root relation " <+> qual imp <+> " (publisher " <+> quoted (identNameText pub)
     <+> ") via " <+> quoted (foreignRootReachWord via) <+> foreignRootChainDoc chain
     <+> "; remove the foreign-root read, guard, cross-root foreign key, law probe or maintenance dependency, or lift " <+> qual rule
+refusalDoc (ImportJoinUnindexed rel) =
+  "this join into the imported relation " <+> qual rel
+    <+> " cannot push its join key into an index scan of its publisher's relation; bind a leading key prefix of "
+    <+> qual rel <+> " by parameters or an inner join over a pure-projection publication, or declare a scan of " <+> qual rel
 refusalDoc (NotAUserName n f) =
   Shown n <+> " is not a name: " <+> nameFaultDoc f
     <+> "; a name is ASCII letters and digits, a letter first, in runs joined by single underscores, at most 63 bytes"

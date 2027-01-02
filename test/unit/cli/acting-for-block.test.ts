@@ -98,3 +98,73 @@ export const anActingForBlockIsClassifiedByAllItsStatements = property.exhaust(b
 	kept: [],
 	kills: []
 })
+
+/** Accepted and rejected `ALTER VIEW` statements inside an acting-for block or standalone. */
+const alterViewCases = [
+	"resetBarrier",
+	"setBarrierTrue",
+	"setBarrierFalse",
+	"setInvokerTrue",
+	"renameView",
+	"extraOption"
+] as const
+
+type AlterViewCase = (typeof alterViewCases)[number]
+
+const alterViewSql = (kind: AlterViewCase): string =>
+	({
+		resetBarrier: `ALTER VIEW "__grizzle__Pub__published"."ps__v1" RESET (security_barrier);`,
+		setBarrierTrue: `ALTER VIEW "__grizzle__Pub__published"."ps__v1" SET (security_barrier = true);`,
+		setBarrierFalse: `ALTER VIEW "__grizzle__Pub__published"."ps__v1" SET (security_barrier = false);`,
+		setInvokerTrue: `ALTER VIEW "__grizzle__Pub__published"."ps__v1" SET (security_invoker = true);`,
+		renameView: `ALTER VIEW "__grizzle__Pub__published"."ps__v1" RENAME TO "ps__v2";`,
+		extraOption: `ALTER VIEW "__grizzle__Pub__published"."ps__v1" SET (security_barrier = true, security_invoker = false);`
+	})[kind]
+
+const alterViewAllowed = (kind: AlterViewCase): boolean =>
+	kind === "resetBarrier" || kind === "setBarrierTrue"
+
+const alterViewActingForSql = (kind: AlterViewCase): string =>
+	Arr.join(
+		[
+			`GRANT "r__Pub__publisher" TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;`,
+			`SET LOCAL ROLE "r__Pub__publisher";`,
+			alterViewSql(kind),
+			`RESET ROLE;`,
+			`REVOKE "r__Pub__publisher" FROM CURRENT_USER;`
+		],
+		"\n"
+	)
+
+const alterViewBox = finite<AlterViewCase>((source) => source.draw(element(alterViewCases)))
+
+export const alterViewSecurityBarrierIsAdmittedAndOtherAlterViewsRejected = property.exhaust(
+	alterViewBox,
+	{
+		needs: {},
+		situations: ["allowed", "rejected"] satisfies ReadonlyArray<Reached<"allowed" | "rejected">>,
+		check: (_, c: Case<"allowed" | "rejected">) => (kind) =>
+			Effect.sync(() => {
+				const allowed = alterViewAllowed(kind)
+				c.note(allowed ? "allowed" : "rejected")
+				assert.deepEqual(
+					parsePreFinalDdl(alterViewActingForSql(kind)),
+					allowed ? { kind: "actingForBlock", check: { kind: "alwaysRun" } } : { kind: "other" },
+					`${kind}: acting-for ALTER VIEW classification`
+				)
+				assert.deepEqual(
+					parsePreFinalDdl(alterViewSql(kind)),
+					allowed ? { kind: "createOrReplace" } : { kind: "other" },
+					`${kind}: standalone ALTER VIEW classification`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "Only ALTER VIEW ... RESET (security_barrier) and SET (security_barrier = true) are admitted as alwaysRun acting-for blocks or standalone idempotent DDL"
+		},
+		box: "alterViewCases: resetBarrier | setBarrierTrue | setBarrierFalse | setInvokerTrue | renameView | extraOption",
+		show: (kind) => kind,
+		kept: [],
+		kills: []
+	}
+)

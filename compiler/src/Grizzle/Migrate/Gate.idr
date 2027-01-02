@@ -152,6 +152,7 @@ opKindOf (MoveTypeToSchema _ _)         = SetTypeSchema
 opKindOf (SetPageFill _ _)              = SetPageFill
 opKindOf (ReplaceView _)                = ReplaceView
 opKindOf (TransferReplaceView _)        = ReplaceView
+opKindOf (AlterViewBarrier _)           = AlterViewBarrier
 opKindOf (ReplaceFunction _)            = ReplaceFunction
 opKindOf (ReplaceGrant g)               = grantKind g
 opKindOf (RevokeExecute _ _)            = RevokeOnFunction
@@ -293,6 +294,7 @@ subjectsOf (ReplaceView v)              =
   (Target, typeRelKey v.name) :: map (\k => (Source, k)) (reads (typeRelKey v.name) (DbView {ev} v))
 subjectsOf (TransferReplaceView v)      =
   (Target, typeRelKey v.name) :: map (\k => (Source, k)) (reads (typeRelKey v.name) (DbView {ev} v))
+subjectsOf (AlterViewBarrier v)         = on v.name
 subjectsOf (ReplaceFunction f)          = map (\k => (Source, k)) (reads (fnKey (fnName f)) (DbFunction {ev} f))
 subjectsOf (ReplaceGrant g)             = grantTables (grantKeyOf g)
 subjectsOf (RevokeExecute _ _)          = []
@@ -1057,6 +1059,7 @@ changeTxMode (MoveTypeToSchema _ _) = ChangeInTx Refl
 changeTxMode (SetPageFill _ _) = ChangeInTx Refl
 changeTxMode (ReplaceView _) = ChangeInTx Refl
 changeTxMode (TransferReplaceView _) = ChangeInTx Refl
+changeTxMode (AlterViewBarrier _) = ChangeInTx Refl
 changeTxMode (ReplaceFunction _) = ChangeInTx Refl
 changeTxMode (ReplaceGrant g) = ChangeInTx (grantInTransaction g)
 changeTxMode (RevokeExecute _ _) = ChangeInTx Refl
@@ -1132,10 +1135,11 @@ segmentTransactions = concatMap planTransactions
 ||| Whether a DDL operation targets a view rather than a base or stored table.
 public export
 isViewOp : DdlOpKind -> Bool
-isViewOp CreateView  = True
-isViewOp ReplaceView = True
-isViewOp DropView    = True
-isViewOp _           = False
+isViewOp CreateView       = True
+isViewOp ReplaceView      = True
+isViewOp AlterViewBarrier = True
+isViewOp DropView         = True
+isViewOp _                = False
 
 ||| The existing (live) tables a statement locks in ACCESS EXCLUSIVE mode, read directly off `Migrate.Axioms` and
 ||| `allSubjects` (excluding views, and excluding tables created earlier in the same transaction).

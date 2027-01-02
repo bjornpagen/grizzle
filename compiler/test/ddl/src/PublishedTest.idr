@@ -230,7 +230,7 @@ ordered os =
     ownerIs GateOwns _ = False
     -- the view depends on a USAGE grant to its owner
     readsThrough : List (DbObject Ev) -> DbObject Ev -> Bool
-    readsThrough objects v@(DbView (MkViewObj _ _ o _)) =
+    readsThrough objects v@(DbView (MkViewObj _ _ _ o _ _)) =
       any (\g => case g of
                    DbGrant _ (GrantUsage _ r) => ownerIs o (roleIdent r) && elem (objKey g) (objDeps v)
                    _ => False) objects

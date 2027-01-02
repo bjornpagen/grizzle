@@ -128,6 +128,7 @@ record ExternalPublication where
   recipients  : NonEmpty (RootName, IdentName)
   closedLaw   : Bool
   backing     : ExternalBacking
+  barrier     : ViewBarrier
 
 ||| An external publisher's committed publication catalog (`grizzle.interface`, version 1).
 public export
@@ -213,7 +214,13 @@ encodePlanOf (SubplanNth s n) =
   JObject [("index", JInt (cast n)), ("kind", JString "subplanNth"), ("name", JString (identText s))]
 
 encodeTarget : AdviceTarget -> Json
-encodeTarget t = JObject [("alias", JString (identText t.alias)), ("planOf", encodePlanOf t.planOf)]
+encodeTarget t =
+  let a = ("alias", JString (identText (targetAlias t)))
+      p = ("planOf", encodePlanOf (targetPlan t))
+      occ = targetOcc t in
+  if occ > 1
+    then JObject [a, ("occ", JInt (cast occ)), p]
+    else JObject [a, p]
 
 encodeInnerSide : InnerSide -> Json
 encodeInnerSide (InnerRel t) = JObject [("kind", JString "rel"), ("target", encodeTarget t)]
@@ -307,6 +314,7 @@ encodePublication p =
           , ("keys", JArray (map (\k => JArray (map natJson (neToList k))) (neToList p.keys)))
           , ("publication", JString (dottedQual p.publication))
           , ("recipients", JArray (map encodeRecipient (neToList p.recipients)))
+          , ("securityBarrier", JBool (p.barrier == Barriered))
           , ("sourceView", JString (identText p.sourceView.name)) ]
 
 ||| Canonical JSON representation of `ExternalCatalog` (`grizzle.interface`, version 1).
@@ -335,6 +343,13 @@ expectKeys at names (JObject ms) =
   if map fst ms == names then Right ms
   else failAt at ("expected object with exact keys " ++ joinBy ", " names)
 expectKeys at _ _ = failAt at "expected JSON object"
+
+expectKeysOneOf : JsonPath -> List (List String) -> Json -> Either (JsonPath, String) (List (String, Json))
+expectKeysOneOf at allowed (JObject ms) =
+  let ks = map fst ms in
+  if any (== ks) allowed then Right ms
+  else failAt at ("expected object with exact keys " ++ joinBy " or " (map (joinBy ", ") allowed))
+expectKeysOneOf at _ _ = failAt at "expected JSON object"
 
 reqField : JsonPath -> String -> List (String, Json) -> Either (JsonPath, String) Json
 reqField at k ms = case member k ms of
@@ -491,10 +506,15 @@ readPlanOf at _ = failAt at "expected planOf (outermost, subplan or subplanNth)"
 
 readTarget : JsonPath -> Json -> Either (JsonPath, String) AdviceTarget
 readTarget at v = do
-  ms <- expectKeys at ["alias", "planOf"] v
+  ms <- expectKeysOneOf at [["alias", "planOf"], ["alias", "occ", "planOf"]] v
   a <- reqField at "alias" ms >>= readTargetSqlIdent (at ++ [AtKey "alias"])
+  occ <- case member "occ" ms of
+    Found ov => do
+      n <- readBits32Val (at ++ [AtKey "occ"]) ov
+      if n >= 1 then Right n else failAt (at ++ [AtKey "occ"]) "expected positive occurrence number"
+    Missing => Right 1
   p <- reqField at "planOf" ms >>= readPlanOf (at ++ [AtKey "planOf"])
-  Right (MkAdviceTarget a p)
+  Right (mkAdviceTargetOcc a occ p)
 
 readInnerSide : JsonPath -> Json -> Either (JsonPath, String) InnerSide
 readInnerSide at (JObject [("kind", JString "rel"), ("target", t)]) =
@@ -615,7 +635,9 @@ readKeyPositions colCount at v = do
 
 readPublication : RootName -> JsonPath -> Json -> Either (JsonPath, String) ExternalPublication
 readPublication root at v = do
-  ms <- expectKeys at ["backing", "closedLaw", "columns", "definition", "keys", "publication", "recipients", "sourceView"] v
+  ms <- expectKeysOneOf at
+          [ ["backing", "closedLaw", "columns", "definition", "keys", "publication", "recipients", "securityBarrier", "sourceView"]
+          , ["backing", "closedLaw", "columns", "definition", "keys", "publication", "recipients", "sourceView"] ] v
   backing <- reqField at "backing" ms >>= readBacking (at ++ [AtKey "backing"])
   closedLaw <- reqField at "closedLaw" ms >>= readBool (at ++ [AtKey "closedLaw"])
   cols <- reqField at "columns" ms >>= readNonEmptyArr (at ++ [AtKey "columns"]) readColumn
@@ -623,12 +645,20 @@ readPublication root at v = do
   keys <- reqField at "keys" ms >>= readNonEmptyArr (at ++ [AtKey "keys"]) (readKeyPositions (neLength cols))
   pub <- reqField at "publication" ms >>= readQualName (at ++ [AtKey "publication"])
   recs <- reqField at "recipients" ms >>= readNonEmptyArr (at ++ [AtKey "recipients"]) readRecipient
+  barrier <- case member "securityBarrier" ms of
+    Found sb => do
+      b <- readBool (at ++ [AtKey "securityBarrier"]) sb
+      case (backing, b) of
+        (ExtDerived _ _ _, False) =>
+          failAt (at ++ [AtKey "securityBarrier"]) "derived publications must keep securityBarrier = true"
+        _ => Right (if b then Barriered else Barrierless)
+    Missing => Right Barriered
   svText <- reqField at "sourceView" ms >>= readStr (at ++ [AtKey "sourceView"])
   let expectedSv = spellIn (PublishedSchema root) (Content SourceContent (sourceViewName root pub def))
   if svText /= identText expectedSv.name
     then failAt (at ++ [AtKey "sourceView"])
            ("sourceView " ++ svText ++ " does not match computed content name " ++ identText expectedSv.name)
-    else Right (MkExternalPublication pub def expectedSv cols keys recs closedLaw backing)
+    else Right (MkExternalPublication pub def expectedSv cols keys recs closedLaw backing barrier)
 
 distinctPubNames : List ExternalPublication -> Bool
 distinctPubNames ps =

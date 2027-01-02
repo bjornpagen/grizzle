@@ -532,11 +532,12 @@ data RelSource : {0 r : Roster} -> (fv : Nat) -> Type where
   ||| A set-returning builtin's rows, `ROWS FROM (...) AS g_<occurrence>(columns)` joined below the relations its
   ||| arguments read (its access's `needs`), so it stands only on the inner side of a join below them.
   BuiltinRows : (occurrence : OccId) -> (call : (BuiltinCall r)) -> RelSource {r} fv
-  ||| An imported relation, read through the calling principal's barrier `view` as `view AS g_<occurrence>`: PostgreSQL
-  ||| keeps the security_barrier view a subplan named g_<occurrence>, pushes the read's leakproof predicates into it, and
-  ||| flattens the publisher's source view under it, so the publisher's relation is scanned there as g__0 in subplan
-  ||| `view.name` (the barrier view's body alias). `read` is how that scan is advised.
-  ImportView : (occurrence : OccId) -> (relation : QualName) -> (view : QualIdent) -> (read : ImportRead relation) -> RelSource {r} fv
+  ||| An imported relation, read through the calling principal's view as `view AS g_<occurrence>`: when `barrier` is
+  ||| `Barriered`, PostgreSQL keeps the `security_barrier` view a subquery named `g_<occurrence>` and pushes only
+  ||| leakproof local/lateral predicates into it; when `barrier` is `Barrierless` (pure column-projection views),
+  ||| PostgreSQL pulls up both views and pushes join keys directly into the publisher's B-tree index. `read` is how
+  ||| that scan is advised.
+  ImportView : (occurrence : OccId) -> (relation : QualName) -> (view : QualIdent) -> (read : ImportRead relation) -> (barrier : ViewBarrier) -> RelSource {r} fv
   ||| A scan of an enclosing statement's hoisted `MkSharedLet` CTE `cte`, aliased uniquely as `g_<occurrence>`:
   ||| printed `FROM q_<cte> AS g_<occurrence>`, its columns named by the CTE's output heading labels; `carriesParent`
   ||| is true when the CTE reads parent rows and exposes `nestOrdinal` under `ModeCarryParents`.
@@ -599,8 +600,9 @@ data ScanFor : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -
   FencedScan : ScanFor {r} ip (FencedRel sig fence)
   ||| A builtin's rows, by a function scan of its call under each row of the relations it needs.
   FunctionScan : ScanFor {r} ip (BuiltinRows occurrence call)
-  ||| An imported relation's barrier view, its plan the publisher's under the read's pushed predicates.
-  ViewScan : ScanFor {r} ip (ImportView occurrence relation view read)
+  ||| An imported relation's view, carrying the leading key-prefix equality count (`0` for whole-import scans) so
+  ||| `accessMinUnboundedEq` ranks unbounded partial-prefix import scans symmetrically with local table index scans.
+  ViewScan : (eqCount : Nat) -> ScanFor {r} ip (ImportView occurrence relation view read barrier)
   ||| A scan of a hoisted materialized `Let` CTE, carrying the CTE body's planned worst-case growth class.
   CteScan : (growth : Growth) -> ScanFor {r} ip (CteRel occurrence cte carriesParent)
 
@@ -611,7 +613,7 @@ liftSource _ (TableRel o rg s) = TableRel o rg s
 liftSource _ (ArrayRows o rs) = ArrayRows o rs
 liftSource g (FencedRel sig f) = FencedRel sig (g f)
 liftSource _ (BuiltinRows o c) = BuiltinRows o c
-liftSource _ (ImportView o q v rg) = ImportView o q v rg
+liftSource _ (ImportView o q v rg b) = ImportView o q v rg b
 liftSource _ (CteRel o c p) = CteRel o c p
 
 ||| A scan of a source, of that source read at another region's fences.
@@ -622,7 +624,7 @@ liftScan _ (WholeScan d) = WholeScan d
 liftScan _ ValuesScan = ValuesScan
 liftScan _ FencedScan = FencedScan
 liftScan _ FunctionScan = FunctionScan
-liftScan _ ViewScan = ViewScan
+liftScan _ (ViewScan eq) = ViewScan eq
 liftScan _ (CteScan gr) = CteScan gr
 
 ||| How an access's own seek keys (independent of `needs`) are dynamically pinned:
@@ -857,7 +859,7 @@ export
 scanCoverageFor : (src : RelSource {r} fv) -> ScanFor {r} ip src -> ScanCoverage
 scanCoverageFor _ (WholeScan _) = ScansWhole
 scanCoverageFor _ (IndexScan ts) = if ts.shape == IndexWalk then ScansWhole else ScansBounded
-scanCoverageFor (ImportView _ _ _ rd) ViewScan = if isWholeImportRead rd then ScansWhole else ScansBounded
+scanCoverageFor (ImportView _ _ _ rd _) (ViewScan _) = if isWholeImportRead rd then ScansWhole else ScansBounded
 scanCoverageFor _ _ = ScansBounded
 
 ||| THE ONE UNIFIED PIN DECISION shared by the planner (`Plan.Rel`, `Plan.Enumerate`), the plan checker
@@ -898,14 +900,15 @@ accessPinLevel env relLevel src a =
 ||| The class of one probe of an access: its work is the rows it visits, whatever its output. A fenced scan's class is
 ||| its fence plan's, which the caller passes.
 export
-accessGrowth : Growth -> Access {r} ip n source -> Growth
-accessGrowth fenceGrowth a =
+accessGrowth : Growth -> (src : RelSource {r} fv) -> Access {r} ip n src -> Growth
+accessGrowth fenceGrowth src a =
+  let cov = scanCoverageFor src a.scan in
   case a.scan of
     FencedScan => fenceGrowth
     CteScan gr => gr
     FunctionScan => if isBounded a.visits then OConst else OOutputSeek
     ValuesScan => OConst
-    ViewScan => if isBounded a.visits then OConst else OFullScan
+    ViewScan _ => if isBounded a.visits then OConst else case cov of { ScansWhole => OFullScan; ScansBounded => OOutputSeek }
     WholeScan _ => OFullScan
     IndexScan ts => case ts.index.indexKind of
       GinIndexKind _ _ => OOutputSeek
@@ -916,7 +919,7 @@ accessGrowth fenceGrowth a =
         FilteredSeek => if isBounded a.visits then OLogSeek else OFullScan
         IndexWalk => OFullScan
 
-||| Least equality-prefix count of an unbounded table scan (`Nothing` for bounded scans or non-table sources).
+||| Least equality-prefix count of an unbounded table or import scan (`Nothing` for bounded scans or non-table sources).
 export
 accessMinUnboundedEq : Access {r} ip n source -> Maybe Nat
 accessMinUnboundedEq a =
@@ -924,13 +927,15 @@ accessMinUnboundedEq a =
   else case a.scan of
     IndexScan ts => Just ts.eqCount
     WholeScan _ => Just 0
+    ViewScan eq => Just eq
     _ => Nothing
 
-||| Equality-prefix count of an index scan (`0` for non-index scans).
+||| Equality-prefix count of an index or import scan (`0` for non-indexed scans).
 export
 accessEqCount : Access {r} ip n source -> Nat
 accessEqCount a = case a.scan of
   IndexScan ts => ts.eqCount
+  ViewScan eq => eq
   _ => 0
 
 ||| Whether the scan reads heap pages beside the index.
@@ -942,7 +947,7 @@ fetchesHeap a = case a.scan of
   ValuesScan => False
   FunctionScan => False
   FencedScan => False
-  ViewScan => False
+  ViewScan _ => False
   CteScan _ => False
 
 ||| Whether the access scans a GIN index (a bitmap heap scan, never an ordered B-tree walk).
@@ -955,7 +960,7 @@ isGinAccess a = case a.scan of
   WholeScan _ => False
   ValuesScan => False
   FencedScan => False
-  ViewScan => False
+  ViewScan _ => False
   FunctionScan => False
   CteScan _ => False
 
@@ -969,7 +974,7 @@ isTrigramAccess a = case a.scan of
   WholeScan _ => False
   ValuesScan => False
   FencedScan => False
-  ViewScan => False
+  ViewScan _ => False
   FunctionScan => False
   CteScan _ => False
 
@@ -984,7 +989,7 @@ restorable a = case a.scan of
   WholeScan _ => False
   ValuesScan => False
   FencedScan => False
-  ViewScan => False
+  ViewScan _ => False
   FunctionScan => False
   CteScan _ => False
 
@@ -1232,6 +1237,7 @@ record ImportProbe (0 r : Roster) where
   pred : (PredRef r)
   visits : CardBound
   pin : AccessPin
+  barrier : ViewBarrier
 
 ||| An existence test reading none of its region's relations: over one local relation by its key seek (SeekProbe), over
 ||| one imported relation through its barrier view (ImportProbe), or over an inner side of several relations, nested
@@ -1984,7 +1990,7 @@ largerBound a b = case compareBound a b of
 public export
 data MarkSql : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
   MarkBySeek : (occurrence : OccId) -> (relation : QualName) -> (table : QualIdent) -> (seek : TableSeek ip relation) -> MarkSql ip
-  MarkByImport : (occurrence : OccId) -> (relation : QualName) -> (view : QualIdent) -> (read : ImportRead relation) -> MarkSql ip
+  MarkByImport : (occurrence : OccId) -> (relation : QualName) -> (view : QualIdent) -> (read : ImportRead relation) -> (barrier : ViewBarrier) -> MarkSql ip
   MarkOfShared : (shared : PlanName) -> MarkSql ip
 
 ||| The output columns a statement prints, each a (Spell r) (its predicates are held where they are applied, (PredRef r)),
@@ -2009,6 +2015,7 @@ data Mismatch
   | MethodNotViable JoinMethod
   | ProbeUnbound Nat
   | JoinParamsUnreachable (List Nat)
+  | ImportSeekUnpushed Nat
 
 insertNat : Nat -> List Nat -> List Nat
 insertNat x [] = [x]
@@ -2177,9 +2184,13 @@ paramsReachable rg s p =
 ||| outer sides of the nested loops above it), with every predicate application collected for the count check.
 mismatchesBelow : (rg : JoinRegion {r} ip fv n) -> RelSet n -> JoinPlan {r} rg -> (List Mismatch, List Nat)
 mismatchesBelow rg avail (Scan rel k) =
-  let a = (accessOf rg rel k).access in
-    ( (if subsetOf a.needs avail then [] else [ProbeUnbound (finToNat rel)])
-    , map (\l => l.pred.ord) (filter (\l => l.rel == rel) rg.locals) )
+  let a = (accessOf rg rel k).access
+      unbound = if subsetOf a.needs avail then [] else [ProbeUnbound (finToNat rel)]
+      barrierUnpushed = case (index rel rg.rels).source of
+        ImportView _ _ _ _ Barriered => if isNone a.needs then [] else [ImportSeekUnpushed (finToNat rel)]
+        _ => []
+   in ( unbound ++ barrierUnpushed
+      , map (\l => l.pred.ord) (filter (\l => l.rel == rel) rg.locals) )
 mismatchesBelow rg avail (Join m sh ps o i) =
   let so = relsOf o
       si = relsOf i
@@ -2718,7 +2729,7 @@ checkRegionPlan env ctePins fCheck here rp =
                       IsPinned => []
                       IsUnpinned => [MkUnpinnedBlock here relName (scanUnpinnedReason a.scan a.pin)] in
           (setLvl rel lv (const PinUnpinned), resPin, bad, [])
-        ImportView _ relName _ _ =>
+        ImportView _ relName _ _ _ =>
           let lv = accessPinLevel env availLvl rr.source a
               resPin = dynOwnPin lv a.pin
               bad = case pinStatus lv of
@@ -2913,7 +2924,7 @@ fenceLevelOf {fv = S k} env (fs :< fp) f provHere =
       let levels = regionPinLevelsWith rEnv (const PinUnpinned) earl rg (allRels w)
           hasBadRel = any (\i => case (index i rg.rels).source of
                         TableRel _ _ _ => case pinStatus (index i levels) of { IsPinned => False; IsUnpinned => True }
-                        ImportView _ _ _ _ => case pinStatus (index i levels) of { IsPinned => False; IsUnpinned => True }
+                        ImportView _ _ _ _ _ => case pinStatus (index i levels) of { IsPinned => False; IsUnpinned => True }
                         _ => False) (everyRel w)
           hasBadProbe = not (isNil (checkConstProbes rEnv JudgeTopBlock rg.probes)) in
       if hasBadRel || hasBadProbe then PinUnpinned
@@ -2949,7 +2960,7 @@ regionPinOracle {n} rg laid = MkRegionPinOracle $ \env =>
                     TableRel _ q _ => case pinStatus (index i levels) of
                       IsPinned => []
                       IsUnpinned => [(q, accessesUnpinnedReason (neToList rr.accesses))]
-                    ImportView _ q _ _ => case pinStatus (index i levels) of
+                    ImportView _ q _ _ _ => case pinStatus (index i levels) of
                       IsPinned => []
                       IsUnpinned => [(q, UnpinnedScan)]
                     _ => []) (everyRel n)
@@ -3004,7 +3015,7 @@ liftScanFor _ (WholeScan d) = Found (WholeScan d)
 liftScanFor _ ValuesScan = Found ValuesScan
 liftScanFor _ FencedScan = Found FencedScan
 liftScanFor _ FunctionScan = Found FunctionScan
-liftScanFor _ ViewScan = Found ViewScan
+liftScanFor _ (ViewScan eq) = Found (ViewScan eq)
 liftScanFor _ (CteScan gr) = Found (CteScan gr)
 
 liftAccess : SeekLifter ip1 ip2 -> Access {r} ip1 n src -> Lookup (Access {r} ip2 n src)
@@ -3052,7 +3063,7 @@ liftConstProbe _ (ByShared pr nm) = Found (ByShared pr nm)
 
 liftMarkSql : SeekLifter ip1 ip2 -> MarkSql ip1 -> Lookup (MarkSql ip2)
 liftMarkSql l (MarkBySeek occ rel tbl sk) = mapLookup (MarkBySeek occ rel tbl) (l.liftTableSeek sk)
-liftMarkSql _ (MarkByImport occ rel v rd) = Found (MarkByImport occ rel v rd)
+liftMarkSql _ (MarkByImport occ rel v rd b) = Found (MarkByImport occ rel v rd b)
 liftMarkSql _ (MarkOfShared nm) = Found (MarkOfShared nm)
 
 liftRegionSql : SeekLifter ip1 ip2 -> RegionSql {r} ip1 -> Lookup (RegionSql {r} ip2)

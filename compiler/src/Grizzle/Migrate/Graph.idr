@@ -228,6 +228,43 @@ isPublishedSourceView o = case (o.kind, o.key) of
   (KView, TypeRelKey q) => isPublishedSchema (catalogText q.schema) && contentIn PublishedSpace q.name
   _ => False
 
+-- Strip ` WITH (security_barrier = true)` immediately before the view header's ` AS ` in a `CREATE VIEW ` statement.
+-- Stops at the first ` AS ` so a SQL string literal inside the view's SELECT body can never be rewritten.
+stripBarrierOpt : String -> String
+stripBarrierOpt s = case stripPrefixChars (unpack "CREATE VIEW ") (unpack s) of
+  Nothing => s
+  Just rest => "CREATE VIEW " ++ pack (go rest)
+  where
+    stripPrefixChars : List Char -> List Char -> Maybe (List Char)
+    stripPrefixChars [] ys = Just ys
+    stripPrefixChars (_ :: _) [] = Nothing
+    stripPrefixChars (x :: xs) (y :: ys) = if x == y then stripPrefixChars xs ys else Nothing
+
+    go : List Char -> List Char
+    go [] = []
+    go cs@(c :: rest) =
+      case stripPrefixChars (unpack " WITH (security_barrier = true) AS ") cs of
+        Just after => unpack " AS " ++ after
+        Nothing =>
+          case stripPrefixChars (unpack " AS ") cs of
+            Just _ => cs
+            Nothing => c :: go rest
+
+||| True iff `a` and `b` are the same `KView` (identical key, deps, drop, and owner) differing solely in the presence
+||| of `WITH (security_barrier = true)` on the `CREATE VIEW` header.
+export
+onlyBarrierOptionChanged : StoredObject -> StoredObject -> Bool
+onlyBarrierOptionChanged a b =
+  case (a.kind, b.kind) of
+    (KView, KView) =>
+      a.key == b.key
+        && a.deps == b.deps
+        && a.drop == b.drop
+        && ownerKey a.owner == ownerKey b.owner
+        && neToList a.statements /= neToList b.statements
+        && map stripBarrierOpt (neToList a.statements) == map stripBarrierOpt (neToList b.statements)
+    _ => False
+
 filledTableKeys : List StoredObject -> TotalMap ObjKey ()
 filledTableKeys = foldl (\m, o => case o of
   MkStoredObject k KTable _ _ _ (TableParts _ _ _ _ (TableFilled _)) _ _ _ => insertMap k () m
@@ -243,7 +280,7 @@ mergeContent allowMovedSourceViews filled (o :: olds) (n :: news) =
     EQ => let (vs, cs, fs) = mergeContent allowMovedSourceViews filled olds news in
           if sameObject o n && kindTag o.kind == kindTag n.kind then (vs, cs, fs)
           else if isPublishedSourceView o && isPublishedSourceView n
-                  && (allowMovedSourceViews || readsFilled o || readsFilled n)
+                  && (allowMovedSourceViews || readsFilled o || readsFilled n || onlyBarrierOptionChanged o n)
             then (Changed o n :: vs, cs, fs)
           else (vs, cs, ContentDiffers o.key :: fs)
   where

@@ -27,7 +27,7 @@ view : QualIdent -> Bool -> ViewObj
 view n b =
   let item = SelectExpr (ELit (LitBool b)) (Labelled (spell (Alias 0)))
       body = MkSelectCore SelectAll (item ::: []) [] NoWhere [] NoHaving in
-  MkViewObj n InvokerView InstallerOwns (MkSelectStmt [] (BodySingle body) [] NoLimit NoOffset)
+  MkViewObj n InvokerView Barriered InstallerOwns (MkSelectStmt [] (BodySingle body) [] NoLimit NoOffset) absurd
 
 stored : QualIdent -> Bool -> StoredObject
 stored n b = storedOf {ev = Ev} (DbView (view n b))

@@ -329,27 +329,32 @@ leafCandWithRows : (rg : JoinRegion {r} ip fv n) -> List (List (SortKey n)) -> V
 leafCandWithRows rg ints fenceAlts i k rows =
   let ra = accessOf rg i k
       a = ra.access
-      plan = Scan i k
-      own = degreeOf i a
-      pk = ScanKey (finToNat i) (accessNumber k)
-      om = orderMaskOf ints a.order
-      rest = restorableInner rg plan
-      matCte = case ra.rel.source of
-                 FencedRel sig _ => sig.kind == MaterializedCte
-                 CteRel _ _ _ => True
-                 _ => False
-      ld = MkLead a.needs (isGinAccess a || not (isBounded a.visits))
-      s1 = single i
-      mk = \sz, c, ch => MkCand plan s1 a.needs noRels s1 rows sz (hashSizes sz.sizes) a.order om rest matCte ld pk (growthRank c.growth) c ch
-   in case ra.rel.source of
-        FencedRel _ f => let fcs = index f fenceAlts in
-          zipWith (\j, fc => mk (monomialOf (FenceRows (finToNat f) j) rows) (fencedCost rows i k (finToNat f) j fc) [(finToNat f, j)])
-            (natsBelow (length fcs)) fcs
-        _ =>
-          let g = accessGrowth OConst a
-              minEq = accessMinUnboundedEq a
-           in [mk (monomialOf own rows) (MkPlanCost g (largerBound a.visits rows) minEq (oneWork (monomialOf own a.visits)) 0 (if g == OFullScan then 1 else 0) 0
-                     (if fetchesHeap a then 1 else 0) 0 0 pk) []]
+      blockedBarrier = case ra.rel.source of
+                         ImportView _ _ _ _ Barriered => not (isNone a.needs)
+                         _ => False in
+  if blockedBarrier then []
+  else
+    let plan = Scan i k
+        own = degreeOf i a
+        pk = ScanKey (finToNat i) (accessNumber k)
+        om = orderMaskOf ints a.order
+        rest = restorableInner rg plan
+        matCte = case ra.rel.source of
+                   FencedRel sig _ => sig.kind == MaterializedCte
+                   CteRel _ _ _ => True
+                   _ => False
+        ld = MkLead a.needs (isGinAccess a || not (isBounded a.visits))
+        s1 = single i
+        mk = \sz, c, ch => MkCand plan s1 a.needs noRels s1 rows sz (hashSizes sz.sizes) a.order om rest matCte ld pk (growthRank c.growth) c ch
+     in case ra.rel.source of
+          FencedRel _ f => let fcs = index f fenceAlts in
+            zipWith (\j, fc => mk (monomialOf (FenceRows (finToNat f) j) rows) (fencedCost rows i k (finToNat f) j fc) [(finToNat f, j)])
+              (natsBelow (length fcs)) fcs
+          _ =>
+            let g = accessGrowth OConst ra.rel.source a
+                minEq = accessMinUnboundedEq a
+             in [mk (monomialOf own rows) (MkPlanCost g (largerBound a.visits rows) minEq (oneWork (monomialOf own a.visits)) 0 (if g == OFullScan then 1 else 0) 0
+                       (if fetchesHeap a then 1 else 0) 0 0 pk) []]
 
 ||| The candidates scanning relation `i` by its access number `k`: one, or for a fenced scan one per alternative of
 ||| its fence's frontier (`fenceAlts`, one per fence the region may read).
@@ -1162,6 +1167,9 @@ data FenceRefusal : Type where
   ||| An edge whose relations all landed on one parent relation (an internal error: an edge inside one cluster leaves
   ||| the parent).
   EdgeSidesMet : List Nat -> FenceRefusal
+  ||| A `security_barrier` imported view whose index seek depends on another relation could not be isolated into a
+  ||| `PerRow` `LATERAL` fence (e.g. touching a semijoin/antijoin or cyclic dependency).
+  UnpushedBarrierImport : Nat -> FenceRefusal
 
 ||| Where each relation of the region lands in the parent: its cluster's position, one table built once.
 landingOf : {n : Nat} -> Vect m (Cluster n) -> Either FenceRefusal (Vect n (Fin m))
@@ -1556,6 +1564,12 @@ groundedLateral seeding fenceLvl rg cl c bs =
         if andB (subsetOf (sideSet r) c) (andB (not (isNone out)) (subsetOf out elig)) then [b.edge] else []
       _ => []
 
+||| How a cluster is built as a fence: ordinary clustering (`NotPerRow`), or a `PerRow` `LATERAL` fence isolating a
+||| single `Barriered` import behind its ready upstream providers and boundary `InnerEdge`s (`PerRowFence`).
+data PerRowSpec : {0 r : Roster} -> Nat -> Type where
+  NotPerRow : PerRowSpec {r} n
+  PerRowFence : (providers : RelSet n) -> (inlinedEdges : List (Edge {r} n)) -> PerRowSpec {r} n
+
 ||| Fence the cluster of relations `ms` (ascending; `c` as a set) of `r` as the fence after the `lv` laid (the region's own
 ||| fences at `lift`), named `nm`, its relations landing in the parent at `land`: tested when it is an existence test's
 ||| whole inner side (its one boundary edge the test), materialized when self-grounded and bounded alone (key-bound),
@@ -1565,9 +1579,9 @@ groundedLateral seeding fenceLvl rg cl c bs =
 ||| tested fence's providers are its test's outer side and every relation outside it an access of its relations reads, so
 ||| it keeps every access of every relation (a test's inner side is keyed by its outer row): no relation of it is left
 ||| without one.
-buildFence : {n, m, k, lv, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> (perRow : Bool) -> JoinRegion {r} ip fv n -> List (Cluster n) -> Vect m (Cluster n) -> Vect n (Fin m) -> (Fin fv -> Fin lv)
+buildFence : {n, m, k, lv, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> PerRowSpec {r} n -> JoinRegion {r} ip fv n -> List (Cluster n) -> Vect m (Cluster n) -> Vect n (Fin m) -> (Fin fv -> Fin lv)
              -> PlanName -> Vect k (Fin n) -> Either FenceRefusal (Built {r} ip lv m)
-buildFence {r} seeding fenceLvl perRow rg cl cs land lift nm ms =
+buildFence {r} seeding fenceLvl perRowSpec rg cl cs land lift nm ms =
   let f = form
       provs = providersOf f
       knd = kindOf f
@@ -1640,31 +1654,33 @@ buildFence {r} seeding fenceLvl perRow rg cl cs land lift nm ms =
     probed : List (Bounding {r} n) -> FenceForm {r} n
     probed es =
       let selfOk = groundedFor seeding fenceLvl rg c noRels in
-      if andB (not perRow) (andB selfOk (isBounded (rg.rowsOf c noRels)))
+      if andB selfOk (isBounded (rg.rowsOf c noRels))
         then MaterializedForm
-        else case probesOf (map (\b => probeOf perRow rg cl c b.edge) es) of
+        else case probesOf (map (\b => probeOf False rg cl c b.edge) es) of
                Found (p :: ps) =>
                  let lProvs = foldl (\acc, x => union acc x.outside) noRels (p :: ps) in
-                 if orB perRow (andB (groundedFor seeding fenceLvl rg c lProvs) (subsetOf lProvs (reachedFor seeding fenceLvl rg (without (allRels n) c) noRels)))
+                 if andB (groundedFor seeding fenceLvl rg c lProvs) (subsetOf lProvs (reachedFor seeding fenceLvl rg (without (allRels n) c) noRels))
                    then LateralForm (p ::: ps)
                    else fallbackForm selfOk es
                _ => fallbackForm selfOk es
       where
         fallbackForm : Bool -> List (Bounding {r} n) -> FenceForm {r} n
         fallbackForm selfOk bs =
-          if andB (not perRow) selfOk
+          if selfOk
             then MaterializedForm
             else case groundedLateral seeding fenceLvl rg cl c bs of
                    Found (provs, ies) => GroundedLateralForm provs ies
                    Missing => MaterializedForm
 
     form : FenceForm {r} n
-    form = case boundary of
-      [] => MaterializedForm
-      [b] => case testedBy c b.edge of
-        Found (j, outer, p) => TestedForm j outer p
-        Missing => probed [b]
-      es => probed es
+    form = case perRowSpec of
+      PerRowFence provs ies => GroundedLateralForm provs ies
+      NotPerRow => case boundary of
+        [] => MaterializedForm
+        [b] => case testedBy c b.edge of
+          Found (j, outer, p) => TestedForm j outer p
+          Missing => probed [b]
+        es => probed es
 
     kindOf : FenceForm {r} n -> FenceKind
     kindOf (TestedForm _ _ _) = TestedOffsetZero
@@ -1778,27 +1794,28 @@ record Laid {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (start : N
 
 ||| The parent laid out from its clusters, in order, after the `lv` fences `env` (the region's own at `lift`): a cluster
 ||| of one relation keeps it (its accesses landed), a larger one becomes the next fence, read by its position.
-layClusters : {n, m, fv, lv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> PlanName -> (rg : JoinRegion {r} ip fv n) -> List (Cluster n) -> Vect m (Cluster n)
+layClusters : {n, m, fv, lv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> PlanName -> (Fin n -> PerRowSpec {r} n)
+              -> (rg : JoinRegion {r} ip fv n) -> List (Cluster n) -> Vect m (Cluster n)
               -> Vect n (Fin m) -> Tele (Fence {r} ip) lv -> (Fin fv -> Fin lv) -> Vect j (Fin m, Cluster n)
               -> Either FenceRefusal (Laid {r} ip lv m j)
-layClusters _ _ _ _ _ _ _ env _ [] = Right (MkLaid env id [] [] [])
-layClusters {j = S k} seeding fenceLvl firstName rg cl cs land env lift ((pos, cluster) :: rest) =
+layClusters _ _ _ _ _ _ _ _ env _ [] = Right (MkLaid env id [] [] [])
+layClusters {j = S k} seeding fenceLvl firstName specOf rg cl cs land env lift ((pos, cluster) :: rest) =
   case cluster of
-    Alone i => case layClusters seeding fenceLvl firstName rg cl cs land env lift rest of
+    Alone i => case layClusters seeding fenceLvl firstName specOf rg cl cs land env lift rest of
       Left why => Left why
       Right l => case reRel (l.liftFrom . lift) (\x => Right (index x land)) (landSet cs) noRels (relAt rg i) (relAt rg i).accesses of
         Left why => Left why
         Right kept => Right (MkLaid l.fences l.liftFrom (kept :: l.rels) l.inlined l.lateral)
-    Together s => fenced False s
-    PerRow i => fenced True (single i)
+    Together s => fenced NotPerRow s
+    PerRow i => fenced (specOf i) (single i)
   where
-    -- the cluster `s` as the next fence, read by the parent at `pos`: per row of its providers (`perRow`, an import's
-    -- probe), or as its form decides
-    fenced : Bool -> RelSet n -> Either FenceRefusal (Laid {r} ip lv m (S k))
-    fenced perRow s =
-      case buildFence seeding fenceLvl perRow rg cl cs land lift (MkPlanName (firstName.planNumber + fromInteger (natToInteger lv))) (fromList (members s)) of
+    -- the cluster `s` as the next fence, read by the parent at `pos`: per row of its providers (`PerRowFence`, an
+    -- import's probe), or as its form decides (`NotPerRow`)
+    fenced : PerRowSpec {r} n -> RelSet n -> Either FenceRefusal (Laid {r} ip lv m (S k))
+    fenced prSpec s =
+      case buildFence seeding fenceLvl prSpec rg cl cs land lift (MkPlanName (firstName.planNumber + fromInteger (natToInteger lv))) (fromList (members s)) of
         Left why => Left why
-        Right b => case layClusters seeding fenceLvl firstName rg cl cs land (env :< b.fence) (weaken . lift) rest of
+        Right b => case layClusters seeding fenceLvl firstName specOf rg cl cs land (env :< b.fence) (weaken . lift) rest of
           Left why => Left why
           Right l =>
             let prel = MkRegionRel (FencedRel (sigOf b.fence) (l.liftFrom last)) (fenceOutput b.fence) b.fence.exposes
@@ -1809,13 +1826,14 @@ layClusters {j = S k} seeding fenceLvl firstName rg cl cs land env lift ((pos, c
 ||| One round over the clusters `cs` of `r`: the region over its clusters, a fence per cluster of two or more
 ||| relations, the edges inside a cluster and those a lateral fence applies leaving the parent, each lateral fence
 ||| joined to its providers.
-roundOver : {n, m, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> PlanName -> (rg : JoinRegion {r} ip fv n) -> Tele (Fence {r} ip) fv -> List (Cluster n) -> Vect m (Cluster n)
-            -> Either FenceRefusal (Round {r} rg)
-roundOver {r} seeding fenceLvl firstName rg done cl cs =
+roundOverWith : {n, m, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> PlanName -> (Fin n -> PerRowSpec {r} n)
+                -> (rg : JoinRegion {r} ip fv n) -> Tele (Fence {r} ip) fv -> List (Cluster n) -> Vect m (Cluster n)
+                -> Either FenceRefusal (Round {r} rg)
+roundOverWith {r} seeding fenceLvl firstName specOf rg done cl cs =
   case landingOf cs of
     Left why => Left why
     Right land =>
-      case layClusters seeding fenceLvl firstName rg cl cs land done id (zip (Data.Vect.allFins m) cs) of
+      case layClusters seeding fenceLvl firstName specOf rg cl cs land done id (zip (Data.Vect.allFins m) cs) of
         Left why => Left why
         Right laid =>
           let landF = \x => Right (index x land)
@@ -1967,10 +1985,10 @@ clusters seeding fenceLvl cap rg =
     lateralOk : List (Cluster n) -> RelSet n -> Bool
     lateralOk cs' s = andB (respectsTests rg s) (allValid cs')
 
-||| One round: the region's clusters fenced (roundOver).
+||| One round: the region's clusters fenced (roundOverWith).
 fenceRound : {n, fv : Nat} -> FenceSeeding -> (Fin fv -> PinLevel -> PinLevel) -> PlanName -> (rg : JoinRegion {r} ip fv n) -> Tele (Fence {r} ip) fv -> Either FenceRefusal (Round {r} rg)
 fenceRound seeding fenceLvl firstName rg done =
-  let cl = clusters seeding fenceLvl joinProblemCap rg in roundOver seeding fenceLvl firstName rg done cl (fromList cl)
+  let cl = clusters seeding fenceLvl joinProblemCap rg in roundOverWith seeding fenceLvl firstName (const NotPerRow) rg done cl (fromList cl)
 
 ||| Under `PinSeeding env`, keep only accesses admitted by the ONE unified `Plan.Node.accessPinLevel` rule under
 ||| `env` and `fenceLvl` on every relation reachable at `PinConst` or `PinDyn`, so DPhyp never chooses an unpinned
@@ -1999,45 +2017,158 @@ preferPinnedRegion env fenceLvl rg@(MkJoinRegion out rOf rels es ls cs ps wt lim
 importClusters : {n : Nat} -> List (Fin n) -> List (Cluster n)
 importClusters probed = map (\i => if elem i probed then PerRow i else Alone i) (everyRel n)
 
-||| The imports of a region read per row of another relation, each fenced alone (PerRow): every access of one needs a
-||| relation outside it (Plan.Rel's probe of its key by that relation's row), and every edge reaching it is a probe from
-||| relations the parent keeps as themselves, so the fence's providers are joined before it and its key is its own qual.
-probedImports : {n : Nat} -> JoinRegion {r} ip fv n -> List (Fin n)
-probedImports rg =
-  let candidates = filter perRowImport (everyRel n)
-      cl = importClusters candidates
-   in filter (\i => case boundaryOf (single i) rg.edges of
-                      [] => False
-                      bs => all (\b => isFound (probeOf True rg cl (single i) b.edge)) bs) candidates
+||| Whether relation `i` is a `Barriered` imported view carrying any access whose seek needs another relation.
+isBarrieredProbedImport : {n : Nat} -> JoinRegion {r} ip fv n -> Fin n -> Bool
+isBarrieredProbedImport rg i = case (index i rg.rels).source of
+  ImportView _ _ _ _ Barriered => any (\a => not (isNone a.needs)) (neToList (index i rg.rels).accesses)
+  _ => False
+
+||| First `Barriered` imported view in `rg` that still has an access needing another relation.
+unpushedBarrierImport : {n : Nat} -> JoinRegion {r} ip fv n -> Lookup (Fin n)
+unpushedBarrierImport rg = findFirst (isBarrieredProbedImport rg) (everyRel n)
+
+||| For a `Barriered` imported view `i`, find either:
+||| 1. a single enclosing `SemiEdge`/`AntiEdge` whose whole inner side is `single i` (`TestedForm` / `TestedOffsetZero`
+|||    fence, returning `NotPerRow` so `buildFence` puts the test inside `NOT EXISTS/EXISTS (SELECT ... OFFSET 0)`,
+|||    allowing PG 19 to push outer `Param` key equalities across `security_barrier`), or
+||| 2. a ready upstream provider set (disjoint from `blocked`, grounded in `ready`, not escaping any enclosing
+|||    `SemiEdge`/`AntiEdge`) and the boundary `InnerEdge`s from those providers into `i` to inline into a `PerRow`
+|||    `LATERAL` fence (`PerRowFence provs ies`), leaving downstream edges in the parent.
+||| Returns whether the matched access is bounded (`isBounded a.visits`) alongside the `PerRowSpec`.
+perRowCandidate : {n : Nat} -> (rg : JoinRegion {r} ip fv n) -> RelSet n -> RelSet n -> (i : Fin n) -> Lookup (Bool, PerRowSpec {r} n)
+perRowCandidate {r} rg blocked ready i =
+  let accs = neToList (index i rg.rels).accesses
+      ordered = filter (\a => isBounded a.visits) accs ++ filter (\a => not (isBounded a.visits)) accs
+      ownBs = ownBoundaryOf (single i) rg.edges
+   in case tryTested ownBs ordered of
+        Found hit => Found hit
+        Missing => firstFound (tryAccess ownBs) ordered
   where
-    perRowImport : Fin n -> Bool
-    perRowImport i = case (index i rg.rels).source of
-      ImportView _ _ _ _ => all (\a => not (isNone a.needs)) (neToList (index i rg.rels).accesses)
+    noEscapes : RelSet n -> Bool
+    noEscapes ps =
+      all (\e => orB (e.kind == JoinInner) (orB (not (member i e.right)) (subsetOf ps e.right))) rg.edges
+
+    noEscapesOuter : RelSet n -> Bool
+    noEscapesOuter ps =
+      all (\e => orB (e.kind == JoinInner)
+                     (orB (not (member i e.right))
+                          (orB (e.right == single i) (subsetOf ps e.right)))) rg.edges
+
+    tryTested : List (Bounding {r} n) -> List (Access {r} ip n (index i rg.rels).source) -> Lookup (Bool, PerRowSpec {r} n)
+    tryTested [b] ordAccs = case testedBy (single i) b.edge of
+      Found (_, outer, _) =>
+        let provs = union (sideSet outer) (readOutsideOf rg (single i)) in
+        if not (isNone provs) && disjoint provs blocked && subsetOf provs ready && noEscapesOuter provs
+          then firstFound (\a => if not (isNone a.needs) && subsetOf a.needs provs
+                                   then Found (isBounded a.visits, NotPerRow)
+                                   else Missing) ordAccs
+          else Missing
+      Missing => Missing
+    tryTested _ _ = Missing
+
+    provEdges : RelSet n -> List (Bounding {r} n) -> List (Edge {r} n)
+    provEdges allowed bs = concatMap pick bs
+      where
+        pick : Bounding {r} n -> List (Edge {r} n)
+        pick b = case b.edge of
+          InnerEdge _ _ _ (HasEquiKeys _) =>
+            let out = without (union b.edge.left b.edge.right) (single i) in
+            if andB (not (isNone out)) (andB (subsetOf out allowed) (noEscapes out))
+              then [b.edge]
+              else []
+          _ => []
+
+    tryAccess : List (Bounding {r} n) -> Access {r} ip n (index i rg.rels).source -> Lookup (Bool, PerRowSpec {r} n)
+    tryAccess ownBs a =
+      if isNone a.needs || not (disjoint a.needs blocked) || not (subsetOf a.needs ready) || not (noEscapes a.needs)
+        then Missing
+        else
+          let ies = provEdges ready ownBs
+              provs = foldl (\acc, e => union acc (without (union e.left e.right) (single i))) noRels ies
+           in if not (isNil ies) && noEscapes provs && subsetOf a.needs provs
+                then Found (isBounded a.visits, PerRowFence provs ies)
+                else Missing
+
+||| Drop any parameterized (`not (isNone a.needs)`) access from a `Barriered` imported view that also has an
+||| unparameterized (`isNone a.needs`) access (e.g. a partial-prefix `SeeksKey` whose join partner depends on this view
+||| and therefore cannot drive a `PerRow` `LATERAL` fence). Any `Barriered` view whose every access requires another
+||| relation is left unchanged so `unpushedBarrierImport` refuses it cleanly.
+stripBarrierProbes : {w, lv : Nat} -> (rg : JoinRegion {r} ip lv w)
+                  -> (rg' : JoinRegion {r} ip lv w ** (rg'.rowsKind = rg.rowsKind, rg'.output = rg.output))
+stripBarrierProbes (MkJoinRegion out rOf rels es ls cs ps wt lim rk) =
+  (MkJoinRegion out rOf (map clean rels) es ls cs ps wt lim rk ** (Refl, Refl))
+  where
+    clean : RegionRel {r} ip lv w -> RegionRel {r} ip lv w
+    clean rr@(MkRegionRel src hd cols accs) =
+      let isBar = case src of { ImportView _ _ _ _ Barriered => True; _ => False } in
+      if isBar
+        then case neFromList (filter (\a => isNone a.needs) (neToList accs)) of
+               HasElements kept => MkRegionRel src hd cols kept
+               EmptyList => rr
+        else rr
+
+||| The ready frontier of `Barriered` imports read per row of another relation, each fenced alone (`PerRow`):
+||| `Barrierless` imports pull up natively and never need `PerRow` fences; chained `Barriered` imports peel one
+||| frontier layer per pass, preferring bounded (`atMost k`) probes before unbounded probes so a downstream import
+||| waits for an upstream `Barriered` provider that narrows it to a full-key lookup rather than fencing early on a
+||| partial prefix. Optional-probe `Barriered` imports (which also carry a partial standalone prefix) peel one at a
+||| time after mandatory layers so two mutually-probing optional imports can never fence each other into a cycle.
+probedImportsWith : {n : Nat} -> JoinRegion {r} ip fv n -> List (Fin n, PerRowSpec {r} n)
+probedImportsWith rg =
+  let mustCandidates = filter mustFence (everyRel n)
+      optCandidates = filter optFence (everyRel n)
+      blocked = fromMembers mustCandidates
+      readyMust = reachedWith rg (without (allRels n) blocked) noRels
+      mustAll : List (Bool, (Fin n, PerRowSpec {r} n))
+      mustAll = mapMaybe (\i => case perRowCandidate rg blocked readyMust i of
+                                  Found (bnd, sp) => Just (bnd, (i, sp))
+                                  Missing => Nothing) mustCandidates
+      mustBounded = map snd (filter fst mustAll)
+      mustAny = map snd mustAll
+      optAll : List (Bool, (Fin n, PerRowSpec {r} n))
+      optAll = mapMaybe (\i =>
+                 let blk = union blocked (single i)
+                     rdy = reachedWith rg (without (allRels n) blk) noRels in
+                 case perRowCandidate rg blk rdy i of
+                   Found (bnd, sp) => Just (bnd, (i, sp))
+                   Missing => Nothing) optCandidates
+      optBounded = map snd (filter fst optAll)
+      optAny = map snd optAll
+   in case mustBounded of
+        (_ :: _) => mustBounded
+        [] => case mustAny of
+          (_ :: _) => mustAny
+          [] => case optBounded of
+            (_ :: _) => take 1 optBounded
+            [] => take 1 optAny
+  where
+    mustFence : Fin n -> Bool
+    mustFence i = case (index i rg.rels).source of
+      ImportView _ _ _ _ Barriered => all (\a => not (isNone a.needs)) (neToList (index i rg.rels).accesses)
       _ => False
 
-||| Split a region into join problems of at most eight relations. Each round fences clusters (key chains first) and
-||| shrinks the region: the rounds recurse on its width, well-founded, and a round that narrows nothing is refused
-||| (FencingStalled), never returned. The region reads the fences `laid` before it (a let's body, a statement fence),
-||| fence j named `firstName` + j; each round names the fences it lays after them, so `firstName` is the first plan name
-||| ordinal free in the statement before them.
+    optFence : Fin n -> Bool
+    optFence i = case (index i rg.rels).source of
+      ImportView _ _ _ _ Barriered =>
+        andB (any (\a => isNone a.needs) (neToList (index i rg.rels).accesses))
+             (any (\a => not (isNone a.needs)) (neToList (index i rg.rels).accesses))
+      _ => False
+
+||| Split a region into join problems of at most eight relations. First peels ready layers of `Barriered` imports into
+||| `PerRow` `LATERAL` fences (refusing `UnpushedBarrierImport` if any `Barriered` import still requires join keys from
+||| a sibling relation after peeling); then each round fences clusters (key chains first) and shrinks the region. The
+||| rounds recurse on its width, well-founded, and a round that narrows nothing is refused (`FencingStalled`), never
+||| returned. The region reads the fences `laid` before it (a let's body, a statement fence), fence j named `firstName`
+||| + j; each round names the fences it lays after them, so `firstName` is the first plan name ordinal free in the
+||| statement before them.
 export
 partitionFences : {n, fv : Nat} -> FenceSeeding -> (firstName : PlanName) -> (rg : JoinRegion {r} ip fv n) -> (laid : Tele (Fence {r} ip) fv) -> FenceResult {r} rg
-partitionFences {r} seeding firstName r0 laid =
-  let oracle = regionPinOracle r0 laid
-      fl0 = case seeding of
-              DefaultSeeding => \_, _ => PinUnpinned
-              PinSeeding env => fenceLevelOf env laid in
-  case probedImports r0 of
-    [] => rounds oracle r0 laid (wellFounded {rel = LT} n)
-    probed@(_ :: _) =>
-      -- the imports read per row of their providers fenced first, each alone: the region keeps its width
-      let cl = importClusters probed in
-      case roundOver seeding fl0 firstName r0 laid cl (fromList cl) of
-        Left why => FenceRefused why
-        Right rd => carry rd.kind rd.out (rounds oracle rd.parent rd.fences (wellFounded {rel = LT} rd.width))
+partitionFences {n} {r} seeding firstName r0 laid =
+  let oracle = regionPinOracle r0 laid in
+  peelImports n oracle r0 laid
   where
     carry : {0 a, b, la, lb : Nat} -> {0 rg : JoinRegion {r} ip la a} -> {0 r' : JoinRegion {r} ip lb b} -> (0 k : r'.rowsKind = rg.rowsKind)
-            -> (0 o : r'.output = rg.output) -> FenceResult r' -> FenceResult {r} rg
+            -> (0 o : r'.output = rg.output) -> FenceResult {r} r' -> FenceResult {r} rg
     carry k o (Fenced p pk po) = Fenced p (trans pk k) (trans po o)
     carry _ _ (FenceRefused why) = FenceRefused why
 
@@ -2046,12 +2177,14 @@ partitionFences {r} seeding firstName r0 laid =
     rounds : {w, lv : Nat} -> RegionPinOracle -> (rg : JoinRegion {r} ip lv w) -> Tele (Fence {r} ip) lv -> (0 acc : Accessible LT w) -> FenceResult {r} rg
     rounds oracle rg fs (Access narrower) =
       case checkBool (w <= joinProblemCap) of
-        IsTrue fits => case seeding of
-          DefaultSeeding => Fenced (MkProblem rg fits fs oracle) Refl Refl
-          PinSeeding env =>
-            let fl = fenceLevelOf env fs
-                (rg' ** (rkEq, outEq)) = preferPinnedRegion env fl rg in
-            Fenced (MkProblem rg' fits fs oracle) rkEq outEq
+        IsTrue fits => case unpushedBarrierImport rg of
+          Found i => FenceRefused (UnpushedBarrierImport (finToNat i))
+          Missing => case seeding of
+            DefaultSeeding => Fenced (MkProblem rg fits fs oracle) Refl Refl
+            PinSeeding env =>
+              let fl = fenceLevelOf env fs
+                  (rg' ** (rkEq, outEq)) = preferPinnedRegion env fl rg in
+              Fenced (MkProblem rg' fits fs oracle) rkEq outEq
         IsFalse _ =>
           let fl = case seeding of
                      DefaultSeeding => \_, _ => PinUnpinned
@@ -2061,3 +2194,30 @@ partitionFences {r} seeding firstName r0 laid =
                Right rd => case isLT rd.width w of
                  Yes lt => carry rd.kind rd.out (rounds oracle rd.parent rd.fences (narrower rd.width lt))
                  No _ => FenceRefused (FencingStalled w)
+
+    checkAndRound : {w, lv : Nat} -> RegionPinOracle -> (rg : JoinRegion {r} ip lv w) -> Tele (Fence {r} ip) lv -> FenceResult {r} rg
+    checkAndRound oracle rg fs =
+      let (rg' ** (rkEq, outEq)) = stripBarrierProbes rg in
+      case unpushedBarrierImport rg' of
+        Found i => FenceRefused (UnpushedBarrierImport (finToNat i))
+        Missing => carry rkEq outEq (rounds oracle rg' fs (wellFounded {rel = LT} w))
+
+    -- Peel ready `Barriered` imports one frontier layer at a time (at most `n` layers; each layer strictly reduces the
+    -- count of unfenced `Barriered` imports while keeping the region's width and relation positions unchanged).
+    peelImports : {w, lv : Nat} -> Nat -> RegionPinOracle -> (rg : JoinRegion {r} ip lv w) -> Tele (Fence {r} ip) lv -> FenceResult {r} rg
+    peelImports Z oracle rg fs = checkAndRound oracle rg fs
+    peelImports (S fuel) oracle rg fs =
+      let fl = case seeding of
+                 DefaultSeeding => \_, _ => PinUnpinned
+                 PinSeeding env => fenceLevelOf env fs in
+      case probedImportsWith rg of
+        [] => checkAndRound oracle rg fs
+        probed@(_ :: _) =>
+          let cl = importClusters (map fst probed)
+              specOf : Fin w -> PerRowSpec {r} w
+              specOf i = case findFirst (\(j, _) => j == i) probed of
+                           Found (_, sp) => sp
+                           Missing => NotPerRow in
+          case roundOverWith seeding fl firstName specOf rg fs cl (fromList cl) of
+            Left why => FenceRefused why
+            Right rd => carry rd.kind rd.out (peelImports fuel oracle rd.parent rd.fences)

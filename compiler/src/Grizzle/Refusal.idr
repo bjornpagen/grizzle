@@ -1563,6 +1563,10 @@ data RefusalKind : Type where
   ||| installation root, directly or transitively.
   ForeignRootRead : (rule : QualName) -> (scope : ForeignRootScope) -> (imported : QualName)
                  -> (publisher : IdentName) -> (via : ForeignRootReach) -> (chain : List QualName) -> RefusalKind
+  ||| A join into an imported relation cannot push its join key into an index scan of its publisher's relation (e.g. a
+  ||| `security_barrier` imported view whose seek cannot be isolated into a `LATERAL` fence, or an import joined on
+  ||| non-key columns with no declared scan).
+  ImportJoinUnindexed : (relation : QualName) -> RefusalKind
   NotAUserName : (name : String) -> (fault : NameFault) -> RefusalKind
   ||| A name grizzle derives from a declaration's (its parts joined by `__`) past PostgreSQL's 63 bytes, refused at the
   ||| declaration: never truncated.
@@ -1901,6 +1905,7 @@ data RefusalTag : Type where
   TagPublisherNotInRequest : RefusalTag
   TagReadOfUnpublished : RefusalTag
   TagForeignRootRead : RefusalTag
+  TagImportJoinUnindexed : RefusalTag
   TagDerivedNameTooLong : RefusalTag
   TagDuplicateAttribute : RefusalTag
   TagAttributeNotCallerWritten : RefusalTag
@@ -2067,6 +2072,7 @@ tagCode TagImportNotHeld = MkBelow32 1108 Refl
 tagCode TagPublisherNotInRequest = MkBelow32 1109 Refl
 tagCode TagReadOfUnpublished = MkBelow32 1111 Refl
 tagCode TagForeignRootRead = MkBelow32 1112 Refl
+tagCode TagImportJoinUnindexed = MkBelow32 1113 Refl
 tagCode TagDerivedNameTooLong = MkBelow32 112 Refl
 tagCode TagDuplicateAttribute = MkBelow32 201 Refl
 tagCode TagAttributeNotCallerWritten = MkBelow32 202 Refl
@@ -2237,6 +2243,7 @@ codeOwner 1108 = OwnedBy TagImportNotHeld
 codeOwner 1109 = OwnedBy TagPublisherNotInRequest
 codeOwner 1111 = OwnedBy TagReadOfUnpublished
 codeOwner 1112 = OwnedBy TagForeignRootRead
+codeOwner 1113 = OwnedBy TagImportJoinUnindexed
 codeOwner 112 = OwnedBy TagDerivedNameTooLong
 codeOwner 201 = OwnedBy TagDuplicateAttribute
 codeOwner 202 = OwnedBy TagAttributeNotCallerWritten
@@ -2405,6 +2412,7 @@ codesDistinct TagImportNotHeld = Refl
 codesDistinct TagPublisherNotInRequest = Refl
 codesDistinct TagReadOfUnpublished = Refl
 codesDistinct TagForeignRootRead = Refl
+codesDistinct TagImportJoinUnindexed = Refl
 codesDistinct TagDerivedNameTooLong = Refl
 codesDistinct TagDuplicateAttribute = Refl
 codesDistinct TagAttributeNotCallerWritten = Refl
@@ -2575,6 +2583,7 @@ outsideCliBand TagImportNotHeld = Refl
 outsideCliBand TagPublisherNotInRequest = Refl
 outsideCliBand TagReadOfUnpublished = Refl
 outsideCliBand TagForeignRootRead = Refl
+outsideCliBand TagImportJoinUnindexed = Refl
 outsideCliBand TagDerivedNameTooLong = Refl
 outsideCliBand TagDuplicateAttribute = Refl
 outsideCliBand TagAttributeNotCallerWritten = Refl
@@ -2742,6 +2751,7 @@ refusalTag (ImportNotHeld _ _) = TagImportNotHeld
 refusalTag (PublisherNotInRequest _ _) = TagPublisherNotInRequest
 refusalTag (ReadOfUnpublished _ _ _) = TagReadOfUnpublished
 refusalTag (ForeignRootRead _ _ _ _ _ _) = TagForeignRootRead
+refusalTag (ImportJoinUnindexed _) = TagImportJoinUnindexed
 refusalTag (DerivedNameTooLong _ _) = TagDerivedNameTooLong
 refusalTag (DuplicateAttribute _ _) = TagDuplicateAttribute
 refusalTag (AttributeNotCallerWritten _ _) = TagAttributeNotCallerWritten

@@ -324,6 +324,10 @@ ddlProbe SetPageFill =
   MkDdlProbe []
     "ALTER TABLE probe_t SET (fillfactor = 80)"
     (SameTransaction [(Target, "probe_t")]) RelfilenodeOnly
+ddlProbe AlterViewBarrier =
+  MkDdlProbe []
+    "ALTER VIEW probe_v SET (security_barrier = true)"
+    (SameTransaction [(Target, "probe_v")]) RelfilenodeOnly
 
 -- The probes as the oracle's runner reads them
 

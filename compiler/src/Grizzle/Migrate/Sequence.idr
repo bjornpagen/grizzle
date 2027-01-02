@@ -606,6 +606,7 @@ effectOf (MoveTypeToSchema t s) =
 effectOf (SetPageFill t _)                     = Requires [typeRelKey t]
 effectOf (ReplaceView v)                       = redeps (describeObject {ev} (DbView v))
 effectOf (TransferReplaceView v)               = redeps (describeObject {ev} (DbView v))
+effectOf (AlterViewBarrier v)                  = Requires [typeRelKey v.name]
 effectOf (ReplaceFunction f)                   = redeps (describeObject {ev} (DbFunction f))
 effectOf (ReplaceGrant {k} g)                  = redeps (describeObject {ev} (DbGrant k g))
 effectOf (RevokeExecute f _)                   = Requires [fnKey (fnName f)]

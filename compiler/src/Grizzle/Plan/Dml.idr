@@ -880,7 +880,7 @@ data LawProbe : {0 s : CheckedSchema} -> (ip : IndexPlan s) -> Type where
   GistTableProbe : LawAsk -> (table : QualIdent) -> (indexIdent : QualIdent) -> (alias : SqlIdent)
                 -> (conj : List (SqlExpr 0 NotNull)) -> LawProbe ip
   ImportProbe : LawAsk -> (view : QualIdent) -> (pubIndex : QualIdent) -> (alias : SqlIdent) -> (fenceAlias : SqlIdent)
-             -> (conj : List (SqlExpr 0 NotNull)) -> LawProbe ip
+             -> (conj : List (SqlExpr 0 NotNull)) -> (barrier : ViewBarrier) -> LawProbe ip
   StageProbe : LawAsk -> (stage : ObjRef) -> (stageKey : QualIdent) -> (alias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull))
             -> (below : List (LawProbe ip)) -> LawProbe ip
   GroupProbe : LawAsk -> (lead : LawJoin ip) -> (partners : List (LawJoin ip)) -> (outerMethod : JoinMethodTag)
@@ -891,7 +891,7 @@ mutual
   probeConjunct : LawProbe ip -> Conjunct 0
   probeConjunct (TableProbe k t _ _ a cs) = asked k (MkSelectStmt [] (BodySingle (oneOf (FromTable (Named t) a) (map Holds cs))) [] NoLimit NoOffset)
   probeConjunct (GistTableProbe k t _ a cs) = asked k (MkSelectStmt [] (BodySingle (oneOf (FromTable (Named t) a) (map Holds cs))) [] NoLimit NoOffset)
-  probeConjunct (ImportProbe k v _ a fence cs) =
+  probeConjunct (ImportProbe k v _ a fence cs _) =
     let inner = MkSelectStmt [] (BodySingle (oneOf (FromTable (Named v) a) (map Holds cs))) [] NoLimit OffsetFence in
     asked k (MkSelectStmt [] (BodySingle (oneOf (FromSubquery NonLateral inner fence) [])) [] NoLimit NoOffset)
   probeConjunct (StageProbe k st _ a cs below) =
@@ -918,7 +918,7 @@ mutual
   probeAliases : LawProbe ip -> List SqlIdent
   probeAliases (TableProbe _ _ _ _ a _) = [a]
   probeAliases (GistTableProbe _ _ _ a _) = [a]
-  probeAliases (ImportProbe _ _ _ _ _ _) = []
+  probeAliases (ImportProbe _ _ _ _ _ _ _) = []
   probeAliases (StageProbe _ _ _ a _ below) = a :: belowAliases below
   probeAliases (GroupProbe _ lead partners _ _ below) =
     joinAlias lead :: (map joinAlias partners ++ belowAliases below)
@@ -941,7 +941,7 @@ mutual
   orderItem : LawProbe ip -> List JoinOrderItem
   orderItem (TableProbe _ _ _ _ a _) = [OrderRel (MkAdviceTarget a Outermost)]
   orderItem (GistTableProbe _ _ _ a _) = [OrderRel (MkAdviceTarget a Outermost)]
-  orderItem (ImportProbe _ _ _ _ _ _) = []
+  orderItem (ImportProbe _ _ _ _ _ _ _) = []
   orderItem (StageProbe _ _ _ a _ below) = case orderItems below of
     [] => [OrderRel (MkAdviceTarget a Outermost)]
     (b :: bs) => [OrderFixed (OrderRel (MkAdviceTarget a Outermost) ::: (b :: bs))]
@@ -963,7 +963,7 @@ mutual
   probeAdviceAt subN seen (GistTableProbe _ _ ident a _) =
     let t = MkAdviceTarget a Outermost in
     ([JoinMethodItem NestedLoopPlainTag (InnerRel t), IndexScanItem t ident, NoGatherItem t], subN, seen)
-  probeAdviceAt subN seen (ImportProbe _ view pubIx a fence _) =
+  probeAdviceAt subN seen (ImportProbe _ view pubIx a fence _ Barriered) =
     let (dup, seen') = viewCount view.name seen
         bodyPlan = if dup == 0 then Subplan view.name else SubplanNth view.name dup
         sublink = Subplan (spell (PlannerPlan SublinkPlan subN))
@@ -972,6 +972,11 @@ mutual
         aliasT = MkAdviceTarget a (Subplan fence)
         fenceT = MkAdviceTarget fence sublink in
     ([IndexScanItem body pubIx, NoGatherItem viewT, NoGatherItem body, NoGatherItem aliasT, NoGatherItem fenceT], subN + 1, seen')
+  probeAdviceAt subN seen (ImportProbe _ _ pubIx _ fence _ Barrierless) =
+    let sublink = Subplan (spell (PlannerPlan SublinkPlan subN))
+        baseT = MkAdviceTarget (spell (Alias 0)) (Subplan fence)
+        fenceT = MkAdviceTarget fence sublink in
+    ([IndexScanItem baseT pubIx, NoGatherItem baseT, NoGatherItem fenceT], subN + 1, seen)
   probeAdviceAt subN seen p@(StageProbe _ _ key a _ below) =
     let t = MkAdviceTarget a Outermost
         inner = case probeAliases p of

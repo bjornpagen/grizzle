@@ -620,7 +620,7 @@ checkFunction ix f =
     checkCallers sd s (c :: cs) = andThen (checkFnSourceAs ix c sd s) (\_ => checkCallers sd s cs)
 
 checkView : HeldIndex -> ViewObj -> Outcome ()
-checkView ix (MkViewObj name _ owner query) = case owner of
+checkView ix (MkViewObj name _ _ owner query _) = case owner of
   InstallerOwns => Done ()
   GateOwns => Done ()
   PublisherOwns r _ => checkBody ix (roleIdent r) (qualDoc name) (BodySelect query)

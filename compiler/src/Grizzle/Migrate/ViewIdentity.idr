@@ -151,6 +151,7 @@ advanceView live (Create o _) = case lookupMap (objKey o) live of
   Missing => Right live
 advanceView live (ReplaceView v) = replaceViewIn live v
 advanceView live (TransferReplaceView v) = replaceViewIn live v
+advanceView live (AlterViewBarrier v) = replaceViewIn live v
 advanceView live (AddNotValid _) = Right live
 advanceView live (ValidateConstraint _) = Right live
 advanceView live (DropConstraint _ _ _) = Right live

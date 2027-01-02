@@ -155,6 +155,7 @@ advanceRoles _ rs (MoveTypeToSchema _ _) = Right rs
 advanceRoles _ rs (SetPageFill _ _) = Right rs
 advanceRoles {ev} _ sc (ReplaceView v) = replaceUses {ev} sc (DbView v)
 advanceRoles {ev} _ sc (TransferReplaceView v) = replaceUses {ev} sc (DbView v)
+advanceRoles _ rs (AlterViewBarrier _) = Right rs
 advanceRoles _ rs (AlterDomainAddNotValid _ _) = Right rs
 advanceRoles _ rs (AlterDomainAddWidenedInComposite _ _) = Right rs
 advanceRoles _ rs (AlterDomainValidate _ _) = Right rs

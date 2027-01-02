@@ -198,7 +198,7 @@ suite pg = do
   assertTrue "LiveEntry created as physical StoredTable"
     (isInfixOf "CREATE TABLE \"StPub\".\"LiveEntry\"" pubSql)
   assertTrue ("liveEntries source view reads physical LiveEntry directly:\n" ++ pubSql)
-    (isInfixOf ("CREATE VIEW \"__grizzle__StPub__published\"." ++ liveSv ++ " WITH (security_barrier = true) AS SELECT") pubSql
+    (isInfixOf ("CREATE VIEW \"__grizzle__StPub__published\"." ++ liveSv ++ " AS SELECT") pubSql
       && isInfixOf "FROM \"StPub\".\"LiveEntry\" AS g__0" pubSql)
   assertTrue "publisherPolicy installed on physical LiveEntry"
     (isInfixOf "CREATE POLICY \"publisher__published__policy\" ON \"StPub\".\"LiveEntry\"" pubSql)

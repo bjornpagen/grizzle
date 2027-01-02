@@ -300,6 +300,8 @@ data IceVerdict : Type where
   ||| The planner failed a read, or a selected plan does not project.
   PlanFailed : IceVerdict
   PlanNotProjecting : IceVerdict
+  ||| A security-barrier imported view retained an unpushed join-key seek past fencing or validation.
+  ImportBarrierUnpushed : IceVerdict
   ||| The lock plan left a dangerous cycle, took row locks out of rank order, or is malformed.
   DangerousCycleLeft : IceVerdict
   RowLocksUnordered : IceVerdict
@@ -635,6 +637,7 @@ verdictDoc WindowMisplaced = "a snapshot window its generation does not hold"
 verdictDoc ProgramRole = "a program run as a role that may not run it"
 verdictDoc PlanFailed = "the planner failed a read"
 verdictDoc PlanNotProjecting = "a selected plan does not project"
+verdictDoc ImportBarrierUnpushed = "a security-barrier imported view retained an unpushed join-key seek past fencing or validation"
 verdictDoc DangerousCycleLeft = "the lock plan left a dangerous cycle"
 verdictDoc RowLocksUnordered = "the lock plan takes exposed row locks out of rank order"
 verdictDoc LockPlanMalformed = "the lock plan holds a lock twice, past its programs, or under a snapshot read"

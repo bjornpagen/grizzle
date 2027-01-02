@@ -326,7 +326,8 @@ adviceChecks =
                         , JoinMethodItem HashJoinTag (InnerSet (MkAdviceTarget (spell (Alias 1)) Outermost ::: [])), NoGatherItem (MkAdviceTarget (spell (Alias 0)) Outermost) ] in
   [ ("printed advice parses to one decision per item", case parseAdvice (printAdvice advice) of { AdviceParsed is => length is == 4; AdviceUnreadable _ => False })
   , ("an empty item is unreadable", case parseAdvice "SEQ_SCAN()" of { AdviceUnreadable _ => True; AdviceParsed _ => False })
-  , ("a later occurrence is unreadable", case parseAdvice "SEQ_SCAN(g_0#2)" of { AdviceUnreadable _ => True; AdviceParsed _ => False }) ]
+  , ("a positive occurrence parses", case parseAdvice "SEQ_SCAN(g_0#2)" of { AdviceParsed [ParsedSeqScan (MkParsedTarget _ 2 ParsedOutermost)] => True; _ => False })
+  , ("occurrence zero is unreadable", case parseAdvice "SEQ_SCAN(g_0#0)" of { AdviceUnreadable _ => True; AdviceParsed _ => False }) ]
 
 -- A pattern's ARE as the printer writes it: each code point an escape, counts past DUPMAX nested, an alternation
 -- grouped inside a concatenation, the empty language the bracket of what no text holds.

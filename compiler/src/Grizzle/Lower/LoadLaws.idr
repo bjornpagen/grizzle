@@ -803,7 +803,8 @@ data Need : CheckedSchema -> Type where
   GistTableNeed : LawAsk -> (rg : Decl (envOf cs) KRelation) -> (table : QualIdent) -> (indexIdent : QualIdent)
                -> (alias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull)) -> Need cs
   ImportNeed : LawAsk -> (rel : QualName) -> (view : QualIdent) -> (pubIndex : QualIdent)
-            -> (alias : SqlIdent) -> (fenceAlias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull)) -> Need cs
+            -> (alias : SqlIdent) -> (fenceAlias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull))
+            -> (barrier : ViewBarrier) -> Need cs
   StageNeed : LawAsk -> (stage : Stage (rosterOf (envOf cs))) -> (alias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull))
            -> (below : List (Need cs)) -> Need cs
   GroupNeed : LawAsk -> (lead : JoinNeed cs) -> (partners : List (JoinNeed cs)) -> (outerMethod : JoinMethodTag)
@@ -1091,11 +1092,11 @@ tableHoldingNeed cs sts at ph path k pairs vals src =
               let resKeep = keep ++ sumEqs in
               case definition cs rg of
                 ImportedFrom _ => case lookupMap q sts.lawImports of
-                  Found (MkImportTarget view (SeeksKey pubIx _)) =>
+                  Found (MkImportTarget view (SeeksKey pubIx _) barrier) =>
                     andThen (gatherAll (columnAtPos cs rg) (neToList pp)) $ \cols =>
                     let eqs = zipWith (\c, v => eq (ECol a (sts.catalogue.catAttribute (Authored (columnName cs c)))) v) cols (neToList pVals)
                         fence = aliasAt (path ++ [90]) in
-                    Done (ImportNeed k q view pubIx a fence (eqs ++ resKeep))
+                    Done (ImportNeed k q view pubIx a fence (eqs ++ resKeep) barrier)
                   _ => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
                 _ => tableNeed cs k q t a pp pVals resKeep
         StagedAt _ _ _ _ => ice (Unproduced ShapeNotProjecting WholeInstallation)
@@ -4478,7 +4479,7 @@ needDemands : DeclPath -> JsonPath -> List (Need cs) -> List (SeekDemand cs)
 needDemands _ _ [] = []
 needDemands o at (TableNeed _ rg _ _ bound _ :: ns) = MkSeekDemand rg (map fst bound) NoRange [] probeFetch o at [] BtreeSeek :: needDemands o at ns
 needDemands o at (GistTableNeed _ _ _ _ _ _ :: ns) = needDemands o at ns
-needDemands o at (ImportNeed _ _ _ _ _ _ _ :: ns) = needDemands o at ns
+needDemands o at (ImportNeed _ _ _ _ _ _ _ _ :: ns) = needDemands o at ns
 needDemands o at (StageNeed _ _ _ _ below :: ns) = needDemands o at below ++ needDemands o at ns
 needDemands o at (GroupNeed _ lead partners _ _ below :: ns) =
   joinDemand o at lead ++ (joinsDemands o at partners ++ (needDemands o at below ++ needDemands o at ns))
@@ -4536,8 +4537,8 @@ bindNeeds cat names o at (TableNeed k rg t a bound residual :: ns) (sk :: sks) =
 bindNeeds _ _ o _ (TableNeed _ _ _ _ _ _ :: _) (Lost _) = Internal (MkIce InLowerProgram (Disagreed SeekPruned (SubjectDecl o)))
 bindNeeds cat names o at (GistTableNeed k _ t ix a conj :: ns) sks =
   mapOutcome (GistTableProbe k t ix a conj ::) (bindNeeds cat names o at ns sks)
-bindNeeds cat names o at (ImportNeed k _ v pubIx a fence conj :: ns) sks =
-  mapOutcome (ImportProbe k v pubIx a fence conj ::) (bindNeeds cat names o at ns sks)
+bindNeeds cat names o at (ImportNeed k _ v pubIx a fence conj barrier :: ns) sks =
+  mapOutcome (ImportProbe k v pubIx a fence conj barrier ::) (bindNeeds cat names o at ns sks)
 bindNeeds cat names o at (StageNeed k st a conj below :: ns) sks =
   let (b, rest) = splitSeeks {xs = needDemands o at below} sks in
   andThen (bindNeeds cat names o at below b) $ \probes =>
@@ -4960,7 +4961,7 @@ needTables : {cs : CheckedSchema} -> List (Need cs) -> List QualName
 needTables [] = []
 needTables (TableNeed _ rg _ _ _ _ :: ns) = declName (envOf cs) rg :: needTables ns
 needTables (GistTableNeed _ rg _ _ _ _ :: ns) = declName (envOf cs) rg :: needTables ns
-needTables (ImportNeed _ _ _ _ _ _ _ :: ns) = needTables ns
+needTables (ImportNeed _ _ _ _ _ _ _ _ :: ns) = needTables ns
 needTables (StageNeed _ _ _ _ below :: ns) = needTables below ++ needTables ns
 needTables (GroupNeed _ lead partners _ _ below :: ns) =
   joinTables lead ++ concatMap joinTables partners ++ needTables below ++ needTables ns
@@ -4983,7 +4984,7 @@ coresTables lc = nub (concatMap coreTables (coresOnly lc.cores))
 
 needImportTables : List (Need cs) -> List (QualName, QualIdent)
 needImportTables [] = []
-needImportTables (ImportNeed _ q v _ _ _ _ :: ns) = (q, v) :: needImportTables ns
+needImportTables (ImportNeed _ q v _ _ _ _ _ :: ns) = (q, v) :: needImportTables ns
 needImportTables (StageNeed _ _ _ _ below :: ns) = needImportTables below ++ needImportTables ns
 needImportTables (GroupNeed _ _ _ _ _ below :: ns) = needImportTables below ++ needImportTables ns
 needImportTables (_ :: ns) = needImportTables ns

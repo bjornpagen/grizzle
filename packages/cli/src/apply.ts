@@ -2444,6 +2444,61 @@ const parseDeleteFromTable = (
 	return { schema: qual.schema, name: qual.name }
 }
 
+const isSetSecurityBarrierOption = (sql: string, start: number): boolean => {
+	const openAt = skipSqlLeading(sql, start)
+	if (sql[openAt] !== "(") {
+		return false
+	}
+	const afterBarrier = matchSqlKeyword(sql, openAt + 1, "SECURITY_BARRIER")
+	if (Option.isNone(afterBarrier)) {
+		return false
+	}
+	const eqAt = skipSqlLeading(sql, afterBarrier.value)
+	if (sql[eqAt] !== "=") {
+		return false
+	}
+	const afterTrue = matchSqlKeyword(sql, eqAt + 1, "TRUE")
+	if (Option.isNone(afterTrue)) {
+		return false
+	}
+	const closeAt = skipSqlLeading(sql, afterTrue.value)
+	return sql[closeAt] === ")" && isSingleStatementEnd(sql, closeAt + 1)
+}
+
+const isResetSecurityBarrierOption = (sql: string, start: number): boolean => {
+	const openAt = skipSqlLeading(sql, start)
+	if (sql[openAt] !== "(") {
+		return false
+	}
+	const afterBarrier = matchSqlKeyword(sql, openAt + 1, "SECURITY_BARRIER")
+	if (Option.isNone(afterBarrier)) {
+		return false
+	}
+	const closeAt = skipSqlLeading(sql, afterBarrier.value)
+	return sql[closeAt] === ")" && isSingleStatementEnd(sql, closeAt + 1)
+}
+
+const isAlterViewSecurityBarrierStmt = (stmt: string): boolean => {
+	const afterAlter = matchSqlKeyword(stmt, 0, "ALTER")
+	const afterView = Option.flatMap(afterAlter, (n) => matchSqlKeyword(stmt, n, "VIEW"))
+	if (Option.isNone(afterView)) {
+		return false
+	}
+	const viewQual = readPgQualIdent(stmt, afterView.value)
+	if (viewQual.kind === "none") {
+		return false
+	}
+	const afterSet = matchSqlKeyword(stmt, viewQual.next, "SET")
+	if (Option.isSome(afterSet)) {
+		return isSetSecurityBarrierOption(stmt, afterSet.value)
+	}
+	const afterReset = matchSqlKeyword(stmt, viewQual.next, "RESET")
+	if (Option.isSome(afterReset)) {
+		return isResetSecurityBarrierOption(stmt, afterReset.value)
+	}
+	return false
+}
+
 /**
  * Whether an acting-for block's check read so far yields to the block's CREATE or DROP: none is read, or a table
  * revoke's alone. A block is told done by its one CREATE or DROP wherever a `REVOKE … ON TABLE` stands beside it, and
@@ -2494,7 +2549,7 @@ const parseActingForBlock = (
 				(Option.isSome(matchSqlKeyword(s, afterAlterInner.value, "FUNCTION")) ||
 					Option.isSome(matchSqlKeyword(s, afterAlterInner.value, "VIEW"))) &&
 				Str.includes("OWNER TO")(s)
-			if (isFnOrViewOwner) {
+			if (isFnOrViewOwner || isAlterViewSecurityBarrierStmt(s)) {
 				continue
 			}
 			return { kind: "other" }
@@ -3350,6 +3405,9 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 			}
 		}
 		return { kind: "other" }
+	}
+	if (isAlterViewSecurityBarrierStmt(stmt)) {
+		return { kind: "createOrReplace" }
 	}
 	const afterTable = matchSqlKeyword(sql, afterAlter.value, "TABLE")
 	if (Option.isNone(afterTable)) {
