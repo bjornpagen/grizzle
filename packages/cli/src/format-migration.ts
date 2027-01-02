@@ -181,6 +181,8 @@ const quoteIdent = (name: string): string => `"${Str.replaceAll('"', '""')(name)
 const qualIdent = (schema: string, name: string): string =>
 	`${quoteIdent(schema)}.${quoteIdent(name)}`
 
+const sqlLiteral = (value: string): string => `'${Str.replaceAll("'", "''")(value)}'`
+
 const faultOf = (what: string, failure: Failure): CliError =>
 	cliError(
 		new DatabaseFault({
@@ -362,10 +364,16 @@ interface ExpectedTable {
 	readonly constraints: ReadonlyArray<string>
 }
 
+interface ExpectedDomainCheck {
+	readonly name: string
+	readonly definition: string
+}
+
 interface ExpectedDomain {
 	readonly schema: string
 	readonly name: string
-	readonly checks: ReadonlyArray<string>
+	readonly base: string
+	readonly checks: ReadonlyArray<ExpectedDomainCheck>
 }
 
 interface ExpectedIndex {
@@ -610,14 +618,23 @@ const parseExpectedCatalog = (snapshotValue: unknown): Result.Result<ExpectedCat
 				const s = keyParts[0]
 				const n = keyParts[1]
 				if (s !== undefined && n !== undefined) {
+					const rawBase = memberOf(parts, "base")
+					const base = typeof rawBase === "string" ? rawBase : ""
 					const rawChecks = memberOf(parts, "checks")
 					const checks = Arr.isArray(rawChecks)
 						? Arr.filterMap(rawChecks, (c) => {
 								const cname = memberOf(c, "name")
-								return typeof cname === "string" ? Result.succeed(cname) : Result.failVoid
+								if (typeof cname !== "string") {
+									return Result.failVoid
+								}
+								const cdef = memberOf(c, "definition")
+								return Result.succeed<ExpectedDomainCheck>({
+									name: cname,
+									definition: typeof cdef === "string" ? cdef : ""
+								})
 							})
 						: []
-					domains.push({ schema: s, name: n, checks })
+					domains.push({ schema: s, name: n, base, checks })
 				}
 				break
 			}
@@ -812,14 +829,569 @@ const parseExpectedCatalog = (snapshotValue: unknown): Result.Result<ExpectedCat
 	})
 }
 
+interface UnvalidatedDomainCheck {
+	readonly domain: ExpectedDomain
+	readonly oid: string
+	readonly baseFormat: string
+	readonly check: ExpectedDomainCheck
+}
+
+interface CatalogTypeNode {
+	readonly oid: string
+	readonly typtype: string
+	readonly baseOid: string
+	readonly baseFormat: string
+	readonly elemOid: string
+	readonly rangeSubOid: string
+	readonly multirangeRangeOid: string
+}
+
+interface StoredDomainScanPath {
+	readonly tableSchema: string
+	readonly tableName: string
+	readonly colName: string
+	readonly domainSchema: string
+	readonly domainName: string
+	readonly domainBaseFormat: string
+	readonly expr: string
+	readonly laterals: ReadonlyArray<string>
+	readonly guards: ReadonlyArray<string>
+}
+
+const domainHolderUpCte = `WITH RECURSIVE up(typ) AS (
+	SELECT unnest($1::oid[])
+	UNION
+	SELECT x.typ
+	FROM up h
+	CROSS JOIN LATERAL (
+		SELECT dt.oid AS typ
+		FROM pg_catalog.pg_type dt
+		WHERE dt.typtype = 'd' AND dt.typbasetype = h.typ
+		UNION ALL
+		SELECT dt.typarray AS typ
+		FROM pg_catalog.pg_type dt
+		WHERE dt.oid = h.typ AND dt.typarray <> 0
+		UNION ALL
+		SELECT r.rngtypid AS typ
+		FROM pg_catalog.pg_range r
+		WHERE r.rngsubtype = h.typ
+		UNION ALL
+		SELECT r.rngmultitypid AS typ
+		FROM pg_catalog.pg_range r
+		WHERE r.rngtypid = h.typ
+		UNION ALL
+		SELECT cl.reltype AS typ
+		FROM pg_catalog.pg_attribute a
+		JOIN pg_catalog.pg_class cl ON cl.oid = a.attrelid
+		WHERE a.atttypid = h.typ AND a.attnum > 0 AND NOT a.attisdropped
+			AND cl.relkind = 'c' AND cl.reltype <> 0
+	) x
+)`
+
+/**
+ * Verifies domain CHECK constraints that stand `NOT VALID` in PostgreSQL:
+ * 1. The domain must be embedded inside a composite type held by an expected snapshot table (the exact shape where
+ *    PostgreSQL 19 refuses `ALTER DOMAIN ... VALIDATE CONSTRAINT` with `0A000` and Grizzle emits
+ *    `AlterDomainAddWidenedInComposite`).
+ * 2. The domain's base type and the live constraint's expression must match the snapshot definition identically via
+ *    PostgreSQL's own parser/deparser (`pg_temp.__grizzle_vfy_dom`).
+ * 3. Reading every stored occurrence of each verified domain across all tables (direct columns, composites, domains,
+ *    arrays, and ranges/multiranges to arbitrary nesting depth) must prove that no stored value breaks its checks.
+ */
+const verifyUnvalidatedCompositeDomainChecks = (
+	metered: MeteredConnection,
+	root: string,
+	expectedTables: ReadonlyArray<ExpectedTable>,
+	unvalidated: ReadonlyArray<UnvalidatedDomainCheck>
+): Effect.Effect<ReadonlyArray<string>, CliError> =>
+	Effect.gen(function* () {
+		const mismatches: Array<string> = []
+		const targetOids = Arr.dedupe(Arr.map(unvalidated, (u) => u.oid))
+		const oidParam = pgArrayLiteral(targetOids)
+
+		const graphOutcomes = yield* runFormatFlight(metered, [
+			{
+				kind: "statement",
+				text: `WITH RECURSIVE holder(domain_oid, typ, in_composite) AS (
+					SELECT u.oid, u.oid, false
+					FROM unnest($1::oid[]) AS u(oid)
+					UNION
+					SELECT h.domain_oid, x.typ, x.in_composite
+					FROM holder h
+					CROSS JOIN LATERAL (
+						SELECT dt.oid AS typ, h.in_composite AS in_composite
+						FROM pg_catalog.pg_type dt
+						WHERE dt.typtype = 'd' AND dt.typbasetype = h.typ
+						UNION ALL
+						SELECT dt.typarray AS typ, h.in_composite AS in_composite
+						FROM pg_catalog.pg_type dt
+						WHERE dt.oid = h.typ AND dt.typarray <> 0
+						UNION ALL
+						SELECT r.rngtypid AS typ, h.in_composite AS in_composite
+						FROM pg_catalog.pg_range r
+						WHERE r.rngsubtype = h.typ
+						UNION ALL
+						SELECT r.rngmultitypid AS typ, h.in_composite AS in_composite
+						FROM pg_catalog.pg_range r
+						WHERE r.rngtypid = h.typ
+						UNION ALL
+						SELECT cl.reltype AS typ, true AS in_composite
+						FROM pg_catalog.pg_attribute a
+						JOIN pg_catalog.pg_class cl ON cl.oid = a.attrelid
+						WHERE a.atttypid = h.typ AND a.attnum > 0 AND NOT a.attisdropped
+							AND cl.relkind = 'c' AND cl.reltype <> 0
+					) x
+				)
+				SELECT DISTINCT h.domain_oid::text, tn.nspname::text, tc.relname::text
+				FROM holder h
+				JOIN pg_catalog.pg_attribute a ON a.atttypid = h.typ AND a.attnum > 0 AND NOT a.attisdropped
+				JOIN pg_catalog.pg_class tc ON tc.oid = a.attrelid
+				JOIN pg_catalog.pg_namespace tn ON tn.oid = tc.relnamespace
+				WHERE h.in_composite AND tc.relkind IN ('r', 'p')`,
+				values: [oidParam]
+			},
+			{
+				kind: "statement",
+				text: `${domainHolderUpCte}
+				SELECT t.oid::text,
+					t.typtype::text,
+					t.typbasetype::text,
+					CASE WHEN t.typtype = 'd' THEN pg_catalog.format_type(t.typbasetype, t.typtypmod) ELSE '' END,
+					CASE WHEN t.typlen = -1 AND t.typelem <> 0
+						AND EXISTS (SELECT 1 FROM pg_catalog.pg_type elem WHERE elem.oid = t.typelem AND elem.typarray = t.oid)
+						THEN t.typelem::text ELSE '' END,
+					coalesce(r.rngsubtype::text, ''),
+					coalesce(mr.rngtypid::text, '')
+				FROM up u
+				JOIN pg_catalog.pg_type t ON t.oid = u.typ
+				LEFT JOIN pg_catalog.pg_range r ON r.rngtypid = t.oid
+				LEFT JOIN pg_catalog.pg_range mr ON mr.rngmultitypid = t.oid`,
+				values: [oidParam]
+			},
+			{
+				kind: "statement",
+				text: `${domainHolderUpCte}
+				SELECT t.oid::text, a.attname::text, a.atttypid::text
+				FROM up u
+				JOIN pg_catalog.pg_type t ON t.oid = u.typ AND t.typtype = 'c'
+				JOIN pg_catalog.pg_attribute a ON a.attrelid = t.typrelid
+				WHERE a.attnum > 0 AND NOT a.attisdropped AND a.atttypid IN (SELECT typ FROM up)
+				ORDER BY t.oid, a.attnum`,
+				values: [oidParam]
+			},
+			{
+				kind: "statement",
+				text: `${domainHolderUpCte}
+				SELECT tn.nspname::text, tc.relname::text, a.attname::text, a.atttypid::text
+				FROM pg_catalog.pg_attribute a
+				JOIN pg_catalog.pg_class tc ON tc.oid = a.attrelid
+				JOIN pg_catalog.pg_namespace tn ON tn.oid = tc.relnamespace
+				WHERE a.atttypid IN (SELECT typ FROM up)
+					AND a.attnum > 0 AND NOT a.attisdropped
+					AND tc.relkind IN ('r', 'm')
+					AND tn.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+					AND tn.nspname NOT LIKE 'pg_temp_%'
+					AND tn.nspname NOT LIKE 'pg_toast_temp_%'
+				ORDER BY tn.nspname, tc.relname, a.attnum`,
+				values: [oidParam]
+			}
+		])
+
+		const compHoldersRes = yield* outcomeAt(
+			graphOutcomes,
+			0,
+			`${root}: verifying composite-embedded table holders of unvalidated domains`
+		)
+		const typeNodesRes = yield* outcomeAt(
+			graphOutcomes,
+			1,
+			`${root}: reading type graph for unvalidated domains`
+		)
+		const compAttrsRes = yield* outcomeAt(
+			graphOutcomes,
+			2,
+			`${root}: reading composite attributes for unvalidated domains`
+		)
+		const storedColsRes = yield* outcomeAt(
+			graphOutcomes,
+			3,
+			`${root}: reading stored table columns holding unvalidated domains`
+		)
+
+		const expectedTableKeys = new Set(Arr.map(expectedTables, (t) => `${t.schema}\0${t.name}`))
+		const compositeTableHeld = new Set<string>()
+		for (const [domOid = "", tn = "", tc = ""] of compHoldersRes.rows) {
+			if (expectedTableKeys.has(`${tn}\0${tc}`)) {
+				compositeTableHeld.add(domOid)
+			}
+		}
+
+		const exprCandidates: Array<UnvalidatedDomainCheck> = []
+		const failedDomainOids = new Set<string>()
+		for (const item of unvalidated) {
+			if (!compositeTableHeld.has(item.oid)) {
+				failedDomainOids.add(item.oid)
+				mismatches.push(
+					`domain constraint ${item.domain.schema}.${item.domain.name}.${item.check.name} is not valid (domain is not embedded in a composite type held by a table)`
+				)
+			} else if (item.domain.base === "" || item.check.definition === "") {
+				failedDomainOids.add(item.oid)
+				mismatches.push(
+					`domain constraint ${item.domain.schema}.${item.domain.name}.${item.check.name} is not valid and lacks a snapshot definition`
+				)
+			} else {
+				exprCandidates.push(item)
+			}
+		}
+
+		if (Arr.isReadonlyArrayNonEmpty(exprCandidates)) {
+			const exprChecksSql = Arr.map(exprCandidates, (item, idx) => {
+				const createSql = `CREATE DOMAIN pg_temp.__grizzle_vfy_dom AS ${item.domain.base}`
+				const alterSql = `ALTER DOMAIN pg_temp.__grizzle_vfy_dom ADD ${item.check.definition} NOT VALID`
+				return `v_ok := false;
+				BEGIN
+					IF pg_catalog.pg_my_temp_schema() <> 0
+						AND EXISTS (
+							SELECT 1 FROM pg_catalog.pg_type
+							WHERE typnamespace = pg_catalog.pg_my_temp_schema()
+								AND typname = '__grizzle_vfy_dom'
+						)
+					THEN
+						DROP DOMAIN pg_temp.__grizzle_vfy_dom;
+					END IF;
+					EXECUTE ${sqlLiteral(createSql)};
+					EXECUTE ${sqlLiteral(alterSql)};
+					SELECT (
+						e.typbasetype = c.typbasetype
+						AND e.typtypmod = c.typtypmod
+						AND pg_catalog.pg_get_constraintdef(ec.oid) = pg_catalog.pg_get_constraintdef(cc.oid)
+						AND (SELECT count(*) FROM pg_catalog.pg_constraint x WHERE x.contypid = c.oid AND x.contype = 'c') = 1
+					)
+					INTO v_ok
+					FROM pg_catalog.pg_type e
+					JOIN pg_catalog.pg_constraint ec
+						ON ec.contypid = e.oid AND ec.contype = 'c' AND ec.conname = ${sqlLiteral(item.check.name)}
+					JOIN pg_catalog.pg_type c
+						ON c.typnamespace = pg_catalog.pg_my_temp_schema()
+						AND c.typname = '__grizzle_vfy_dom'
+					JOIN pg_catalog.pg_constraint cc
+						ON cc.contypid = c.oid AND cc.contype = 'c' AND cc.conname = ${sqlLiteral(item.check.name)}
+					WHERE e.oid = ${sqlLiteral(item.oid)}::oid;
+					DROP DOMAIN pg_temp.__grizzle_vfy_dom;
+				EXCEPTION WHEN OTHERS THEN
+					v_ok := false;
+				END;
+				IF NOT coalesce(v_ok, false) THEN
+					v_bad := v_bad || CASE WHEN v_bad = '' THEN '' ELSE ',' END || ${sqlLiteral(String(idx))};
+				END IF;`
+			})
+			const exprDoSql = `DO $$
+			DECLARE
+				v_ok boolean;
+				v_bad text := '';
+			BEGIN
+				${Arr.join(exprChecksSql, "\n")}
+				PERFORM pg_catalog.set_config('grizzle.vfy_dom_expr', v_bad, false);
+			END
+			$$`
+			const exprOutcomes = yield* runFormatFlight(metered, [
+				{ kind: "utility", sql: exprDoSql },
+				{
+					kind: "statement",
+					text: "SELECT coalesce(pg_catalog.current_setting('grizzle.vfy_dom_expr', true), '')",
+					values: []
+				}
+			])
+			yield* outcomeAt(
+				exprOutcomes,
+				0,
+				`${root}: comparing unvalidated domain constraint expressions against snapshot`
+			)
+			const exprRes = yield* outcomeAt(
+				exprOutcomes,
+				1,
+				`${root}: reading unvalidated domain constraint comparison result`
+			)
+			const badRaw = exprRes.rows[0]?.[0] ?? ""
+			if (badRaw !== "") {
+				for (const idxStr of Str.split(",")(badRaw)) {
+					const idx = Number(idxStr)
+					const item = exprCandidates[idx]
+					if (item !== undefined) {
+						failedDomainOids.add(item.oid)
+						mismatches.push(
+							`domain constraint ${item.domain.schema}.${item.domain.name}.${item.check.name} is not valid and its expression differs from the snapshot`
+						)
+					}
+				}
+			}
+		}
+
+		const verifiedDomains = new Map<
+			string,
+			Readonly<{ schema: string; name: string; baseFormat: string }>
+		>()
+		for (const item of exprCandidates) {
+			if (!failedDomainOids.has(item.oid) && !verifiedDomains.has(item.oid)) {
+				verifiedDomains.set(item.oid, {
+					schema: item.domain.schema,
+					name: item.domain.name,
+					baseFormat: item.baseFormat
+				})
+			}
+		}
+
+		if (verifiedDomains.size === 0) {
+			return mismatches
+		}
+
+		const typeNodes = new Map<string, CatalogTypeNode>()
+		for (const [
+			oid = "",
+			typtype = "",
+			baseOid = "",
+			baseFormat = "",
+			elemOid = "",
+			rangeSubOid = "",
+			multirangeRangeOid = ""
+		] of typeNodesRes.rows) {
+			typeNodes.set(oid, {
+				oid,
+				typtype,
+				baseOid,
+				baseFormat,
+				elemOid,
+				rangeSubOid,
+				multirangeRangeOid
+			})
+		}
+
+		const compAttrs = new Map<string, Array<readonly [string, string]>>()
+		for (const [compOid = "", attname = "", atttypid = ""] of compAttrsRes.rows) {
+			const list = compAttrs.get(compOid) ?? []
+			list.push([attname, atttypid])
+			compAttrs.set(compOid, list)
+		}
+
+		const scanPaths: Array<StoredDomainScanPath> = []
+		const addGuard = (guards: ReadonlyArray<string>, g: string): ReadonlyArray<string> =>
+			Arr.contains(guards, g) ? guards : [...guards, g]
+
+		const collectPaths = (
+			tableSchema: string,
+			tableName: string,
+			colName: string,
+			curTypeOid: string,
+			expr: string,
+			laterals: ReadonlyArray<string>,
+			guards: ReadonlyArray<string>,
+			lateralSeq: number,
+			visited: ReadonlySet<string>
+		): void => {
+			if (visited.has(curTypeOid)) {
+				return
+			}
+			const nextVisited = new Set(visited)
+			nextVisited.add(curTypeOid)
+
+			const targetDom = verifiedDomains.get(curTypeOid)
+			if (targetDom !== undefined) {
+				scanPaths.push({
+					tableSchema,
+					tableName,
+					colName,
+					domainSchema: targetDom.schema,
+					domainName: targetDom.name,
+					domainBaseFormat: targetDom.baseFormat,
+					expr,
+					laterals,
+					guards
+				})
+			}
+
+			const node = typeNodes.get(curTypeOid)
+			if (node === undefined) {
+				return
+			}
+
+			if (node.typtype === "d" && node.baseOid !== "" && typeNodes.has(node.baseOid)) {
+				collectPaths(
+					tableSchema,
+					tableName,
+					colName,
+					node.baseOid,
+					`(${expr})::${node.baseFormat}`,
+					laterals,
+					addGuard(guards, `${expr} IS DISTINCT FROM NULL`),
+					lateralSeq,
+					nextVisited
+				)
+			} else if (node.typtype === "c") {
+				const attrs = compAttrs.get(curTypeOid) ?? []
+				const nextGuards = addGuard(guards, `${expr} IS DISTINCT FROM NULL`)
+				for (const [attname, atttypid] of attrs) {
+					collectPaths(
+						tableSchema,
+						tableName,
+						colName,
+						atttypid,
+						`(${expr}).${quoteIdent(attname)}`,
+						laterals,
+						nextGuards,
+						lateralSeq,
+						nextVisited
+					)
+				}
+			} else if (node.elemOid !== "" && typeNodes.has(node.elemOid)) {
+				const alias = `__grizzle_el_${String(lateralSeq)}`
+				const nextLaterals = [
+					...laterals,
+					`CROSS JOIN LATERAL (SELECT pg_catalog.unnest(${expr}) AS v) AS ${alias}`
+				]
+				collectPaths(
+					tableSchema,
+					tableName,
+					colName,
+					node.elemOid,
+					`${alias}.v`,
+					nextLaterals,
+					addGuard(guards, `${expr} IS DISTINCT FROM NULL`),
+					lateralSeq + 1,
+					nextVisited
+				)
+			} else if (
+				node.typtype === "r" &&
+				node.rangeSubOid !== "" &&
+				typeNodes.has(node.rangeSubOid)
+			) {
+				const nonEmptyGuards = addGuard(
+					addGuard(guards, `${expr} IS DISTINCT FROM NULL`),
+					`NOT pg_catalog.isempty(${expr})`
+				)
+				collectPaths(
+					tableSchema,
+					tableName,
+					colName,
+					node.rangeSubOid,
+					`pg_catalog.lower(${expr})`,
+					laterals,
+					addGuard(nonEmptyGuards, `NOT pg_catalog.lower_inf(${expr})`),
+					lateralSeq,
+					nextVisited
+				)
+				collectPaths(
+					tableSchema,
+					tableName,
+					colName,
+					node.rangeSubOid,
+					`pg_catalog.upper(${expr})`,
+					laterals,
+					addGuard(nonEmptyGuards, `NOT pg_catalog.upper_inf(${expr})`),
+					lateralSeq,
+					nextVisited
+				)
+			} else if (
+				node.typtype === "m" &&
+				node.multirangeRangeOid !== "" &&
+				typeNodes.has(node.multirangeRangeOid)
+			) {
+				const alias = `__grizzle_el_${String(lateralSeq)}`
+				const nextLaterals = [
+					...laterals,
+					`CROSS JOIN LATERAL (SELECT pg_catalog.unnest(${expr}) AS v) AS ${alias}`
+				]
+				collectPaths(
+					tableSchema,
+					tableName,
+					colName,
+					node.multirangeRangeOid,
+					`${alias}.v`,
+					nextLaterals,
+					addGuard(guards, `${expr} IS DISTINCT FROM NULL`),
+					lateralSeq + 1,
+					nextVisited
+				)
+			}
+		}
+
+		for (const [ts = "", tn = "", col = "", typeOid = ""] of storedColsRes.rows) {
+			collectPaths(
+				ts,
+				tn,
+				col,
+				typeOid,
+				`__grizzle_t.${quoteIdent(col)}`,
+				[],
+				[],
+				0,
+				new Set<string>()
+			)
+		}
+
+		if (Arr.isReadonlyArrayNonEmpty(scanPaths)) {
+			const scanBlocks = Arr.map(scanPaths, (p) => {
+				const fromSql = `FROM ONLY ${qualIdent(p.tableSchema, p.tableName)} AS __grizzle_t${
+					p.laterals.length > 0 ? ` ${Arr.join(p.laterals, " ")}` : ""
+				}`
+				const whereSql = p.guards.length > 0 ? ` WHERE ${Arr.join(p.guards, " AND ")}` : ""
+				const castExpr = `((${p.expr})::${p.domainBaseFormat})::${qualIdent(p.domainSchema, p.domainName)}`
+				const label = `${p.tableSchema}.${p.tableName}.${p.colName} contains a stored value violating domain ${p.domainSchema}.${p.domainName}: `
+				return `BEGIN
+					PERFORM count(${castExpr}) ${fromSql}${whereSql};
+				EXCEPTION WHEN check_violation OR not_null_violation THEN
+					GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+					v_bad := v_bad || CASE WHEN v_bad = '' THEN '' ELSE E'\\n' END || ${sqlLiteral(label)} || v_msg;
+				END;`
+			})
+			const dataDoSql = `DO $$
+			DECLARE
+				v_msg text;
+				v_bad text := '';
+			BEGIN
+				${Arr.join(scanBlocks, "\n")}
+				PERFORM pg_catalog.set_config('grizzle.vfy_dom_data', v_bad, false);
+			END
+			$$`
+			const dataOutcomes = yield* runFormatFlight(metered, [
+				{ kind: "utility", sql: dataDoSql },
+				{
+					kind: "statement",
+					text: "SELECT coalesce(pg_catalog.current_setting('grizzle.vfy_dom_data', true), '')",
+					values: []
+				}
+			])
+			yield* outcomeAt(
+				dataOutcomes,
+				0,
+				`${root}: verifying stored values satisfy unvalidated composite-embedded domain checks`
+			)
+			const dataRes = yield* outcomeAt(
+				dataOutcomes,
+				1,
+				`${root}: reading stored-value verification result for unvalidated domain checks`
+			)
+			const dataBad = dataRes.rows[0]?.[0] ?? ""
+			if (dataBad !== "") {
+				for (const line of Str.split("\n")(dataBad)) {
+					if (line !== "") {
+						mismatches.push(line)
+					}
+				}
+			}
+		}
+
+		return mismatches
+	})
+
 /**
  * Verifies in 2 pipelined flights (with zero table locks held) that every object declared in the latest applied
  * snapshot `P` stands in `pg_catalog` with matching structural metadata: existence, persistence, column presence /
- * NOT NULL / generated flags, primary key and validated constraint names, foreign-key target table and validity,
- * index attachment / validity / readiness / uniqueness, RLS enablement, policy command and target role, function
- * arity, and required grants. Extra objects (such as DBA-created indexes or views) are ignored, and printed SQL
- * expressions (view text, policy quals/with_check, CHECK expressions, function bodies) are not text-compared so
- * PostgreSQL deparse-spelling differences cannot cause false refusals.
+ * NOT NULL / generated flags, primary key and validated constraint names (plus PG19-unvalidatable composite-embedded
+ * domain checks verified for exact snapshot expression and zero violating stored values), foreign-key target table
+ * and validity, index attachment / validity / readiness / uniqueness, RLS enablement, policy command and target role,
+ * function arity, and required grants. Extra objects (such as DBA-created indexes or views) are ignored, and printed
+ * SQL expressions for validated objects (view text, policy quals/with_check, validated CHECK expressions, function
+ * bodies) are not text-compared so PostgreSQL deparse-spelling differences cannot cause false refusals.
  */
 export const verifySnapshotCatalogMatch = (
 	metered: MeteredConnection,
@@ -885,10 +1457,13 @@ export const verifySnapshotCatalogMatch = (
 		const domainsIdx =
 			Arr.isReadonlyArrayNonEmpty(expected.domains) && Arr.isReadonlyArrayNonEmpty(allSchemas)
 				? addCatalogStep(
-						`SELECT n.nspname::text, t.typname::text, coalesce(c.conname::text, '')
+						`SELECT n.nspname::text, t.typname::text, t.oid::text,
+							pg_catalog.format_type(t.typbasetype, t.typtypmod),
+							coalesce(c.conname::text, ''),
+							coalesce(c.convalidated, false)
 						FROM pg_catalog.pg_type t
 						JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
-						LEFT JOIN pg_catalog.pg_constraint c ON c.contypid = t.oid AND c.contype = 'c' AND c.convalidated
+						LEFT JOIN pg_catalog.pg_constraint c ON c.contypid = t.oid AND c.contype = 'c'
 						WHERE n.nspname = ANY ($1::text[]) AND t.typtype = 'd'`,
 						[schemaParam]
 					)
@@ -1021,34 +1596,72 @@ export const verifySnapshotCatalogMatch = (
 			}
 		}
 
+		const unvalidatedDomainChecks: Array<UnvalidatedDomainCheck> = []
 		if (domainsIdx >= 0) {
 			const res = yield* outcomeAt(
 				catalogOutcomes,
 				domainsIdx,
 				`${root}: verifying applied snapshot domains`
 			)
-			const domainChecks = new Map<string, Set<string>>()
-			for (const [s = "", n = "", cname = ""] of res.rows) {
-				const key = `${s}\0${n}`
-				const set = domainChecks.get(key) ?? new Set<string>()
-				if (cname !== "") {
-					set.add(cname)
+			const domainInfo = new Map<
+				string,
+				{
+					readonly oid: string
+					readonly baseFormat: string
+					readonly checks: Map<string, boolean>
 				}
-				domainChecks.set(key, set)
+			>()
+			for (const [
+				s = "",
+				n = "",
+				oid = "",
+				baseFormat = "",
+				cname = "",
+				validated = "f"
+			] of res.rows) {
+				const key = `${s}\0${n}`
+				let info = domainInfo.get(key)
+				if (info === undefined) {
+					info = { oid, baseFormat, checks: new Map<string, boolean>() }
+					domainInfo.set(key, info)
+				}
+				if (cname !== "") {
+					info.checks.set(cname, validated === "t")
+				}
 			}
 			for (const d of expected.domains) {
-				const checks = domainChecks.get(`${d.schema}\0${d.name}`)
-				if (checks === undefined) {
+				const info = domainInfo.get(`${d.schema}\0${d.name}`)
+				if (info === undefined) {
 					mismatches.push(`domain ${d.schema}.${d.name} is missing`)
 				} else {
 					for (const ck of d.checks) {
-						if (!checks.has(ck)) {
+						const validated = info.checks.get(ck.name)
+						if (validated === undefined) {
 							mismatches.push(
-								`domain constraint ${d.schema}.${d.name}.${ck} is missing or not valid`
+								`domain constraint ${d.schema}.${d.name}.${ck.name} is missing or not valid`
 							)
+						} else if (!validated) {
+							unvalidatedDomainChecks.push({
+								domain: d,
+								oid: info.oid,
+								baseFormat: info.baseFormat,
+								check: ck
+							})
 						}
 					}
 				}
+			}
+		}
+
+		if (Arr.isReadonlyArrayNonEmpty(unvalidatedDomainChecks)) {
+			const unvalMismatches = yield* verifyUnvalidatedCompositeDomainChecks(
+				metered,
+				root,
+				expected.tables,
+				unvalidatedDomainChecks
+			)
+			for (const m of unvalMismatches) {
+				mismatches.push(m)
 			}
 		}
 
