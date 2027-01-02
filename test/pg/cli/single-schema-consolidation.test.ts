@@ -49,7 +49,14 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Database, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Order, String as Str } from "effect"
-import { asSuperuser, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
+import {
+	asSuperuser,
+	dropRoles,
+	grizzle,
+	node,
+	readSnapshotInDir,
+	rows
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -1523,7 +1530,7 @@ export const consolidatesMultiLayerInstallationsIntoOnePgSchema = property.exhau
 							0,
 							`stationary consumer restamp emits 0 SQL files, got: ${Arr.join(conSqlFiles, ", ")}`
 						)
-						const conSnapText = yield* fs.readFileString(`${conDir}/snapshot.json`)
+						const conSnapText = yield* readSnapshotInDir(conDir)
 						assert.ok(
 							Str.includes('REFERENCES \\"SscFkPub\\".\\"Framework\\"')(conSnapText) &&
 								!Str.includes("SscFkFacts")(conSnapText),

@@ -859,13 +859,13 @@ const runMultiInstallationBundle = (checkoutRoot: string, memberPg: PgMember, da
 				"zero leases after bundle ready"
 			)
 
-			const savedCInitSnap = yield* fs.readFileString(
-				`${dir}/migrations/${bundC}/1_init/snapshot.json`
+			const savedCInitSnap = yield* fs.readFile(
+				`${dir}/migrations/${bundC}/1_init/snapshot.json.gz`
 			)
 			yield* copyFile(
 				fs,
-				`${dir}/migrations/${bundA}/1_init/snapshot.json`,
-				`${dir}/migrations/${bundC}/1_init/snapshot.json`
+				`${dir}/migrations/${bundA}/1_init/snapshot.json.gz`,
+				`${dir}/migrations/${bundC}/1_init/snapshot.json.gz`
 			)
 			const foreignNonHead = yield* run(["ready", "grizzle.config.ts"])
 			assert.ok(
@@ -873,12 +873,12 @@ const runMultiInstallationBundle = (checkoutRoot: string, memberPg: PgMember, da
 					Arr.some(
 						foreignNonHead.lines,
 						(l) =>
-							Str.startsWith(`migrations/${bundC}/1_init/snapshot.json GZ0917 `)(l) &&
+							Str.startsWith(`migrations/${bundC}/1_init/snapshot.json.gz GZ0917 `)(l) &&
 							Str.includes(`expected a snapshot of ${bundC}, generation 0`)(l)
 					),
 				`non-head snapshot of another root must fail ready GZ0917: ${String(foreignNonHead.status)} ${Arr.join(foreignNonHead.lines, "; ")}`
 			)
-			yield* fs.writeFileString(`${dir}/migrations/${bundC}/1_init/snapshot.json`, savedCInitSnap)
+			yield* fs.writeFile(`${dir}/migrations/${bundC}/1_init/snapshot.json.gz`, savedCInitSnap)
 
 			const soloA = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-ready-solo-a-" })
 			yield* fs.symlink(`${checkoutRoot}/node_modules`, `${soloA}/node_modules`)

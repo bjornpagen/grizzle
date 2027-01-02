@@ -36,7 +36,14 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Predicate, String as Str } from "effect"
-import { asSuperuser, dropRoles, grizzle, node } from "#test/pg/cli/cli.fixtures.ts"
+import {
+	asSuperuser,
+	dropRoles,
+	grizzle,
+	node,
+	readSnapshotInDir,
+	writeSnapshotInDir
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -406,8 +413,9 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 					yield* ok(["generate", "grizzle.config.ts"])
 					yield* ok(["check", "grizzle.config.ts"])
 
-					const snapshotPath = `${dir}/migrations/${root}/1_init/snapshot.json`
-					const initSnapshot = yield* fs.readFileString(snapshotPath)
+					const initFolderDir = `${dir}/migrations/${root}/1_init`
+					const snapshotPath = `${initFolderDir}/snapshot.json.gz`
+					const initSnapshot = yield* readSnapshotInDir(initFolderDir)
 					const initContract = snapshotContract(initSnapshot)
 
 					if (scenario === "corrupted-or-missing-folder") {
@@ -415,17 +423,17 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 						const missing = yield* run(["check", "grizzle.config.ts"])
 						assert.ok(
 							missing.status === 1 && Arr.some(missing.lines, Str.includes("GZ0906")),
-							`missing snapshot.json must fail GZ0906: ${String(missing.status)} ${Arr.join(missing.lines, "; ")}`
+							`missing snapshot.json.gz must fail GZ0906: ${String(missing.status)} ${Arr.join(missing.lines, "; ")}`
 						)
 
 						yield* fs.writeFileString(snapshotPath, "{corrupt json")
 						const corrupt = yield* run(["check", "grizzle.config.ts"])
 						assert.ok(
 							corrupt.status === 1 && Arr.some(corrupt.lines, Str.includes("GZ0906")),
-							`corrupt snapshot.json must fail GZ0906: ${String(corrupt.status)} ${Arr.join(corrupt.lines, "; ")}`
+							`corrupt snapshot.json.gz must fail GZ0906: ${String(corrupt.status)} ${Arr.join(corrupt.lines, "; ")}`
 						)
 
-						yield* fs.writeFileString(snapshotPath, initSnapshot)
+						yield* writeSnapshotInDir(initFolderDir, initSnapshot)
 						yield* fs.makeDirectory(`${dir}/migrations/${root}/02_stray`)
 						const misnamed = yield* run(["check", "grizzle.config.ts"])
 						assert.ok(
@@ -438,7 +446,7 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 					}
 
 					if (scenario === "undrafted-repin-object-body") {
-						yield* fs.writeFileString(snapshotPath, withAlteredFunctionBody(initSnapshot))
+						yield* writeSnapshotInDir(initFolderDir, withAlteredFunctionBody(initSnapshot))
 						yield* ok(["generate", "grizzle.config.ts"])
 						const repinDrift = yield* run(["check", "grizzle.config.ts"])
 						assert.ok(
@@ -451,7 +459,7 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 								),
 							`same-description repin function body drift must fail GZ0937: ${String(repinDrift.status)} ${Arr.join(repinDrift.lines, "; ")}`
 						)
-						yield* fs.writeFileString(snapshotPath, initSnapshot)
+						yield* writeSnapshotInDir(initFolderDir, initSnapshot)
 						yield* ok(["generate", "grizzle.config.ts"])
 						yield* ok(["check", "grizzle.config.ts"])
 						return

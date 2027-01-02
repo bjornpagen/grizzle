@@ -30,6 +30,7 @@ import { Database, type PgMember, Template } from "@bjornpagen/testing/resources
 import { Array as Arr, Effect, FileSystem, Predicate, Result, Stream, String as Str } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { verifySnapshotCatalogMatch } from "#cli/format-migration.ts"
+import { decodeSnapshotText } from "#cli/snapshot.ts"
 import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 import {
 	qtiProjectForRootWithFormat,
@@ -736,9 +737,14 @@ export const compilerExpandedSumSnapshotVerification = property.exhaust(
 							"PG19 leaves expanded sum tag domain check NOT VALID"
 						)
 
-						const snapValue: unknown = JSON.parse(
-							yield* fs.readFileString(`${dir}/migrations/CompSum/2_expand/snapshot.json`)
+						const snapBytes = yield* fs.readFile(
+							`${dir}/migrations/CompSum/2_expand/snapshot.json.gz`
 						)
+						const snapDecoded = decodeSnapshotText(snapBytes)
+						if (Result.isFailure(snapDecoded)) {
+							return assert.fail(`unreadable compressed snapshot: ${snapDecoded.failure.detail}`)
+						}
+						const snapValue: unknown = JSON.parse(snapDecoded.success)
 
 						const metered = yield* meteredAdminConnection.pipe(
 							Effect.provideService(AdminConnectionConfig, {

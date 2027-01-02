@@ -40,6 +40,7 @@ import {
 	refusedLines
 } from "#cli/installations.ts"
 import type { Project } from "#cli/project.ts"
+import { encodeSnapshotBytes, snapshotCompressedName } from "#cli/snapshot-file.ts"
 import type { StepArgument } from "#cli/step.ts"
 
 type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
@@ -149,7 +150,7 @@ export const verifyFolder = (
 		const target = `migrations/${root}/${folder}`
 		const snapshot = readSnapshotAt(change.snapshot, root, ordinal)
 		if (snapshot.kind !== "read") {
-			return yield* internal(`${target}/snapshot.json: ${snapshot.detail}`)
+			return yield* internal(`${target}/${snapshotCompressedName}: ${snapshot.detail}`)
 		}
 		yield* verifyOnlineFolderResumable(
 			target,
@@ -184,7 +185,7 @@ export const commit = (
 				.pipe(Effect.mapError(fileFault(f.path)))
 		}
 		yield* fs
-			.writeFileString(path.join(folderIn, "snapshot.json"), change.snapshot)
+			.writeFile(path.join(folderIn, snapshotCompressedName), encodeSnapshotBytes(change.snapshot))
 			.pipe(Effect.mapError(fileFault(folderIn)))
 		if (change.interface.kind === "exports") {
 			yield* fs

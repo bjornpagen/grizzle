@@ -132,7 +132,7 @@ export const usage = `Usage:
       retirements entry names no installation of the project (GZ0902).
   grizzle migrate new <config> <name> [--contract] [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]... [--reshape <schema>.<table>]... [--step <key>=<module>]...
       draft each changed installation's next migration as migrations/<key>/<n>_<name>/, containing its
-      snapshot.json and any interface.json; an existing folder is never rewritten. <name> is lowercase letters
+      snapshot.json.gz and any interface.json; an existing folder is never rewritten. <name> is lowercase letters
       and digits in words joined by _ or -. Without --contract, drafting during an open compatibility window
       is strictly expand-only and drops no previously kept contract, function or index; pass --contract to
       retire kept predecessors and drop their obsolete objects. A rename keeps its class (<schema>.<relation>

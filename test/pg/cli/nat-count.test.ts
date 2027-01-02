@@ -47,6 +47,7 @@ import {
 	dropRoles,
 	grizzle,
 	node,
+	readSnapshotInDir,
 	rows
 } from "#test/pg/cli/cli.fixtures.ts"
 
@@ -365,9 +366,7 @@ const runScenario1 = (checkoutRoot: string, pg: PgMember, database: string) =>
 				"generated JS decodes natural count columns via R.wire.natural"
 			)
 
-			const snapText = yield* fs.readFileString(
-				`${dir}/migrations/${scenario1Root}/1_init/snapshot.json`
-			)
+			const snapText = yield* readSnapshotInDir(`${dir}/migrations/${scenario1Root}/1_init`)
 			assert.ok(
 				Str.includes('"head":{"kind":"countNatural"}')(snapText),
 				"v5 snapshot records r.count() with wire arm countNatural"
@@ -827,9 +826,7 @@ const runScenario2 = (checkoutRoot: string, pg: PgMember, database: string) =>
 			)
 
 			yield* ok(["migrate", "new", "grizzle.config.ts", "nat_count"])
-			const snap2Text = yield* fs.readFileString(
-				`${dir}/migrations/${scenario2Root}/2_nat_count/snapshot.json`
-			)
+			const snap2Text = yield* readSnapshotInDir(`${dir}/migrations/${scenario2Root}/2_nat_count`)
 			assert.ok(
 				Str.includes('"head":{"kind":"countNatural"}')(snap2Text),
 				"generation 2 snapshot transitions to countNatural"

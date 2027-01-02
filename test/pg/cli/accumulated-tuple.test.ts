@@ -38,8 +38,10 @@ import {
 	dropRoles,
 	grizzle,
 	node,
+	readSnapshotInDir,
 	rows,
-	stateOf
+	stateOf,
+	writeSnapshotInDir
 } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -1656,8 +1658,8 @@ export const migratingImmediateCheckToAccumulatedTupleOnPg19 = property.exhaust(
 						const checkDef = `CONSTRAINT "TaskEarnedBound" CHECK ("attemptCount" >= 1::int8 AND "earnedTotal" <= "maxMarks" AND "tagCount" >= 1::int8)`
 						const checkDefEscaped = `CONSTRAINT \\"TaskEarnedBound\\" CHECK (\\"attemptCount\\" >= 1::int8 AND \\"earnedTotal\\" <= \\"maxMarks\\" AND \\"tagCount\\" >= 1::int8)`
 						const checkJson = `{"definition":"${checkDefEscaped}","kind":"check","name":"TaskEarnedBound"}`
-						const snapPath = `${dir}/migrations/${taskRoot}/1_v1/snapshot.json`
-						const snap = yield* fs.readFileString(snapPath)
+						const snapDir = `${dir}/migrations/${taskRoot}/1_v1`
+						const snap = yield* readSnapshotInDir(snapDir)
 						const marker = `{"definition":"CONSTRAINT \\"MaxMarksPositive\\" CHECK (\\"maxMarks\\" >= 1::int4)","kind":"check","name":"MaxMarksPositive"}`
 						const stmtMarker = `, CONSTRAINT \\"MaxMarksPositive\\" CHECK (\\"maxMarks\\" >= 1::int4)`
 						assert.ok(Str.includes(marker)(snap), "Task TableParts constraints marker found")
@@ -1667,7 +1669,7 @@ export const migratingImmediateCheckToAccumulatedTupleOnPg19 = property.exhaust(
 							stmtMarker,
 							`${stmtMarker}, ${checkDefEscaped}`
 						)(snapWithParts)
-						yield* fs.writeFileString(snapPath, snapWithStmt)
+						yield* writeSnapshotInDir(snapDir, snapWithStmt)
 
 						const v1Files = yield* sqlFilesIn(`${dir}/migrations/${taskRoot}/1_v1`)
 						const taskSql = Arr.findFirst(v1Files, (f) =>
@@ -1785,8 +1787,8 @@ export const migratingImmediateCheckToAccumulatedTupleOnPg19 = property.exhaust(
 					const checkDef = `CONSTRAINT "WeightsSumTo100" CHECK ("weightTotal" = 100::int4)`
 					const checkDefEscaped = `CONSTRAINT \\"WeightsSumTo100\\" CHECK (\\"weightTotal\\" = 100::int4)`
 					const checkJson = `{"definition":"${checkDefEscaped}","kind":"check","name":"WeightsSumTo100"}`
-					const snapPath = `${dir}/migrations/${root}/1_v1/snapshot.json`
-					const snap = yield* fs.readFileString(snapPath)
+					const snapDir = `${dir}/migrations/${root}/1_v1`
+					const snap = yield* readSnapshotInDir(snapDir)
 					const marker = `{"definition":"CONSTRAINT \\"CapPositive\\" CHECK (\\"cap\\" >= 1::int8)","kind":"check","name":"CapPositive"}`
 					const stmtMarker = `, CONSTRAINT \\"CapPositive\\" CHECK (\\"cap\\" >= 1::int8)`
 					assert.ok(Str.includes(marker)(snap), "Owner CapPositive CHECK marker found")
@@ -1796,7 +1798,7 @@ export const migratingImmediateCheckToAccumulatedTupleOnPg19 = property.exhaust(
 						stmtMarker,
 						`${stmtMarker}, ${checkDefEscaped}`
 					)(snapWithParts)
-					yield* fs.writeFileString(snapPath, snapWithStmt)
+					yield* writeSnapshotInDir(snapDir, snapWithStmt)
 
 					const v1Files = yield* sqlFilesIn(`${dir}/migrations/${root}/1_v1`)
 					const ownerSql = Arr.findFirst(v1Files, (f) =>

@@ -36,6 +36,11 @@ import { assertInternalsV2 } from "#cli/format-migration.ts"
 import { installationsOf, internal, nextFolder, refusedLines } from "#cli/installations.ts"
 import { commit, verifyFolder } from "#cli/migrate.ts"
 import type { Project } from "#cli/project.ts"
+import {
+	decodeSnapshotBytes,
+	snapshotCompressedName,
+	snapshotPlainName
+} from "#cli/snapshot-file.ts"
 
 type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 
@@ -306,10 +311,33 @@ export const migrateCross = (
 			)
 		}
 		const snapshot = head.value.text
-		const v1At = path.resolve(project.root, from, "snapshot.json")
-		const v1Text = yield* fs
-			.readFileString(v1At)
-			.pipe(Effect.mapError(() => unfit(v1At, "no v1 snapshot.json")))
+		const v1Dir = path.resolve(project.root, from)
+		const v1PlainAt = path.join(v1Dir, snapshotPlainName)
+		const v1GzAt = path.join(v1Dir, snapshotCompressedName)
+		const hasV1Plain = yield* fs.exists(v1PlainAt).pipe(Effect.orElseSucceed(() => false))
+		const hasV1Gz = yield* fs.exists(v1GzAt).pipe(Effect.orElseSucceed(() => false))
+		if (hasV1Plain && hasV1Gz) {
+			return yield* unfit(
+				v1Dir,
+				`holds both ${snapshotPlainName} and ${snapshotCompressedName}; keep only one`
+			)
+		}
+		if (!hasV1Plain && !hasV1Gz) {
+			return yield* unfit(v1PlainAt, "no v1 snapshot.json")
+		}
+		const v1At = hasV1Gz ? v1GzAt : v1PlainAt
+		const v1Bytes = yield* fs
+			.readFile(v1At)
+			.pipe(
+				Effect.mapError(() =>
+					unfit(v1At, `no v1 ${hasV1Gz ? snapshotCompressedName : snapshotPlainName}`)
+				)
+			)
+		const v1Decoded = decodeSnapshotBytes(v1Bytes, hasV1Gz)
+		if (Result.isFailure(v1Decoded)) {
+			return yield* unfit(v1At, v1Decoded.failure)
+		}
+		const v1Text = v1Decoded.success
 		const read = readV1Snapshot(v1Text)
 		if (read.kind === "malformed") {
 			return yield* unfit(v1At, read.detail)

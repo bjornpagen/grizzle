@@ -47,6 +47,7 @@ import {
 	Random,
 	Record as Rec,
 	Redacted,
+	Result,
 	Scope,
 	Stream,
 	String as Str
@@ -65,6 +66,12 @@ import {
 import type { CliError } from "#cli/errors.ts"
 import { runCliWith } from "#cli/main.ts"
 import { describedProject, loadProject, type Project } from "#cli/project.ts"
+import {
+	decodeSnapshotText,
+	encodeSnapshotBytes,
+	snapshotCompressedName,
+	snapshotPlainName
+} from "#cli/snapshot.ts"
 import { type AdminConnection, AdminConnectionConfig } from "#run/layers.ts"
 import { openResidentEngine, type ResidentEngineHandle } from "#test/support/engine.ts"
 
@@ -1059,6 +1066,31 @@ export const begin = (c: Pg.Client, role: string) =>
 			query(c, "SELECT set_config('grizzle_r.claims', '{}', true)")
 		)
 	)
+
+/** Reads a committed migration folder's snapshot (`snapshot.json.gz` or legacy plain `snapshot.json`) as canonical JSON text. */
+export const readSnapshotInDir = (folderDir: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const gzPath = `${folderDir}/${snapshotCompressedName}`
+		const target = (yield* fs.exists(gzPath)) ? gzPath : `${folderDir}/${snapshotPlainName}`
+		const bytes = yield* fs.readFile(target)
+		const decoded = decodeSnapshotText(bytes)
+		return Result.isSuccess(decoded)
+			? decoded.success
+			: assert.fail(`unreadable snapshot ${target}: ${decoded.failure.detail}`)
+	})
+
+/** Rewrites a committed migration folder's snapshot in its existing format (`snapshot.json.gz` or legacy `snapshot.json`). */
+export const writeSnapshotInDir = (folderDir: string, text: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const gzPath = `${folderDir}/${snapshotCompressedName}`
+		if (yield* fs.exists(gzPath)) {
+			yield* fs.writeFile(gzPath, encodeSnapshotBytes(text))
+		} else {
+			yield* fs.writeFileString(`${folderDir}/${snapshotPlainName}`, text)
+		}
+	})
 
 /** The installation in `descs` drafted, generated and migrated in `dir` by the command line, each run asserted. */
 export const installed = (

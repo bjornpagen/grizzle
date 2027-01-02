@@ -29,7 +29,14 @@ import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Option, Predicate, String as Str } from "effect"
 import * as Pg from "pg"
-import { copied, dropRoles, grizzle, type Runner, rows } from "#test/pg/cli/cli.fixtures.ts"
+import {
+	copied,
+	dropRoles,
+	grizzle,
+	readSnapshotInDir,
+	type Runner,
+	rows
+} from "#test/pg/cli/cli.fixtures.ts"
 import { copyTree } from "#test/support/files.ts"
 
 /**
@@ -271,8 +278,8 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 
 			const first = yield* migrate
 			assert.equal(first.status, 0, `a and b apply: ${Arr.join(first.lines, "; ")}`)
-			const aText = yield* fs.readFileString(`${folders}/1_init/snapshot.json`)
-			const bText = yield* fs.readFileString(`${folders}/${bFolder}/snapshot.json`)
+			const aText = yield* readSnapshotInDir(`${folders}/1_init`)
+			const bText = yield* readSnapshotInDir(`${folders}/${bFolder}`)
 			const a = parsed(aText)
 			const b = parsed(bText)
 			const contractA = servingOf(a)

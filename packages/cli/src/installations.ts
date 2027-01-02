@@ -63,6 +63,12 @@ import {
 import { type Location, locator } from "#cli/locate.ts"
 import type { Project } from "#cli/project.ts"
 import { sha256 } from "#cli/sha256.ts"
+import {
+	decodeSnapshotBytes,
+	snapshotCompressedName,
+	type SnapshotFileName,
+	snapshotPlainName
+} from "#cli/snapshot-file.ts"
 import { readSnapshot } from "#cli/snapshot.ts"
 import { loadStep, type StepArgument } from "#cli/step.ts"
 
@@ -128,6 +134,11 @@ interface EntryName {
 	readonly folder: string
 }
 
+/** A validated migration folder entry with its resolved snapshot file (`snapshot.json.gz` or legacy `snapshot.json`). */
+interface ResolvedEntryName extends EntryName {
+	readonly snapshotFile: SnapshotFileName
+}
+
 /** What a directory of migrations/<root>/ names: a migration folder, a misnamed one, or no folder of the history. */
 type Entry =
 	| { readonly kind: "folder"; readonly folder: EntryName }
@@ -180,12 +191,13 @@ export const readSnapshotAt = (text: string, root: string, index: number) => {
 
 /**
  * Validates directory entries of `migrations/<root>/`: rejects loose snapshot/interface files, misnamed folders,
- * repeated ordinals, ordinal gaps, and folders missing `snapshot.json`, returning the ordered folder sequence.
+ * repeated ordinals, ordinal gaps, folders holding both `snapshot.json` and `snapshot.json.gz`, and folders missing
+ * both, returning the ordered folder sequence with each folder's resolved snapshot file name.
  */
 const orderedFolderEntries = (
 	project: Project,
 	root: string
-): Effect.Effect<ReadonlyArray<EntryName>, CliError, FileSystem.FileSystem | Path.Path> =>
+): Effect.Effect<ReadonlyArray<ResolvedEntryName>, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
@@ -193,7 +205,11 @@ const orderedFolderEntries = (
 		const dir = path.join(project.root, at)
 		const present = yield* fs.exists(dir).pipe(Effect.mapError(fileFault(at)))
 		const entries = present ? yield* fs.readDirectory(dir).pipe(Effect.mapError(fileFault(at))) : []
-		if (Arr.contains(entries, "snapshot.json") || Arr.contains(entries, "interface.json")) {
+		if (
+			Arr.contains(entries, snapshotPlainName) ||
+			Arr.contains(entries, snapshotCompressedName) ||
+			Arr.contains(entries, "interface.json")
+		) {
 			return yield* cliError(
 				new Diverged({
 					at,
@@ -223,6 +239,7 @@ const orderedFolderEntries = (
 			Arr.map(Arr.fromIterable(byOrdinal), ([ordinal, folder]) => ({ ordinal, folder })),
 			Order.mapInput(Order.BigInt, (f: EntryName) => f.ordinal)
 		)
+		const resolved: Array<ResolvedEntryName> = []
 		for (const [index, e] of sequence.entries()) {
 			const folder = `${at}/${e.folder}`
 			if (e.ordinal !== BigInt(index + 1)) {
@@ -230,29 +247,53 @@ const orderedFolderEntries = (
 					new Diverged({ at: folder, detail: `expected migration folder number ${index + 1}` })
 				)
 			}
-			const snapshot = `${folder}/snapshot.json`
-			const file = path.join(project.root, snapshot)
-			if (!(yield* fs.exists(file).pipe(Effect.mapError(fileFault(snapshot))))) {
+			const plainRel = `${folder}/${snapshotPlainName}`
+			const gzRel = `${folder}/${snapshotCompressedName}`
+			const hasPlain = yield* fs
+				.exists(path.join(project.root, plainRel))
+				.pipe(Effect.mapError(fileFault(plainRel)))
+			const hasGz = yield* fs
+				.exists(path.join(project.root, gzRel))
+				.pipe(Effect.mapError(fileFault(gzRel)))
+			if (hasPlain && hasGz) {
+				return yield* cliError(
+					new Diverged({
+						at: folder,
+						detail: `folder holds both ${snapshotPlainName} and ${snapshotCompressedName}; keep only one`
+					})
+				)
+			}
+			if (!hasPlain && !hasGz) {
 				return yield* cliError(new SnapshotMissing({ folder }))
 			}
+			resolved.push({
+				ordinal: e.ordinal,
+				folder: e.folder,
+				snapshotFile: hasGz ? snapshotCompressedName : snapshotPlainName
+			})
 		}
-		return sequence
+		return resolved
 	})
 
-/** Reads and validates one committed folder's `snapshot.json` at zero-based generation `index`. */
+/** Reads and validates one committed folder's snapshot (`snapshot.json.gz` or legacy `snapshot.json`) at zero-based generation `index`. */
 const readCommittedFolder = (
 	project: Project,
 	root: string,
-	e: EntryName,
+	e: ResolvedEntryName,
 	index: number
 ): Effect.Effect<CommittedFolder, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const snapshot = `migrations/${root}/${e.folder}/snapshot.json`
-		const text = yield* fs
-			.readFileString(path.join(project.root, snapshot))
+		const snapshot = `migrations/${root}/${e.folder}/${e.snapshotFile}`
+		const bytes = yield* fs
+			.readFile(path.join(project.root, snapshot))
 			.pipe(Effect.mapError(fileFault(snapshot)))
+		const decoded = decodeSnapshotBytes(bytes, e.snapshotFile === snapshotCompressedName)
+		if (Result.isFailure(decoded)) {
+			return yield* cliError(new SnapshotMalformed({ snapshot, detail: decoded.failure }))
+		}
+		const text = decoded.success
 		const read = readSnapshotAt(text, root, index)
 		if (read.kind === "malformed") {
 			return yield* cliError(new SnapshotMalformed({ snapshot, detail: read.detail }))
@@ -264,25 +305,30 @@ const readCommittedFolder = (
 	})
 
 /**
- * Validates one non-head committed folder's `snapshot.json` at zero-based generation `index` without allocating AST
- * for `objects` or `description`: verifies canonical JSON across every byte, requires format `grizzle.snapshot`
- * version 5, matching `root`, matching `generation.ordinal`, and a valid 64-hex `generation.contract`, and returns
- * the validated canonical text so `readyInstallationsOf` can build `historyText` for the preceding folder without a
- * second read or AST parse.
+ * Validates one non-head committed folder's snapshot (`snapshot.json.gz` or legacy `snapshot.json`) at zero-based
+ * generation `index` without allocating AST for `objects` or `description`: verifies canonical JSON across every byte,
+ * requires format `grizzle.snapshot` version 5, matching `root`, matching `generation.ordinal`, and a valid 64-hex
+ * `generation.contract`, and returns the validated canonical text so `readyInstallationsOf` can build `historyText`
+ * for the preceding folder without a second read or AST parse.
  */
 const verifyNonHeadCommittedFolder = (
 	project: Project,
 	root: string,
-	e: EntryName,
+	e: ResolvedEntryName,
 	index: number
 ): Effect.Effect<string, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const snapshot = `migrations/${root}/${e.folder}/snapshot.json`
-		const text = yield* fs
-			.readFileString(path.join(project.root, snapshot))
+		const snapshot = `migrations/${root}/${e.folder}/${e.snapshotFile}`
+		const bytes = yield* fs
+			.readFile(path.join(project.root, snapshot))
 			.pipe(Effect.mapError(fileFault(snapshot)))
+		const decoded = decodeSnapshotBytes(bytes, e.snapshotFile === snapshotCompressedName)
+		if (Result.isFailure(decoded)) {
+			return yield* cliError(new SnapshotMalformed({ snapshot, detail: decoded.failure }))
+		}
+		const text = decoded.success
 		const read = readCanonicalFields(text, ["format", "generation", "root", "version"])
 		if (read.kind === "malformed") {
 			return yield* cliError(new SnapshotMalformed({ snapshot, detail: read.detail }))

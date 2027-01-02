@@ -42,7 +42,14 @@ import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Option, Order, Predicate, String as Str } from "effect"
-import { asSuperuser, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
+import {
+	asSuperuser,
+	dropRoles,
+	grizzle,
+	node,
+	readSnapshotInDir,
+	rows
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -337,9 +344,7 @@ const runScenario1 = (checkoutRoot: string, pg: PgMember, database: string) =>
 			yield* ok(["migrate", "new", "grizzle.config.ts", "init"])
 			yield* ok(migrate)
 			yield* fs.copyFile(`${dir}/selret.schema.g.js`, `${dir}/v0.g.js`)
-			const snap0 = parseSnapshot(
-				yield* fs.readFileString(`${dir}/migrations/${root}/1_init/snapshot.json`)
-			)
+			const snap0 = parseSnapshot(yield* readSnapshotInDir(`${dir}/migrations/${root}/1_init`))
 
 			const v0First = yield* node(
 				dir,
@@ -371,9 +376,7 @@ const runScenario1 = (checkoutRoot: string, pg: PgMember, database: string) =>
 			yield* ok(["generate", "grizzle.config.ts"])
 			yield* fs.copyFile(`${dir}/selret.schema.g.js`, `${dir}/v1.g.js`)
 			yield* ok(["migrate", "new", "grizzle.config.ts", "dark_pair"])
-			const snap1 = parseSnapshot(
-				yield* fs.readFileString(`${dir}/migrations/${root}/2_dark_pair/snapshot.json`)
-			)
+			const snap1 = parseSnapshot(yield* readSnapshotInDir(`${dir}/migrations/${root}/2_dark_pair`))
 			assert.deepEqual(
 				snap1.window,
 				{ kind: "adjacent", previous: snap0.contract },
@@ -410,7 +413,7 @@ const runScenario1 = (checkoutRoot: string, pg: PgMember, database: string) =>
 			)
 			yield* ok(["migrate", "new", "grizzle.config.ts", "drop_forward"])
 			const snap2 = parseSnapshot(
-				yield* fs.readFileString(`${dir}/migrations/${root}/3_drop_forward/snapshot.json`)
+				yield* readSnapshotInDir(`${dir}/migrations/${root}/3_drop_forward`)
 			)
 			assert.deepEqual(
 				snap2.window,
@@ -515,7 +518,7 @@ const runScenario1 = (checkoutRoot: string, pg: PgMember, database: string) =>
 			yield* ok(["migrate", "new", "grizzle.config.ts", "close_window", "--contract"])
 			yield* ok(["generate", "grizzle.config.ts"])
 			const snap3 = parseSnapshot(
-				yield* fs.readFileString(`${dir}/migrations/${root}/4_close_window/snapshot.json`)
+				yield* readSnapshotInDir(`${dir}/migrations/${root}/4_close_window`)
 			)
 			assert.deepEqual(
 				snap3.window,
@@ -602,9 +605,7 @@ const runScenario5 = (checkoutRoot: string, pg: PgMember, database: string) =>
 			yield* ok(["migrate", "new", "grizzle.config.ts", "init"])
 			yield* ok(migrate)
 			yield* fs.copyFile(`${dir}/selretanc.schema.g.js`, `${dir}/v0.g.js`)
-			const snap0 = parseSnapshot(
-				yield* fs.readFileString(`${dir}/migrations/${root}/1_init/snapshot.json`)
-			)
+			const snap0 = parseSnapshot(yield* readSnapshotInDir(`${dir}/migrations/${root}/1_init`))
 
 			const v0First = yield* node(
 				dir,
@@ -628,9 +629,7 @@ const runScenario5 = (checkoutRoot: string, pg: PgMember, database: string) =>
 				})
 			)
 			yield* ok(["migrate", "new", "grizzle.config.ts", "expand_v1"])
-			const snap1 = parseSnapshot(
-				yield* fs.readFileString(`${dir}/migrations/${root}/2_expand_v1/snapshot.json`)
-			)
+			const snap1 = parseSnapshot(yield* readSnapshotInDir(`${dir}/migrations/${root}/2_expand_v1`))
 
 			yield* fs.writeFileString(
 				`${dir}/${schemaFile}`,
@@ -646,9 +645,7 @@ const runScenario5 = (checkoutRoot: string, pg: PgMember, database: string) =>
 			yield* ok(["generate", "grizzle.config.ts"])
 			yield* fs.copyFile(`${dir}/selretanc.schema.g.js`, `${dir}/v2.g.js`)
 			yield* ok(["migrate", "new", "grizzle.config.ts", "dark_v2"])
-			const snap2 = parseSnapshot(
-				yield* fs.readFileString(`${dir}/migrations/${root}/3_dark_v2/snapshot.json`)
-			)
+			const snap2 = parseSnapshot(yield* readSnapshotInDir(`${dir}/migrations/${root}/3_dark_v2`))
 			assert.equal(snap2.windowKind, "retained", "v2 opens a retained window")
 			assert.ok(
 				isStrictlyAscending(snap2.windowPrevious),
@@ -677,9 +674,7 @@ const runScenario5 = (checkoutRoot: string, pg: PgMember, database: string) =>
 			)
 			yield* ok(["generate", "grizzle.config.ts"])
 			yield* ok(["migrate", "new", "grizzle.config.ts", "fix_v3"])
-			const snap3 = parseSnapshot(
-				yield* fs.readFileString(`${dir}/migrations/${root}/4_fix_v3/snapshot.json`)
-			)
+			const snap3 = parseSnapshot(yield* readSnapshotInDir(`${dir}/migrations/${root}/4_fix_v3`))
 			assert.equal(snap3.windowKind, "breaking", "v3 window kind is breaking")
 			assert.deepEqual(snap3.windowRetires, Option.some(2), "v3 retires ordinal 2")
 			assert.ok(
@@ -826,7 +821,7 @@ const runScenario6 = (checkoutRoot: string, pg: PgMember, database: string) =>
 			yield* ok(["generate", "grizzle.config.ts"])
 			yield* ok(["migrate", "new", "grizzle.config.ts", "drop_forward"])
 			const snap2 = parseSnapshot(
-				yield* fs.readFileString(`${dir}/migrations/${root}/3_drop_forward/snapshot.json`)
+				yield* readSnapshotInDir(`${dir}/migrations/${root}/3_drop_forward`)
 			)
 			assert.deepEqual(
 				snap2.window,
