@@ -22,7 +22,13 @@ import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Option, Predicate, String as Str } from "effect"
-import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+import {
+	asSuperuser,
+	dropRoles,
+	grizzle,
+	readSnapshotInDir,
+	rows
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -138,7 +144,7 @@ const sequence = (checkoutRoot: string, pg: PgMember, database: string) =>
 			const second = Option.getOrElse(Arr.findFirst(folders, Str.startsWith("2_")), () =>
 				assert.fail("migrate new wrote the breaking folder")
 			)
-			const snapshot = yield* fs.readFileString(`${dir}/migrations/${root}/${second}/snapshot.json`)
+			const snapshot = yield* readSnapshotInDir(`${dir}/migrations/${root}/${second}`)
 			assert.deepEqual(
 				member(snapshot, "window"),
 				{ kind: "alone", retires: 0, why: "breaking" },

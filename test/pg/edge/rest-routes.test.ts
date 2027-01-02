@@ -21,7 +21,14 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
-import { asSuperuser, dropRoles, grizzle, node } from "#test/pg/cli/cli.fixtures.ts"
+import {
+	asSuperuser,
+	dropRoles,
+	grizzle,
+	node,
+	readSnapshotInDir,
+	writeSnapshotInDir
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -288,7 +295,8 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"generated manifest records emitted modules, admin, clients, and OpenAPI docs beside build.json"
 			)
 
-			const snapText = yield* fs.readFileString(`${dir}/migrations/${root}/1_init/snapshot.json`)
+			const initDir = `${dir}/migrations/${root}/1_init`
+			const snapText = yield* readSnapshotInDir(initDir)
 			const legacyText = Str.replaceAll(
 				',"query":[],"status":"200"',
 				""
@@ -304,7 +312,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"read",
 				`packages/cli readSnapshot carries forward legacy v5 RouteDesc without query/status: ${JSON.stringify(legacyRead)}`
 			)
-			yield* fs.writeFileString(`${dir}/migrations/${root}/1_init/snapshot.json`, legacyText)
+			yield* writeSnapshotInDir(initDir, legacyText)
 			const checkedBeforeRegen = yield* run(["check", "grizzle.config.ts"])
 			assert.deepEqual(
 				{ status: checkedBeforeRegen.status, lines: checkedBeforeRegen.lines },

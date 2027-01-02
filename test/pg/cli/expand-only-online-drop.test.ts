@@ -34,6 +34,7 @@ import {
 	dropRoles,
 	grizzle,
 	node,
+	readSnapshotInDir,
 	rows,
 	stateOf
 } from "#test/pg/cli/cli.fixtures.ts"
@@ -326,9 +327,7 @@ const runOpenWindowCase = (
 			yield* fs.writeFileString(`${dir}/grizzle.config.ts`, configText("off"))
 			yield* fs.writeFileString(`${dir}/notes.schema.ts`, notesSchema(v1Spec))
 			yield* ok(["migrate", "new", "grizzle.config.ts", "init"])
-			const snap0 = parseSnapshotFacts(
-				yield* fs.readFileString(`${dir}/migrations/${root}/1_init/snapshot.json`)
-			)
+			const snap0 = parseSnapshotFacts(yield* readSnapshotInDir(`${dir}/migrations/${root}/1_init`))
 			const [v1WriteFn] = snap0.writeFunctions
 			assert.ok(v1WriteFn !== undefined, "v1 installs its content-addressed write function")
 			assert.ok(
@@ -339,7 +338,7 @@ const runOpenWindowCase = (
 			yield* fs.writeFileString(`${dir}/notes.schema.ts`, notesSchema(v2Spec))
 			yield* ok(["migrate", "new", "grizzle.config.ts", "expand_v2"])
 			const snap1 = parseSnapshotFacts(
-				yield* fs.readFileString(`${dir}/migrations/${root}/2_expand_v2/snapshot.json`)
+				yield* readSnapshotInDir(`${dir}/migrations/${root}/2_expand_v2`)
 			)
 			assert.equal(snap1.windowKind, "adjacent", "v2 opens an adjacent window")
 			assert.ok(
@@ -354,7 +353,7 @@ const runOpenWindowCase = (
 				yield* fs.writeFileString(`${dir}/notes.schema.ts`, notesSchema(v3Spec))
 				yield* ok(["migrate", "new", "grizzle.config.ts", "expand_v3"])
 				const snap2 = parseSnapshotFacts(
-					yield* fs.readFileString(`${dir}/migrations/${root}/3_expand_v3/snapshot.json`)
+					yield* readSnapshotInDir(`${dir}/migrations/${root}/3_expand_v3`)
 				)
 				assert.equal(snap2.windowKind, "retained", "v3 opens a retained multi-predecessor window")
 				assert.equal(snap2.accepted.length, 3, "v3 accepts all 3 contracts")
@@ -384,7 +383,7 @@ const runOpenWindowCase = (
 				Arr.map(probeFiles, (f) => f.text),
 				"\n"
 			)
-			const nextSnap = parseSnapshotFacts(yield* fs.readFileString(`${probeDir}/snapshot.json`))
+			const nextSnap = parseSnapshotFacts(yield* readSnapshotInDir(probeDir))
 
 			if (!input.askContract) {
 				assert.ok(
@@ -575,9 +574,7 @@ const runPg19Lifecycle = (checkoutRoot: string, memberPg: PgMember, database: st
 			const wrote1 = yield* node(dir, v1WriteClient, [], memberPg, database, asSuperuser)
 			assert.equal(wrote1.status, 0, `v1 write: ${Arr.join(wrote1.lines, "; ")}`)
 
-			const snap0 = parseSnapshotFacts(
-				yield* fs.readFileString(`${dir}/migrations/${root}/1_init/snapshot.json`)
-			)
+			const snap0 = parseSnapshotFacts(yield* readSnapshotInDir(`${dir}/migrations/${root}/1_init`))
 			const [v1Fn] = snap0.writeFunctions
 			assert.ok(v1Fn !== undefined, "v1 write function recorded")
 			assert.deepEqual(
@@ -591,7 +588,7 @@ const runPg19Lifecycle = (checkoutRoot: string, memberPg: PgMember, database: st
 			yield* ok(["generate", "grizzle.config.ts"])
 			yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
 			const snap1 = parseSnapshotFacts(
-				yield* fs.readFileString(`${dir}/migrations/${root}/2_expand_v2/snapshot.json`)
+				yield* readSnapshotInDir(`${dir}/migrations/${root}/2_expand_v2`)
 			)
 			assert.deepEqual(
 				yield* pgIndexes(),
@@ -614,7 +611,7 @@ const runPg19Lifecycle = (checkoutRoot: string, memberPg: PgMember, database: st
 			)
 			yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
 			const snap2 = parseSnapshotFacts(
-				yield* fs.readFileString(`${dir}/migrations/${root}/3_expand_v3/snapshot.json`)
+				yield* readSnapshotInDir(`${dir}/migrations/${root}/3_expand_v3`)
 			)
 			assert.equal(snap2.windowKind, "retained", "v3 snapshot window is retained")
 			unorderedEqual(

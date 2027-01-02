@@ -720,7 +720,9 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			}
 		case "SnapshotMissing":
 			return {
-				lines: [`${reason.folder} GZ0906 the installation's folder holds no snapshot.json`],
+				lines: [
+					`${reason.folder} GZ0906 the installation's folder holds no snapshot.json or snapshot.json.gz`
+				],
 				status: 1
 			}
 		case "SnapshotMalformed":

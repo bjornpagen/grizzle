@@ -273,7 +273,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.equal(redrafted.status, 0, `migrate new again: ${Arr.join(redrafted.lines, "; ")}`)
 			for (const root of ["Pbx", "Cbx"]) {
 				const listed = yield* fs.readDirectory(`${dir}/migrations/${root}`)
-				const folders = Arr.filter(listed, (name) => name !== "snapshot.json")
+				const folders = Arr.filter(
+					listed,
+					(name) => name !== "snapshot.json" && name !== "snapshot.json.gz"
+				)
 				assert.deepEqual(folders, ["1_init"], `the same bundle again writes ${root} no folder`)
 			}
 

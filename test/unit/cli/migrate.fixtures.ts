@@ -8,7 +8,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
 import { element } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Console, Effect, FileSystem, String as Str } from "effect"
+import { Array as Arr, Console, Effect, FileSystem, Result, String as Str } from "effect"
 import { diagnosticOf } from "#cli/errors.ts"
 import { installationsOf, installedOf } from "#cli/installations.ts"
 import {
@@ -19,6 +19,7 @@ import {
 	plan
 } from "#cli/migrate.ts"
 import type { Project } from "#cli/project.ts"
+import { decodeSnapshotText } from "#cli/snapshot.ts"
 import { joinPath } from "#test/support/files.ts"
 import { declaredOf, engine, inScratch } from "#test/unit/cli/generate.fixtures.ts"
 
@@ -65,18 +66,28 @@ export const drafts: Gen<Draft> = (s) =>
 
 const folder = (project: Project, path: string) => joinPath(project.root, "migrations/Shop", path)
 
+const readSnapshotString = (filePath: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const bytes = yield* fs.readFile(filePath)
+		const decoded = decodeSnapshotText(bytes)
+		return Result.isSuccess(decoded)
+			? decoded.success
+			: assert.fail(`unreadable snapshot ${filePath}: ${decoded.failure.detail}`)
+	})
+
 /** A second module can stand alone, extend Shop directly, or reach Shop through another layer. */
 export const composed = (pinned: boolean, shape: "separate" | "direct" | "transitive") =>
 	inScratch((project) =>
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
-			const shop = folder(project, "1_init/snapshot.json")
+			const shop = folder(project, "1_init/snapshot.json.gz")
 			if (pinned) {
 				yield* migrateNew(project, engine("generate"), "init", declaredOf([]), [])
 			} else {
 				yield* fs.makeDirectory(folder(project, ""), { recursive: true })
 			}
-			const before = pinned ? yield* fs.readFileString(shop) : ""
+			const before = pinned ? yield* fs.readFile(shop) : new Uint8Array()
 			const base = shape === "transitive" ? "Middle" : "Shop"
 			const top =
 				shape === "separate" ? 'g.schema("Top", [], [])' : `g.layer("Top", [${base}], [], [])`
@@ -104,12 +115,12 @@ export const Top = ${top}
 				}
 			}
 			const published = yield* fs.exists(
-				joinPath(project.root, "migrations/Top/1_compose/snapshot.json")
+				joinPath(project.root, "migrations/Top/1_compose/snapshot.json.gz")
 			)
 			assert.equal(published, !absorbed, "only a valid composition drafts a new history")
 			if (pinned) {
-				const after = yield* fs.readFileString(shop)
-				assert.equal(after, before, "the first snapshot remains byte for byte")
+				const after = yield* fs.readFile(shop)
+				assert.deepEqual(after, before, "the first snapshot remains byte for byte")
 			}
 		})
 	)
@@ -145,21 +156,22 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 			yield* migrateNew(project, engine("generate"), "init", declaredOf([]), [])
 			const sql = yield* fs.readFileString(folder(project, "1_init/1.sql"))
 			assert.equal(sql, "CREATE SCHEMA Shop;\n", "the folder holds the engine's file")
-			const snapshot = yield* fs.readFileString(folder(project, "1_init/snapshot.json"))
+			const snapshotBytes = yield* fs.readFile(folder(project, "1_init/snapshot.json.gz"))
+			const snapshot = yield* readSnapshotString(folder(project, "1_init/snapshot.json.gz"))
 			if (d === "a restamp without SQL" || d === "a gap" || d === "a misplaced snapshot") {
 				const on: Project = { ...project, planAdvice: "on" }
 				yield* migrateNew(on, engine("generate"), "enable", declaredOf([]), [])
 				const files = yield* fs.readDirectory(folder(project, "2_enable"))
-				assert.deepEqual(files, ["snapshot.json"], "a folder with no SQL is still committed")
+				assert.deepEqual(files, ["snapshot.json.gz"], "a folder with no SQL is still committed")
 				yield* migrateNew(project, engine("generate"), "restore", declaredOf([]), [])
-				const latest = folder(project, "3_restore/snapshot.json")
+				const latest = folder(project, "3_restore/snapshot.json.gz")
 				const restored = yield* fs.exists(latest)
 				assert.equal(restored, true, "restoring the initial mode follows the second folder")
-				const original = yield* fs.readFileString(folder(project, "1_init/snapshot.json"))
+				const original = yield* readSnapshotString(folder(project, "1_init/snapshot.json.gz"))
 				assert.equal(original, snapshot, "the first snapshot remains unchanged")
 				if (d === "a restamp without SQL") {
-					const previous = yield* fs.readFileString(folder(project, "2_enable/snapshot.json"))
-					const current = yield* fs.readFileString(latest)
+					const previous = yield* readSnapshotString(folder(project, "2_enable/snapshot.json.gz"))
+					const current = yield* readSnapshotString(latest)
 					const described = yield* installationsOf(project)
 					const installations = yield* installedOf(project, described)
 					const line = requestLine({ kind: "generate", installations })
@@ -177,7 +189,7 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 				if (d === "a gap") {
 					yield* fs.remove(folder(project, "2_enable"), { recursive: true })
 				} else {
-					yield* fs.writeFileString(latest, snapshot)
+					yield* fs.writeFile(latest, snapshotBytes)
 				}
 				const { reason } = yield* Effect.flip(
 					migrateNew(project, engine("generate"), "again", declaredOf([]), [])

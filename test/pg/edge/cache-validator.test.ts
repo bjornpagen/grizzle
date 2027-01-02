@@ -34,7 +34,15 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
-import { asSuperuser, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
+import {
+	asSuperuser,
+	dropRoles,
+	grizzle,
+	node,
+	readSnapshotInDir,
+	rows,
+	writeSnapshotInDir
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -378,7 +386,8 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			assert.equal(at(imm, "vary"), "authorization", "6. immutable GET emits Vary: authorization")
 
-			const snapText = yield* fs.readFileString(`${dir}/migrations/${root}/1_init/snapshot.json`)
+			const initDir = `${dir}/migrations/${root}/1_init`
+			const snapText = yield* readSnapshotInDir(initDir)
 			const legacyText = Str.replaceAll(
 				'{"cache":{"kind":"noStore"},"ifMatch":{"kind":"none"},',
 				"{"
@@ -388,7 +397,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"read",
 				"7. CLI readSnapshot carries forward legacy v5 snapshots lacking cache/ifMatch"
 			)
-			yield* fs.writeFileString(`${dir}/migrations/${root}/1_init/snapshot.json`, legacyText)
+			yield* writeSnapshotInDir(initDir, legacyText)
 			const checkedLegacy = yield* run(["check", "grizzle.config.ts"])
 			assert.equal(
 				checkedLegacy.status,

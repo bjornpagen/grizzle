@@ -44,7 +44,7 @@ import {
 	type NextRun,
 	prefixOf
 } from "#test/pg/adopt/adopt.fixtures.ts"
-import { dropRoles, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { dropRoles, readSnapshotInDir, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU a worker may spend opening the empty template this suite's databases clone.
@@ -565,7 +565,7 @@ export const twoTxLifecycleRefusesPhase0ViolationsAndInterruptedCrossingReuse = 
 						}
 
 						const initSnap = yield* Effect.orDie(
-							fs.readFileString(`${run.project}/migrations/${root}/1_init/snapshot.json`)
+							readSnapshotInDir(`${run.project}/migrations/${root}/1_init`)
 						)
 						const crossSnap = Str.replace('"ordinal":0', '"ordinal":1')(initSnap)
 						const folderDir = `${run.project}/migrations/${root}/2_crossing`

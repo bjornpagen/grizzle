@@ -20,11 +20,13 @@ import {
 	Option,
 	Path,
 	Redacted,
+	Result,
 	Stream,
 	String as Str
 } from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
+import { decodeSnapshotText } from "#cli/snapshot.ts"
 import { dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 
@@ -424,12 +426,21 @@ export const transact = (
 		)
 	)
 
-/** A JSON file's value, read as grizzle's endpoints read JSON; a file that is no JSON fails the case. */
+/** A JSON file's value, read as grizzle's endpoints read JSON (transparently decompressing `.gz` snapshots); a file that is no JSON fails the case. */
 export const jsonFile = (path: string): Effect.Effect<Json, never, FileSystem.FileSystem> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
-		const t = yield* Effect.orDie(fs.readFileString(path))
-		return Option.getOrElse(parseJson(t), () => assert.fail(`${path} holds no JSON`))
+		const target = (yield* Effect.orDie(fs.exists(path)))
+			? path
+			: Str.endsWith("/snapshot.json")(path) && (yield* Effect.orDie(fs.exists(`${path}.gz`)))
+				? `${path}.gz`
+				: path
+		const bytes = yield* Effect.orDie(fs.readFile(target))
+		const decoded = decodeSnapshotText(bytes)
+		const t = Result.isSuccess(decoded)
+			? decoded.success
+			: assert.fail(`${target} could not be decoded: ${decoded.failure.detail}`)
+		return Option.getOrElse(parseJson(t), () => assert.fail(`${target} holds no JSON`))
 	})
 
 /**

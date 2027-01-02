@@ -33,7 +33,15 @@ import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
 import * as Pg from "pg"
-import { asSuperuser, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
+import {
+	asSuperuser,
+	dropRoles,
+	grizzle,
+	node,
+	readSnapshotInDir,
+	rows,
+	writeSnapshotInDir
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -704,9 +712,9 @@ const v5UpgradeSequence = (checkoutRoot: string, member: PgMember, database: str
 			assert.equal(init.status, 0, `migrate new init: ${Arr.join(init.lines, "; ")}`)
 
 			const initDir = `${dir}/migrations/${v5Root}/1_init`
-			const rawSnap = yield* fs.readFileString(`${initDir}/snapshot.json`)
+			const rawSnap = yield* readSnapshotInDir(initDir)
 			const v5Snap = downgradeSnapshotToV5(jsonOf(rawSnap, "1_init/snapshot.json"))
-			yield* fs.writeFileString(`${initDir}/snapshot.json`, writeJson(v5Snap))
+			yield* writeSnapshotInDir(initDir, writeJson(v5Snap))
 			const files = yield* fs.readDirectory(initDir)
 			for (const file of Arr.filter(files, Str.endsWith(".sql"))) {
 				const text = yield* fs.readFileString(`${initDir}/${file}`)

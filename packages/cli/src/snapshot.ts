@@ -9,11 +9,26 @@ import { canonical } from "@bjornpagen/grizzle-schema/wire"
  */
 import { type Read, readCanonical } from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, Data, Record as Rec, Result } from "effect"
+import {
+	decodeSnapshotBytesAuto,
+	encodeSnapshotBytes,
+	snapshotCompressedName,
+	snapshotPlainName
+} from "#cli/snapshot-file.ts"
+
+export { encodeSnapshotBytes, snapshotCompressedName, snapshotPlainName }
 
 /** A snapshot text that is no snapshot grizzle wrote: why, at the node that is not one. */
 export class SnapshotUnreadable extends Data.TaggedError("SnapshotUnreadable")<{
 	readonly detail: string
 }> {}
+
+/**
+ * Decodes raw bytes read from either `snapshot.json.gz` (compressed) or legacy plain `snapshot.json` into canonical
+ * UTF-8 snapshot JSON text.
+ */
+export const decodeSnapshotText = (bytes: Uint8Array): Result.Result<string, SnapshotUnreadable> =>
+	Result.mapError(decodeSnapshotBytesAuto(bytes), (detail) => new SnapshotUnreadable({ detail }))
 
 /** An index the installation creates on one of its tables, beside the table's own keys: its name and its DDL. */
 export interface SnapshotIndex {

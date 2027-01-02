@@ -757,23 +757,19 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 			yield* generate(project, engine("generate"), absentEngine)
 			yield* check(project, engine("generate"), absentEngine)
 			if (u === "corrupted or missing committed snapshot") {
-				const snapshotPath = joinPath(project.root, "migrations/Shop/1_init/snapshot.json")
-				const validSnapshot = yield* fs.readFileString(snapshotPath)
+				const snapshotPath = joinPath(project.root, "migrations/Shop/1_init/snapshot.json.gz")
+				const validSnapshot = yield* fs.readFile(snapshotPath)
 				yield* fs.remove(snapshotPath)
 				const missing = yield* Effect.flip(check(project, engine("generate"), absentEngine))
-				assert.equal(missing.reason._tag, "SnapshotMissing", "missing snapshot.json fails GZ0906")
+				assert.equal(missing.reason._tag, "SnapshotMissing", "missing snapshot fails GZ0906")
 				assert.equal(diagnosticOf(missing.reason).status, 1)
 
 				yield* fs.writeFileString(snapshotPath, "{corrupt json")
 				const malformed = yield* Effect.flip(check(project, engine("generate"), absentEngine))
-				assert.equal(
-					malformed.reason._tag,
-					"SnapshotMalformed",
-					"corrupt snapshot.json fails GZ0906"
-				)
+				assert.equal(malformed.reason._tag, "SnapshotMalformed", "corrupt snapshot fails GZ0906")
 				assert.equal(diagnosticOf(malformed.reason).status, 1)
 
-				yield* fs.writeFileString(snapshotPath, validSnapshot)
+				yield* fs.writeFile(snapshotPath, validSnapshot)
 				const misnamedDir = joinPath(project.root, "migrations/Shop/02_bad")
 				yield* fs.makeDirectory(misnamedDir)
 				const misnamed = yield* Effect.flip(check(project, engine("generate"), absentEngine))
