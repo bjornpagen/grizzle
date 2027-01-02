@@ -9,6 +9,7 @@
 ||| stands, after its root is held against the installation before it, so the pipeline decodes nothing.
 module Grizzle.Compile.Cli
 
+import Data.Buffer
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Base.Bytes
@@ -43,6 +44,13 @@ import public Grizzle.Desc.History
 public export
 data Folders = FirstFolder Json | AdjacentFolders (List Json) Json Json
 
+||| Canonical history JSON bytes for `bundleDigest`: either a printed string (legacy `readRequest`) or a zero-copy
+||| `(buf, off, len)` slice directly inside the validated canonical request `ByteBuf` (`readRequestBuf`).
+public export
+data HistoryBytes : Type where
+  HistoryText  : String -> HistoryBytes
+  HistorySlice : ByteBuf -> Int -> Int -> HistoryBytes
+
 ||| One installation of a request, at its position in the request's sequence: its CompileInput as
 ||| Grizzle.Desc.Decode read it, the path of that input in the request line, its history (its committed snapshot holds
 ||| the codebook every generated codec prints) and the project's plan-advice switch, stated, never defaulted.
@@ -55,7 +63,7 @@ record Installation where
   locateNodes : List JsonPath -> List (Lookup Nat)
   descriptionText : String
   emitText : String
-  historyText : String
+  historyBytes : HistoryBytes
   history : History Folders
   installer : InstallerPrivilege
   advice  : AdviceMode
@@ -403,9 +411,9 @@ rawRoot (JObject ms) = case member descriptionMember ms of
 rawRoot _ = Missing
 
 -- An input at its path: its root held against the installation before it, then decoded where it stands.
-readInput : After -> Nat -> JsonPath -> String -> History Folders -> InstallerPrivilege -> AdviceMode -> RetireDeclaration -> List DataStep -> Json
+readInput : After -> Nat -> JsonPath -> HistoryBytes -> History Folders -> InstallerPrivilege -> AdviceMode -> RetireDeclaration -> List DataStep -> Json
          -> Reading Installation
-readInput after i at histText hist installer advice retires steps raw@(JObject ms) = do
+readInput after i at histBytes hist installer advice retires steps raw@(JObject ms) = do
   case rawRoot raw of
     Found r =>
       if follows after r then Ok ()
@@ -417,7 +425,7 @@ readInput after i at histText hist installer advice retires steps raw@(JObject m
     Decoded decoded => do
       src <- required at descriptionMember ms
       emitJson <- required at "emit" ms
-      Ok (MkInstallation i at decoded (sourceNodes src) (printJson src) (printJson emitJson) histText hist installer advice retires steps)
+      Ok (MkInstallation i at decoded (sourceNodes src) (printJson src) (printJson emitJson) histBytes hist installer advice retires steps)
 readInput _ _ at _ _ _ _ _ _ _ = nonCanonical at "not a compile input: an object"
 
 -- The elements of a request's sequence of installations, each read by `one` (given the order so far, its ordinal and
@@ -504,36 +512,61 @@ readSteps at = readEach at step
       Ok (MkDataStep program principal claims args)
     step p _ = nonCanonical p "not a data step: {args, claims, principal, program}"
 
+-- Scan an already-validated canonical JSON request bytevector for each installation's `"history"` value byte span:
+-- returns a bytevector holding `count` (u32 BE) followed by `count` pairs of `(offset, length)` (u64 BE each).
+%foreign "scheme:(lambda (bv lim) (letrec ((skip-str (lambda (p) (let lp ((i (fx+ p 1))) (if (fx>= i lim) lim (let ((b (bytevector-u8-ref bv i))) (cond ((fx= b 34) (fx+ i 1)) ((fx= b 92) (lp (fx+ i 2))) (else (lp (fx+ i 1))))))))) (skip-val (lambda (p) (if (fx>= p lim) lim (let ((b (bytevector-u8-ref bv p))) (cond ((fx= b 34) (skip-str p)) ((or (fx= b 123) (fx= b 91)) (let lp ((i (fx+ p 1)) (d 1)) (if (or (fx= d 0) (fx>= i lim)) i (let ((c (bytevector-u8-ref bv i))) (cond ((fx= c 34) (lp (skip-str i) d)) ((or (fx= c 123) (fx= c 91)) (lp (fx+ i 1) (fx+ d 1))) ((or (fx= c 125) (fx= c 93)) (lp (fx+ i 1) (fx- d 1))) (else (lp (fx+ i 1) d))))))) (else (let lp ((i p)) (if (fx>= i lim) lim (let ((c (bytevector-u8-ref bv i))) (if (or (fx= c 44) (fx= c 125) (fx= c 93)) i (lp (fx+ i 1)))))))))))) (key-eq? (lambda (p key-bv) (let* ((klen (bytevector-length key-bv)) (kend (fx+ p 1 klen))) (and (fx< kend lim) (fx= (bytevector-u8-ref bv p) 34) (fx= (bytevector-u8-ref bv kend) 34) (let lp ((j 0)) (if (fx= j klen) #t (and (fx= (bytevector-u8-ref bv (fx+ p 1 j)) (bytevector-u8-ref key-bv j)) (lp (fx+ j 1))))))))) (find-member (lambda (obj-pos key-bv) (if (or (fx>= obj-pos lim) (not (fx= (bytevector-u8-ref bv obj-pos) 123))) -1 (let lp ((i (fx+ obj-pos 1))) (if (or (fx>= i lim) (fx= (bytevector-u8-ref bv i) 125)) -1 (let* ((after-k (skip-str i)) (vstart (fx+ after-k 1))) (if (key-eq? i key-bv) vstart (let ((vend (skip-val vstart))) (if (and (fx< vend lim) (fx= (bytevector-u8-ref bv vend) 44)) (lp (fx+ vend 1)) -1)))))))))) (let* ((req-pos (find-member 0 (string->utf8 \"request\"))) (arr-pos (if (fx< req-pos 0) -1 (find-member req-pos (string->utf8 \"installations\")))) (hist-key (string->utf8 \"history\")) (spans (if (or (fx< arr-pos 0) (not (fx= (bytevector-u8-ref bv arr-pos) 91))) '() (let lp ((i (fx+ arr-pos 1)) (acc '())) (if (or (fx>= i lim) (fx= (bytevector-u8-ref bv i) 93)) (reverse acc) (let* ((hstart (find-member i hist-key)) (hend (if (fx< hstart 0) -1 (skip-val hstart))) (iend (skip-val i)) (next (if (and (fx< iend lim) (fx= (bytevector-u8-ref bv iend) 44)) (fx+ iend 1) iend))) (lp next (cons (cons hstart (if (fx< hstart 0) 0 (fx- hend hstart))) acc))))))) (n (length spans)) (out (make-bytevector (fx+ 4 (fx* n 16)) 0))) (bytevector-u32-set! out 0 n (endianness big)) (let fill ((idx 0) (xs spans)) (when (pair? xs) (bytevector-u64-set! out (fx+ 4 (fx* idx 16)) (caar xs) (endianness big)) (bytevector-u64-set! out (fx+ 12 (fx* idx 16)) (cdar xs) (endianness big)) (fill (fx+ idx 1) (cdr xs)))) out)))"
+prim__findHistorySpans : Buffer -> Int -> Buffer
+
+%foreign "scheme:(lambda (bv) (bytevector-u32-ref bv 0 (endianness big)))"
+prim__spanCount : Buffer -> Int
+
+%foreign "scheme:(lambda (bv idx) (bytevector-u64-ref bv (fx+ 4 (fx* idx 16)) (endianness big)))"
+prim__spanOff : Buffer -> Int -> Int
+
+%foreign "scheme:(lambda (bv idx) (bytevector-u64-ref bv (fx+ 12 (fx* idx 16)) (endianness big)))"
+prim__spanLen : Buffer -> Int -> Int
+
+historySpanFor : Maybe (ByteBuf, Buffer) -> Nat -> Json -> HistoryBytes
+historySpanFor (Just (buf, spans)) idx h =
+  let i : Int = cast idx in
+  if i < prim__spanCount spans
+    then
+      let off = prim__spanOff spans i
+          len = prim__spanLen spans i in
+      if off >= 0 && len > 0 then HistorySlice buf off len else HistoryText (printJson h)
+    else HistoryText (printJson h)
+historySpanFor Nothing _ h = HistoryText (printJson h)
+
 -- An installation's members beside its input, each read at its path, then its input.
-installedWith : After -> Nat -> JsonPath -> Json -> Json -> Json -> Json -> RetireDeclaration -> List DataStep -> Reading Installation
-installedWith after i at h raw ins p retires steps = do
+installedWith : Maybe (ByteBuf, Buffer) -> After -> Nat -> JsonPath -> Json -> Json -> Json -> Json -> RetireDeclaration -> List DataStep -> Reading Installation
+installedWith rawSpans after i at h raw ins p retires steps = do
   hist <- readHistory (at ++ [AtKey "history"]) h
   installer <- readInstaller (at ++ [AtKey "installer"]) ins
   advice <- readAdvice (at ++ [AtKey "planAdvice"]) p
-  readInput after i (at ++ [AtKey "input"]) (printJson h) hist installer advice retires steps raw
+  readInput after i (at ++ [AtKey "input"]) (historySpanFor rawSpans i h) hist installer advice retires steps raw
 
 -- An installation as `generate` carries it: its history, input, installer and plan-advice switch, no retirement.
-installed : After -> Nat -> JsonPath -> Json -> Reading Installation
-installed after i at (JObject [("history", h), ("input", raw), ("installer", ins), ("planAdvice", p)]) =
-  installedWith after i at h raw ins p NoRetirement []
-installed _ _ at _ = nonCanonical at "not an installation: {history, input, installer, planAdvice}"
+installed : Maybe (ByteBuf, Buffer) -> After -> Nat -> JsonPath -> Json -> Reading Installation
+installed rawSpans after i at (JObject [("history", h), ("input", raw), ("installer", ins), ("planAdvice", p)]) =
+  installedWith rawSpans after i at h raw ins p NoRetirement []
+installed _ _ _ at _ = nonCanonical at "not an installation: {history, input, installer, planAdvice}"
 
 -- An installation as `plan` carries it: `generate`'s members, its declared retirement and its data steps.
-planned : After -> Nat -> JsonPath -> Json -> Reading Installation
-planned after i at (JObject [("history", h), ("input", raw), ("installer", ins), ("planAdvice", p), ("retirePredecessor", r), ("steps", st)]) = do
+planned : Maybe (ByteBuf, Buffer) -> After -> Nat -> JsonPath -> Json -> Reading Installation
+planned rawSpans after i at (JObject [("history", h), ("input", raw), ("installer", ins), ("planAdvice", p), ("retirePredecessor", r), ("steps", st)]) = do
   retires <- readRetires (at ++ [AtKey "retirePredecessor"]) r
   steps <- readSteps (at ++ [AtKey "steps"]) st
-  installedWith after i at h raw ins p retires steps
-planned _ _ at _ = nonCanonical at "not an installation: {history, input, installer, planAdvice, retirePredecessor, steps}"
+  installedWith rawSpans after i at h raw ins p retires steps
+planned _ _ _ at _ = nonCanonical at "not an installation: {history, input, installer, planAdvice, retirePredecessor, steps}"
 
-drafting : After -> Nat -> JsonPath -> Json -> Reading Drafting
-drafting after i at (JObject [("folder", f), ("history", h), ("input", raw), ("installer", ins), ("planAdvice", p), ("retirePredecessor", r), ("steps", st)]) = do
+drafting : Maybe (ByteBuf, Buffer) -> After -> Nat -> JsonPath -> Json -> Reading Drafting
+drafting rawSpans after i at (JObject [("folder", f), ("history", h), ("input", raw), ("installer", ins), ("planAdvice", p), ("retirePredecessor", r), ("steps", st)]) = do
   folder <- readText (at ++ [AtKey "folder"]) f
   retires <- readRetires (at ++ [AtKey "retirePredecessor"]) r
   steps <- readSteps (at ++ [AtKey "steps"]) st
-  inst <- installedWith after i at h raw ins p retires steps
+  inst <- installedWith rawSpans after i at h raw ins p retires steps
   Ok (MkDrafting inst folder)
-drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, input, installer, planAdvice, retirePredecessor, steps}"
+drafting _ _ _ at _ = nonCanonical at "not an installation: {folder, history, input, installer, planAdvice, retirePredecessor, steps}"
 
 -- External published catalogs (`externalCatalogs` array on generate, migrateNew or plan): each a `grizzle.interface`
 -- v1 object, strictly ascending by root, each root once.
@@ -558,39 +591,39 @@ readExternalCatalogs at (JArray xs) = go First 0 xs
 readExternalCatalogs at _ = nonCanonical at "not an array of external catalogs"
 
 -- The request's body, by its kind (read first: it decides the body's other members).
-body : Json -> Reading Request
-body (JObject ms) = do
+body : Maybe (ByteBuf, Buffer) -> Json -> Reading Request
+body rawSpans (JObject ms) = do
   let at = [AtKey "request"]
   kind <- required at "kind" ms
   case kind of
     JString "generate" => case ms of
       [("installations", is), ("kind", _)] =>
-        map (\insts => Generate insts []) (sequenceOf (at ++ [AtKey "installations"]) id installed is)
+        map (\insts => Generate insts []) (sequenceOf (at ++ [AtKey "installations"]) id (installed rawSpans) is)
       [("externalCatalogs", es), ("installations", is), ("kind", _)] => do
         exts <- readExternalCatalogs (at ++ [AtKey "externalCatalogs"]) es
-        insts <- sequenceOf (at ++ [AtKey "installations"]) id installed is
+        insts <- sequenceOf (at ++ [AtKey "installations"]) id (installed rawSpans) is
         Ok (Generate insts exts)
       _ => nonCanonical at "not a generate request: {installations, kind} with optional externalCatalogs"
     JString "migrateNew" => case ms of
       [("authorization", a), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
-        insts <- sequenceOf (at ++ [AtKey "installations"]) (.installation) drafting is
+        insts <- sequenceOf (at ++ [AtKey "installations"]) (.installation) (drafting rawSpans) is
         Ok (MigrateNew insts auth [])
       [("authorization", a), ("externalCatalogs", es), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
         exts <- readExternalCatalogs (at ++ [AtKey "externalCatalogs"]) es
-        insts <- sequenceOf (at ++ [AtKey "installations"]) (.installation) drafting is
+        insts <- sequenceOf (at ++ [AtKey "installations"]) (.installation) (drafting rawSpans) is
         Ok (MigrateNew insts auth exts)
       _ => nonCanonical at "not a migrateNew request: {authorization, installations, kind} with optional externalCatalogs"
     JString "plan" => case ms of
       [("authorization", a), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
-        insts <- sequenceOf (at ++ [AtKey "installations"]) id planned is
+        insts <- sequenceOf (at ++ [AtKey "installations"]) id (planned rawSpans) is
         Ok (Plan insts auth [])
       [("authorization", a), ("externalCatalogs", es), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
         exts <- readExternalCatalogs (at ++ [AtKey "externalCatalogs"]) es
-        insts <- sequenceOf (at ++ [AtKey "installations"]) id planned is
+        insts <- sequenceOf (at ++ [AtKey "installations"]) id (planned rawSpans) is
         Ok (Plan insts auth exts)
       _ => nonCanonical at "not a plan request: {authorization, installations, kind} with optional externalCatalogs"
     JString "cross" => case ms of
@@ -602,14 +635,14 @@ body (JObject ms) = do
         Ok (Cross (MkCrossRequest root snap source))
       _ => nonCanonical at "not a cross request: {kind, root, snapshot, source}"
     _ => nonCanonical (at ++ [AtKey "kind"]) "not a request kind (generate, migrateNew, plan or cross)"
-body _ = nonCanonical [AtKey "request"] "not an object"
+body _ _ = nonCanonical [AtKey "request"] "not an object"
 
-request : Json -> Reading Request
-request (JObject ms) = do
+requestWith : Maybe (ByteBuf, Buffer) -> Json -> Reading Request
+requestWith rawSpans (JObject ms) = do
   envelope ms
   exactly [] ["format", "request", "version"] ms
-  required [] "request" ms >>= body
-request _ = nonCanonical [] "not an object"
+  required [] "request" ms >>= body rawSpans
+requestWith _ _ = nonCanonical [] "not an object"
 
 ||| Reads one request line, its bytes without the newline that ended it: the canonical text of one JSON value, read
 ||| by Grizzle.Json's one-pass canonical reader (the first node that is not canonical named by its path in text order),
@@ -618,7 +651,7 @@ export
 readRequest : Bytes -> RequestRead
 readRequest line = case readCanonical line of
   NotCanonical p f => RequestUnreadable (MkUnreadable NonCanonical p (jsonFaultText f))
-  Canonical v => case request v of
+  Canonical v => case requestWith Nothing v of
     Ok r   => ReadRequest r
     Stop u => RequestUnreadable u
 
@@ -627,6 +660,8 @@ export
 readRequestBuf : ByteBuf -> RequestRead
 readRequestBuf line = case readCanonicalBuf line of
   NotCanonical p f => RequestUnreadable (MkUnreadable NonCanonical p (jsonFaultText f))
-  Canonical v => case request v of
-    Ok r   => ReadRequest r
-    Stop u => RequestUnreadable u
+  Canonical v =>
+    let spans = withByteBuf line prim__findHistorySpans in
+    case requestWith (Just (line, spans)) v of
+      Ok r   => ReadRequest r
+      Stop u => RequestUnreadable u

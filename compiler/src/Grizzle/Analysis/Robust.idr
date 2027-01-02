@@ -55,6 +55,7 @@ import Grizzle.Refusal
 import Grizzle.Json
 
 %default total
+
 -- ===========================================================================================================
 -- Context: the catalogue's summary graph and each program's effects
 -- ===========================================================================================================
@@ -77,6 +78,7 @@ Ord TargetKey where
 record Context where
   constructor MkContext
   graph : SummaryGraph
+  cycleGraph : PreparedCycleGraph
   effects : TotalMap Nat EffectSet
   ||| Per program, the lock targets covered by at least one tuple-modifying write (`modifiesTuple`) of that program:
   ||| O(log k) `modeFor`. Pure reads and locking reads (`KeyLock`/`PredLock`, i.e. `FOR KEY SHARE`/`FOR SHARE`)
@@ -113,7 +115,7 @@ contextOfGraph g =
       rows = foldl (\m, l => insertWithMap (++) l.toClass [l] (insertWithMap (++) l.fromClass [l] m)) emptyMap (rowLinksOf rl)
       linked = foldl (\m, l => insertWithMap (++) l.toClass.classId [length l.fromClass.members]
                                  (insertWithMap (++) l.fromClass.classId [length l.toClass.members] m)) emptyMap cfs
-   in MkContext g es wTargets rl byProgram byTarget membersBy
+   in MkContext g (prepareCycleGraph g) es wTargets rl byProgram byTarget membersBy
         (foldl (\m, l => insertWithMap (++) l.fromClass.classId [l] m) emptyMap cfs)
         (foldl (\m, l => insertWithMap (++) l.toClass.classId [l] m) emptyMap cfs) rows linked
         (foldl (\n, c => n + length c.members) 0 g.classes)
@@ -216,14 +218,14 @@ serveLink ns l = case l.subSerializers of
 
 ||| One round serves every counterflow link between write functions inside a dangerous component; fuel bounds the
 ||| rounds by the links' count, since each round that finds a cycle serves at least one more link.
-breakCycles : Context -> Nat -> (TotalMap LockNeed (), Holdings, Nat) -> (List LockNeed, Holdings, Nat)
-breakCycles _ Z (seen, h, passes) = (mapKeys seen, h, passes)
-breakCycles ctx (S fuel) (seen, h, passes) = case dangerousCycles h ctx.graph of
-  [] => (mapKeys seen, h, S passes)
+breakCycles : Context -> Nat -> (TotalMap LockNeed (), Holdings, Nat) -> (List LockNeed, Holdings, Nat, List DangerousCycle)
+breakCycles _ Z (seen, h, passes) = (mapKeys seen, h, passes, [])
+breakCycles ctx (S fuel) (seen, h, passes) = case dangerousCyclesWith h ctx.cycleGraph of
+  [] => (mapKeys seen, h, S passes, [])
   cs =>
     let proposed = foldl serveLink [] (concatMap (\c => neToList c.writerLinks) cs)
         (seen', h', added) = foldl addNew (seen, h, False) proposed
-     in if not added then (mapKeys seen', h', S passes) else breakCycles ctx fuel (seen', h', S passes)
+     in if not added then (mapKeys seen', h', S passes, cs) else breakCycles ctx fuel (seen', h', S passes)
      -- a round that serves no new link (its links have no serializer: reads before a lock point) ends the search;
      -- the plan's check then moves those lock points
   where
@@ -855,7 +857,7 @@ prune ctx h st counts w kept (n :: rest) =
                        in case (if local then addEdges st edges else JoinsComponents) of
                             StillSafe st' => prune ctx h' st' counts' w2 without rest
                             MakesDangerous => prune ctx h st counts w2 kept rest
-                            JoinsComponents => case cycleState h' ctx.graph of
+                            JoinsComponents => case cycleStateWith h' ctx.cycleGraph of
                               SafeCycleState st' => prune ctx h' st' counts' full without rest
                               HasDangerousCycle => prune ctx h st counts full kept rest
   where
@@ -872,7 +874,7 @@ prune ctx h st counts w kept (n :: rest) =
     uniqueGuardOk _ _ _ = True
 
     rowsHold : Bool -> Holdings -> Bool
-    rowsHold reranked h' = if reranked then ranks (rowRanksOf (precedence ctx.lockers h')) else True
+    rowsHold reranked h' = if reranked then rowsHoldFast ctx.lockers h' else True
 
 relationWide : Context -> LockNeed -> Bool
 relationWide ctx n = case n.needLock of
@@ -888,25 +890,20 @@ relationWide ctx n = case n.needLock of
 pruneOrder : Context -> Holdings -> List LockNeed -> List LockNeed
 pruneOrder ctx h0 raw =
   let ns = dedupOrder raw
-      writesOrRowLocks : Nat -> RelRef -> Bool
-      writesOrRowLocks p r = case lookupMap p ctx.effects of
-        Found es => any (\e => andB (e.access.rel == r) (opWrites e.access.op)) es.effects
-        Missing => False
-      contention : TotalMap RelRef Nat
+      writeRelsByProg =
+        foldl (\m, (p, es) =>
+          let rs = foldl (\acc, e => if opWrites e.access.op then insertMap e.access.rel () acc else acc) emptyMap es.effects
+           in if mapSize rs == 0 then m else insertMap p rs m) emptyMap (mapToList ctx.effects)
       contention = foldl (\m, (p, xs) =>
-                     foldl (\acc, x => case x.target of
-                       RelationLock r => if writesOrRowLocks p r then insertWithMap (+) r (the Nat 1) acc else acc
-                       GroupAt _ _ => acc) m xs) emptyMap (mapToList h0.held)
+                     case lookupMap p writeRelsByProg of
+                       Missing => m
+                       Found rs =>
+                         foldl (\acc, x => case x.target of
+                           RelationLock r => if memberMap r rs then insertWithMap (+) r (the Nat 1) acc else acc
+                           GroupAt _ _ => acc) m xs) emptyMap (mapToList h0.held)
       wholeNeeds = filter (\n => case n.needLock of { RelationLock _ => True; GroupAt _ _ => False }) ns
       keyedNeeds = filter (\n => case n.needLock of { RelationLock _ => False; GroupAt _ _ => True }) ns
-      wholeRank : LockNeed -> (Nat, Nat)
-      wholeRank n = case n.needLock of
-        RelationLock r =>
-          let c = case lookupMap r contention of { Found k => k; Missing => 0 }
-              w = if opWrites n.needClass.sample.op then the Nat 1 else 0
-           in (c, w)
-        GroupAt _ _ => (0, 0)
-      sortedWhole = sortBy (\a, b => compare (wholeRank b) (wholeRank a)) wholeNeeds
+      sortedWhole = sortBy (\a, b => compare (wholeRank contention b) (wholeRank contention a)) wholeNeeds
       uniqueExistNeeds = filter (\n => case n.needLock of { GroupAt (UniqueExisting _ _ _) _ => True; _ => False }) keyedNeeds
       uniqueNewNeeds = filter (\n => case n.needLock of { GroupAt (UniqueKey _) _ => True; _ => False }) keyedNeeds
       otherKeyed = filter (\n => case n.needLock of
@@ -915,6 +912,14 @@ pruneOrder ctx h0 raw =
                              _ => True) keyedNeeds
    in sortedWhole ++ uniqueExistNeeds ++ uniqueNewNeeds ++ otherKeyed
   where
+    wholeRank : TotalMap RelRef Nat -> LockNeed -> (Nat, Nat)
+    wholeRank cont n = case n.needLock of
+      RelationLock r =>
+        let c = case lookupMap r cont of { Found k => k; Missing => 0 }
+            w = if opWrites n.needClass.sample.op then the Nat 1 else 0
+         in (c, w)
+      GroupAt _ _ => (0, 0)
+
     -- Deduplicate needs preserving first-occurrence order.
     dedupOrder : List LockNeed -> List LockNeed
     dedupOrder = go emptyMap []
@@ -967,20 +972,25 @@ faultOf (NotRobust c) =
 faultOf (Malformed f) = planFault f
 faultOf (RowOrderBroken a _) = Rejected RowLocksUnordered (SubjectRelation a.relName)
 
-planWithCoord : (cat : Catalogue) -> Coordination cat -> TotalMap Nat Nat -> (LockPlan, PlanWork, Bool, Context)
+planWithCoord : (cat : Catalogue) -> Coordination cat -> TotalMap Nat Nat -> (LockPlan, PlanWork, List DangerousCycle, Context)
 planWithCoord cat coord lps =
   let ctx = contextWithCoord cat coord lps
-      (robust, h1, p1) = breakCycles ctx (S (length ctx.graph.links)) (emptyMap, noHoldings, 0)
-      (ordered, h0, p2) = orderRows ctx (S (3 * lockedRelationCount ctx.lockers)) (robust, h1, p1)
-      order = pruneOrder ctx h0 ordered
-      kept0 = foldl (\m, x => insertMap x () m) emptyMap order
-      w0 = MkPlanWork (ctx.accessCount + length ctx.graph.links) (length ordered) (S p2) 0 0 0
-   in case cycleState h0 ctx.graph of
-        -- the needs left a dangerous cycle: nothing is pruned, and the plan's check names it
-        HasDangerousCycle => (finish ctx h0, w0, True, ctx)
-        SafeCycleState st0 =>
-          let (kept, w) = prune ctx h0 st0 (initNeedCounts (mapKeys kept0)) w0 kept0 order
-           in (finish ctx (holdingsOfNeeds ctx (mapKeys kept)), w, False, ctx)
+      (robust, h1, p1, leftCycles) = breakCycles ctx (S (length ctx.graph.links)) (emptyMap, noHoldings, 0)
+   in case leftCycles of
+        cs@(_ :: _) =>
+          let w0 = MkPlanWork (ctx.accessCount + length ctx.graph.links) (length robust) (S p1) 0 0 0
+           in (finish ctx h1, w0, cs, ctx)
+        [] =>
+          let (ordered, h0, p2) = orderRows ctx (S (3 * lockedRelationCount ctx.lockers)) (robust, h1, p1)
+              order = pruneOrder ctx h0 ordered
+              kept0 = foldl (\m, x => insertMap x () m) emptyMap order
+              w0 = MkPlanWork (ctx.accessCount + length ctx.graph.links) (length ordered) (S p2) 0 0 0
+           in case cycleStateWith h0 ctx.cycleGraph of
+                -- the needs left a dangerous cycle: nothing is pruned, and the plan's check names it
+                HasDangerousCycle => (finish ctx h0, w0, dangerousCyclesWith h0 ctx.cycleGraph, ctx)
+                SafeCycleState st0 =>
+                  let (kept, w) = prune ctx h0 st0 (initNeedCounts (mapKeys kept0)) w0 kept0 order
+                   in (finish ctx (holdingsOfNeeds ctx (mapKeys kept)), w, [], ctx)
 
 ||| The plan of a catalogue: serve the dangerous cycles' counterflow edges, rank or serialize the row locks,
 ||| prune to an inclusion-minimal plan, and check it. A plan that fails its own check is an engine fault
@@ -1001,8 +1011,7 @@ latePoints cat = go 0 cat.programs emptyMap
 
 planFromPoints : (cat : Catalogue) -> TotalMap Nat Nat -> (Outcome (RobustPlan cat), PlanWork)
 planFromPoints cat startLps =
-  let coord = decideCoordination cat
-   in go coord (S (length cat.programs)) startLps (MkPlanWork 0 0 0 0 0 0)
+  go (decideCoordination cat) (S (length cat.programs)) startLps (MkPlanWork 0 0 0 0 0 0)
   where
     add : PlanWork -> PlanWork -> PlanWork
     add a b = MkPlanWork (max a.graphSize b.graphSize) (a.needs + b.needs) (a.searchPasses + b.searchPasses)
@@ -1011,16 +1020,15 @@ planFromPoints cat startLps =
     go : Coordination cat -> Nat -> TotalMap Nat Nat -> PlanWork -> (Outcome (RobustPlan cat), PlanWork)
     go _ Z _ w = (Internal (MkIce InAnalysisRobust (FuelRanOut FuelLockPoints)), w)
     go coord (S fuel) lps w =
-      let (plan, pw, hasCycle, ctx) = planWithCoord cat coord lps
+      let (plan, pw, leftCycles, ctx) = planWithCoord cat coord lps
           -- the plan's own check is one more full pass
           w' = add w ({ checks $= S } pw)
-       in if hasCycle
-            then case dangerousCycles (planHoldings plan) ctx.graph of
-              (c :: _) => case filter (\p => memberMap p lps) c.component of
+       in case leftCycles of
+            cs@(_ :: _) =>
+              case concatMap (\c => filter (\p => memberMap p lps) c.component) cs of
                 early@(_ :: _) => go coord fuel (foldl (\m, p => deleteMap p m) lps early) w'
                 [] => checkNow coord fuel lps w' plan
-              [] => checkNow coord fuel lps w' plan
-            else checkNow coord fuel lps w' plan
+            [] => checkNow coord fuel lps w' plan
       where
         checkNow : Coordination cat -> Nat -> TotalMap Nat Nat -> PlanWork -> LockPlan -> (Outcome (RobustPlan cat), PlanWork)
         checkNow coord' fuel' lps' w' plan = case checkPlan cat plan of

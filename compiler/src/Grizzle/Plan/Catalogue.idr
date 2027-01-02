@@ -24,6 +24,7 @@ import Data.Fin
 import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
+import Grizzle.Base.Par
 import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Refusal
@@ -1490,14 +1491,34 @@ allDemands (rd :: rds) ws = readyDemands rd ++ allDemands rds ws
 
 planAll : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> PlanMemo -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> ImportViews -> (rds : List ((Ready {r = rosterOf (envOf cs)} cs) v)) -> {ws : List (SeekDemand cs)}
        -> Seeks ixp (allDemands rds ws) -> Sifted (List (PlannedRead {r = rosterOf (envOf cs)} v ixp), Seeks ixp ws, PlanMemo)
-planAll memo _ _ _ [] ss = MkSifted Clear ([], ss, memo)
-planAll memo names sp iv (rd :: rds) ss =
-  let (mine, rest) = splitSeeks {xs = readyDemands rd} ss in
-  case planReadyMemo memo names sp iv rd mine of
-    Done (p, m1) => case planAll m1 names sp iv rds rest of
-      MkSifted g (ps, left, m2) => MkSifted g (p ++ ps, left, m2)
-    o => case planAll memo names sp iv rds rest of
-      MkSifted g (ps, left, m2) => MkSifted (gathered o <+> g) (ps, left, m2)
+planAll memo names sp iv rds ss =
+  let (items, left) = splitReadSeeks rds ss
+      plannedItems = parMap (runOne memo) items
+   in mergeItems plannedItems left memo
+  where
+    ReadItem : Type
+    ReadItem = (rd : Ready {r = rosterOf (envOf cs)} cs v ** Seeks ixp (readyDemands rd))
+
+    splitReadSeeks : (xs : List (Ready {r = rosterOf (envOf cs)} cs v)) -> {ws' : List (SeekDemand cs)}
+                  -> Seeks ixp (allDemands xs ws') -> (List ReadItem, Seeks ixp ws')
+    splitReadSeeks [] s = ([], s)
+    splitReadSeeks (rd :: rest) s =
+      let (mine, after) = splitSeeks {xs = readyDemands rd} s
+          (more, tailS) = splitReadSeeks rest after
+       in ((rd ** mine) :: more, tailS)
+
+    runOne : PlanMemo -> ReadItem -> (Gathered, List (PlannedRead {r = rosterOf (envOf cs)} v ixp))
+    runOne m (rd ** mine) =
+      case planReadyMemo m names sp iv rd mine of
+        Done (p, _) => (Clear, p)
+        o => (gathered o, [])
+
+    mergeItems : List (Gathered, List (PlannedRead {r = rosterOf (envOf cs)} v ixp)) -> Seeks ixp ws -> PlanMemo
+              -> Sifted (List (PlannedRead {r = rosterOf (envOf cs)} v ixp), Seeks ixp ws, PlanMemo)
+    mergeItems [] l m = MkSifted Clear ([], l, m)
+    mergeItems ((g1, p1) :: rest) l m =
+      case mergeItems rest l m of
+        MkSifted g2 (p2, l2, m2) => MkSifted (g1 <+> g2) (p1 ++ p2, l2, m2)
 
 -- A native foreign key PostgreSQL checks as an insert writes its child: the inclusion's declaration, its child and
 -- parent, projected once from the catalogue's native Immediate inclusion out of the child.
@@ -10496,14 +10517,34 @@ planWriteMemo rp memo names sp iv sz fns wr ss =
 planWrites : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> PlanMemo -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
           -> ImportViews -> SizeEnv -> List (QualName, Obj) -> (wrs : List ((WriteReady {r = rosterOf (envOf cs)} cs) v)) -> {ws : List (SeekDemand cs)}
           -> Seeks ixp (writesDemands wrs ws) -> Sifted (List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp), Seeks ixp ws)
-planWrites _ _ _ _ _ _ _ [] ss = MkSifted Clear ([], ss)
-planWrites rp memo names sp iv sz fns (wr :: wrs) ss =
-  let (mine, rest) = splitSeeks {xs = ownDemands wr} ss in
-  case planWriteMemo rp memo names sp iv sz fns wr mine of
-    Done (p, m1) => case planWrites rp m1 names sp iv sz fns wrs rest of
-      MkSifted g (ps, left) => MkSifted g (p ++ ps, left)
-    o => case planWrites rp memo names sp iv sz fns wrs rest of
-      MkSifted g (ps, left) => MkSifted (gathered o <+> g) (ps, left)
+planWrites rp memo names sp iv sz fns wrs ss =
+  let (items, left) = splitWriteSeeks wrs ss
+      plannedItems = parMap (runOne memo) items
+   in mergeItems plannedItems left
+  where
+    WriteItem : Type
+    WriteItem = (wr : WriteReady {r = rosterOf (envOf cs)} cs v ** Seeks ixp (ownDemands wr))
+
+    splitWriteSeeks : (xs : List (WriteReady {r = rosterOf (envOf cs)} cs v)) -> {ws' : List (SeekDemand cs)}
+                   -> Seeks ixp (writesDemands xs ws') -> (List WriteItem, Seeks ixp ws')
+    splitWriteSeeks [] s = ([], s)
+    splitWriteSeeks (wr :: rest) s =
+      let (mine, after) = splitSeeks {xs = ownDemands wr} s
+          (more, tailS) = splitWriteSeeks rest after
+       in ((wr ** mine) :: more, tailS)
+
+    runOne : PlanMemo -> WriteItem -> (Gathered, List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp))
+    runOne m (wr ** mine) =
+      case planWriteMemo rp m names sp iv sz fns wr mine of
+        Done (p, _) => (Clear, p)
+        o => (gathered o, [])
+
+    mergeItems : List (Gathered, List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp)) -> Seeks ixp ws
+              -> Sifted (List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp), Seeks ixp ws)
+    mergeItems [] l = MkSifted Clear ([], l)
+    mergeItems ((g1, p1) :: rest) l =
+      case mergeItems rest l of
+        MkSifted g2 (p2, l2) => MkSifted (g1 <+> g2) (p1 ++ p2, l2)
 
 -- A release made ready: its derived relation's body as a read of every row (no parameter, its result key's order),
 -- optimized as any read is, its demands read off the term that runs, every relation the body reads declared scanned
@@ -11466,28 +11507,52 @@ planWritesPruned : {cs : CheckedSchema} -> {ixp, pruned : IndexPlan cs} -> {0 v 
                 -> List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp)
                 -> {ws : List (SeekDemand cs)} -> Seeks ixp (writesDemands wrs ws) -> Seeks pruned (writesDemands wrs ws)
                 -> Sifted (List (PlannedWrite {r = rosterOf (envOf cs)} v pruned cat rp), Seeks ixp ws, Seeks pruned ws)
-planWritesPruned _ _ _ _ _ _ _ _ _ [] _ s1 s2 = MkSifted Clear ([], s1, s2)
-planWritesPruned rp memo remap names sp iv sz sameFns fns (wr :: wrs) prev s1 s2 =
-  let (mine1, rest1) = splitSeeks {xs = ownDemands wr} s1
-      (mine2, rest2) = splitSeeks {xs = ownDemands wr} s2
-      (prevHere, prevRest) = span (\pw => pw.ref.path == (provedWriteRef wr.proved).path && pw.ir.at == (provedWriteIR wr.proved).at) prev
-      hasImportReads = any (\t => case t of
+planWritesPruned rp memo remap names sp iv sz sameFns fns wrs prev s1 s2 =
+  let (items, l1, l2) = splitPruned wrs prev s1 s2
+      plannedItems = parMap (runOneWrap memo) items
+   in mergeItems plannedItems l1 l2
+  where
+    PrunedItem : Type
+    PrunedItem = (wr : WriteReady {r = rosterOf (envOf cs)} cs v ** (List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp), Seeks ixp (ownDemands wr), Seeks pruned (ownDemands wr)))
+
+    splitPruned : (xs : List (WriteReady {r = rosterOf (envOf cs)} cs v))
+               -> List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp)
+               -> {ws' : List (SeekDemand cs)} -> Seeks ixp (writesDemands xs ws') -> Seeks pruned (writesDemands xs ws')
+               -> (List PrunedItem, Seeks ixp ws', Seeks pruned ws')
+    splitPruned [] _ a1 a2 = ([], a1, a2)
+    splitPruned (wr :: rest) p a1 a2 =
+      let (mine1, r1) = splitSeeks {xs = ownDemands wr} a1
+          (mine2, r2) = splitSeeks {xs = ownDemands wr} a2
+          (prevHere, prevRest) = span (\pw => pw.ref.path == (provedWriteRef wr.proved).path && pw.ir.at == (provedWriteIR wr.proved).at) p
+          (more, t1, t2) = splitPruned rest prevRest r1 r2
+       in ((wr ** (prevHere, mine1, mine2)) :: more, t1, t2)
+
+    runOne : PlanMemo -> PrunedItem -> Outcome (List (PlannedWrite {r = rosterOf (envOf cs)} v pruned cat rp), PlanMemo)
+    runOne m (wr ** (prevHere, mine1, mine2)) =
+      let hasImportReads = any (\t => case t of
                              TouchRead q _ => case lookupMap q iv.byRelation of { Found _ => True; Missing => False }
                              _ => False) (writePlan (provedWriteProofs wr.proved).neHead).report.readTouches
-      plannedHere : Outcome (List (PlannedWrite {r = rosterOf (envOf cs)} v pruned cat rp), PlanMemo)
-      plannedHere =
-        if sameFns && sameSeeks mine1 mine2 && not (isNil prevHere)
-          then case traverseLookup (liftPlannedWrite remap (seekLifterOf cs remap noScans mine2)) prevHere of
-            Found pws => Done (pws, memo)
-            Missing => planWriteMemo rp memo names sp iv sz fns wr mine2
-          else case (hasImportReads, prevHere) of
-            (False, [pw]) => mapOutcome (\(pw', m1) => ([pw'], m1)) (planWriteSubPruned rp memo remap names sp iv sz sameFns fns wr pw mine1 mine2)
-            _ => planWriteMemo rp memo names sp iv sz fns wr mine2
-   in case plannedHere of
-        Done (p, m1) => case planWritesPruned rp m1 remap names sp iv sz sameFns fns wrs prevRest rest1 rest2 of
-          MkSifted g (ps, l1, l2) => MkSifted g (p ++ ps, l1, l2)
-        o => case planWritesPruned rp memo remap names sp iv sz sameFns fns wrs prevRest rest1 rest2 of
-          MkSifted g (ps, l1, l2) => MkSifted (gathered o <+> g) (ps, l1, l2)
+       in if sameFns && sameSeeks mine1 mine2 && not (isNil prevHere)
+            then case traverseLookup (liftPlannedWrite remap (seekLifterOf cs remap noScans mine2)) prevHere of
+              Found pws => Done (pws, m)
+              Missing => planWriteMemo rp m names sp iv sz fns wr mine2
+            else case (hasImportReads, prevHere) of
+              (False, [pw]) => mapOutcome (\(pw', m1) => ([pw'], m1)) (planWriteSubPruned rp m remap names sp iv sz sameFns fns wr pw mine1 mine2)
+              _ => planWriteMemo rp m names sp iv sz fns wr mine2
+
+    runOneWrap : PlanMemo -> PrunedItem -> (Gathered, List (PlannedWrite {r = rosterOf (envOf cs)} v pruned cat rp))
+    runOneWrap m it =
+      case runOne m it of
+        Done (p, _) => (Clear, p)
+        o => (gathered o, [])
+
+    mergeItems : List (Gathered, List (PlannedWrite {r = rosterOf (envOf cs)} v pruned cat rp))
+              -> Seeks ixp ws -> Seeks pruned ws
+              -> Sifted (List (PlannedWrite {r = rosterOf (envOf cs)} v pruned cat rp), Seeks ixp ws, Seeks pruned ws)
+    mergeItems [] a1 a2 = MkSifted Clear ([], a1, a2)
+    mergeItems ((g1, p1) :: rest) a1 a2 =
+      case mergeItems rest a1 a2 of
+        MkSifted g2 (p2, b1, b2) => MkSifted (g1 <+> g2) (p1 ++ p2, b1, b2)
 
 -- Round-1 result indexed explicitly by `ixp`, `cat`, `rp`, and `laws`, enabling zero-cost proof-preserving
 -- transport of unchanged statements into the pruned `IndexPlan` in Round 2.
@@ -11526,14 +11591,14 @@ statementsOn : {ls : LogicalSet} -> {ap : AccessProofs (SetRoster ls)} -> Spelli
 statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks =
   andThen (namesOf indexName ixp.indexes) $ \names =>
   -- each read, release, publication, fill and publication key planned with its own seeks, every one beside the others
-  carryOn (planAll emptyPlanMemo names sp iv rds seeks) $ \(reads, afterReads, memo1) =>
+  carryOn (planAll (newSharedPlanMemo ()) names sp iv rds seeks) $ \(reads, afterReads, _) =>
   carryOn (planReleases names sp rels afterReads) $ \(released, afterReleases) =>
   carryOn (planReleases names sp pubs afterReleases) $ \(published, afterPublished) =>
   carryOn (planReleases names sp fls afterPublished) $ \(filled, afterFilled) =>
   carryOn (planPubKeys names sp keyeds afterFilled) $ \(keyedAdvice, keyedOccs, afterKeyed) =>
   -- a maintenance function calls the ones planned before it, so one refused is every caller's refusal
   andThen (planMaintenances names sp sz [] mrs afterKeyed) $ \(maintained, rest) =>
-  carryOn (planWrites rp memo1 names sp iv sz (map (\m => (m.relation, m.name)) maintained) wrs rest) $ \(planned, left) =>
+  carryOn (planWrites rp (newSharedPlanMemo ()) names sp iv sz (map (\m => (m.relation, m.name)) maintained) wrs rest) $ \(planned, left) =>
   Done (MkRoundPlan names reads released published keyedAdvice keyedOccs filled maintained planned (snd (splitSeeks {xs = ws} left)))
 
 -- Round 2 against the pruned index plan: lifts every statement (and every write sub-statement) whose seeks are
@@ -11554,7 +11619,7 @@ statementsOnPruned : {ls : LogicalSet} -> {ap : AccessProofs (SetRoster ls)} -> 
 statementsOnPruned sp indexName iv privs sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks1 r1 pruned seeks2 =
   let remap = buildIndexRemap (schemaOf ls) ixp pruned in
   andThen (namesOf indexName pruned.indexes) $ \names =>
-  carryOn (planAllPruned emptyPlanMemo remap names sp iv rds r1.reads seeks1 seeks2) $ \(reads, ar1, ar2, memo1) =>
+  carryOn (planAllPruned (newSharedPlanMemo ()) remap names sp iv rds r1.reads seeks1 seeks2) $ \(reads, ar1, ar2, _) =>
   carryOn (planReleasesPruned remap names sp rels r1.released ar1 ar2) $ \(released, rel1, rel2) =>
   carryOn (planReleasesPruned remap names sp pubs r1.published rel1 rel2) $ \(published, pub1, pub2) =>
   carryOn (planReleasesPruned remap names sp fls r1.filled pub1 pub2) $ \(filled, fl1, fl2) =>
@@ -11565,7 +11630,7 @@ statementsOnPruned sp indexName iv privs sz cat rp rds rels pubs fls keyeds mrs 
                Missing => planPubKeys names sp keyeds fl2
              else planPubKeys names sp keyeds fl2) $ \(keyedAdvice, keyedOccs, afterKeyed2) =>
   andThen (planMaintenancesPruned remap names sp sz True [] mrs r1.maintained ak1 afterKeyed2) $ \(maintained, sameFns, rest1, rest2) =>
-  carryOn (planWritesPruned rp memo1 remap names sp iv sz sameFns (map (\m => (m.relation, m.name)) maintained) wrs r1.writes rest1 rest2) $ \(planned, _, left2) =>
+  carryOn (planWritesPruned rp (newSharedPlanMemo ()) remap names sp iv sz sameFns (map (\m => (m.relation, m.name)) maintained) wrs r1.writes rest1 rest2) $ \(planned, _, left2) =>
   Done (MkPlannedCatalogue pruned names reads released published keyedAdvice keyedOccs filled cat rp maintained planned privs ** snd (splitSeeks {xs = ws} left2))
 
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each
@@ -11764,9 +11829,10 @@ planCatalogueWith idxHist ls ap sp indexName iv laws =
       anyTx = atStatement inst AnyTransaction in
   -- each program, release, publication and fill is made ready on its own: one refused is kept from
   -- every later pass (it reaches none of them), and every other is planned beside it, so its refusal hides none of theirs
-  siftAll (ready deps (schemaOf ls) (definitionsOf ls) (proofViews ap) (atStatement inst ReadCall)) (provedReads ap) $ \readied =>
+  siftAll id (parMap (ready deps (schemaOf ls) (definitionsOf ls) (proofViews ap) (atStatement inst ReadCall)) (provedReads ap)) $ \readied =>
   carryOn (rankHooksOf (schemaOf ls) sp readied) $ \(rds, rowHooks) =>
-  siftAll (writeReady pcache deps ls (AC.catSchemaCacheWithDefs (schemaOf ls) (definitionsOf ls) (denialsIR ls) checks) (proofViews ap) inst cat) (provedWrites ap) $ \wrs =>
+  let wrCache = AC.catSchemaCacheWithDefs (schemaOf ls) (definitionsOf ls) (denialsIR ls) checks in
+  siftAll id (parMap (writeReady pcache deps ls wrCache (proofViews ap) inst cat) (provedWrites ap)) $ \wrs =>
   andThen (augmentPrivileges ls (proofPrivileges ap) (concatMap (.postOptTouches) rds ++ concatMap (.postOptTouches) wrs)) $ \privs =>
   andThen (provedReleases (proofViews ap)) $ \releases =>
   siftAll (\rl => releaseReady deps ls anyTx ForRelease rl (releasedPrincipal rl) (releasedRelation rl)) releases $ \rels =>
@@ -11787,10 +11853,6 @@ planCatalogueWith idxHist ls ap sp indexName iv laws =
   andThen (planIndexesWith idxHist (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))) $ \(MkPlanned ixp seeks) =>
   andThen (statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks) $ \r1 =>
   let first = toPlannedPair privs r1
-  -- the plan planned every probe an atom could make; the statements chose one each. A planned index none of them seeks
-  -- would cost every write its maintenance: the plan is cut to the sought ones (its keys kept) and the statements planned
-  -- against it again, each candidate it no longer serves lost. They choose as they did (each access costs what it did,
-  -- seeks the index it did, and only accesses no statement chose are gone), which the check of the second round holds.
       used1 = usedBy allDs first in
   case unusedIndexes ixp used1 of
     [] => mapOutcome (const first) (verifyCatalogueLaws ls (fst first))

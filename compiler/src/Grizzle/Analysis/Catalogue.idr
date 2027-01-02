@@ -18,6 +18,7 @@ import Grizzle.Json
 import Grizzle.Name
 import Grizzle.Desc.Ast
 import Grizzle.Base.Collections
+import Grizzle.Base.Par
 import Grizzle.Refusal
 import Grizzle.Sql.Ast
 import Decidable.Equality
@@ -5255,14 +5256,13 @@ catalogueOf ls checks =
       cache = catSchemaCacheWithDefs (schemaOf ls) defs denials checks
       keyings = parentKeyings (schemaOf ls) defs checks
       lockeds = lockedKeyings (schemaOf ls) checks
-      preRels : TotalMap QualName ()
       preRels =
         let preTerms = concatMap (\p => case p of { WriteLogical w => map (\a => MkSomeRel [] [] a.preHead a.preRel) w.preState; _ => [] }) (logicalPrograms ls) in
         case termsReads defs preTerms of
           ReadsRelations m => mapValues (const ()) m
           ReadsCall _ => emptyMap
    in mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema (schemaOf ls) defs checks denials))
-                 (gatherAll (program cache defs storedLocs storage denials keyings lockeds preRels) (logicalPrograms ls))
+                 (gatherAll id (parMap (program cache defs storedLocs storage denials keyings lockeds preRels) (logicalPrograms ls)))
   where
     program : CatSchemaCache (schemaOf ls) -> Definitions (SetRoster ls) -> TotalMap QualName (Decl (envOf (schemaOf ls)) KLockGroup, List (List Nat)) -> StoragePlan -> List (DenialIR (schemaOf ls))
            -> List ParentKeying -> List LockedKeying -> TotalMap QualName () -> LogicalProgram (SetRoster ls) -> Outcome ProgramNode

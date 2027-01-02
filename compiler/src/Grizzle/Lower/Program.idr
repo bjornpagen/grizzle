@@ -3484,157 +3484,142 @@ helperObjects : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> R
              -> (functions : List (DbObject ev)) -> (tables : List (DbObject ev)) -> (domains : List (DbObject ev))
              -> List (DbObject ev)
 helperObjects cs render root roles programs contracts authority surface functions tables domains =
-  helpers ++ writerUsage ++ readRoleUsage ++ psqlUsage ++ importUsage ++ readerOwnerUsage
-  where
-    internals : SqlIdent
-    internals = spell (InternalsSchema root)
-
-    helperName' : Helper -> QualIdent
-    helperName' h = spellIn (InternalsSchema root) (Fixed (FixedHelper h))
-
-    calls : Helper -> DbObject ev -> Bool
-    calls h o = elem (fnKey (helperName' h)) (calledFunctions o)
-
-    rels : List (List (ScalarFn (rosterOf (envOf cs))), List (RoleRef WriterRole))
-    rels = map (\r => (computedFns cs r, writersOf (render.catTable (declName (envOf cs) r)) authority)) (declarations (envOf cs) KRelation)
-
-    computed : List Helper
-    computed = concatMap fnHelpers (concatMap fst rels)
-
-    rolePairs : List (UserName, (RoleRef ReadRole, RoleRef WriterRole))
-    rolePairs = rolePairsOf roles
-
-    allReadRoles : List (RoleRef ReadRole)
-    allReadRoles = dedupRoleRefs (map (\(_, (r, _)) => r) rolePairs)
-
-    allWriters : List (RoleRef WriterRole)
-    allWriters = dedupRoleRefs (map (\(_, (_, w)) => w) rolePairs)
-
-    readRolesMap : TotalMap UserName (List (RoleRef ReadRole))
-    readRolesMap = readRolesMapOf rolePairs
-
-    readStmtCallers : Helper -> List (RoleRef ReadRole)
-    readStmtCallers h =
-      let k = fnKey (helperName' h) in
-      dedupRoleRefs (concatMap (\p =>
-        if any (stmtCallsKey k) (helperProgStmts p)
-          then concatMap (\u => entriesAt u readRolesMap) (roleNames p)
-          else []) programs)
-
-    owners : Helper -> List (RoleRef WriterRole)
-    owners h = concatMap one functions
-      where
-        one : DbObject ev -> List (RoleRef WriterRole)
-        one o@(DbWriteFunction w) = if calls h o then [writeOwnerRef w] else []
-        one _ = []
-
-    tableWriters : Helper -> List (RoleRef WriterRole)
-    tableWriters h = concatMap one tables
-      where
-        one : DbObject ev -> List (RoleRef WriterRole)
-        one o@(DbTable t) = if calls h o then writersOf t.name authority else []
-        one _ = []
-
-    domainCalled : Helper -> Bool
-    domainCalled h = any (calls h) domains
-
-    callers : Helper -> List (RoleRef WriterRole)
-    callers h =
-      dedupRoleRefs
-        (concatMap (\(fs, ws) => if elem h (concatMap fnHelpers fs) then ws else []) rels
-         ++ owners h ++ tableWriters h ++ (if domainCalled h then allWriters else []))
-
-    readCallers : Helper -> List (RoleRef ReadRole)
-    readCallers h = dedupRoleRefs (readStmtCallers h ++ (if domainCalled h then allReadRoles else []))
-
-    surfaced : Helper -> Bool
-    surfaced h = any (calls h) surface
-
-    hasReaderOwner : Bool
-    hasReaderOwner = not (isNil surface)
-
-    readers : Helper -> List (RoleRef ReaderOwnerRole)
-    readers h = if surfaced h || (domainCalled h && hasReaderOwner) then [readerOwnerRef root] else []
-
-    viewReaders : QualIdent -> List (RoleRef PsqlLoginRole)
-    viewReaders v = dedupRoleRefs (concatMap one surface)
-      where
-        one : DbObject ev -> List (RoleRef PsqlLoginRole)
-        one (DbGrant PsqlLoginRole (GrantSelect q _ r)) = if q == v then [r] else []
-        one _ = []
-
-    allPsqlLogins : List (RoleRef PsqlLoginRole)
-    allPsqlLogins = dedupRoleRefs (concatMap one surface)
-      where
-        one : DbObject ev -> List (RoleRef PsqlLoginRole)
-        one (DbRole r@(MkRoleObj _ PsqlLoginRole _)) = [roleRef r]
-        one _ = []
-
-    psqlCallers : Helper -> List (RoleRef PsqlLoginRole)
-    psqlCallers h =
-      dedupRoleRefs (concatMap one surface ++ (if domainCalled h then allPsqlLogins else []))
-      where
-        one : DbObject ev -> List (RoleRef PsqlLoginRole)
-        one o@(DbView v) = if calls h o then viewReaders v.name else []
-        one _ = []
-
-    maintained : Helper -> Bool
-    maintained h = any isMaint functions
-      where
-        isMaint : DbObject ev -> Bool
-        isMaint o@(DbFunction _) = calls h o
-        isMaint _ = False
-
-    filled : Helper -> Bool
-    filled h = any (calls h) tables
-
-    maintainers : Helper -> List (RoleRef InternalsRole)
-    maintainers h = if maintained h || domainCalled h then [roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())] else []
-
-    hasConsumerImports : Bool
-    hasConsumerImports = any (\k => contractConsumer k == root) contracts
-
-    importers : Helper -> List (RoleRef ImportRole)
-    importers h = if domainCalled h && hasConsumerImports then [importRole root] else []
-
-    isInstalled : Helper -> Bool
-    isInstalled h =
-      elem h computed || surfaced h || not (isNil (owners h)) || not (isNil (tableWriters h))
-        || not (isNil (readStmtCallers h)) || maintained h || filled h || domainCalled h
-
-    installed : List Helper
-    installed = filter isInstalled allHelpers
-
-    helpers : List (DbObject ev)
-    helpers = map (\h => DbFunction (mintHelper (helperName' h) (helperDefinition h) (callers h) (readCallers h) (readers h) (psqlCallers h) (maintainers h) (importers h))) installed
-
-    writerUsage : List (DbObject ev)
-    writerUsage =
-      map (\w => DbGrant WriterRole (GrantUsage internals w))
-        (dedupRoleRefs (concatMap owners installed ++ concatMap tableWriters installed
-                        ++ concatMap (\h => if domainCalled h then allWriters else []) installed))
-
-    readRoleUsage : List (DbObject ev)
-    readRoleUsage =
-      map (\r => DbGrant ReadRole (GrantUsage internals r))
-        (dedupRoleRefs (concatMap (\h => if domainCalled h then allReadRoles else []) installed))
-
-    psqlUsage : List (DbObject ev)
-    psqlUsage =
-      map (\r => DbGrant PsqlLoginRole (GrantUsage internals r))
-        (dedupRoleRefs (concatMap psqlCallers installed))
-
-    importUsage : List (DbObject ev)
-    importUsage =
-      if any (\h => not (isNil (importers h))) installed
-        then [DbGrant ImportRole (GrantUsage internals (importRole root))]
-        else []
-
-    readerOwnerUsage : List (DbObject ev)
-    readerOwnerUsage =
-      if any (\h => not (isNil (readers h))) installed
-        then [DbGrant ReaderOwnerRole (GrantUsage internals (readerOwnerRef root))]
-        else []
+  let internals = spell (InternalsSchema root)
+      helperKeyOf = \h : Helper => fnKey (spellIn (InternalsSchema root) (Fixed (FixedHelper h)))
+      helperKeySet = foldl (\m, h => insertMap (helperKeyOf h) () m) emptyMap allHelpers
+      -- Single pass over `authority` to index writers by table (preserving original encounter order)
+      writersByTable =
+        mapValues (dedupRoleRefs . reverse)
+          (foldl (\m, o => case o of
+            DbGrant WriterRole (GrantInsert _ q _ w) => insertWithMap (\new, old => Prelude.Types.List.(++) new old) q [w] m
+            DbGrant WriterRole (GrantUpdate _ q _ w) => insertWithMap (\new, old => Prelude.Types.List.(++) new old) q [w] m
+            _ => m) emptyMap authority)
+      rels = map (\r => (computedFns cs r, entriesAt (render.catTable (declName (envOf cs) r)) writersByTable))
+                 (declarations (envOf cs) KRelation)
+      computedSet = foldl (\m, h => insertMap (helperKeyOf h) () m) emptyMap (concatMap fnHelpers (concatMap fst rels))
+      compWritersByKey =
+        foldl (\m, (fs, ws) =>
+          let hs = foldl (\s, h => insertMap (helperKeyOf h) () s) emptyMap (concatMap fnHelpers fs)
+           in foldl (\acc, k => insertWithMap (\new, old => new ++ old) k (reverse ws) acc) m (mapKeys hs)) emptyMap rels
+      rolePairs = rolePairsOf roles
+      allReadRoles = dedupRoleRefs (map (\(_, (r, _)) => r) rolePairs)
+      allWriters = dedupRoleRefs (map (\(_, (_, w)) => w) rolePairs)
+      readRolesMap = readRolesMapOf rolePairs
+      -- Helper to filter unique helper keys called by a DbObject
+      objHelperKeys = \o : DbObject ev =>
+        mapKeys (foldl (\m, k => if memberMap k helperKeySet then insertMap k () m else m) emptyMap (calledFunctions o))
+      -- Single pass over `functions`
+      (ownersRevMap, maintSet) =
+        foldl (\(om, ms), o =>
+          case o of
+            DbWriteFunction w =>
+              let ks = objHelperKeys o
+                  owner = writeOwnerRef w
+               in (foldl (\m, k => insertWithMap (\new, old => Prelude.Types.List.(++) new old) k [owner] m) om ks, ms)
+            DbFunction _ =>
+              let ks = objHelperKeys o
+               in (om, foldl (\m, k => insertMap k () m) ms ks)
+            _ => (om, ms)) (emptyMap, emptyMap) functions
+      -- Single pass over `tables`
+      (tableWritersRevMap, filledSet) =
+        foldl (\(tm, fs), o =>
+          case o of
+            DbTable t =>
+              let ks = objHelperKeys o
+               in case ks of
+                    [] => (tm, fs)
+                    _ =>
+                      let ws = reverse (entriesAt t.name writersByTable)
+                          tm' = foldl (\m, k => insertWithMap (\new, old => Prelude.Types.List.(++) new old) k ws m) tm ks
+                          fs' = foldl (\m, k => insertMap k () m) fs ks
+                       in (tm', fs')
+            _ =>
+              let ks = objHelperKeys o
+               in (tm, foldl (\m, k => insertMap k () m) fs ks)) (emptyMap, emptyMap) tables
+      -- Single pass over `domains`
+      domainCalledSet =
+        foldl (\m, o => foldl (\acc, k => insertMap k () acc) m (objHelperKeys o)) emptyMap domains
+      -- Single pass over `surface`
+      (viewReadersRevMap, allPsqlRev, surfacedSet, viewsByKeyRev) =
+        foldl (\(vr, pl, sf, vk), o =>
+          let vr' = case o of
+                      DbGrant PsqlLoginRole (GrantSelect q _ r) => insertWithMap (\new, old => Prelude.Types.List.(++) new old) q [r] vr
+                      _ => vr
+              pl' = case o of
+                      DbRole r@(MkRoleObj _ PsqlLoginRole _) => roleRef r :: pl
+                      _ => pl
+              ks = objHelperKeys o
+              sf' = foldl (\m, k => insertMap k () m) sf ks
+              vk' = case (o, ks) of
+                      (DbView v, _ :: _) => foldl (\m, k => insertWithMap (\new, old => Prelude.Types.List.(++) new old) k [v.name] m) vk ks
+                      _ => vk
+           in (vr', pl', sf', vk')) (emptyMap, the (List (RoleRef PsqlLoginRole)) [], emptyMap, emptyMap) surface
+      viewReadersMap = mapValues (dedupRoleRefs . reverse) viewReadersRevMap
+      allPsqlLogins = dedupRoleRefs (reverse allPsqlRev)
+      -- Single pass over `programs`
+      readStmtCallersRevMap =
+        foldl (\m, p =>
+          let pKeys = mapKeys (foldl (\acc, st => case stmtBody st of
+                        (_ ** body) => foldl (\a, k => if memberMap k helperKeySet then insertMap k () a else a) acc (objectRefs (sqlBodyRefs body [])))
+                        emptyMap (helperProgStmts p))
+           in case pKeys of
+                [] => m
+                _ =>
+                  let rs = reverse (concatMap (\u => entriesAt u readRolesMap) (roleNames p))
+                   in foldl (\acc, k => insertWithMap (\new, old => Prelude.Types.List.(++) new old) k rs acc) m pKeys) emptyMap programs
+      hasReaderOwner = not (isNil surface)
+      hasConsumerImports = any (\k => contractConsumer k == root) contracts
+      isInstalled = \h : Helper =>
+        let k = helperKeyOf h in
+        memberMap k computedSet
+          || memberMap k surfacedSet
+          || not (isNil (entriesAt k ownersRevMap))
+          || not (isNil (entriesAt k tableWritersRevMap))
+          || not (isNil (entriesAt k readStmtCallersRevMap))
+          || memberMap k maintSet
+          || memberMap k filledSet
+          || memberMap k domainCalledSet
+      installed = filter isInstalled allHelpers
+      ownersOf = \h : Helper => reverse (entriesAt (helperKeyOf h) ownersRevMap)
+      tableWritersOf = \h : Helper => reverse (entriesAt (helperKeyOf h) tableWritersRevMap)
+      domainCalledOf = \h : Helper => memberMap (helperKeyOf h) domainCalledSet
+      readStmtCallersOf = \h : Helper => dedupRoleRefs (reverse (entriesAt (helperKeyOf h) readStmtCallersRevMap))
+      callersOf = \h : Helper =>
+        dedupRoleRefs
+          (reverse (entriesAt (helperKeyOf h) compWritersByKey)
+           ++ ownersOf h ++ tableWritersOf h ++ (if domainCalledOf h then allWriters else []))
+      readCallersOf = \h : Helper => dedupRoleRefs (readStmtCallersOf h ++ (if domainCalledOf h then allReadRoles else []))
+      readersOf = \h : Helper => if memberMap (helperKeyOf h) surfacedSet || (domainCalledOf h && hasReaderOwner) then [readerOwnerRef root] else []
+      psqlCallersOf = \h : Helper =>
+        let k = helperKeyOf h
+            vs = reverse (entriesAt k viewsByKeyRev)
+         in dedupRoleRefs (concatMap (\v => entriesAt v viewReadersMap) vs ++ (if domainCalledOf h then allPsqlLogins else []))
+      maintainersOf = \h : Helper =>
+        if memberMap (helperKeyOf h) maintSet || domainCalledOf h
+          then [roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())]
+          else []
+      importersOf = \h : Helper => if domainCalledOf h && hasConsumerImports then [importRole root] else []
+      helpers = map (\h => DbFunction (mintHelper (spellIn (InternalsSchema root) (Fixed (FixedHelper h))) (helperDefinition h)
+                                                  (callersOf h) (readCallersOf h) (readersOf h) (psqlCallersOf h) (maintainersOf h) (importersOf h))) installed
+      writerUsage =
+        map (\w => DbGrant WriterRole (GrantUsage internals w))
+          (dedupRoleRefs (concatMap ownersOf installed ++ concatMap tableWritersOf installed
+                          ++ concatMap (\h => if domainCalledOf h then allWriters else []) installed))
+      readRoleUsage =
+        map (\r => DbGrant ReadRole (GrantUsage internals r))
+          (dedupRoleRefs (concatMap (\h => if domainCalledOf h then allReadRoles else []) installed))
+      psqlUsage =
+        map (\r => DbGrant PsqlLoginRole (GrantUsage internals r))
+          (dedupRoleRefs (concatMap psqlCallersOf installed))
+      importUsage =
+        if any (\h => not (isNil (importersOf h))) installed
+          then [DbGrant ImportRole (GrantUsage internals (importRole root))]
+          else []
+      readerOwnerUsage =
+        if any (\h => not (isNil (readersOf h))) installed
+          then [DbGrant ReaderOwnerRole (GrantUsage internals (readerOwnerRef root))]
+          else []
+   in helpers ++ writerUsage ++ readRoleUsage ++ psqlUsage ++ importUsage ++ readerOwnerUsage
 
 ||| An installation's objects by layer, the layers in creation order: its roles and logins, its internals
 ||| (Migrate.AdminFunctions' internalsObjects: the internals schema, role, tables, functions and each login's USAGE), the

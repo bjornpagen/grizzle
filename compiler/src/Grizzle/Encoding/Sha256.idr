@@ -173,10 +173,91 @@ export
 sha256 : Bytes -> Digest
 sha256 bs = hashList (bytesToList bs)
 
+-- Streaming immutable 108-byte SHA-256 context:
+--   [0..31]   = H0..H7 (8 x u32 big-endian)
+--   [32..95]  = 64-byte pending block buffer
+--   [96..99]  = fill count in 0..63 (u32 big-endian)
+--   [100..107] = total input byte length (u64 big-endian)
+-- Every FFI function copies the 108-byte context before updating, so it is 100% pure and thread-safe.
+
+%foreign "scheme:(lambda (_) (let ((c (make-bytevector 108 0))) (bytevector-u32-set! c 0 #x6a09e667 (endianness big)) (bytevector-u32-set! c 4 #xbb67ae85 (endianness big)) (bytevector-u32-set! c 8 #x3c6ef372 (endianness big)) (bytevector-u32-set! c 12 #xa54ff53a (endianness big)) (bytevector-u32-set! c 16 #x510e527f (endianness big)) (bytevector-u32-set! c 20 #x9b05688c (endianness big)) (bytevector-u32-set! c 24 #x1f83d9ab (endianness big)) (bytevector-u32-set! c 28 #x5be0cd19 (endianness big)) c))"
+prim__sha256CtxInit : Int -> Buffer
+
+%foreign "scheme:(lambda (ctx bv off len) (let* ((K '#(#x428a2f98 #x71374491 #xb5c0fbcf #xe9b5dba5 #x3956c25b #x59f111f1 #x923f82a4 #xab1c5ed5 #xd807aa98 #x12835b01 #x243185be #x550c7dc3 #x72be5d74 #x80deb1fe #x9bdc06a7 #xc19bf174 #xe49b69c1 #xefbe4786 #x0fc19dc6 #x240ca1cc #x2de92c6f #x4a7484aa #x5cb0a9dc #x76f988da #x983e5152 #xa831c66d #xb00327c8 #xbf597fc7 #xc6e00bf3 #xd5a79147 #x06ca6351 #x14292967 #x27b70a85 #x2e1b2138 #x4d2c6dfc #x53380d13 #x650a7354 #x766a0abb #x81c2c92e #x92722c85 #xa2bfe8a1 #xa81a664b #xc24b8b70 #xc76c51a3 #xd192e819 #xd6990624 #xf40e3585 #x106aa070 #x19a4c116 #x1e376c08 #x2748774c #x34b0bcb5 #x391c0cb3 #x4ed8aa4a #x5b9cca4f #x682e6ff3 #x748f82ee #x78a5636f #x84c87814 #x8cc70208 #x90befffa #xa4506ceb #xbef9a3f7 #xc67178f2)) (out (bytevector-copy ctx)) (w (make-fxvector 64 0)) (M #xffffffff) (h0 (bytevector-u32-ref out 0 (endianness big))) (h1 (bytevector-u32-ref out 4 (endianness big))) (h2 (bytevector-u32-ref out 8 (endianness big))) (h3 (bytevector-u32-ref out 12 (endianness big))) (h4 (bytevector-u32-ref out 16 (endianness big))) (h5 (bytevector-u32-ref out 20 (endianness big))) (h6 (bytevector-u32-ref out 24 (endianness big))) (h7 (bytevector-u32-ref out 28 (endianness big))) (fill (bytevector-u32-ref out 96 (endianness big))) (tot (+ (bytevector-u64-ref out 100 (endianness big)) len)) (end (fx+ off len))) (define (compress! src base) (let lp ((j 0)) (when (fx< j 16) (fxvector-set! w j (bytevector-u32-ref src (fx+ base (fxsll j 2)) (endianness big))) (lp (fx+ j 1)))) (let sched ((i 16)) (when (fx< i 64) (let* ((x1 (fxvector-ref w (fx- i 15))) (s0 (fxlogxor (fxlogior (fxsrl x1 7) (fxsll (fxlogand x1 #x7f) 25)) (fxlogior (fxsrl x1 18) (fxsll (fxlogand x1 #x3ffff) 14)) (fxsrl x1 3))) (x2 (fxvector-ref w (fx- i 2))) (s1 (fxlogxor (fxlogior (fxsrl x2 17) (fxsll (fxlogand x2 #x1ffff) 15)) (fxlogior (fxsrl x2 19) (fxsll (fxlogand x2 #x7ffff) 13)) (fxsrl x2 10)))) (fxvector-set! w i (fxlogand (fx+ (fxvector-ref w (fx- i 16)) s0 (fxvector-ref w (fx- i 7)) s1) M))) (sched (fx+ i 1)))) (let round ((i 0) (a h0) (b h1) (c h2) (d h3) (e h4) (f h5) (g h6) (h h7)) (if (fx= i 64) (begin (set! h0 (fxlogand (fx+ h0 a) M)) (set! h1 (fxlogand (fx+ h1 b) M)) (set! h2 (fxlogand (fx+ h2 c) M)) (set! h3 (fxlogand (fx+ h3 d) M)) (set! h4 (fxlogand (fx+ h4 e) M)) (set! h5 (fxlogand (fx+ h5 f) M)) (set! h6 (fxlogand (fx+ h6 g) M)) (set! h7 (fxlogand (fx+ h7 h) M))) (let* ((S1 (fxlogxor (fxlogior (fxsrl e 6) (fxsll (fxlogand e #x3f) 26)) (fxlogior (fxsrl e 11) (fxsll (fxlogand e #x7ff) 21)) (fxlogior (fxsrl e 25) (fxsll (fxlogand e #x1ffffff) 7)))) (ch (fxlogxor (fxlogand e f) (fxlogand (fxlogand (fxlognot e) M) g))) (t1 (fxlogand (fx+ h S1 ch (vector-ref K i) (fxvector-ref w i)) M)) (S0 (fxlogxor (fxlogior (fxsrl a 2) (fxsll (fxlogand a #x3) 30)) (fxlogior (fxsrl a 13) (fxsll (fxlogand a #x1fff) 19)) (fxlogior (fxsrl a 22) (fxsll (fxlogand a #x3fffff) 10)))) (maj (fxlogxor (fxlogand a b) (fxlogand a c) (fxlogand b c))) (t2 (fxlogand (fx+ S0 maj) M))) (round (fx+ i 1) (fxlogand (fx+ t1 t2) M) a b c (fxlogand (fx+ d t1) M) e f g))))) (let ((pos off)) (when (and (fx> fill 0) (fx< pos end)) (let ((take (fxmin (fx- 64 fill) (fx- end pos)))) (bytevector-copy! bv pos out (fx+ 32 fill) take) (set! fill (fx+ fill take)) (set! pos (fx+ pos take)) (when (fx= fill 64) (compress! out 32) (set! fill 0)))) (let main ((p pos)) (if (fx<= (fx+ p 64) end) (begin (compress! bv p) (main (fx+ p 64))) (let ((rem (fx- end p))) (when (fx> rem 0) (bytevector-copy! bv p out (fx+ 32 fill) rem) (set! fill (fx+ fill rem)))))) (bytevector-u32-set! out 0 h0 (endianness big)) (bytevector-u32-set! out 4 h1 (endianness big)) (bytevector-u32-set! out 8 h2 (endianness big)) (bytevector-u32-set! out 12 h3 (endianness big)) (bytevector-u32-set! out 16 h4 (endianness big)) (bytevector-u32-set! out 20 h5 (endianness big)) (bytevector-u32-set! out 24 h6 (endianness big)) (bytevector-u32-set! out 28 h7 (endianness big)) (bytevector-u32-set! out 96 fill (endianness big)) (bytevector-u64-set! out 100 tot (endianness big)) out)))"
+prim__sha256FeedSlice : Buffer -> Buffer -> Int -> Int -> Buffer
+
+%foreign "scheme:(lambda (s) (string->utf8 s))"
+prim__strToUtf8Bv : String -> Buffer
+
+%foreign "scheme:(lambda (bv) (bytevector-length bv))"
+prim__bvLen : Buffer -> Int
+
+%foreign "scheme:(lambda (n) (let ((hdr (make-bytevector 8 0))) (bytevector-u64-set! hdr 0 n (endianness big)) hdr))"
+prim__lenFrameBv : Int -> Buffer
+
+%foreign "scheme:(lambda (ctx) (let* ((tot (bytevector-u64-ref ctx 100 (endianness big))) (fill (bytevector-u32-ref ctx 96 (endianness big))) (padLen (if (fx< fill 56) (fx- 56 fill) (fx- 120 fill))) (pad (make-bytevector (fx+ padLen 8) 0))) (bytevector-u8-set! pad 0 #x80) (bytevector-u64-set! pad padLen (* tot 8) (endianness big)) pad))"
+prim__sha256PadBv : Buffer -> Buffer
+
+||| Immutable streaming SHA-256 accumulator backed by a 108-byte bytevector.
+export
+data Sha256Ctx : Type where
+  MkSha256Ctx : Buffer -> Sha256Ctx
+
+export
+sha256Init : Sha256Ctx
+sha256Init = MkSha256Ctx (prim__sha256CtxInit 0)
+
+export
+sha256FeedSlice : Sha256Ctx -> ByteBuf -> Int -> Int -> Sha256Ctx
+sha256FeedSlice (MkSha256Ctx ctx) buf off len =
+  withByteBuf buf (\bv, _ => MkSha256Ctx (prim__sha256FeedSlice ctx bv off len))
+
+export
+sha256FeedFrameSlice : Sha256Ctx -> ByteBuf -> Int -> Int -> Sha256Ctx
+sha256FeedFrameSlice (MkSha256Ctx ctx) buf off len =
+  withByteBuf buf (\bv, _ =>
+    let hdr = prim__lenFrameBv len
+        c1 = prim__sha256FeedSlice ctx hdr 0 8 in
+    MkSha256Ctx (prim__sha256FeedSlice c1 bv off len))
+
+export
+sha256FeedUtf8 : Sha256Ctx -> String -> Sha256Ctx
+sha256FeedUtf8 (MkSha256Ctx ctx) s =
+  let bv = prim__strToUtf8Bv s
+      len = prim__bvLen bv in
+  MkSha256Ctx (prim__sha256FeedSlice ctx bv 0 len)
+
+export
+sha256FeedFrameUtf8 : Sha256Ctx -> String -> Sha256Ctx
+sha256FeedFrameUtf8 (MkSha256Ctx ctx) s =
+  let bv = prim__strToUtf8Bv s
+      len = prim__bvLen bv
+      hdr = prim__lenFrameBv len
+      c1 = prim__sha256FeedSlice ctx hdr 0 8 in
+  MkSha256Ctx (prim__sha256FeedSlice c1 bv 0 len)
+
+%foreign "scheme:(lambda (w0 w1 w2 w3 w4 w5 w6 w7) (let ((bv (make-bytevector 32))) (bytevector-u32-set! bv 0 w0 (endianness big)) (bytevector-u32-set! bv 4 w1 (endianness big)) (bytevector-u32-set! bv 8 w2 (endianness big)) (bytevector-u32-set! bv 12 w3 (endianness big)) (bytevector-u32-set! bv 16 w4 (endianness big)) (bytevector-u32-set! bv 20 w5 (endianness big)) (bytevector-u32-set! bv 24 w6 (endianness big)) (bytevector-u32-set! bv 28 w7 (endianness big)) bv))"
+prim__digestToBv : Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Buffer
+
+export
+sha256FeedFrameDigest : Sha256Ctx -> Digest -> Sha256Ctx
+sha256FeedFrameDigest (MkSha256Ctx ctx) (MkDigest a b c d e f g h) =
+  let bv = prim__digestToBv a b c d e f g h
+      hdr = prim__lenFrameBv 32
+      c1 = prim__sha256FeedSlice ctx hdr 0 8 in
+  MkSha256Ctx (prim__sha256FeedSlice c1 bv 0 32)
+
+export
+sha256Final : Sha256Ctx -> Digest
+sha256Final (MkSha256Ctx ctx) =
+  let pad = prim__sha256PadBv ctx
+      done = prim__sha256FeedSlice ctx pad 0 (prim__bvLen pad) in
+  digestFromBv done
+
 ||| The SHA-256 digest of a text's UTF-8 bytes.
 export
 sha256Utf8 : String -> Digest
-sha256Utf8 s = sha256 (bytesFromUtf8 s)
+sha256Utf8 s = sha256Final (sha256FeedUtf8 sha256Init s)
 
 ||| Whether a text holds no NUL.
 public export

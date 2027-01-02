@@ -17,6 +17,7 @@ import Data.Vect
 import Control.WellFounded
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
+import Grizzle.Base.Par
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -233,6 +234,54 @@ record Lead (n : Nat) where
   leadNeeds : RelSet n
   leadUnbounded : Bool
 
+%foreign "scheme:(lambda (a b) (fxior a b))"
+prim__fxior : Int -> Int -> Int
+
+%foreign "scheme:(lambda (a b) (fxand a b))"
+prim__fxand : Int -> Int -> Int
+
+%foreign "scheme:(lambda (i) (fxarithmetic-shift-left 1 (fxmod i 58)))"
+prim__bit58 : Int -> Int
+
+%foreign "scheme:(lambda (h) (bitwise-and h 536870911))"
+prim__hmod : Integer -> Int
+
+public export
+record WorkSig where
+  constructor MkWorkSig
+  wsMaxDeg : Nat
+  wsTopCnt : Nat
+  wsTopHash : Integer
+  wsTopMask : Int
+
+workSigOf : Work -> WorkSig
+workSigOf (MkWork ts prof) = case prof of
+  [] => MkWorkSig 0 0 0 0
+  ((maxD, topC) :: _) => go maxD topC 1469598103934665603 0 ts
+  where
+    go : Nat -> Nat -> Integer -> Int -> List Monomial -> WorkSig
+    go maxD topC h mk [] = MkWorkSig maxD topC h mk
+    go maxD topC h mk (m :: rest) =
+      if m.deg == maxD
+        then
+          let mh = hashSizes m.sizes
+              h1 = ((h * 1099511628211 + mh) .&. 0x1FFFFFFFFFFFFF)
+              h2 = ((h1 * 1099511628211 + cast m.count) .&. 0x1FFFFFFFFFFFFF)
+              mk' = prim__fxior mk (prim__bit58 (prim__hmod mh))
+           in go maxD topC h2 mk' rest
+        else go maxD topC h mk rest
+
+workSigCanDom : WorkSig -> WorkSig -> Bool
+workSigCanDom a b =
+  if a.wsMaxDeg > b.wsMaxDeg then False
+  else if a.wsMaxDeg < b.wsMaxDeg then True
+  else if a.wsTopCnt > b.wsTopCnt then False
+  else if a.wsTopCnt == b.wsTopCnt then a.wsTopHash == b.wsTopHash
+  else prim__fxand a.wsTopMask b.wsTopMask == a.wsTopMask
+
+sizedMaskOf : List Degree -> Int
+sizedMaskOf = foldl (\mk, d => prim__fxior mk (prim__bit58 (prim__hmod (hashSizes [d])))) 0
+
 ||| A plan of the relations `rels`: `params` are the relations outside them its probes read (only a nested loop with
 ||| them on its outer side may run it); `consumed` are the inner sides of the semijoins and antijoins inside it, whose
 ||| rows it filters by and never outputs; `rows` bounds its rows per binding of `params`, and `sized` states them over
@@ -250,6 +299,7 @@ record Cand {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} {0 n : Nat
   rows : CardBound
   sized : Monomial
   sizedHash : Integer
+  sizedMask : Int
   ordering : List (SortKey n)
   ordMask : Integer
   restorable : Bool
@@ -257,6 +307,7 @@ record Cand {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} {0 n : Nat
   lead : Lead n
   planKey : PlanKey
   growthR : Nat
+  workSig : WorkSig
   cost : PlanCost
   ||| The alternative each fence its fenced scans read takes, by (fence, alternative): the fence's own plan is chosen
   ||| with the plan reading it, from the fence's frontier.
@@ -345,7 +396,7 @@ leafCandWithRows rg ints fenceAlts i k rows =
                    _ => False
         ld = MkLead a.needs (isGinAccess a || not (isBounded a.visits))
         s1 = single i
-        mk = \sz, c, ch => MkCand plan s1 a.needs noRels s1 rows sz (hashSizes sz.sizes) a.order om rest matCte ld pk (growthRank c.growth) c ch
+        mk = \sz, c, ch => MkCand plan s1 a.needs noRels s1 rows sz (hashSizes sz.sizes) (sizedMaskOf sz.sizes) a.order om rest matCte ld pk (growthRank c.growth) (workSigOf c.work) c ch
      in case ra.rel.source of
           FencedRel _ f => let fcs = index f fenceAlts in
             zipWith (\j, fc => mk (monomialOf (FenceRows (finToNat f) j) rows) (fencedCost rows i k (finToNat f) j fc) [(finToNat f, j)])
@@ -550,7 +601,7 @@ joinWithRows rows m sh o i =
       pk = JoinKey (methodCost m) (shapeCode sh.shape) o.planKey i.planKey
       sz = sizedOf sh.shape
       c = joinCost pk m sh.shape probed rows o i
-   in MkCand plan s params consumed outRels rows sz (hashSizes sz.sizes) ord om False False o.lead pk (growthRank c.growth) c (o.fenceChoice ++ i.fenceChoice)
+   in MkCand plan s params consumed outRels rows sz (hashSizes sz.sizes) (sizedMaskOf sz.sizes) ord om False False o.lead pk (growthRank c.growth) (workSigOf c.work) c (o.fenceChoice ++ i.fenceChoice)
   where
     -- its rows over the work's sizes: an inner join's both sides' (each inner row per outer row, or the product of
     -- two independent sides); a semijoin's or antijoin's outer side's (its inner side only filters); a semijoin run
@@ -650,6 +701,7 @@ dominates : {0 rg : JoinRegion {r} ip fv n} -> Cand {r} rg -> Cand {r} rg -> Boo
 dominates a b =
   if a.growthR > b.growthR then False
   else if a.sized.deg > b.sized.deg then False
+  else if not (workSigCanDom a.workSig b.workSig) then False
   else if a.sized.deg == b.sized.deg && (a.sizedHash /= b.sizedHash || a.sized.count > b.sized.count) then False
   else if compareBound a.cost.worstRows b.cost.worstRows == GT then False
   else if compareUnboundedEq a.cost.minUnboundedEq b.cost.minUnboundedEq == GT then False
@@ -668,6 +720,7 @@ dominatesSameDeg : {0 rg : JoinRegion {r} ip fv n} -> Cand {r} rg -> Cand {r} rg
 dominatesSameDeg a b =
   if a.growthR > b.growthR then False
   else if a.sized.count > b.sized.count then False
+  else if not (workSigCanDom a.workSig b.workSig) then False
   else if compareBound a.cost.worstRows b.cost.worstRows == GT then False
   else if compareUnboundedEq a.cost.minUnboundedEq b.cost.minUnboundedEq == GT then False
   else if not (eqDegreeList a.sized.sizes b.sized.sizes) then False
@@ -683,6 +736,8 @@ dominatesSameDeg a b =
 dominatesSmallerDeg : {0 rg : JoinRegion {r} ip fv n} -> Cand {r} rg -> Cand {r} rg -> Bool
 dominatesSmallerDeg a b =
   if a.growthR > b.growthR then False
+  else if prim__fxand a.sizedMask b.sizedMask /= a.sizedMask then False
+  else if not (workSigCanDom a.workSig b.workSig) then False
   else if compareBound a.cost.worstRows b.cost.worstRows == GT then False
   else if compareUnboundedEq a.cost.minUnboundedEq b.cost.minUnboundedEq == GT then False
   else if not (properSub a.sized.sizes b.sized.sizes) then False
@@ -706,25 +761,28 @@ keepBestInBucket cs c = go cs []
       else if substitutesInBucket c d && dominates c d then go ds acc
       else go ds (d :: acc)
 
--- Antichain bucket partitioned by `(sized.deg, sizedHash)` for wide regions (n >= 5) whose `PlanKey` total order has
--- no ties: candidates of equal degree with distinct `sizedHash` can never dominate one another, and a candidate of
--- larger degree can never dominate one of smaller degree. Kept as a sorted ascending list by `deg` (at most 1-4
--- distinct degrees in practice) to avoid outer `TotalMap` lookups, `mapSize`/`mapToList`, and wasted rebuilds.
+-- Antichain bucket partitioned by `(sized.deg, sizedHash)` with per-hash `(andMask, orMask)` bitmask bounding boxes
+-- and zero-allocation `reduceMap` traversals so cross-degree checks skip incompatible `sized.sizes` in 1 bitwise op.
 DegBucket : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> (0 rg : JoinRegion {r} ip fv n) -> Type
-DegBucket rg = List (Nat, TotalMap Integer (List (Cand {r} rg)))
+DegBucket rg = List (Nat, TotalMap Integer (Int, Int, List (Cand {r} rg)))
+
+szMasksOf : List (Cand {r} rg) -> (Int, Int)
+szMasksOf [] = (0, 0)
+szMasksOf (x :: xs) =
+  foldl (\(am, om), y => (prim__fxand am y.sizedMask, prim__fxior om y.sizedMask)) (x.sizedMask, x.sizedMask) xs
 
 flattenDegBucket : {0 rg : JoinRegion {r} ip fv n} -> DegBucket {r} rg -> List (Cand {r} rg)
-flattenDegBucket db = concatMap (\(_, hm) => concatMap snd (mapToList hm)) db
+flattenDegBucket db = concatMap (\(_, hm) => concatMap (\(_, (_, _, cs)) => cs) (mapToList hm)) db
 
 keepBestInDegBucket : {0 rg : JoinRegion {r} ip fv n} -> DegBucket {r} rg -> Cand {r} rg -> DegBucket {r} rg
 keepBestInDegBucket db c =
   let deg = c.sized.deg
       h = c.sizedHash
-   in case walk deg h db of
+      cm = c.sizedMask
+   in case walk deg h cm db of
         Nothing => db
         Just db' => db'
   where
-    -- Single-pass check & filter inside the equal-(deg, hash) list: returns Nothing if `c` is dominated.
     insertSame : List (Cand {r} rg) -> List (Cand {r} rg) -> Maybe (List (Cand {r} rg))
     insertSame [] acc = Just (c :: acc)
     insertSame (x :: xs) acc =
@@ -732,52 +790,132 @@ keepBestInDegBucket db c =
       else if substitutesInBucket c x && dominatesSameDeg c x then insertSame xs acc
       else insertSame xs (x :: acc)
 
-    domByHashMap : TotalMap Integer (List (Cand {r} rg)) -> Bool
-    domByHashMap hm = any (\(_, cs) => any (\x => substitutesInBucket x c && dominatesSmallerDeg x c) cs) (mapToList hm)
+    domByHashMap : Int -> TotalMap Integer (Int, Int, List (Cand {r} rg)) -> Bool
+    domByHashMap cm hm =
+      reduceMap (\hit, _, (am, _, cs) =>
+        if hit || prim__fxand am cm /= am then hit
+        else any (\x => substitutesInBucket x c && dominatesSmallerDeg x c) cs) False hm
 
-    -- Skip rebuilding `hm` completely when no entry in `hm` is dominated by `c`.
-    filterHashMap : TotalMap Integer (List (Cand {r} rg)) -> TotalMap Integer (List (Cand {r} rg))
-    filterHashMap hm =
-      let entries = mapToList hm in
-      if not (any (\(_, cs) => any (\x => substitutesInBucket c x && dominatesSmallerDeg c x) cs) entries)
-        then hm
-        else foldl (\acc, (hk, cs) =>
-               case filter (\x => not (substitutesInBucket c x && dominatesSmallerDeg c x)) cs of
-                 [] => acc
-                 kept => insertMap hk kept acc) emptyMap entries
+    filterHashMap : Int -> TotalMap Integer (Int, Int, List (Cand {r} rg)) -> TotalMap Integer (Int, Int, List (Cand {r} rg))
+    filterHashMap cm hm =
+      let hasVictim = reduceMap (\hit, _, (_, om, cs) =>
+            if hit || prim__fxand cm om /= cm then hit
+            else any (\x => substitutesInBucket c x && dominatesSmallerDeg c x) cs) False hm in
+      if not hasVictim then hm
+      else reduceMap (\acc, hk, grp@(_, om, cs) =>
+             if prim__fxand cm om /= cm then insertMap hk grp acc
+             else case filter (\x => not (substitutesInBucket c x && dominatesSmallerDeg c x)) cs of
+                    [] => acc
+                    kept => let (am', om') = szMasksOf kept in insertMap hk (am', om', kept) acc) emptyMap hm
 
-    filterTail : DegBucket {r} rg -> DegBucket {r} rg
-    filterTail [] = []
-    filterTail ((d, hm) :: rest) =
-      let hm' = filterHashMap hm
-          rest' = filterTail rest
+    filterTail : Int -> DegBucket {r} rg -> DegBucket {r} rg
+    filterTail _ [] = []
+    filterTail cm ((d, hm) :: rest) =
+      let hm' = filterHashMap cm hm
+          rest' = filterTail cm rest
        in if mapSize hm' == 0 then rest' else (d, hm') :: rest'
 
-    walk : Nat -> Integer -> DegBucket {r} rg -> Maybe (DegBucket {r} rg)
-    walk deg h [] = Just [(deg, singletonMap h [c])]
-    walk deg h ((d, hm) :: rest) = case compare d deg of
+    walk : Nat -> Integer -> Int -> DegBucket {r} rg -> Maybe (DegBucket {r} rg)
+    walk deg h cm [] = Just [(deg, singletonMap h (cm, cm, [c]))]
+    walk deg h cm ((d, hm) :: rest) = case compare d deg of
       LT =>
-        if domByHashMap hm then Nothing
-        else map ((d, hm) ::) (walk deg h rest)
+        if domByHashMap cm hm then Nothing
+        else map ((d, hm) ::) (walk deg h cm rest)
       EQ =>
-        let same0 = lookupOr [] (lookupMap h hm) in
+        let same0 = case lookupMap h hm of { Found (_, _, xs) => xs; Missing => [] } in
         case insertSame same0 [] of
           Nothing => Nothing
-          Just same1 => Just ((d, insertMap h same1 hm) :: filterTail rest)
+          Just same1 =>
+            let (am', om') = szMasksOf same1
+             in Just ((d, insertMap h (am', om', same1) hm) :: filterTail cm rest)
       GT =>
-        Just ((deg, singletonMap h [c]) :: filterTail ((d, hm) :: rest))
+        Just ((deg, singletonMap h (cm, cm, [c])) :: filterTail cm ((d, hm) :: rest))
+
+-- Root-level minimum-tier filter for `selectBestAlternative` at the final layer (`allRels n`, `params = noRels`):
+-- tracks the minimum `(growthRank, worstRows, minUnboundedEq)` tier seen so far plus its lowest-`compareCost`
+-- survivor `rbBest`. Any candidate with strictly worse tier cannot win `selectBestCand` nor outrank any candidate
+-- in the minimum tier; within the minimum tier, any candidate `costDominates`-ed by `rbBest` is dropped in O(1).
+record RootEntry {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} {0 fv, n : Nat} (0 rg : JoinRegion {r} ip fv n) where
+  constructor MkRootEntry
+  reCand : Cand {r} rg
+  reCost : PlanCost
+  reGrowthR : Nat
+  reWorkSig : WorkSig
+
+record RootBest {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} {0 fv, n : Nat} (0 rg : JoinRegion {r} ip fv n) where
+  constructor MkRootBest
+  rbBest : RootEntry {r} rg
+  rbAll : List (Cand {r} rg)
+
+compareTier : Nat -> CardBound -> Maybe Nat -> Nat -> CardBound -> Maybe Nat -> Ordering
+compareTier g1 w1 m1 g2 w2 m2 =
+  case compare g1 g2 of
+    EQ => case compareBound w1 w2 of
+      EQ => compareUnboundedEq m1 m2
+      o => o
+    o => o
+
+rootFinishCost : {0 rg : JoinRegion {r} ip fv n} -> Bool -> Cand {r} rg -> PlanCost
+rootFinishCost hasWant c =
+  if not hasWant || (c.ordMask .&. 1) /= 0 then c.cost
+  else
+    let sg = if isBounded c.rows then c.cost.growth
+             else if growthRank c.cost.growth <= growthRank OOutputSeek then OOutputSeek else maxGrowth c.cost.growth ONLogN in
+    { growth := sg
+    , unboundedPasses := if isBounded c.rows then c.cost.unboundedPasses else S c.cost.unboundedPasses
+    , materializations := S c.cost.materializations } c.cost
+
+rootDominates : RootEntry {r} rg -> RootEntry {r} rg -> Bool
+rootDominates a b =
+  if a.reGrowthR > b.reGrowthR then False
+  else if not (workSigCanDom a.reWorkSig b.reWorkSig) then False
+  else if compareBound a.reCost.worstRows b.reCost.worstRows == GT then False
+  else if compareUnboundedEq a.reCost.minUnboundedEq b.reCost.minUnboundedEq == GT then False
+  else case workDomCheck a.reCost.work b.reCost.work of
+    WorkDomBelow => True
+    WorkDomNot => False
+    WorkDomSame => case compareCostTail a.reCost b.reCost of
+      LT => True
+      GT => False
+      EQ => not (compareKey a.reCost.tieBreak b.reCost.tieBreak == GT)
+
+keepBestInRoot : {0 rg : JoinRegion {r} ip fv n} -> Bool -> Maybe (RootBest {r} rg) -> Cand {r} rg -> Maybe (RootBest {r} rg)
+keepBestInRoot hasWant Nothing c =
+  let fc = rootFinishCost hasWant c
+      e = MkRootEntry c fc (growthRank fc.growth) c.workSig
+   in Just (MkRootBest e [c])
+keepBestInRoot hasWant rb@(Just (MkRootBest best xs)) c =
+  let fc = rootFinishCost hasWant c
+      g = growthRank fc.growth in
+  case compareTier g fc.worstRows fc.minUnboundedEq best.reGrowthR best.reCost.worstRows best.reCost.minUnboundedEq of
+    GT => rb
+    LT =>
+      let e = MkRootEntry c fc g c.workSig
+       in Just (MkRootBest e [c])
+    EQ =>
+      let e = MkRootEntry c fc g c.workSig in
+      if rootDominates best e then rb
+      else if compareCost fc best.reCost == LT then Just (MkRootBest e (c :: xs))
+      else Just (MkRootBest best (c :: xs))
+
+flattenRootBest : {0 rg : JoinRegion {r} ip fv n} -> Maybe (RootBest {r} rg) -> List (Cand {r} rg)
+flattenRootBest Nothing = []
+flattenRootBest (Just rb) = rb.rbAll
 
 data BucketStore : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> (0 rg : JoinRegion {r} ip fv n) -> Type where
   SmallBucket : List (Cand {r} rg) -> BucketStore rg
   LargeBucket : DegBucket {r} rg -> BucketStore rg
+  RootBucket : Maybe (RootBest {r} rg) -> Bool -> BucketStore rg
 
 keepBestInStore : {0 rg : JoinRegion {r} ip fv n} -> BucketStore {r} rg -> Cand {r} rg -> BucketStore {r} rg
 keepBestInStore (SmallBucket cs) c = SmallBucket (keepBestInBucket cs c)
 keepBestInStore (LargeBucket db) c = LargeBucket (keepBestInDegBucket db c)
+keepBestInStore (RootBucket rb hasWant) c = RootBucket (keepBestInRoot hasWant rb c) hasWant
 
 flattenStore : {0 rg : JoinRegion {r} ip fv n} -> BucketStore {r} rg -> List (Cand {r} rg)
 flattenStore (SmallBucket cs) = cs
 flattenStore (LargeBucket db) = flattenDegBucket db
+flattenStore (RootBucket rb _) = flattenRootBest rb
 
 -- Frontier for one subset, bucketed by `(params, consumed)`.
 BucketTable : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> (0 rg : JoinRegion {r} ip fv n) -> Type
@@ -892,11 +1030,11 @@ shapesFromPair _ (_ :: _ :: _) _ _ _ = []
 ||| One csg-cmp pair: every join of its two sides' frozen buckets, both ways round, inserted directly into the
 ||| current size-layer's bucketed frontier at their union, precomputing per-(s1, s2) shapes, equi-join keys,
 ||| parameter reachability, and memoized `rg.rowsOf` bounds in a single pass over precomputed edge bitmasks.
-combinePair : (rg : JoinRegion {r} ip fv n) -> List (PreEdge {r} n) -> BucketStore {r} rg
+combinePair : (rg : JoinRegion {r} ip fv n) -> Bool -> List (PreEdge {r} n) -> BucketStore {r} rg
            -> TotalMap Integer (List (RelSet n, RelSet n, List (Cand {r} rg)))
            -> (TotalMap Integer (BucketTable {r} rg), RowsCache) -> (RelSet n, RelSet n)
            -> (TotalMap Integer (BucketTable {r} rg), RowsCache)
-combinePair rg preEdges emptyStore frozen (m, rc0) (s1, s2) =
+combinePair rg rootOnly preEdges emptyStore frozen (m, rc0) (s1, s2) =
   let b1 = findOr [] (setKey s1) frozen
       b2 = findOr [] (setKey s2) frozen
    in if orB (isNil b1) (isNil b2) then (m, rc0)
@@ -930,7 +1068,12 @@ combinePair rg preEdges emptyStore frozen (m, rc0) (s1, s2) =
                  ShapeInner => timesMonomial o.sized i.sized
                  ShapeSemiUniqueOuter => i.sized
                  _ => o.sized
-          szHash = hashSizes sz.sizes
+          szHash = if rootOnly then 0 else hashSizes sz.sizes
+          szMask = if rootOnly then 0
+                   else case sh.shape of
+                     ShapeInner => prim__fxior o.sizedMask i.sizedMask
+                     ShapeSemiUniqueOuter => i.sizedMask
+                     _ => o.sizedMask
           (keepOrd, keepOm) = case sh.shape of
                                 ShapeSemiUniqueOuter => (the (List (SortKey n)) [], the Integer 0)
                                 _ => (o.ordering, o.ordMask)
@@ -952,23 +1095,24 @@ combinePair rg preEdges emptyStore frozen (m, rc0) (s1, s2) =
           oIsUnit = o.sized.deg == 0 && o.sized.count == 1
           nlWork = if oIsUnit then addWork o.cost.work i.cost.work
                    else addWork o.cost.work (timesWork o.sized i.cost.work)
-          mk : JoinMethod -> List (SortKey n) -> Integer -> Growth -> Work -> Nat -> Nat -> Cand {r} rg
-          mk m ord om g w passes mats =
+          nlWs = workSigOf nlWork
+          mk : JoinMethod -> List (SortKey n) -> Integer -> Growth -> Work -> WorkSig -> Nat -> Nat -> Cand {r} rg
+          mk m ord om g w ws passes mats =
             let pk = JoinKey (methodCost m) shCode o.planKey i.planKey
                 mRank = baseMethod + joinMethodCost oClass iClass m
                 cost = MkPlanCost g baseWorst baseMinEq w baseOuters passes baseCapped baseHeap mats mRank pk
-             in MkCand (Join m sh.shape sh.preds o.plan i.plan) s params consumed outRels rows sz szHash ord om False False o.lead pk (growthRank g) cost fences
+             in MkCand (Join m sh.shape sh.preds o.plan i.plan) s params consumed outRels rows sz szHash szMask ord om False False o.lead pk (growthRank g) ws cost fences
        in case probed of
             True =>
               let gNl = joinGrowthOf NestedLoopPlain Probed ld oClass iClass o.cost.growth i.cost.growth
-                  b1 = keepBestInStore bkt (mk NestedLoopPlain keepOrd keepOm gNl nlWork basePasses baseMats)
+                  b1 = keepBestInStore bkt (mk NestedLoopPlain keepOrd keepOm gNl nlWork nlWs basePasses baseMats)
                in if andB hashOk (subsetOf i.params o.outRels)
                     then let gMem = joinGrowthOf NestedLoopMemoize Probed ld oClass iClass o.cost.growth i.cost.growth
-                          in keepBestInStore b1 (mk NestedLoopMemoize keepOrd keepOm gMem nlWork basePasses (S baseMats))
+                          in keepBestInStore b1 (mk NestedLoopMemoize keepOrd keepOm gMem nlWork nlWs basePasses (S baseMats))
                     else b1
             False =>
               let gNl = joinGrowthOf NestedLoopPlain NotProbed ld oClass iClass o.cost.growth i.cost.growth
-                  b1 = keepBestInStore bkt (mk NestedLoopPlain keepOrd keepOm gNl nlWork basePasses baseMats)
+                  b1 = keepBestInStore bkt (mk NestedLoopPlain keepOrd keepOm gNl nlWork nlWs basePasses baseMats)
                   b2 = if i.isMatCte then b1
                        else
                          let gMat = joinGrowthOf NestedLoopMaterialize NotProbed ld oClass iClass o.cost.growth i.cost.growth in
@@ -978,33 +1122,44 @@ combinePair rg preEdges emptyStore frozen (m, rc0) (s1, s2) =
                                            ShapeInner => sz
                                            _ => timesMonomial o.sized i.sized
                                matWork = addWork o.cost.work (addWork i.cost.work (oneWork matTerm))
-                            in keepBestInStore b1 (mk NestedLoopMaterialize keepOrd keepOm gMat matWork basePasses (S baseMats))
+                               matWs = workSigOf matWork
+                            in keepBestInStore b1 (mk NestedLoopMaterialize keepOrd keepOm gMat matWork matWs basePasses (S baseMats))
                in if not hashOk then b2
                   else
                     let nonNlWork = if oIsUnit then nlWork else addWork o.cost.work i.cost.work
+                        nonNlWs = if oIsUnit then nlWs else workSigOf nonNlWork
                         gMax = maxGrowth o.cost.growth i.cost.growth
                         hashPasses = if isBounded i.rows then basePasses else S basePasses
-                        b3 = keepBestInStore b2 (mk HashJoin [] 0 gMax nonNlWork hashPasses (S baseMats))
+                        b3 = keepBestInStore b2 (mk HashJoin [] 0 gMax nonNlWork nonNlWs hashPasses (S baseMats))
                         ordered = if o.ordMask == 0 || i.ordMask == 0 then False
                                   else any (\(lk, rk) => andB (isOrderPrefix lk o.ordering) (isOrderPrefix rk i.ordering)) equis
                      in if not ordered then b3
                         else
-                          let b4 = keepBestInStore b3 (mk MergeJoinMaterialize keepOrd keepOm gMax nonNlWork basePasses (S baseMats))
+                          let b4 = keepBestInStore b3 (mk MergeJoinMaterialize keepOrd keepOm gMax nonNlWork nonNlWs basePasses (S baseMats))
                            in if i.restorable
-                                then keepBestInStore b4 (mk MergeJoinPlain keepOrd keepOm gMax nonNlWork basePasses baseMats)
+                                then keepBestInStore b4 (mk MergeJoinPlain keepOrd keepOm gMax nonNlWork nonNlWs basePasses baseMats)
                                 else b4
+
+    exceedsRoot : BucketStore {r} rg -> Cand {r} rg -> Bool
+    exceedsRoot (RootBucket (Just (MkRootBest best _)) _) c =
+      compareTier c.growthR c.cost.worstRows c.cost.minUnboundedEq best.reGrowthR best.reCost.worstRows best.reCost.minUnboundedEq == GT
+    exceedsRoot _ _ = False
 
     foldInnerCands : Bool -> Bool -> List (List (SortKey n), List (SortKey n)) -> RelSet n -> RelSet n -> RelSet n
                   -> CardBound -> Shaped {r} n -> Cand {r} rg -> List (Cand {r} rg) -> BucketStore {r} rg -> BucketStore {r} rg
     foldInnerCands _ _ _ _ _ _ _ _ _ [] bkt = bkt
     foldInnerCands probed hashOk equis s params consumed rows sh o (i :: is) bkt =
-      foldInnerCands probed hashOk equis s params consumed rows sh o is (foldPairMethods probed hashOk equis s params consumed rows sh o i bkt)
+      if exceedsRoot bkt i
+        then foldInnerCands probed hashOk equis s params consumed rows sh o is bkt
+        else foldInnerCands probed hashOk equis s params consumed rows sh o is (foldPairMethods probed hashOk equis s params consumed rows sh o i bkt)
 
     foldOuterCands : Bool -> Bool -> List (List (SortKey n), List (SortKey n)) -> RelSet n -> RelSet n -> RelSet n
                   -> CardBound -> Shaped {r} n -> List (Cand {r} rg) -> List (Cand {r} rg) -> BucketStore {r} rg -> BucketStore {r} rg
     foldOuterCands _ _ _ _ _ _ _ _ [] _ bkt = bkt
     foldOuterCands probed hashOk equis s params consumed rows sh (o :: os) ics bkt =
-      foldOuterCands probed hashOk equis s params consumed rows sh os ics (foldInnerCands probed hashOk equis s params consumed rows sh o ics bkt)
+      if exceedsRoot bkt o
+        then foldOuterCands probed hashOk equis s params consumed rows sh os ics bkt
+        else foldOuterCands probed hashOk equis s params consumed rows sh os ics (foldInnerCands probed hashOk equis s params consumed rows sh o ics bkt)
 
     foldShapes : Bool -> Bool -> List (List (SortKey n), List (SortKey n)) -> RelSet n -> RelSet n -> RelSet n -> RelSet n
               -> List (Shaped {r} n) -> List (Cand {r} rg) -> List (Cand {r} rg) -> (BucketTable {r} rg, RowsCache) -> (BucketTable {r} rg, RowsCache)
@@ -1015,8 +1170,8 @@ combinePair rg preEdges emptyStore frozen (m, rc0) (s1, s2) =
         else
           let consumed = union (union oC iC) sh.consumes
               (rows, rc') = lookupRows rg (without s consumed) params rc
-              pk = setKey params
-              ck = setKey consumed
+              pk = if rootOnly then 0 else setKey params
+              ck = if rootOnly then 0 else setKey consumed
               innerMap = findOr emptyMap pk bt
               bkt0 = findOr emptyStore ck innerMap
               bkt1 = foldOuterCands probed hashOk equis s params consumed rows sh ocs ics bkt0
@@ -1031,7 +1186,7 @@ combinePair rg preEdges emptyStore frozen (m, rc0) (s1, s2) =
       let st' = if not (disjoint oP si) then st
                 else
                   let params = without (union oP iP) s in
-                  if not (reachable latMask testSides params) then st
+                  if (rootOnly && not (isNone params)) || not (reachable latMask testSides params) then st
                   else foldShapes (not (disjoint iP so)) hashOk equis s params oC iC shs ocs ics st
        in foldInnerBuckets so si shs equis hashOk latMask testSides s ob ibs st'
 
@@ -1062,11 +1217,12 @@ groupedPairsBySize ps =
   let grouped = foldl (\m, p => insertWithMap (\_, old => p :: old) (pairSize p) [p] m) emptyMap ps
    in map (\(sz, rev) => (sz, reverse rev)) (mapToList grouped)
 
-dphypFrozen : {n : Nat} -> (rg : JoinRegion {r} ip fv n) -> Vect fv (List PlanCost) -> TotalMap Integer (List (RelSet n, RelSet n, List (Cand {r} rg)))
-dphypFrozen {n} rg fenceAlts =
+dphypFrozenWith : {n : Nat} -> Bool -> (rg : JoinRegion {r} ip fv n) -> Vect fv (List PlanCost) -> TotalMap Integer (List (RelSet n, RelSet n, List (Cand {r} rg)))
+dphypFrozenWith {n} useRootFinal rg fenceAlts =
   let ints = interestingOrders rg
       hasMultiFence = any (\alts => case alts of (_ :: _ :: _) => True; _ => False) (toList fenceAlts)
       emptyStore = the (BucketStore {r} rg) (if n >= 5 && not hasMultiFence then LargeBucket [] else SmallBucket [])
+      hasWant = not (isNil rg.want)
       (startFrozen, rc0) = foldl (\(m, rc), i =>
                              let (cs, rc1) = leafCandsCached rg ints fenceAlts i rc
                                  bt = foldl (insertCand emptyStore) emptyMap (pruneDominatedParamLeaves cs)
@@ -1074,30 +1230,47 @@ dphypFrozen {n} rg fenceAlts =
                            (emptyMap, emptyMap) (everyRel n)
       preEdges = map preEdgeOf rg.edges
       layers = groupedPairsBySize (csgCmpPairs rg)
-   in fst (foldl (runLayer emptyStore preEdges) (startFrozen, rc0) layers)
+   in fst (foldl (runLayer (useRootFinal && not hasMultiFence) hasWant emptyStore preEdges) (startFrozen, rc0) layers)
   where
-    runLayer : BucketStore {r} rg -> List (PreEdge {r} n)
+    runLayer : Bool -> Bool -> BucketStore {r} rg -> List (PreEdge {r} n)
             -> (TotalMap Integer (List (RelSet n, RelSet n, List (Cand {r} rg))), RowsCache)
             -> (Nat, List (RelSet n, RelSet n))
             -> (TotalMap Integer (List (RelSet n, RelSet n, List (Cand {r} rg))), RowsCache)
-    runLayer emptyStore preEdges (frozen, rc) (_, layerPairs) =
-      let (layerTables, rc') = foldl (combinePair rg preEdges emptyStore frozen) (emptyMap, rc) layerPairs
-          frozen' = reduceMap (\acc, k, bt => insertMap k (bucketList bt) acc) frozen layerTables
-       in (frozen', rc')
+    runLayer canRootFinal hasWant emptyStore preEdges (frozen, rc) (sz, layerPairs) =
+      let isFinalRoot = canRootFinal && sz == n
+          store = if isFinalRoot then RootBucket Nothing hasWant else emptyStore
+       in if not isFinalRoot && sz >= 5 && length layerPairs >= 16
+            then
+              let grouped = mapToList (foldl (\m, p => insertWithMap (\_, old => p :: old) (setKey (union (fst p) (snd p))) [p] m) emptyMap layerPairs)
+                  doneSubs = parMap (\(_, revPs) =>
+                               let (tbl, _) = foldl (combinePair rg False preEdges store frozen) (emptyMap, emptyMap) (Prelude.List.reverse revPs)
+                                in mapToList tbl) grouped
+                  f1 = foldl (\acc, kbs => foldl (\m, (k, bt) => insertMap k (bucketList bt) m) acc kbs) frozen doneSubs
+               in (f1, rc)
+            else
+              let (layerTables, rc1) = foldl (combinePair rg isFinalRoot preEdges store frozen) (emptyMap, rc) layerPairs
+               in (reduceMap (\acc, k, bt => insertMap k (bucketList bt) acc) frozen layerTables, rc1)
 
 ||| DPhyp's table over one region of at most eight relations: each connected relation set's frontier, `fenceAlts`
 ||| holding each fence's frontier of plan costs by fence index.
 export
 dphypTable : {n : Nat} -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> TotalMap Integer (List (Cand {r} rg))
 dphypTable rg _ fenceAlts =
-  mapValues (concatMap (\(_, _, cs) => cs)) (dphypFrozen rg fenceAlts)
+  mapValues (concatMap (\(_, _, cs) => cs)) (dphypFrozenWith False rg fenceAlts)
 
 ||| DPhyp over one region: the frontier of all its relations. A candidate with parameters left is not a plan of the
 ||| region.
 export
 dphyp : {n : Nat} -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> List (Cand {r} rg)
 dphyp rg _ fenceAlts =
-  concatMap (\(p, _, cs) => if isNone p then cs else []) (findOr [] (setKey (allRels n)) (dphypFrozen rg fenceAlts))
+  concatMap (\(p, _, cs) => if isNone p then cs else []) (findOr [] (setKey (allRels n)) (dphypFrozenWith False rg fenceAlts))
+
+||| DPhyp over one region using O(1) minimum-tier pruning at the final layer (`allRels n`, `params = noRels`) on wide
+||| single-alternative-fence regions (`n >= 5 && not hasMultiFence`), preserving the exact `selectBestCand` winner.
+export
+dphypBest : {n : Nat} -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> List (Cand {r} rg)
+dphypBest {n} rg _ fenceAlts =
+  concatMap (\(p, _, cs) => if isNone p then cs else []) (findOr [] (setKey (allRels n)) (dphypFrozenWith (n >= 5) rg fenceAlts))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Fences.

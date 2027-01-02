@@ -512,30 +512,76 @@ regionSigOf forFence rg fenceAlts =
                               _ => []) (everyRel n)
    in MkRegionSig forFence n wantS relS edgeS (DeferredBound (Delay (rg.rowsOf (allRels n) noRels))) fS
 
+MemoVal : Type
+MemoVal = List (PlanSkeleton, List (Nat, Nat))
+
+MemoBucket : Type
+MemoBucket = List (RegionSig, MemoVal)
+
+SharedBucket : Type
+SharedBucket = List (RegionSig, List String, MemoVal)
+
+%foreign "scheme:(lambda (x) (vector (make-mutex) (make-condition) (make-hashtable equal-hash equal?) (make-hashtable equal-hash equal?)))"
+prim__memoNew : Int -> AnyPtr
+
+%foreign "scheme:(lambda (m h empty) (let ((mx (vector-ref m 0)) (ht (vector-ref m 2))) (with-mutex mx (hashtable-ref ht h empty))))"
+prim__memoGet : AnyPtr -> Integer -> SharedBucket -> SharedBucket
+
+%foreign "scheme:(lambda (m h prev empty) (let ((mx (vector-ref m 0)) (cv (vector-ref m 1)) (ht (vector-ref m 2)) (inf (vector-ref m 3))) (with-mutex mx (let wait () (when (hashtable-contains? inf h) (condition-wait cv mx) (wait))) (let ((cur (hashtable-ref ht h empty))) (if (eq? cur prev) (begin (hashtable-set! inf h #t) cur) cur)))))"
+prim__memoWaitOrClaim : AnyPtr -> Integer -> SharedBucket -> SharedBucket -> SharedBucket
+
+%foreign "scheme:(lambda (m h newB) (let ((mx (vector-ref m 0)) (cv (vector-ref m 1)) (ht (vector-ref m 2)) (inf (vector-ref m 3))) (with-mutex mx (hashtable-set! ht h newB) (hashtable-delete! inf h) (condition-broadcast cv)) 0))"
+prim__memoCommit : AnyPtr -> Integer -> SharedBucket -> Int
+
+%foreign "scheme:(lambda (m h) (let ((mx (vector-ref m 0)) (cv (vector-ref m 1)) (inf (vector-ref m 3))) (with-mutex mx (hashtable-delete! inf h) (condition-broadcast cv)) 0))"
+prim__memoRelease : AnyPtr -> Integer -> Int
+
 ||| Structural memo table mapping wide (`n >= 5`) `RegionSig` keys to their already-selected `(PlanSkeleton, fenceChoice)`
-||| lists, threaded across union arms and correlated fenced tests within one statement.
+||| lists, threaded across union arms and correlated fenced tests within one statement, with optional thread-safe
+||| single-flight sharing across parallel workers for very wide (`n >= 7`) regions.
 export
 data PlanMemo : Type where
-  MkPlanMemo : TotalMap Integer (List (RegionSig, List (PlanSkeleton, List (Nat, Nat)))) -> PlanMemo
+  MkPlanMemo : TotalMap Integer MemoBucket -> Maybe AnyPtr -> PlanMemo
 
 export
 emptyPlanMemo : PlanMemo
-emptyPlanMemo = MkPlanMemo emptyMap
+emptyPlanMemo = MkPlanMemo emptyMap Nothing
 
-lookupPlanMemo : RegionSig -> PlanMemo -> Lookup (List (PlanSkeleton, List (Nat, Nat)))
-lookupPlanMemo sig (MkPlanMemo m) = case lookupMap (hashRegionSig sig) m of
-  Missing => Missing
-  Found bucket => go bucket
+export
+newSharedPlanMemo : () -> PlanMemo
+newSharedPlanMemo () = MkPlanMemo emptyMap (Just (prim__memoNew 0))
+
+findInBucket : RegionSig -> MemoBucket -> Lookup MemoVal
+findInBucket _ [] = Missing
+findInBucket sig ((s, v) :: rest) = if eqRegionSig s sig then Found v else findInBucket sig rest
+
+findInShared : RegionSig -> List String -> SharedBucket -> Lookup MemoVal
+findInShared _ _ [] = Missing
+findInShared sig srcs ((s, ss, v) :: rest) =
+  if ss == srcs && eqRegionSig s sig then Found v else findInShared sig srcs rest
+
+regionSourcesOf : {n : Nat} -> JoinRegion {r} ip fv n -> List String
+regionSourcesOf rg = map (\i => srcKey (index i rg.rels).source) (everyRel n)
   where
-    go : List (RegionSig, List (PlanSkeleton, List (Nat, Nat))) -> Lookup (List (PlanSkeleton, List (Nat, Nat)))
-    go [] = Missing
-    go ((s, v) :: rest) = if eqRegionSig s sig then Found v else go rest
+    srcKey : RelSource {r} fv -> String
+    srcKey (TableRel _ q _) = "T:" ++ q.schema.schemaText ++ "." ++ q.name.userNameText
+    srcKey (ArrayRows _ _) = "A"
+    srcKey (FencedRel sig f) = "F:" ++ show (finToNat f) ++ (if sig.kind == MaterializedCte then ":M" else ":L")
+    srcKey (BuiltinRows _ _) = "B"
+    srcKey (ImportView _ q _ _ Barriered) = "IB:" ++ q.schema.schemaText ++ "." ++ q.name.userNameText
+    srcKey (ImportView _ q _ _ _) = "IU:" ++ q.schema.schemaText ++ "." ++ q.name.userNameText
+    srcKey (CteRel _ _ _) = "C"
 
-insertPlanMemo : RegionSig -> List (PlanSkeleton, List (Nat, Nat)) -> PlanMemo -> PlanMemo
-insertPlanMemo sig val (MkPlanMemo m) =
+lookupPlanMemo : RegionSig -> PlanMemo -> Lookup MemoVal
+lookupPlanMemo sig (MkPlanMemo m _) = case lookupMap (hashRegionSig sig) m of
+  Missing => Missing
+  Found bucket => findInBucket sig bucket
+
+insertPlanMemo : RegionSig -> MemoVal -> PlanMemo -> PlanMemo
+insertPlanMemo sig val (MkPlanMemo m sh) =
   let h = hashRegionSig sig
       prev = lookupOr [] (lookupMap h m)
-   in MkPlanMemo (insertMap h ((forceRegionSig sig, val) :: prev) m)
+   in MkPlanMemo (insertMap h ((forceRegionSig sig, val) :: prev) m) sh
 
 realizeMemoList : {n : Nat} -> ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> Vect fv (List PlanCost)
                -> List (PlanSkeleton, List (Nat, Nat)) -> Lookup (List1 (Alternative {r} rg))
@@ -712,44 +758,70 @@ selectBestCand rg (c0 ::: cs0) =
 -- Select and validate the single least-cost plan of a top region without realizing losing frontier candidates.
 selectBestAlternative : {n : Nat} -> ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> Either PlanRefusal (Alternative {r} rg)
 selectBestAlternative spot rg fits fenceAlts =
-  case dphyp rg fits fenceAlts of
+  case dphypBest rg fits fenceAlts of
     [] => Left (noJoinRefusal spot rg)
     (c :: cs) => realizeCand spot rg fenceAlts (selectBestCand rg (c ::: cs))
+
+withMemo : {n : Nat} -> PlanMemo -> JoinRegion {r} ip fv n -> RegionSig -> (MemoVal -> Lookup a) -> (a -> MemoVal) -> (() -> Either PlanRefusal a) -> Either PlanRefusal (a, PlanMemo)
+withMemo {n} memo@(MkPlanMemo _ sh) rg sig tryRealize toVal solve =
+  case (n >= 7, sh) of
+    (True, Just ptr) =>
+      let h = hashRegionSig sig
+          srcs = regionSourcesOf rg
+          b0 = prim__memoGet ptr h []
+       in case findInShared sig srcs b0 of
+            Found entries => case tryRealize entries of
+              Found res => Right (res, memo)
+              Missing => solveDirect
+            Missing =>
+              let b1 = prim__memoWaitOrClaim ptr h b0 [] in
+              if length b1 > length b0
+                then case findInShared sig srcs b1 of
+                  Found entries => case tryRealize entries of
+                    Found res => Right (res, memo)
+                    Missing => solveDirect
+                  Missing => solveDirect
+                else case solve () of
+                  Left why =>
+                    if prim__memoRelease ptr h == 0 then Left why else Left why
+                  Right res =>
+                    let newB = (forceRegionSig sig, srcs, toVal res) :: b1
+                     in if prim__memoCommit ptr h newB == 0 then Right (res, memo) else Right (res, memo)
+    _ =>
+      case lookupPlanMemo sig memo of
+        Found entries => case tryRealize entries of
+          Found res => Right (res, memo)
+          Missing => solveLocal
+        Missing => solveLocal
+  where
+    solveLocal : Either PlanRefusal (a, PlanMemo)
+    solveLocal = case solve () of
+      Left why => Left why
+      Right res => Right (res, insertPlanMemo sig (toVal res) memo)
+
+    solveDirect : Either PlanRefusal (a, PlanMemo)
+    solveDirect = case solve () of
+      Left why => Left why
+      Right res => Right (res, memo)
 
 planFenceAlternativesMemo : {n : Nat} -> PlanMemo -> ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> Either PlanRefusal (List1 (Alternative {r} rg), PlanMemo)
 planFenceAlternativesMemo {n} {r} memo spot rg fits fenceAlts =
   if n < 5 then map (\as => (as, memo)) (planFenceAlternatives spot rg fits fenceAlts)
   else
     let sig = regionSigOf True rg fenceAlts in
-    case lookupPlanMemo sig memo of
-      Found entries => case realizeMemoList spot rg fenceAlts entries of
-        Found alts => Right (alts, memo)
-        Missing => solveAndStore sig
-      Missing => solveAndStore sig
-  where
-    solveAndStore : RegionSig -> Either PlanRefusal (List1 (Alternative {r} rg), PlanMemo)
-    solveAndStore sig = case planFenceAlternatives spot rg fits fenceAlts of
-      Left why => Left why
-      Right alts =>
-        let sks = map (\a => (skeletonOf a.chosen.plan, a.choice)) (forget alts) in
-        Right (alts, insertPlanMemo sig sks memo)
+    withMemo memo rg sig (realizeMemoList spot rg fenceAlts)
+      (\alts => map (\a => (skeletonOf a.chosen.plan, a.choice)) (forget alts))
+      (\_ => planFenceAlternatives spot rg fits fenceAlts)
 
 selectBestAlternativeMemo : {n : Nat} -> PlanMemo -> ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> Either PlanRefusal (Alternative {r} rg, PlanMemo)
 selectBestAlternativeMemo {n} memo spot rg fits fenceAlts =
   if n < 5 then map (\a => (a, memo)) (selectBestAlternative spot rg fits fenceAlts)
   else
     let sig = regionSigOf False rg fenceAlts in
-    case lookupPlanMemo sig memo of
-      Found entries => case realizeMemoList spot rg fenceAlts entries of
-        Found (alt ::: _) => Right (alt, memo)
-        Missing => solveAndStore sig
-      Missing => solveAndStore sig
-  where
-    solveAndStore : RegionSig -> Either PlanRefusal (Alternative {r} rg, PlanMemo)
-    solveAndStore sig = case selectBestAlternative spot rg fits fenceAlts of
-      Left why => Left why
-      Right alt =>
-        Right (alt, insertPlanMemo sig [(skeletonOf alt.chosen.plan, alt.choice)] memo)
+    withMemo memo rg sig
+      (\entries => case realizeMemoList spot rg fenceAlts entries of { Found (alt ::: _) => Found alt; _ => Missing })
+      (\alt => [(skeletonOf alt.chosen.plan, alt.choice)])
+      (\_ => selectBestAlternative spot rg fits fenceAlts)
 
 ||| A rule reading no relation's cost: one row, of no work beyond its constant probes (each one key seek, run once).
 export

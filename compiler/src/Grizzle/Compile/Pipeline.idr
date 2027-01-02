@@ -749,22 +749,27 @@ throughAll pg exts is f = do
 -- The bundle's canonical input digest (`packages/text/src/protocol.ts` `bundleDigest` / `bundleDigestWithExternal`):
 -- framed SHA-256 over the compiler's source identity (`eid`), the bundle's installations ascending by root, and (when
 -- non-empty) a `"externalCatalogs"` frame followed by each external catalog's root and canonical text SHA-256.
+-- Streaming framed SHA-256 over bundle inputs: zero List Bits8 allocation and zero printJson on large histories.
+bundleDigestStreaming : String -> List (String, AdviceMode, InstallerPrivilege, String, String, HistoryBytes)
+                     -> List (String, String) -> Digest
+bundleDigestStreaming eid xs exts =
+  let c0 = sha256FeedFrameUtf8 sha256Init eid
+      c1 = foldl (\c, (r, a, ins, d, e, h) =>
+             let ca = sha256FeedFrameUtf8 (sha256FeedFrameUtf8 (sha256FeedFrameUtf8 (sha256FeedFrameUtf8 (sha256FeedFrameUtf8 c r) (adviceModeText a)) (installerText ins)) d) e in
+             case h of
+               HistoryText s => sha256FeedFrameUtf8 ca s
+               HistorySlice buf off len => sha256FeedFrameSlice ca buf off len) c0 xs
+      c2 = case exts of
+             [] => c1
+             _ => foldl (\c, (r, t) => sha256FeedFrameDigest (sha256FeedFrameUtf8 c r) (sha256Utf8 t))
+                    (sha256FeedFrameUtf8 c1 "externalCatalogs") exts in
+  sha256Final c2
+
 export
 bundleDigestForExternal : String -> List (String, AdviceMode, InstallerPrivilege, String, String, String)
                        -> List (String, String) -> Digest
 bundleDigestForExternal eid xs exts =
-  let base = bytesFromUtf8 eid ::
-        concatMap (\(r, a, ins, d, e, h) =>
-          [ bytesFromUtf8 r
-          , bytesFromUtf8 (adviceModeText a)
-          , bytesFromUtf8 (installerText ins)
-          , bytesFromUtf8 d
-          , bytesFromUtf8 e
-          , bytesFromUtf8 h ]) xs
-      extFrames = case exts of
-        [] => []
-        _ => bytesFromUtf8 "externalCatalogs" :: concatMap (\(r, t) => [bytesFromUtf8 r, digestBytes (sha256Utf8 t)]) exts in
-  framedSha256 (base ++ extFrames)
+  bundleDigestStreaming eid (map (\(r, a, ins, d, e, h) => (r, a, ins, d, e, HistoryText h)) xs) exts
 
 export
 bundleDigestFor : String -> List (String, AdviceMode, InstallerPrivilege, String, String, String) -> Digest
@@ -772,8 +777,8 @@ bundleDigestFor eid xs = bundleDigestForExternal eid xs []
 
 bundleDigest : NonEmpty Installation -> List ExternalCatalogEntry -> Digest
 bundleDigest is exts =
-  bundleDigestForExternal engineIdentity
-    (map (\i => ((installationRoot i).text, i.advice, i.installer, i.descriptionText, i.emitText, i.historyText)) (neToList is))
+  bundleDigestStreaming engineIdentity
+    (map (\i => ((installationRoot i).text, i.advice, i.installer, i.descriptionText, i.emitText, i.historyBytes)) (neToList is))
     (map (\e => (identNameText e.catalog.root, e.text)) exts)
 
 -- Canonical JSON text of `reports/<root>/build.json` (`grizzle.build` v1): the compiler identity (`engine`), bundle
