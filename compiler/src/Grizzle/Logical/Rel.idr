@@ -847,6 +847,53 @@ mutual
   relsParams [] = []
   relsParams (q :: qs) = relParams q ++ relsParams qs
 
+builtinSumMakes : Builtin {r} ctx f -> List (ScalarTy r)
+builtinSumMakes (BRest t s) = exprSumMakes t ++ exprSumMakes s
+builtinSumMakes (BSplit t _) = exprSumMakes t
+builtinSumMakes (BSplitLast t _) = exprSumMakes t
+builtinSumMakes (BTokens t) = exprSumMakes t
+builtinSumMakes (BSeries l h) = exprSumMakes l ++ exprSumMakes h
+builtinSumMakes (BSumArm _ c _ _) = exprSumMakes c
+
+atomSumMakes : Atom {r} renv cenv h -> List (ScalarTy r)
+atomSumMakes (AtomCall _ _ args) = namedSumMakes args
+atomSumMakes _ = []
+
+atomsSumMakes : Atoms {r} renv cenv out -> List (ScalarTy r)
+atomsSumMakes AtomsNil = []
+atomsSumMakes (AtomsSnoc rest a) = atomsSumMakes rest ++ atomSumMakes a
+atomsSumMakes (AtomsBuiltin rest b _) = atomsSumMakes rest ++ builtinSumMakes b
+
+groupingSumMakes : Grouping {r} ctx fs -> List (ScalarTy r)
+groupingSumMakes GroupNil = []
+groupingSumMakes (GroupKey e rest) = exprSumMakes e ++ groupingSumMakes rest
+groupingSumMakes (GroupAgg _ e _ rest) = exprSumMakes e ++ groupingSumMakes rest
+
+specSumMakes : OrderSpec {r} cenv h -> List (ScalarTy r)
+specSumMakes spec =
+  concatMap (\(MkOrderKey e _) => exprSumMakes e) ((specOrder spec).firstKey :: (specOrder spec).laterKeys)
+    ++ (case specLimit spec of { Unlimited => []; LimitTo n => exprSumMakes n })
+
+doutSumMakes : DOut {r} k cenv l rh h -> List (ScalarTy r)
+doutSumMakes (InnerOut _ p) = projSumMakes p
+doutSumMakes _ = []
+
+mutual
+  ||| Every sum type constructed (`ESumMake`) in a relation term, at any depth.
+  export
+  relSumMakes : Rel {r} renv cenv h -> List (ScalarTy r)
+  relSumMakes (Join _ atoms sel p _ _) = atomsSumMakes atoms ++ listSumMakes sel ++ projSumMakes p
+  relSumMakes (GroupBy _ input g _) = relSumMakes input ++ groupingSumMakes g
+  relSumMakes (OrderLimit input spec _) = relSumMakes input ++ specSumMakes spec
+  relSumMakes (FacetUnion a b rest _) = relSumMakes a ++ relSumMakes b ++ relsSumMakes rest
+  relSumMakes (Fix base arm _) = relSumMakes base ++ relSumMakes arm
+  relSumMakes (Let bound body _) = relSumMakes bound ++ relSumMakes body
+  relSumMakes (DJoin _ left right out _) = relSumMakes left ++ relSumMakes right ++ doutSumMakes out
+
+  relsSumMakes : List (Rel {r} renv cenv h) -> List (ScalarTy r)
+  relsSumMakes [] = []
+  relsSumMakes (q :: qs) = relSumMakes q ++ relsSumMakes qs
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Let uses
 ------------------------------------------------------------------------------------------------------------------------
