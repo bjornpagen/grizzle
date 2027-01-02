@@ -4109,11 +4109,13 @@ const domainConstraintStateQuery =
 const pgTypeKindQuery =
 	"SELECT t.typtype::text FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = $1 AND t.typname = $2"
 
+const quoteSqlIdent = (ident: string): string => `"${Str.replaceAll('"', '""')(ident)}"`
+
 const domainMatchesTempCandidateQuery =
-	"SELECT (e.typbasetype = c.typbasetype AND e.typtypmod = c.typtypmod AND e.typnotnull = c.typnotnull AND COALESCE((SELECT array_agg(ec.conname || '=' || pg_catalog.pg_get_constraintdef(ec.oid) ORDER BY ec.conname) FROM pg_catalog.pg_constraint ec WHERE ec.contypid = e.oid AND ec.contype = 'c'), ARRAY[]::text[]) = COALESCE((SELECT array_agg(cc.conname || '=' || pg_catalog.pg_get_constraintdef(cc.oid) ORDER BY cc.conname) FROM pg_catalog.pg_constraint cc WHERE cc.contypid = c.oid AND cc.contype = 'c'), ARRAY[]::text[])) FROM pg_catalog.pg_type e JOIN pg_catalog.pg_namespace en ON en.oid = e.typnamespace JOIN pg_catalog.pg_type c ON c.typname = '__grizzle_chk_pre' AND c.typnamespace = pg_catalog.pg_my_temp_schema() WHERE en.nspname = $1 AND e.typname = $2"
+	"SELECT (e.typbasetype = c.typbasetype AND e.typtypmod = c.typtypmod AND e.typnotnull = c.typnotnull AND COALESCE((SELECT array_agg(ec.conname || '=' || pg_catalog.pg_get_constraintdef(ec.oid) ORDER BY ec.conname) FROM pg_catalog.pg_constraint ec WHERE ec.contypid = e.oid AND ec.contype = 'c'), ARRAY[]::text[]) = COALESCE((SELECT array_agg(cc.conname || '=' || pg_catalog.pg_get_constraintdef(cc.oid) ORDER BY cc.conname) FROM pg_catalog.pg_constraint cc WHERE cc.contypid = c.oid AND cc.contype = 'c'), ARRAY[]::text[])) FROM pg_catalog.pg_type e JOIN pg_catalog.pg_namespace en ON en.oid = e.typnamespace JOIN pg_catalog.pg_namespace cn ON cn.nspname = $3 JOIN pg_catalog.pg_type c ON c.typname = '__grizzle_chk_pre' AND c.typnamespace = cn.oid WHERE en.nspname = $1 AND e.typname = $2"
 
 const compositeMatchesTempCandidateQuery =
-	"SELECT (COALESCE((SELECT array_agg(ea.attnum || ':' || ea.attname || ':' || ea.atttypid || ':' || ea.atttypmod || ':' || ea.attndims ORDER BY ea.attnum) FROM pg_catalog.pg_attribute ea WHERE ea.attrelid = e.typrelid AND ea.attnum > 0 AND NOT ea.attisdropped), ARRAY[]::text[]) = COALESCE((SELECT array_agg(ca.attnum || ':' || ca.attname || ':' || ca.atttypid || ':' || ca.atttypmod || ':' || ca.attndims ORDER BY ca.attnum) FROM pg_catalog.pg_attribute ca WHERE ca.attrelid = c.typrelid AND ca.attnum > 0 AND NOT ca.attisdropped), ARRAY[]::text[])) FROM pg_catalog.pg_type e JOIN pg_catalog.pg_namespace en ON en.oid = e.typnamespace JOIN pg_catalog.pg_type c ON c.typname = '__grizzle_chk_pre' AND c.typnamespace = pg_catalog.pg_my_temp_schema() WHERE en.nspname = $1 AND e.typname = $2"
+	"SELECT (COALESCE((SELECT array_agg(ea.attnum || ':' || ea.attname || ':' || ea.atttypid || ':' || ea.atttypmod || ':' || ea.attndims ORDER BY ea.attnum) FROM pg_catalog.pg_attribute ea WHERE ea.attrelid = e.typrelid AND ea.attnum > 0 AND NOT ea.attisdropped), ARRAY[]::text[]) = COALESCE((SELECT array_agg(ca.attnum || ':' || ca.attname || ':' || ca.atttypid || ':' || ca.atttypmod || ':' || ca.attndims ORDER BY ca.attnum) FROM pg_catalog.pg_attribute ca WHERE ca.attrelid = c.typrelid AND ca.attnum > 0 AND NOT ca.attisdropped), ARRAY[]::text[])) FROM pg_catalog.pg_type e JOIN pg_catalog.pg_namespace en ON en.oid = e.typnamespace JOIN pg_catalog.pg_namespace cn ON cn.nspname = $3 JOIN pg_catalog.pg_type c ON c.typname = '__grizzle_chk_pre' AND c.typnamespace = cn.oid WHERE en.nspname = $1 AND e.typname = $2"
 
 const schemaExistsQuery = "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1"
 
@@ -4132,11 +4134,13 @@ const regprocedureExistsQuery = "SELECT (pg_catalog.to_regprocedure($1) IS NOT N
 
 const verifyTypeWithTempCandidate = (
 	db: PipelinedConnection,
+	root: string,
 	fileAt: string,
 	schema: string,
 	name: string,
 	expectedKind: "d" | "c",
-	createTempSql: string,
+	createKind: "DOMAIN" | "TYPE",
+	asClause: string,
 	compareQuery: string,
 	label: string
 ): Effect.Effect<boolean, CliError> =>
@@ -4159,6 +4163,15 @@ const verifyTypeWithTempCandidate = (
 				})
 			)
 		}
+		const internalsSchema = `__grizzle__${root}`
+		const hasInternals = yield* statement(
+			db,
+			`${fileAt}: inspecting internals schema ${internalsSchema}`,
+			schemaExistsQuery,
+			[internalsSchema]
+		)
+		const scratchSchema = hasInternals.rows.length > 0 ? internalsSchema : schema
+		const createTempSql = `CREATE ${createKind} ${quoteSqlIdent(scratchSchema)}.__grizzle_chk_pre AS ${asClause}`
 		yield* utility(db, `${fileAt}: opening verification savepoint`, "SAVEPOINT __grizzle_chk_pre")
 		const cleanup = Effect.gen(function* () {
 			yield* utility(
@@ -4186,7 +4199,7 @@ const verifyTypeWithTempCandidate = (
 			db,
 			`${fileAt}: verifying ${label} ${schema}.${name} definition`,
 			compareQuery,
-			[schema, name]
+			[schema, name, scratchSchema]
 		).pipe(Effect.ensuring(Effect.ignore(cleanup)))
 		if (cmp.rows.length === 1 && cmp.rows[0]?.[0] === "t") {
 			return true
@@ -4261,6 +4274,7 @@ const shouldSkipRevokeOnTable = (
 
 const shouldSkipPreFinalDdl = (
 	db: PipelinedConnection,
+	root: string,
 	fileAt: string,
 	fileSql: string,
 	parsed: ParsedPreFinalDdl,
@@ -4492,22 +4506,26 @@ const shouldSkipPreFinalDdl = (
 		case "createDomain":
 			return verifyTypeWithTempCandidate(
 				db,
+				root,
 				fileAt,
 				parsed.domainSchema,
 				parsed.domainName,
 				"d",
-				`CREATE DOMAIN pg_temp.__grizzle_chk_pre AS ${parsed.asClause}`,
+				"DOMAIN",
+				parsed.asClause,
 				domainMatchesTempCandidateQuery,
 				"domain"
 			)
 		case "createCompositeType":
 			return verifyTypeWithTempCandidate(
 				db,
+				root,
 				fileAt,
 				parsed.typeSchema,
 				parsed.typeName,
 				"c",
-				`CREATE TYPE pg_temp.__grizzle_chk_pre AS ${parsed.asClause}`,
+				"TYPE",
+				parsed.asClause,
 				compositeMatchesTempCandidateQuery,
 				"composite type"
 			)
@@ -5960,7 +5978,9 @@ const runPreFinalTxSegmentPerFile = (
 						} else {
 							const parsedDdl = parsedSegment[idx] ?? parsePreFinalDdl(x.text)
 							const later = Arr.drop(parsedSegment, idx + 1)
-							if (yield* shouldSkipPreFinalDdl(db, `${at}/${x.file}`, x.text, parsedDdl, later)) {
+							if (
+								yield* shouldSkipPreFinalDdl(db, root, `${at}/${x.file}`, x.text, parsedDdl, later)
+							) {
 								continue
 							}
 						}

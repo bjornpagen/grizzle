@@ -894,7 +894,7 @@ const domainHolderUpCte = `WITH RECURSIVE up(typ) AS (
  *    PostgreSQL 19 refuses `ALTER DOMAIN ... VALIDATE CONSTRAINT` with `0A000` and Grizzle emits
  *    `AlterDomainAddWidenedInComposite`).
  * 2. The domain's base type and the live constraint's expression must match the snapshot definition identically via
- *    PostgreSQL's own parser/deparser (`pg_temp.__grizzle_vfy_dom`).
+ *    PostgreSQL's own parser/deparser inside the installation's own internals schema (`__grizzle__<root>.__grizzle_vfy_dom`).
  * 3. Reading every stored occurrence of each verified domain across all tables (direct columns, composites, domains,
  *    arrays, and ranges/multiranges to arbitrary nesting depth) must prove that no stored value breaks its checks.
  */
@@ -1045,20 +1045,14 @@ const verifyUnvalidatedCompositeDomainChecks = (
 		}
 
 		if (Arr.isReadonlyArrayNonEmpty(exprCandidates)) {
+			const internalsSchema = `__grizzle__${root}`
+			const scratchDom = `${quoteIdent(internalsSchema)}.__grizzle_vfy_dom`
 			const exprChecksSql = Arr.map(exprCandidates, (item, idx) => {
-				const createSql = `CREATE DOMAIN pg_temp.__grizzle_vfy_dom AS ${item.domain.base}`
-				const alterSql = `ALTER DOMAIN pg_temp.__grizzle_vfy_dom ADD ${item.check.definition} NOT VALID`
+				const createSql = `CREATE DOMAIN ${scratchDom} AS ${item.domain.base}`
+				const alterSql = `ALTER DOMAIN ${scratchDom} ADD ${item.check.definition} NOT VALID`
 				return `v_ok := false;
 				BEGIN
-					IF pg_catalog.pg_my_temp_schema() <> 0
-						AND EXISTS (
-							SELECT 1 FROM pg_catalog.pg_type
-							WHERE typnamespace = pg_catalog.pg_my_temp_schema()
-								AND typname = '__grizzle_vfy_dom'
-						)
-					THEN
-						DROP DOMAIN pg_temp.__grizzle_vfy_dom;
-					END IF;
+					DROP DOMAIN IF EXISTS ${scratchDom};
 					EXECUTE ${sqlLiteral(createSql)};
 					EXECUTE ${sqlLiteral(alterSql)};
 					SELECT (
@@ -1071,13 +1065,15 @@ const verifyUnvalidatedCompositeDomainChecks = (
 					FROM pg_catalog.pg_type e
 					JOIN pg_catalog.pg_constraint ec
 						ON ec.contypid = e.oid AND ec.contype = 'c' AND ec.conname = ${sqlLiteral(item.check.name)}
+					JOIN pg_catalog.pg_namespace cn
+						ON cn.nspname = ${sqlLiteral(internalsSchema)}
 					JOIN pg_catalog.pg_type c
-						ON c.typnamespace = pg_catalog.pg_my_temp_schema()
+						ON c.typnamespace = cn.oid
 						AND c.typname = '__grizzle_vfy_dom'
 					JOIN pg_catalog.pg_constraint cc
 						ON cc.contypid = c.oid AND cc.contype = 'c' AND cc.conname = ${sqlLiteral(item.check.name)}
 					WHERE e.oid = ${sqlLiteral(item.oid)}::oid;
-					DROP DOMAIN pg_temp.__grizzle_vfy_dom;
+					DROP DOMAIN ${scratchDom};
 				EXCEPTION WHEN OTHERS THEN
 					v_ok := false;
 				END;
