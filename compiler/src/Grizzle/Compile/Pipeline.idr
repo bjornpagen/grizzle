@@ -44,6 +44,10 @@ import Grizzle.Check.ExternalCatalog
 import Grizzle.Check.Published
 import Grizzle.Check.Program as CP
 import Grizzle.Check.Access
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
+import Grizzle.Logical.Write
+import Grizzle.Logical.SumCell
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Analysis.Storage
@@ -1042,6 +1046,53 @@ actualCommittedFor h =
         Installed p => mapFromList (map (\o => (o.key, ())) (snapshotObjects p)) in
   map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s))
 
+-- Content-addressed KComposite keys directly named by any client read program of `c` (ROW-ABI `RowsParam` input
+-- composites, `ScalarParam` sum types, and sum cell/arm composites constructed via `ESumMake` in read terms/gates).
+-- Every other KComposite referenced by a kept DB function, view, or table is pulled in transitively by
+-- `Migrate.Draft.keptClosure` from that object's own `.deps`; unreferenced KComposites (such as sum cell/arm
+-- composites whose only holder was a dropped table/domain) are excluded so they drop together with their table and
+-- domain.
+readReferencedComposites : Snapshot -> CheckedInstallation -> List ObjKey
+readReferencedComposites s c =
+  let ls = installationLogical c
+      speller = spellerOf (rosterNames (envOf (schemaOf ls)))
+      ns = sqlNamesOfEnv (envOf (schemaOf ls)) (snapshotPriorSumsWith (expandedDescOf s) s) (snapshotRoot s) (snapshotCodebook s)
+      reads = concatMap (\p => case p of { ReadLogical rd => [rd]; WriteLogical _ => [] }) (logicalPrograms ls)
+      rowComps = concatMap (\rd => concatMap (\pm => case pm of
+                   RowsParam _ h => case rowTypeOf speller ns h of
+                     Found comp => [typeRelKey comp.name]
+                     Missing => []
+                   ScalarParam _ _ => []) rd.readParams) reads
+      scalarSums = concatMap (\rd => concatMap (\pm => case pm of
+                     ScalarParam _ ty => [ty]
+                     RowsParam _ _ => []) rd.readParams) reads
+      madeSums = concatMap (\rd => concatMap exprSumMakes rd.readGates
+                   ++ concatMap (\(MkSomeRel _ _ _ rel) => relSumMakes rel) (programTerms (ReadLogical rd))) reads
+      sumSlots = concatMap (\ty => case ty of { TySum sl => [sl]; _ => [] }) (scalarSums ++ madeSums)
+      sumComps = case sumSlots of
+        [] => []
+        _ => case sumCells ns (schemaOf ls) of
+          Done cells => concatMap (\cell =>
+            if any (== cell.sumSlot) sumSlots
+              then typeRelKey cell.composite :: map (\sl => typeRelKey sl.composite) cell.cellSlots
+              else []) cells
+          _ => [] in
+  rowComps ++ sumComps
+
+-- Filter KComposite keys out of the window's root-kept set `keys` unless referenced by a kept client read program
+-- (`readReferencedComposites`), whenever `c` is the sole generation retained in the window (`contract` or closed
+-- window). Kept DB functions, views, and tables remain in `keys` and pull in every KComposite they depend on via
+-- `Migrate.Draft.keptClosure`.
+filterWindowNamed : Bool -> Snapshot -> CheckedInstallation -> List ObjKey -> List ObjKey -> List ObjKey
+filterWindowNamed contract s c extraComps keys =
+  if not contract && hasOpenWindow (snapshotWindow s)
+    then keys
+    else
+      let snapComps = concatMap (\o => case o.kind of { KComposite => [(o.key, ())]; _ => [] }) (snapshotObjects s)
+          compSet = foldl (\m, k => insertMap k () m) (mapFromList snapComps) extraComps
+          keepSet = mapFromList (map (\k => (k, ())) (readReferencedComposites s c)) in
+      filter (\k => not (memberMap k compSet) || memberMap k keepSet) keys
+
 -- The held state of the request's installations: each installed installation's committed check (reusing the current
 -- check when the committed description is identical, otherwise re-checking the committed snapshot), the committed
 -- bundle (reusing `currentBundle` when every installation is installed and unchanged, otherwise `checkBundle`), each
@@ -1154,8 +1205,12 @@ heldOf pg contract currentBundle ps = case concatMap installed ps of
             else publishedObjectsWithExternal committedPriorSums r c (map fst (bundleMembers b0)) (bundleMembers b0) (bundleExternals b0) (if hasDerivedPub c then p.derivedSources else []) (bundleContracts b0) (bundleReferences b0)
           named =
             if not retainsOwn then []
-            else if contract && hasOpenWindow (snapshotWindow s) then actualCommittedFor h ++ map objKey p.ownObjects
-            else map (.key) (snapshotObjects s)
+            else
+              let raw = if contract && hasOpenWindow (snapshotWindow s)
+                          then actualCommittedFor h ++ map objKey p.ownObjects
+                          else map (.key) (snapshotObjects s)
+                  ownComps = concatMap (\o => case o of { DbComposite _ => [objKey o]; _ => [] }) p.ownObjects in
+              filterWindowNamed contract s c ownComps raw
           pubs = nub (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b0))) in
       andThen (committedLaws b0 p h sameDesc c) (\laws =>
       mapOutcome (\objs => (r, (CommittedPlan named (readBy r) (chainRecorded h), laws), (pubs, objs))) objsOut)
@@ -1182,9 +1237,11 @@ heldOf pg contract currentBundle ps = case concatMap installed ps of
                     else case snapshotWindow s of
                       WindowAlone _ => map (.key) (snapshotObjects s)
                       _ => actualCommittedFor h
+                  loweredComps = concatMap (\o => case o of { DbComposite _ => [objKey o]; _ => [] }) (loweredObjects lp)
                   pubs = nub (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b0))) in
               mapOutcome (\objs => (publisherOf c lp, (r, (CommittedPlan
-                                                             (actualCommitted ++ map objKey (loweredObjects lp) ++ map objKey objs) (readBy r) (chainRecorded h), laws),
+                                                             (filterWindowNamed contract s c loweredComps (actualCommitted ++ map objKey (loweredObjects lp) ++ map objKey objs))
+                                                             (readBy r) (chainRecorded h), laws),
                                                       (pubs, objs))))
                 (publishedObjectsWithExternal committedPriorSums r c (map fst (bundleMembers b0)) (bundleMembers b0) (bundleExternals b0) (loweredDerivedSources lp) (bundleContracts b0) (bundleReferences b0)))
             Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])

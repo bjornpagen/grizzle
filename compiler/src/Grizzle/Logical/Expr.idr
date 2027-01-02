@@ -697,6 +697,50 @@ mutual
   armsParams [] = []
   armsParams (a :: as) = armParams a ++ armsParams as
 
+mutual
+  ||| Every sum type constructed (`ESumMake`) in a term, at any depth.
+  export
+  exprSumMakes : Expr {r} ctx tp -> List (ScalarTy r)
+  exprSumMakes (ECol _ _) = []
+  exprSumMakes (EParam _ _) = []
+  exprSumMakes (EClaim _) = []
+  exprSumMakes (ELit _ _) = []
+  exprSumMakes ETransactionTime = []
+  exprSumMakes (EStamp _ _ as) = argsSumMakes as
+  exprSumMakes (EApply _ as) = argsSumMakes as
+  exprSumMakes (ECall _ _ as) = namedSumMakes as
+  exprSumMakes (EAnd x y ys) = exprSumMakes x ++ exprSumMakes y ++ listSumMakes ys
+  exprSumMakes (EOr x y ys) = exprSumMakes x ++ exprSumMakes y ++ listSumMakes ys
+  exprSumMakes (ENot x) = exprSumMakes x
+  exprSumMakes (ECond c a b) = exprSumMakes c ++ exprSumMakes a ++ exprSumMakes b
+  exprSumMakes (EIn x _ _) = exprSumMakes x
+  exprSumMakes (ESumTag _ x) = exprSumMakes x
+  exprSumMakes (ESumField x _ _ _) = exprSumMakes x
+  exprSumMakes (ESumMake t _ as) = t :: namedSumMakes as
+  exprSumMakes (ECases x a as) = exprSumMakes x ++ armSumMakes a ++ armsSumMakes as
+
+  export
+  argsSumMakes : Args {r} ctx ts -> List (ScalarTy r)
+  argsSumMakes ArgNil = []
+  argsSumMakes (ArgCons x xs) = exprSumMakes x ++ argsSumMakes xs
+
+  export
+  namedSumMakes : NamedArgs {r} ctx -> List (ScalarTy r)
+  namedSumMakes NamedNil = []
+  namedSumMakes (NamedCons _ _ x xs) = exprSumMakes x ++ namedSumMakes xs
+
+  export
+  listSumMakes : List (Expr {r} ctx tp) -> List (ScalarTy r)
+  listSumMakes [] = []
+  listSumMakes (x :: xs) = exprSumMakes x ++ listSumMakes xs
+
+  armSumMakes : CaseArm {r} ctx tp -> List (ScalarTy r)
+  armSumMakes (MkCaseArm _ x) = exprSumMakes x
+
+  armsSumMakes : List (CaseArm {r} ctx tp) -> List (ScalarTy r)
+  armsSumMakes [] = []
+  armsSumMakes (a :: as) = armSumMakes a ++ armsSumMakes as
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Free rows
 ------------------------------------------------------------------------------------------------------------------------
@@ -1011,6 +1055,12 @@ export
 projParams : Proj {r} ctx fs -> List (ExprKey r)
 projParams ProjNil = []
 projParams (ProjCons e rest) = exprParams e ++ projParams rest
+
+||| Every sum type constructed (`ESumMake`) in a projection's terms.
+export
+projSumMakes : Proj {r} ctx fs -> List (ScalarTy r)
+projSumMakes ProjNil = []
+projSumMakes (ProjCons e rest) = exprSumMakes e ++ projSumMakes rest
 
 ||| A projection's keys, one per field in the field list's order.
 export
